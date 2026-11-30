@@ -57,7 +57,7 @@ function world(on: On, reply: string | undefined, env: Record<string, string> = 
   const asked: string[] = []
   const prompts: string[] = []
   on('session.messages', () => ({ value: said.map((m) => ({ ...m, toolUses: [] })) }))
-  on('tool.call', async (_$, e) => { ran.push(e.tool); return { result: 'ok' } })
+  on('tool.call', (_$, e) => { ran.push(e.tool); return { result: 'ok' } })
   on('prompt.submit', (_$, e) => ({ text: e.text }))
   mock.env(on, { CLAUDE_CONFIG_DIR: '/cfg', MAKARASTY_SCREEN: 'off', ...env })
   const clock = mock.clock(on, { now: 1_000_000 })
@@ -131,7 +131,7 @@ test('MAKARASTY_SKILL_ROUTER=off asks no model', async ($, on) => {
 
 test('a text-only turn gets the hint once at its end; a turn that made a call, or one sent back already, does not', async ($, on) => {
   world(on, 'makarasty-tools:commit')
-  on('classic.Stop', async () => ({}))
+  on('classic.Stop', () => ({}))
   const stop = async (active: boolean) => (await $.classic.Stop({ stop_hook_active: active, last_assistant_message: 'Вот как закоммитить.' })).block
   await $.prompt.submit(typed('закоммить'))
   expect(String(await stop(false))).toContain('end the turn as it is')
@@ -214,7 +214,7 @@ test('the held call is the plain git action: it runs, nothing is sent back, and 
 
 test('a hint older than 60 s is dropped at the first call and at the end of the turn; a fresh one is not', async ($, on) => {
   const { clock } = world(on, 'makarasty-tools:commit')
-  on('classic.Stop', async () => ({}))
+  on('classic.Stop', () => ({}))
   await $.prompt.submit(typed('закоммить'))
   await clock.advance(61_000)
   expect(await $.tool.call(glob)).toEqual({ result: 'ok' })
@@ -271,6 +271,6 @@ test('stats: only the last 7 days are kept, and skillStatsText names every outco
   await $.prompt.submit(typed('what does git commit --amend do?'))
   await $.tool.call(glob)
   expect(Object.keys(w.store.get('skillStats') as SkillStats).sort()).toEqual([3, 4, 5, 6, 7, 8, 9].map(day))
-  const text = await skillStatsText({ store: { get: async (k: string) => w.store.get(k) }, clock: { now: async () => 0 } })
+  const text = await skillStatsText({ store: { get: (k: string) => Promise.resolve(w.store.get(k)) }, clock: { now: () => Promise.resolve(0) } })
   expect(text).toContain(`${day(9)}: named 1, none 2, failed 3, late 4; answered 2, avg 150 ms`)
 })

@@ -182,7 +182,7 @@ const MAYBE = /taskkill|pkill|killall|stop-process|spps|\bkill\b/iu
 export function denial(command: string, off: boolean, tool = 'Bash'): string | null {
   if (off || !MAYBE.test(command)) return null
   const why = check(command, tool)
-  return why && `Blocked by makarasty-tools kill-guard: ${why}. MAKARASTY_KILL_GUARD=off turns this off, or ask the person to run it themselves with \`!\`.`
+  return why == null || why === '' ? why : `Blocked by makarasty-tools kill-guard: ${why}. MAKARASTY_KILL_GUARD=off turns this off, or ask the person to run it themselves with \`!\`.`
 }
 
 // The tools it reads the command of.

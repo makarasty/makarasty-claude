@@ -5,8 +5,8 @@ import { LICENSE, MAIN, SUB, briefDeny, briefLacksDone, briefLicensesAsk, unrout
 // The plugin's hooks module (gates.ts registers routes.ts and calls it from its one Stop hook) runs above these stubs.
 function world(on: On, env: Record<string, string> = {}) {
   const ran: string[] = []
-  for (const ev of ['Stop', 'SubagentStop'] as const) on(`classic.${ev}`, async () => ({}))
-  on('tool.call', async (_$, e) => { ran.push(e.tool); return { result: 'ok' } })
+  for (const ev of ['Stop', 'SubagentStop'] as const) on(`classic.${ev}`, () => ({}))
+  on('tool.call', (_$, e) => { ran.push(e.tool); return { result: 'ok' } })
   mock.env(on, { CLAUDE_CONFIG_DIR: '/cfg', MAKARASTY_SCREEN: 'off', ...env })
   mock.clock(on, { now: 1_000_000 })
   on('session.id', () => ({ value: 's1' }))

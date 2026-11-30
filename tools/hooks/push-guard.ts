@@ -93,9 +93,9 @@ export function plainPush(cmd: string, tool: string): boolean {
 let state = { ok: false, lastAsk: '' }
 
 // Called from the plugin's one prompt.submit hook (inbox.ts: the engine takes one per module without a matcher).
-export function notePrompt(e: { text: string; turnId?: unknown; origin?: { kind?: string; name?: string } }): void {
+export function notePrompt(e: { text: string; turnId?: string | undefined; origin?: { kind?: string; name?: string } }): void {
   const typed = (e.origin?.kind === 'composer' || e.origin?.kind === 'bridge') && !PLUGIN_FRAME.test(ownWords(e.text))
-  if (e.turnId) { // typed into a running turn: his word, or his "stop, don't push", counts at once
+  if (e.turnId !== undefined && e.turnId !== '') { // typed into a running turn: his word, or his "stop, don't push", counts at once
     if (typed && withdraws(e.text)) state.ok = false
     else if (typed && asksPush(e.text)) state.ok = true
     return

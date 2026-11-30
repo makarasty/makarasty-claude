@@ -1,5 +1,5 @@
 import type { EngineInterface, Register, ToolCallResult } from 'claude-code'
-import { asText, field } from './narrow.mjs'
+import { asText, field, isList, fieldsOf } from './narrow.mjs'
 
 // A started session stays linked: every turn it ends wakes the chat that started it, which re-reads its whole context
 // to relay a line. 197 such wakes in 14 days, 78% with no work, about 477K context each; the starters had started up to
@@ -15,6 +15,7 @@ export const DETACHED = (id: string) =>
 export const REFUSED = (id: string, why: string) => `Detach of ${id} refused (${why.slice(0, 160)}): it stays linked and wakes this chat at each turn it ends.`
 
 type Row = { sessionId?: string; title?: string; startedBy?: string }
+const rowsOf = (v: unknown): Row[] => (isList(v) ? v.map((r): Row => { const f = fieldsOf(r); const s = f['sessionId']; const t = f['title']; const b = f['startedBy']; return { ...(typeof s === 'string' ? { sessionId: s } : {}), ...(typeof t === 'string' ? { title: t } : {}), ...(typeof b === 'string' ? { startedBy: b } : {}) } }) : [])
 
 async function off($: Pick<EngineInterface, 'env'>): Promise<boolean> {
   return (await $.env.get('MAKARASTY_DETACH')) === 'off'
@@ -38,7 +39,7 @@ export const register: Register = (on) => {
     const list = await $.tool.call({ tool: 'mcp__ccd_session_mgmt__list_sessions', linked: true, limit: 50 }).catch(() => undefined)
     const me = (await $.env.get('CLAUDE_CODE_HOST_SESSION_ID')) ?? ''
     let rows: Row[] = []
-    try { rows = JSON.parse(asText(list?.text ?? list?.result ?? '[]')) as Row[] } catch { rows = [] }
+    try { rows = rowsOf(JSON.parse(asText(list?.text ?? list?.result ?? '[]'))) } catch { rows = [] }
     for (const row of rows) if (row.sessionId != null && row.sessionId !== '' && row.startedBy === me && titles.includes(row.title ?? '')) await $.tool.call({ tool: DETACH, session_id: row.sessionId }).catch(() => undefined)
     return next(e)
   }).catch((_$, e, next) => next(e))

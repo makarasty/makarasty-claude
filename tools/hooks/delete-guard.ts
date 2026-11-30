@@ -658,7 +658,7 @@ const FIX = 'Name the folder you mean, inside this project (rm -rf dist, Remove-
 // What a shell call is told, or null to let it run.
 export function denial(command: string, tool: string, env: Env, outside?: string[]): string | null {
   const why = check(command, tool, env, outside)
-  return why && `Blocked by makarasty-tools delete-guard: ${why}. ${FIX}`
+  return why == null || why === '' ? why : `Blocked by makarasty-tools delete-guard: ${why}. ${FIX}`
 }
 
 // The tools it reads the command of.

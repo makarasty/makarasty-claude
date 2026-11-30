@@ -45,9 +45,9 @@ async function armed($: Dollar, sid: unknown): Promise<boolean> {
   const cfg = await $.env.get('CLAUDE_CONFIG_DIR')
   if (cfg != null && cfg !== '') bases.push(cfg)
   else for (const h of [await $.env.get('USERPROFILE'), await $.env.get('HOME')]) if (h != null && h !== '' && !bases.includes(`${h}/.claude`)) bases.push(`${h}/.claude`)
-  for (const base of bases) {
+  for (const root of bases) {
     try {
-      if (await $.fs.exists(`${base}/makarasty/notify/${sid}.json`)) return true
+      if (await $.fs.exists(`${root}/makarasty/notify/${sid}.json`)) return true
     } catch { /* unreadable: not armed here */ }
   }
   return false

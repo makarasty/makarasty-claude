@@ -6,7 +6,7 @@ import { mcpCall } from './test-events.ts'
 
 function world(on: On, env: Record<string, string> = {}) {
   const ran: string[] = []
-  on('tool.call', async (_$, e) => { ran.push(e.tool); return { result: 'ok' } })
+  on('tool.call', (_$, e) => { ran.push(e.tool); return { result: 'ok' } })
   on('prompt.submit', (_$, e) => ({ text: e.text }))
   mock.env(on, { CLAUDE_CONFIG_DIR: '/cfg', MAKARASTY_SCREEN: 'off', ...env })
   mock.clock(on, { now: 1_000_000 })
@@ -139,7 +139,7 @@ test('state: three hand-backs need a red team or a verifier; one or two are cove
 })
 
 test('Stop: the c46c3894 report is refused once with its lines, read from the whole turn; the second Stop ends the turn', async ($, on) => {
-  for (const ev of ['Stop', 'SubagentStop'] as const) on(`classic.${ev}`, async () => ({}))
+  for (const ev of ['Stop', 'SubagentStop'] as const) on(`classic.${ev}`, () => ({}))
   world(on)
   said(on, C46)
   for (const d of ['Inventory current Claude setup', 'Research AI coding tools trends', 'Research AI dev approaches trends']) await $.tool.call(agent(d))
@@ -151,7 +151,7 @@ test('Stop: the c46c3894 report is refused once with its lines, read from the wh
 })
 
 test('Stop: no subagent, a red team after the hand-backs, or MAKARASTY_VERIFY_GUARD=off ends the turn', async ($, on) => {
-  for (const ev of ['Stop', 'SubagentStop'] as const) on(`classic.${ev}`, async () => ({}))
+  for (const ev of ['Stop', 'SubagentStop'] as const) on(`classic.${ev}`, () => ({}))
   world(on, { MAKARASTY_VERIFY_GUARD: 'off' })
   said(on, C46)
   expect((await stop($)).block).toBeUndefined()

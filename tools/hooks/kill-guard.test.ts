@@ -149,7 +149,7 @@ test('an unknown PowerShell option with a value does not hide -Command', () => {
 
 // Audit round: the person's terminal is guarded too.
 test('hook: the terminal tool is read as Bash and as PowerShell', async ($, on) => {
-  on('tool.call', async () => ({ result: 'ok' }))
+  on('tool.call', () => ({ result: 'ok' }))
   mock.env(on, { CLAUDE_CONFIG_DIR: '/cfg', MAKARASTY_SCREEN: 'off' })
   mock.clock(on, { now: 1_000_000 })
   on('session.id', () => ({ value: 's1' }))

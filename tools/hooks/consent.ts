@@ -18,10 +18,11 @@
 
 import type { EngineInterface } from 'claude-code'
 import { safe } from '../skills/inbox/core.mjs'
-import { filled } from './narrow.mjs'
+import { filled, isRecord, isList, fieldsOf } from './narrow.mjs'
 
 export type Pair = { question: string; answer: string }
 export type Heard = { at: number; via: 'dialog' | 'phone' | 'typed'; pairs: Pair[] }
+const isHeard = (v: unknown): v is Heard => isRecord(v) && isList(v['pairs'])
 type D = Pick<EngineInterface, 'env' | 'fs'>
 
 // `$.env.get` takes a literal name. On Windows node's homedir() is USERPROFILE; Git Bash's HOME is a /c/... path.
@@ -33,23 +34,23 @@ export async function configDir($: D): Promise<string | undefined> {
 }
 
 const fileId = (id: string): string => id.split('~').map(safe).join('~')
-async function readJSON<T>($: D, path: string): Promise<T | undefined> {
-  try { return JSON.parse((await $.fs.read(path)).replace(/^﻿/u, '')) as T } catch { return undefined }
+async function readJSON($: D, path: string): Promise<unknown> {
+  try { return JSON.parse((await $.fs.read(path)).replace(/^﻿/u, '')) } catch { return undefined }
 }
 export async function writeHeard($: D, root: string, id: string, h: Heard): Promise<void> {
   await $.fs.write(`${root}/heard-answers/${fileId(id)}.json`, JSON.stringify(h))
 }
 export async function readHeard($: D, root: string, id: string): Promise<Heard | undefined> {
-  const h = await readJSON<Heard>($, `${root}/heard-answers/${fileId(id)}.json`)
-  return h && Array.isArray(h.pairs) ? h : undefined
+  const h = await readJSON($, `${root}/heard-answers/${fileId(id)}.json`)
+  return isHeard(h) ? h : undefined
 }
 /** The inbox's answer to item `id`, if the inbox gave one, and his act on record for it. */
 export async function inboxAnswer($: D, id: string): Promise<{ byInbox: boolean; heard?: Heard | undefined }> {
   const dir = await configDir($)
   const root = `${dir}/makarasty/inbox`
-  const ans = dir != null && dir !== '' ? await readJSON<{ by?: string; standing?: boolean }>($, `${root}/answers/${fileId(id)}.json`) : undefined
-  if (ans?.by !== 'inbox') return { byInbox: false }
-  return { byInbox: true, heard: ans.standing === true ? undefined : await readHeard($, root, id) } // a standing rule is not his act
+  const ans = fieldsOf(dir != null && dir !== '' ? await readJSON($, `${root}/answers/${fileId(id)}.json`) : undefined)
+  if (ans['by'] !== 'inbox') return { byInbox: false }
+  return { byInbox: true, heard: ans['standing'] === true ? undefined : await readHeard($, root, id) } // a standing rule is not his act
 }
 
 const FRAME = /^\s*The ([\w-]+) plugin sent a message:\s*/u
@@ -64,7 +65,7 @@ export function unframe(text: string): { plugin?: string | undefined; text: stri
 // A JSON string literal: core.mjs deliveryText writes question and answer with JSON.stringify, so a quote inside either
 // cannot end it early. Older answers wrote them raw; those still read, unless the text holds a quote.
 const STR = '"(?:[^"\\\\]|\\\\.)*"'
-const lit = (s: string): string => { try { return JSON.parse(s) as string } catch { return s.slice(1, -1) } }
+const lit = (s: string): string => { try { const v: unknown = JSON.parse(s); return typeof v === 'string' ? v : s.slice(1, -1) } catch { return s.slice(1, -1) } }
 const LEAD_ASK = 'The person answered your question from the inbox (makarasty-tools inbox), in place of the dialog here: '
 const LEAD_BOX = 'The person answered your end-of-turn question '
 

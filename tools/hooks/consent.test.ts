@@ -14,7 +14,7 @@ const plugin = (text: string, name = 'makarasty-tools') => promptInput({ text, o
 
 function world(on: On) {
   const ran: string[] = []
-  on('tool.call', async (_$, e) => { ran.push(e.tool === 'Bash' ? e.command : e.tool); return { result: 'ok' } })
+  on('tool.call', (_$, e) => { ran.push(e.tool === 'Bash' ? e.command : e.tool); return { result: 'ok' } })
   on('prompt.submit', (_$, e) => ({ text: e.text }))
   mock.env(on, { CLAUDE_CONFIG_DIR: '/cfg', MAKARASTY_SCREEN: 'off' })
   mock.clock(on, { now: 1_000_000 })

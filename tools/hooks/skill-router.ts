@@ -1,7 +1,7 @@
 import type { EngineInterface, Register } from 'claude-code'
 import { PLUGIN_FRAME, ownWords } from './own-words.ts'
 import { configDir } from './consent.ts'
-import { must, asText, field } from './narrow.mjs'
+import { must, asText, field, isRecord } from './narrow.mjs'
 
 // The skill router: a plugin skill the model forgets to call is a skill nobody gets. With 74 skills listed, Sonnet
 // called the right makarasty skill on 64% of plain requests and the misses were almost all "called none" [M80].
@@ -118,7 +118,8 @@ export function plainAction(tool: string, command: unknown): boolean {
 // The chat's last words before this message: the question the message may be answering.
 async function lastAsked($: Pick<D, 'session'>): Promise<string> {
   const msgs = await $.session.messages().catch(() => [])
-  const text = String([...msgs].reverse().find((m) => m.role === 'assistant' && (m.text ?? '').trim())?.text ?? '').trim()
+  const lastAnswer = [...msgs].reverse().find((m) => m.role === 'assistant' && (m.text ?? '').trim() !== '')
+  const text = (lastAnswer?.text ?? '').trim()
   return text.length > ASKED_CHARS ? text.slice(-ASKED_CHARS) : text
 }
 
@@ -148,6 +149,9 @@ const ENDED: Turn = { at: 0, done: true, calls: 0, waited: false, settled: false
 // the one wait had run out (so no hint was sent). ms and answered give the average time of the calls that were answered.
 export type Counts = { named: number; none: number; failed: number; late: number; answered: number; ms: number }
 export type SkillStats = Record<string, Counts>
+const isCounts = (v: unknown): v is Counts => isRecord(v) && ['named', 'none', 'failed', 'late', 'answered', 'ms'].every((k) => typeof v[k] === 'number')
+// What the store holds under the stats key: the days whose counts are whole, none when it holds anything else.
+const statsOf = (v: unknown): SkillStats => (isRecord(v) ? Object.fromEntries(Object.entries(v).filter((day): day is [string, Counts] => isCounts(day[1]))) : {})
 const STATS_KEY = 'skillStats'
 const STATS_DAYS = 7
 let writes = Promise.resolve()
@@ -156,7 +160,7 @@ export function tally($: Pick<D, 'store' | 'clock'>, outcome: 'named' | 'none' |
   // Concurrent prompts would each read the old record and overwrite each other: one writer at a time.
   writes = writes.then(async () => {
     const day = new Date(await $.clock.now()).toISOString().slice(0, 10)
-    const all = ((await $.store.get(STATS_KEY)) as SkillStats | undefined) ?? {}
+    const all = statsOf(await $.store.get(STATS_KEY))
     const c = (all[day] ??= { named: 0, none: 0, failed: 0, late: 0, answered: 0, ms: 0 })
     c[outcome]++
     if (ms !== undefined) { c.answered++; c.ms += ms }
@@ -168,7 +172,7 @@ export function tally($: Pick<D, 'store' | 'clock'>, outcome: 'named' | 'none' |
 
 // The /router lines for the skill router: today and the days kept.
 export async function skillStatsText($: { store: Pick<D['store'], 'get'>; clock: Pick<D['clock'], 'now'> }): Promise<string> {
-  const all = ((await $.store.get(STATS_KEY).catch(() => undefined)) as SkillStats | undefined) ?? {}
+  const all = statsOf(await $.store.get(STATS_KEY).catch(() => undefined))
   const days = Object.keys(all).sort().reverse()
   if (!days.length) return 'Skill router: no call to the small model yet.'
   return 'Skill router (small model calls per day):\n' + days.map((d) => {
@@ -219,7 +223,7 @@ export async function skillStop($: Pick<D, 'clock'>, e: { stop_hook_active?: boo
   if (e.stop_hook_active === true || t.done || t.calls || !t.hint || (await $.clock.now()) - t.at > HINT_TTL_MS) return undefined
   const s = await Promise.race([t.hint, late($, 3000)])
   if (s === 'late') t.lateWait = true
-  return s && s !== 'late' ? hintFor(s, true) : undefined
+  return s !== undefined && s !== 'late' ? hintFor(s, true) : undefined
 }
 
 export const register: Register = (on) => {

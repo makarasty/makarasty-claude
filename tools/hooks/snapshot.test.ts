@@ -17,29 +17,26 @@ type Call = { argv: readonly string[]; env?: Record<string, string>; stdin?: str
 // A fake git: `status` prints what the test gives; every other call succeeds and prints a hash.
 function fakeGit(status: () => string) {
   const calls: Call[] = []
-  const run = async (argv: readonly string[], i: { env?: Record<string, string>; stdin?: string; cwd?: string } = {}) => {
+  const run = (argv: readonly string[], i: { env?: Record<string, string>; stdin?: string; cwd?: string } = {}) => {
     calls.push({ argv, ...i })
-    if (argv[1] === 'rev-parse') return { exitCode: 0, stdout: '/repo\n' }
-    if (argv[1] === 'status') return { exitCode: 0, stdout: status() }
-    return { exitCode: 0, stdout: `${argv[1]}-hash\n` }
+    if (argv[1] === 'rev-parse') return Promise.resolve({ exitCode: 0, stdout: '/repo\n' })
+    if (argv[1] === 'status') return Promise.resolve({ exitCode: 0, stdout: status() })
+    return Promise.resolve({ exitCode: 0, stdout: `${argv[1]}-hash\n` })
   }
   return { calls, run }
 }
 
 test('a clean tree saves nothing and costs one status after the first look', async () => {
   const g = fakeGit(() => '')
-  expect(await snapshot(g.run, async () => ({ size: 1, mtimeMs: 1 }), '/clean', '/tmp/i', 'rm x')).toBeUndefined()
-  expect(await snapshot(g.run, async () => ({ size: 1, mtimeMs: 1 }), '/clean', '/tmp/i', 'rm x')).toBeUndefined()
+  expect(await snapshot(g.run, () => Promise.resolve({ size: 1, mtimeMs: 1 }), '/clean', '/tmp/i', 'rm x')).toBeUndefined()
+  expect(await snapshot(g.run, () => Promise.resolve({ size: 1, mtimeMs: 1 }), '/clean', '/tmp/i', 'rm x')).toBeUndefined()
   expect(g.calls.map((c) => c.argv[1])).toEqual(['rev-parse', 'status', 'status'])
 })
 
 test('a dirty tree is saved through a temporary index, with no optional locks, and the same state is not saved twice', async () => {
   let mtime = 1
   const g = fakeGit(() => ' M src/a.ts\0?? new.txt\0?? big.bin\0 D gone.ts\0')
-  const stat = async (p: string) => {
-    if (p.endsWith('gone.ts')) throw new Error('ENOENT')
-    return { size: p.endsWith('big.bin') ? 50 * 1024 * 1024 : 10, mtimeMs: mtime }
-  }
+  const stat = (p: string) => (p.endsWith('gone.ts') ? Promise.reject(new Error('ENOENT')) : Promise.resolve({ size: p.endsWith('big.bin') ? 50 * 1024 * 1024 : 10, mtimeMs: mtime }))
   expect(await snapshot(g.run, stat, '/dirty', '/tmp/i', 'echo x > src/a.ts')).toBe('commit-tree-hash')
   const add = must(g.calls.find((c) => c.argv[1] === 'add'))
   // The changed, the new and the deleted file; the 50 MB new file is left out.
@@ -56,17 +53,17 @@ test('a dirty tree is saved through a temporary index, with no optional locks, a
 })
 
 test('outside git, or with no commit yet, nothing is saved and nothing fails', async () => {
-  const none = async () => ({ exitCode: 128, stdout: '' })
-  expect(await snapshot(none, async () => ({ size: 1, mtimeMs: 1 }), '/nogit', '/tmp/i', 'rm x')).toBeUndefined()
+  const none = () => Promise.resolve({ exitCode: 128, stdout: '' })
+  expect(await snapshot(none, () => Promise.resolve({ size: 1, mtimeMs: 1 }), '/nogit', '/tmp/i', 'rm x')).toBeUndefined()
   const g = fakeGit(() => '?? a\0')
-  const unborn = async (argv: readonly string[], i?: object) => (argv[1] === 'read-tree' ? { exitCode: 128, stdout: '' } : g.run(argv, i))
-  expect(await snapshot(unborn, async () => ({ size: 1, mtimeMs: 1 }), '/unborn', '/tmp/i', 'rm x')).toBeUndefined()
+  const unborn = (argv: readonly string[], i?: object) => (argv[1] === 'read-tree' ? Promise.resolve({ exitCode: 128, stdout: '' }) : g.run(argv, i))
+  expect(await snapshot(unborn, () => Promise.resolve({ size: 1, mtimeMs: 1 }), '/unborn', '/tmp/i', 'rm x')).toBeUndefined()
   expect(g.calls.some((c) => c.argv[1] === 'update-ref')).toBe(false)
 })
 
 test('hook: a risky line is saved for before it runs, a safe one is not, and a failing git never blocks the call', async ($, on) => {
   const order: string[] = []
-  on('tool.call', async () => { order.push('ran'); return { result: 'ok' } })
+  on('tool.call', () => { order.push('ran'); return { result: 'ok' } })
   mock.env(on, { TEMP: '/tmp' })
   on('session.id', () => ({ value: 's1' }))
   on('session.cwd', () => ({ value: '/hookrepo' }))

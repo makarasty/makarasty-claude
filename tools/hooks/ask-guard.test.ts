@@ -48,7 +48,7 @@ test('the end-of-turn box: reply buttons only; an app action is a real step', ()
 
 function world(on: On, env: Record<string, string> = {}, answers?: Record<string, string>) {
   const passed: string[] = []
-  on('tool.call', async (_$, e) => { passed.push(e.tool); return { result: answers && e.tool === 'AskUserQuestion' ? { answers } : 'ok' } })
+  on('tool.call', (_$, e) => { passed.push(e.tool); return { result: answers && e.tool === 'AskUserQuestion' ? { answers } : 'ok' } })
   mock.env(on, { CLAUDE_CONFIG_DIR: '/cfg', MAKARASTY_SCREEN: 'off', ...env }) // the screen has its own tests below
   // Every other hook of the plugin runs too: no inbox, no state on disk, one session.
   mock.clock(on, { now: 1_000_000 })
@@ -318,7 +318,7 @@ const WEEKEND = [
 type M = { role: 'user' | 'assistant'; text: string; toolUses: [] }
 const transcript = (on: On) => { let msgs: M[] = [{ role: 'user', text: 'Давай обсудим, задавай вопросы', toolUses: [] }]; on('session.messages', () => ({ value: msgs })); return (text: string) => { msgs = [...msgs, { role: 'assistant', text, toolUses: [] }] } }
 const stopNow = ($: Engine, last = '', again = false) => $.classic.Stop({ stop_hook_active: again, last_assistant_message: last })
-const stops = (on: On) => on('classic.Stop', async () => ({}))
+const stops = (on: On) => on('classic.Stop', () => ({}))
 
 test('real false positives no longer refuse: "что делать", a usage figure in tokens, a chat that "сам запустил", node in prose', () => {
   expect(behaviour(WEEKEND)).toBe(false)

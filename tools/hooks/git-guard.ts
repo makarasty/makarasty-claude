@@ -57,7 +57,7 @@ const isPrivate = (dir: string, tmp: string[] = []): boolean => {
   for (const t of tmp) if (t) { const r = t.replace(/\\/gu, '/').replace(/\/+$/u, '').toLowerCase(); roots.push(r, r.replace(/^([a-z]):/u, '/$1')) }
   return roots.some((r) => d.startsWith(r + '/') && d.length > r.length + 1)
 }
-const operands = (s: string): string[] => s.split(' ').slice(1).filter((w) => w && !w.startsWith('-'))
+const operands = (s: string): string[] => s.split(' ').slice(1).filter((w) => w !== '' && !w.startsWith('-'))
 // A boolean config value spelled false: false/no/off/0, or empty (`-c commit.gpgsign=`), in any case.
 const FALSY = `=(?:${['false', 'no', 'off'].map(ci).join('|')}|0|)(?=\\s|$)`
 // A short-flag cluster holds `c` before its first value-taking letter: in `-minit` the rest is the message, in
@@ -467,7 +467,7 @@ function subcommands(cmd: string, ps: boolean, depth = 0, cwd = '', husky = fals
   }
   // A string one shell hands another (`powershell -Command` from Bash) is lexed by the outer shell's
   // escapes; lex nested by the inner shell if that ever hides a command.
-  nested.forEach((n, k) => out.push(...subcommands(n, ps, depth + 1, nestedDir[k] ?? cwd, huskyOff)))
+  for (const [k, n] of nested.entries()) out.push(...subcommands(n, ps, depth + 1, nestedDir[k] ?? cwd, huskyOff))
   return out
 }
 
@@ -523,7 +523,7 @@ export function check(cmd: string, tool = 'Bash', where: Where = {}): string | n
     if (mk != null && mk !== '') {
       const o = operands(noValues(sub, '-b', '--branch', '--depth', '-o', '--origin', '--template', '-c', '--config', '--reference', '-j', '--jobs', '--separate-git-dir', '--initial-branch'))
       const t = mk === 'init' ? o[0] : o[1] ?? o[0]?.replace(/\/+$/u, '').replace(/^.*[/:]/u, '').replace(/\.git$/u, '')
-      const d = t && resolveDir(dir, t)
+      const d = t == null || t === '' ? t : resolveDir(dir, t)
       // The starting folder or one above it (`init .`, `clone u ..`) is an existing tree, not a new one.
       if (d != null && d !== '' && d !== '?' && norm(d) !== norm(dir) && !norm(dir).startsWith(norm(d).replace(/\/?$/u, '/'))) made.add(norm(d))
     }
@@ -533,7 +533,7 @@ export function check(cmd: string, tool = 'Bash', where: Where = {}): string | n
     const own = isPrivate(dir, where.tmp)
     if ((via == null || via === '') && name.includes('$')) return `git ${name}: ${VARIABLE}`
     // A bare `$var` before a guarded subcommand word is read as git, so `$pkg restore` is refused too.
-    for (const [rule, why, discard] of RULES) if (!(discard === 'sweep' ? own || isWt(dir) || made.has(norm(dir)) || idx : discard === 'tree' ? own || isWt(dir) || made.has(norm(dir)) : own && discard === true) && (typeof rule === 'function' ? rule(sub) : rule.test(sub))) return via != null && via !== '' ? `${via} ${name}: ${VARIABLE}` : `git ${name}: ${why}`
+    for (const [rule, why, discard] of RULES) if (!(discard === 'sweep' ? own || isWt(dir) || made.has(norm(dir)) || idx === true : discard === 'tree' ? own || isWt(dir) || made.has(norm(dir)) : own && discard === true) && (typeof rule === 'function' ? rule(sub) : rule.test(sub))) return via != null && via !== '' ? `${via} ${name}: ${VARIABLE}` : `git ${name}: ${why}`
   }
   return null
   })()
@@ -555,7 +555,7 @@ export function denial(command: string, off: boolean, tool = 'Bash', where: Wher
   const why = check(command, tool, where)
   if (why != null && why !== '' && /^git \S+ piped into /u.test(why)) return `Blocked by makarasty-tools git-guard: ${why}.`
   // No command is named as a way round: a discard by another route (`git show HEAD:f > f`) loses the same work.
-  return why && `Blocked by makarasty-tools git-guard: ${why}. It is refused because it cannot be undone and other chats' uncommitted work may share this tree. ` +
+  return why == null || why === '' ? why : `Blocked by makarasty-tools git-guard: ${why}. It is refused because it cannot be undone and other chats' uncommitted work may share this tree. ` +
     'Safe ways: commit your own change or copy the file aside first; undo your own edit by changing only the lines you edited; ' +
     'or ask them to run it themselves with `!`. No answer in the chat releases this guard, so do not ask for a yes: it would be refused again (2026-11-17). A discard (stash, reset --hard, checkout --) in your own `.claude/worktrees/` worktree or a temp clone is not guarded; `add -A` and `commit -a` are also not guarded in a C:\\wt* worktree, but a discard there still is.' +
     'MAKARASTY_GIT_GUARD=off turns this off.'
@@ -571,11 +571,12 @@ export const register: Register = on => {
     const off = (await $.env.get('MAKARASTY_GIT_GUARD')) === 'off'
     const first = (where?: Where): string | null => tools.reduce<string | null>((d, t) => d ?? denial(command, off, t, where), null)
     let deny = MAYBE.test(command) && first()
+    const refused = (d: string | false | null): d is string => d !== false && d !== null && d !== ''
     // Only a refused command needs to know whether its tree is private.
-    if (deny) {
+    if (refused(deny)) {
       const tmp = [await $.env.get('TMPDIR'), await $.env.get('TEMP'), await $.env.get('TMP')].filter((t): t is string => t != null && t !== '')
       deny = first({ cwd: await $.session.cwd(), tmp })
     }
-    return deny ? { deny } : next(e)
+    return refused(deny) ? { deny } : next(e)
   }).catch((_$, e, next) => next(e))
 }

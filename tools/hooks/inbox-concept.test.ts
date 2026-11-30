@@ -3,7 +3,7 @@ import type { On } from 'claude-code'
 import { namesSource, renderReports, sourceTag, undeliverable } from '../skills/inbox/core.mjs'
 import { STARTED_BRIEF } from './inbox.ts'
 import { must } from './narrow.mjs'
-import { promptInput, turnInput } from './test-events.ts'
+import { promptInput, turnInput, itemOf, reportOf } from './test-events.ts'
 declare const setTimeout: (f: (v?: unknown) => void, ms: number) => unknown // the test runtime has it
 
 // The inbox concept the owner agreed on 2026-11-13: questions name their chat, nothing goes into a chat that no longer
@@ -52,8 +52,8 @@ function world(on: On, o: { self?: string; session?: string; now?: number; failS
   on('turn.start', (_$, e) => ({ turnId: e.turnId }))
   on('turn.complete', (_$, e) => ({ text: e.answer }))
   const under = (d: string) => [...disk.keys()].filter((k) => k.startsWith(`${R}/${d}/`) && !k.slice(R.length + d.length + 2).includes('/'))
-  const items = () => under('items').map((k) => JSON.parse(must(disk.get(k))))
-  const reports = () => under('reports').filter((k) => k.endsWith('.json')).map((k) => JSON.parse(must(disk.get(k))))
+  const items = () => under('items').map((k) => itemOf(must(disk.get(k))))
+  const reports = () => under('reports').filter((k) => k.endsWith('.json')).map((k) => reportOf(must(disk.get(k))))
   const until = async (f: () => boolean, what = '') => { for (let i = 0; i < 200 && !f(); i++) await new Promise((r) => setTimeout(r, 5)); expect([what, f()]).toEqual([what, true]) }
   return { clock, disk, items, reports, submitted, contexts, sends, until, opened: () => opened, answerDialog: (v: unknown) => answerDialog?.(v) }
 }
@@ -344,8 +344,8 @@ test('1. the explanation written after the model\'s wait keeps a chat name `list
   })
   await $.prompt.submit(promptInput({ text: 'tick start', origin: { kind: 'plugin', name: 'other-plugin' } }))
   await w.clock.advance(15000)
-  await w.until(() => !!w.items()[0]?.explain, 'explained')
-  expect(w.items()[0].chat).toBe('Выгрузка отчётов (chatA)')
+  await w.until(() => !!must(w.items()[0])?.explain, 'explained')
+  expect(must(w.items()[0]).chat).toBe('Выгрузка отчётов (chatA)')
 })
 
 // Review round 2 (2026-11-13)

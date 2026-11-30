@@ -9,10 +9,10 @@ const ANTISLOP = 'Antislop pointer.\nRead hooks/antislop/SKILL.md.\n'
 
 // The flags that exist, by name; the plugin's own two text files are always readable.
 function world(on: On, flags: string[]) {
-  on('classic.SessionStart', async () => ({}))
+  on('classic.SessionStart', () => ({}))
   mock.env(on, { CLAUDE_CONFIG_DIR: '/cfg' })
-  on('fs.exists', async (_$, e) => ({ value: flags.some((f) => plain(e.path) === `/cfg/makarasty/${f}`) }))
-  on('fs.read', async (_$, e) => {
+  on('fs.exists', (_$, e) => ({ value: flags.some((f) => plain(e.path) === `/cfg/makarasty/${f}`) }))
+  on('fs.read', (_$, e) => {
     const p = plain(e.path)
     if (p.endsWith('/hooks/unslop.txt')) return { value: UNSLOP }
     if (p.endsWith('/hooks/antislop.txt')) return { value: ANTISLOP }

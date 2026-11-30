@@ -1,6 +1,7 @@
 import type { Register } from 'claude-code'
 import { startInboxTimer } from './inbox.ts'
 import { skillStatsText } from './skill-router.ts'
+import { isRecord, isList } from './narrow.mjs'
 
 // Picks a cheaper model for a subagent only where the caller says it is safe.
 // Untagged work keeps the parent's model: on three replayed ports Sonnet tied twice
@@ -38,6 +39,8 @@ export function route(f: SpawnFacts): Route {
 }
 
 type Stats = { routed: Record<string, number>; kept: Record<string, number>; last: string[] }
+const statsOf = (v: unknown): Stats | undefined => (isRecord(v) && isRecord(v['routed']) && isRecord(v['kept']) && isList(v['last']) ? { routed: numbers(v['routed']), kept: numbers(v['kept']), last: v['last'].filter((l): l is string => typeof l === 'string') } : undefined)
+const numbers = (v: Record<string, unknown>): Record<string, number> => Object.fromEntries(Object.entries(v).filter((e): e is [string, number] => typeof e[1] === 'number'))
 
 export const register: Register = on => {
   // Parallel spawns would each read the old stats and overwrite each other: one writer at a time.
@@ -62,7 +65,7 @@ export const register: Register = on => {
     })
     const line = `${new Date().toISOString().slice(0, 16)} ${r.to ?? 'keep'} (${r.why}) ${e.subagentType}: ${e.description}`
     writes = writes.then(async () => {
-      const s = ((await $.store.get('stats')) as Stats | undefined) ?? { routed: {}, kept: {}, last: [] }
+      const s = statsOf(await $.store.get('stats')) ?? { routed: {}, kept: {}, last: [] }
       if (r.to) s.routed[r.to] = (s.routed[r.to] ?? 0) + 1
       else s.kept[r.why] = (s.kept[r.why] ?? 0) + 1
       s.last = [line, ...s.last].slice(0, 50)
@@ -78,7 +81,7 @@ export const register: Register = on => {
   })
 
   on('command.run', { command: 'router' }, async $ => {
-    const s = (await $.store.get('stats')) as Stats | undefined
+    const s = statsOf(await $.store.get('stats'))
     const skills = await skillStatsText($)
     if (!s) return { text: `The router has not seen a spawn yet.\n${skills}` }
     return { text: `routed ${JSON.stringify(s.routed)}, kept ${JSON.stringify(s.kept)}\n${skills}\n${s.last.join('\n')}` }

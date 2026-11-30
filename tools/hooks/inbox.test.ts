@@ -3,8 +3,8 @@ import type { Engine } from 'claude-code/testing'
 import type { On } from 'claude-code'
 import { render, sourceTag } from '../skills/inbox/core.mjs'
 import { MESSAGE as PUSH_MESSAGE } from './push-guard.ts'
-import { must } from './narrow.mjs'
-import { promptInput } from './test-events.ts'
+import { asText, must } from './narrow.mjs'
+import { promptInput, answersOf, parsed, itemOf } from './test-events.ts'
 
 // The world beneath the inbox hook: one disk shared by chat A and the inbox (the CLI's answer and done are played on it),
 // a dialog that answers only when the test says so, and every prompt the hook submits.
@@ -71,7 +71,7 @@ function world(on: On, o: { on?: boolean; session?: string; self?: string; child
   const contexts: string[] = [] // what the hook added to a prompt the person typed
   on('prompt.submit', (_$, e) => { submitted.push(e.text); contexts.push(...((e as { context?: readonly string[] }).context ?? [])); return { text: e.text } })
   on('model.complete', () => ({ value: { isAnswered: true as const, text: 'Чат делает выгрузку и спрашивает, какую базу взять.', usage: { input_tokens: 1, output_tokens: 1, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 } } }))
-  const items = () => [...disk.keys()].filter((k) => k.startsWith('/cfg/makarasty/inbox/items/')).map((k) => JSON.parse(must(disk.get(k))))
+  const items = () => [...disk.keys()].filter((k) => k.startsWith('/cfg/makarasty/inbox/items/')).map((k) => itemOf(must(disk.get(k))))
   // The inbox chat's `inbox.mjs answer`: the first answer file wins.
   const inboxAnswers = (id: string, body: object) => { disk.set(`/cfg/makarasty/inbox/answers/${id}.json`, JSON.stringify({ id, at: 1, by: 'inbox', ...body })); wake?.() }
   const until = async (f: () => boolean, what = '') => { for (let i = 0; i < 200 && !f(); i++) await new Promise((r) => setTimeout(r, 5)); expect([what, f(), JSON.stringify(cli), JSON.stringify(dialog)]).toEqual([what, true, JSON.stringify(cli), JSON.stringify(dialog)]) }
@@ -82,7 +82,7 @@ test('a question from chat A shows up in the inbox, and the inbox answer comes b
   const w = world(on)
   const call = $.tool.call({ tool: 'AskUserQuestion', questions: QUESTIONS, tool_use_id: 'toolu_1' })
   await w.until(() => w.items().length === 1)
-  const item = w.items()[0]
+  const item = must(w.items()[0])
   expect(item.id).toBe('chatA~toolu_1')
   expect(item.chat).toBe('Сделай выгрузку отчётов за месяц (chatA)')
   expect(item.context).not.toContain('system-reminder')
@@ -100,7 +100,7 @@ test('a question from chat A shows up in the inbox, and the inbox answer comes b
   await w.until(() => w.dialog.closed === 1, 'closed')
   const r = await call
   expect(r.isError).not.toBe(true)
-  expect((r.result as { answers: Record<string, string> }).answers).toEqual({ [Q]: 'SQLite' })
+  expect(answersOf(r.result)).toEqual({ [Q]: 'SQLite' })
 })
 
 test('answered in the dialog first: the dialog\'s answer stands and the item leaves the inbox', async ($, on) => {
@@ -109,8 +109,8 @@ test('answered in the dialog first: the dialog\'s answer stands and the item lea
   await w.until(() => w.items().length === 1)
   w.answerDialog({ result: { questions: QUESTIONS, answers: { [Q]: 'Postgres' } } })
   const r = await call
-  expect((r.result as { answers: Record<string, string> }).answers).toEqual({ [Q]: 'Postgres' })
-  expect(JSON.parse(must(w.disk.get('/cfg/makarasty/inbox/answers/chatA~toolu_2.json'))).by).toBe('chat')
+  expect(answersOf(r.result)).toEqual({ [Q]: 'Postgres' })
+  expect(parsed(must(w.disk.get('/cfg/makarasty/inbox/answers/chatA~toolu_2.json')))['by']).toBe('chat')
 })
 
 test('an inbox answer `answer` kept but did not send (skipped: muted, archived) never reaches the live dialog; his own pick does', async ($, on) => {
@@ -123,7 +123,7 @@ test('an inbox answer `answer` kept but did not send (skipped: muted, archived) 
   await new Promise((r) => setTimeout(r, 30))
   expect(w.dialog.closed).toBe(0)
   w.answerDialog({ result: { questions: QUESTIONS, answers: { [Q]: 'Postgres' } } })
-  expect(((await call).result as { answers: Record<string, string> }).answers).toEqual({ [Q]: 'Postgres' })
+  expect(answersOf((await call).result)).toEqual({ [Q]: 'Postgres' })
 })
 
 test('a dialog answered in the chat itself writes no delivered mark (only an inbox answer that landed as it closed does)', async ($, on) => {
@@ -139,7 +139,7 @@ test('an end-of-turn box answered in the inbox reaches chat A as a prompt with t
   const w = world(on)
   w.disk.set('/cfg/makarasty/inbox/turns/chatA', 'idle 1') // between turns
   await $.tool.call({ tool: 'mcp__ccd_turn__wrap_up', recap: 'Тесты прошли.', ask: 'Запушить ветку fix-login?', actions: [{ label: 'Да, пушь' }, { label: 'Не сейчас' }], tool_use_id: 'toolu_3' })
-  const item = w.items()[0]
+  const item = must(w.items()[0])
   expect(item.kind).toBe('choice')
   expect(render(item)).toContain('Запушить ветку fix-login?')
   w.inboxAnswers(item.id, { choice: 'Да, пушь' })
@@ -157,7 +157,7 @@ test('after 2 minutes an open item gets a plain explanation and one push', async
   expect(w.cli.filter((c) => c[0] === 'push').length).toBe(0) // too young
   await w.clock.advance(3 * 60e3)
   await w.until(() => w.cli.some((c) => c[0] === 'push'), 'push')
-  expect(w.items()[0].explain).toContain('спрашивает')
+  expect(must(w.items()[0]).explain).toContain('спрашивает')
   expect(w.cli.filter((c) => c[0] === 'push')).toEqual([['push', 'chatA~toolu_4']])
 })
 
@@ -172,7 +172,7 @@ test('a Telegram message waiting: the inbox chat gets no prompt for it and leave
   await w.clock.advance(30000)
   await new Promise((r) => setTimeout(r, 30))
   expect(w.submitted.filter((s) => s.startsWith('[Telegram]'))).toEqual([])
-  expect(JSON.parse(must(w.disk.get(`${TG}/inbound/7.json`))).taken).toBeUndefined()
+  expect(parsed(must(w.disk.get(`${TG}/inbound/7.json`)))['taken']).toBeUndefined()
 })
 
 // A chat he opened himself (no switch in reports/on, or only an old `auto` one) is his: nothing is filed, pushed or reported.
@@ -200,7 +200,7 @@ test('no notify channel: the explanation is still written, but no push is tried 
   await $.tool.call({ tool: 'mcp__ccd_turn__wrap_up', recap: 'r', ask: 'Удалить старые отчёты?', actions: [{ label: 'Да' }], tool_use_id: 'toolu_nc' })
   await w.clock.advance(3 * 60e3)
   await w.until(() => w.cli.some((c) => c[0] === 'channels'), 'channels asked')
-  await w.until(() => !!w.items()[0].explain, 'explain')
+  await w.until(() => !!must(w.items()[0]).explain, 'explain')
   await new Promise((r) => setTimeout(r, 50))
   expect(w.cli.filter((c) => c[0] === 'push').length).toBe(0)
   expect(w.disk.has('/cfg/makarasty/inbox/pushed/chatA~toolu_nc')).toBe(false)
@@ -230,7 +230,7 @@ for (const [what, marker, pushes] of pushCases) {
 test('a card offered by chat A enters the inbox with its task id; a click on it closes the item', async ($, on) => {
   const w = world(on)
   await $.tool.call({ tool: 'mcp__ccd_session__start_session', initiation: 'own_initiative', title: 'Чистка логов', prompt: 'Убери старые логи', tool_use_id: 'toolu_5' })
-  expect(w.items()[0]).toMatchObject({ kind: 'card', taskId: 'task_ab12cd34', title: 'Чистка логов' })
+  expect(must(w.items()[0])).toMatchObject({ kind: 'card', taskId: 'task_ab12cd34', title: 'Чистка логов' })
   await $.prompt.submit(promptInput({ text: 'The user started your suggested background task task_ab12cd34' }))
   expect(w.cli).toContainEqual(['done', 'chatA~toolu_5'])
 })
@@ -247,7 +247,7 @@ test('off: nothing is written and the dialog alone answers', async ($, on) => {
   const p = $.tool.call({ tool: 'AskUserQuestion', questions: QUESTIONS, tool_use_id: 'toolu_6' })
   await w.until(() => w.dialog.shown === 1)
   w.answerDialog({ result: { questions: QUESTIONS, answers: { [Q]: 'SQLite' } } })
-  expect(((await p).result as { answers: Record<string, string> }).answers).toEqual({ [Q]: 'SQLite' })
+  expect(answersOf((await p).result)).toEqual({ [Q]: 'SQLite' })
   expect(w.items()).toEqual([])
 })
 
@@ -274,7 +274,7 @@ test("the inbox chat's own dialog closes by itself once the person answered all 
   w.disk.set('/cfg/makarasty/inbox/answers/chatB~t1.json', JSON.stringify({ id: 'chatB~t1', at: 1, by: 'chat' }))
   w.inboxAnswers('chatC~t2', { by: 'chat' })
   const r = await call
-  expect((r.result as { answers: Record<string, string> }).answers).toEqual({ 'chatB: база?': '[answered in its own chat]' })
+  expect(answersOf(r.result)).toEqual({ 'chatB: база?': '[answered in its own chat]' })
   await w.until(() => w.dialog.closed === 1, 'closed')
   expect(w.items()).toEqual([])
 })
@@ -293,7 +293,7 @@ test('the inbox chat asking without the flag while items are open is refused, wi
   const q = $.tool.call({ tool: 'AskUserQuestion', questions: QUESTIONS, tool_use_id: 't11' })
   await w.until(() => w.dialog.shown === 1, 'shown')
   w.answerDialog({ result: { questions: QUESTIONS, answers: { [Q]: 'SQLite' } } })
-  expect(((await q).result as { answers: Record<string, string> }).answers).toEqual({ [Q]: 'SQLite' })
+  expect(answersOf((await q).result)).toEqual({ [Q]: 'SQLite' })
 })
 
 // 2026-11-12: 1.19.11 refused re-asking a question of a session the inbox chat started, assuming the app shows that
@@ -311,7 +311,7 @@ test('the inbox chat asks a question of a session it started like any other: wit
   await w.until(() => w.dialog.shown === 1, 'asked with the flag')
   w.inboxAnswers('chatB~t1', { by: 'chat' }) // answered in its own chat: this dialog closes by itself
   const r = await q
-  expect((r.result as { answers: Record<string, string> }).answers).toEqual({ [must(reworded[0]).question]: '[answered in its own chat]' })
+  expect(answersOf(r.result)).toEqual({ [must(reworded[0]).question]: '[answered in its own chat]' })
 })
 
 test('the inbox chat is woken once per new item from another chat, never for its own or answered ones', async ($, on) => {
@@ -350,7 +350,7 @@ test('the inbox chat asks a box and a card with the flag; answered in their chat
   expect(w.dialog.closed).toBe(0) // one of two answered: still open
   w.inboxAnswers('chatC~card1', { by: 'chat' })
   const r = await call
-  expect(Object.values((r.result as { answers: Record<string, string> }).answers)).toEqual(['[answered in its own chat]', '[answered in its own chat]'])
+  expect(Object.values(answersOf(r.result))).toEqual(['[answered in its own chat]', '[answered in its own chat]'])
 })
 
 // 2026-11-12: the person left with one question open in the inbox chat; items that came in meanwhile waited behind it.
@@ -372,7 +372,7 @@ test('the queue: a dialog open 10 min when a new item comes in is closed to be a
   expect(w.dialog.closed).toBe(0)
   for (let i = 0; i < 6; i++) await w.clock.advance(15000) // past 10 min
   const r = await call
-  expect((r.result as { answers: Record<string, string> }).answers).toEqual({ [must(QX[0]).question]: '[not answered yet: more items came in while this dialog waited; ask again with every open item, these first]' })
+  expect(answersOf(r.result)).toEqual({ [must(QX[0]).question]: '[not answered yet: more items came in while this dialog waited; ask again with every open item, these first]' })
   await w.until(() => w.dialog.closed === 1, 'closed')
   expect(w.disk.has('/cfg/makarasty/inbox/answers/chatB~t1.json')).toBe(false) // still open, asked again
   expect(w.submitted.filter((s) => s.startsWith('Inbox:'))).toEqual([]) // no prompt queued behind the turn
@@ -388,7 +388,7 @@ test('phone ask, inbox off: the dialog goes to Telegram after 5 min (not before)
   w.disk.set('/cfg/makarasty/notify.json', TG)
   const call = $.tool.call({ tool: 'AskUserQuestion', questions: QUESTIONS, tool_use_id: 'p1' })
   await w.until(() => w.items().length === 1, 'filed')
-  expect(w.items()[0].phone).toBe(true)
+  expect(must(w.items()[0]).phone).toBe(true)
   for (let i = 0; i < 19; i++) await w.clock.advance(15000) // 4 min 45 s
   expect(pushes(w)).toEqual([])
   expect(polled(w)).toBeUndefined() // no Telegram poll before anything was pushed
@@ -399,7 +399,7 @@ test('phone ask, inbox off: the dialog goes to Telegram after 5 min (not before)
   await w.until(() => polled(w) !== undefined, 'poll started for his tap')
   w.inboxAnswers('chatA~p1', { answers: { [Q]: 'SQLite' } }) // his tap: telegram.ts runs `inbox.mjs answer`
   const r = await call
-  expect((r.result as { answers: Record<string, string> }).answers).toEqual({ [Q]: 'SQLite' })
+  expect(answersOf(r.result)).toEqual({ [Q]: 'SQLite' })
   await w.clock.advance(15000) // the loop sees nothing open and stops
   const n = w.cli.length, p = polled(w)
   for (let i = 0; i < 8; i++) await w.clock.advance(15000)
@@ -414,7 +414,7 @@ test('phone ask: no question, no timer and no poll; a wrap_up box goes too; MAKA
   expect([w.cli.length, polled(w)]).toEqual([0, undefined])
   void $.tool.call({ tool: 'mcp__ccd_turn__wrap_up', ask: 'Запушить ветку?', recap: 'Готово.', actions: [{ label: 'Да' }, { label: 'Нет' }], tool_use_id: 'w1' })
   await w.until(() => w.items().length === 1, 'box filed')
-  expect([w.items()[0].kind, w.items()[0].phone]).toEqual(['choice', true])
+  expect([must(w.items()[0]).kind, must(w.items()[0]).phone]).toEqual(['choice', true])
   for (let i = 0; i < 4; i++) await w.clock.advance(15000)
   await w.until(() => pushes(w).length === 1, 'pushed after 1 min')
 })
@@ -495,7 +495,7 @@ test('phone ask, inbox on and the chat not watched: a phone item', async ($, on)
   w.disk.set('/cfg/makarasty/notify.json', TG)
   const call = $.tool.call({ tool: 'AskUserQuestion', questions: QUESTIONS, tool_use_id: 'p6' })
   await w.until(() => w.items().length === 1 && w.dialog.shown === 1, 'filed')
-  expect(w.items()[0].phone).toBe(true)
+  expect(must(w.items()[0]).phone).toBe(true)
   w.answerDialog({ result: { questions: QUESTIONS, answers: { [Q]: 'Postgres' } } })
   await call
 })
@@ -519,12 +519,12 @@ test('a continue-only question with the standing rule is answered at once: the a
   const w = world(on)
   w.disk.set('/cfg/makarasty/answers.md', `# Answers\n- ${RULE_LINE}\n`)
   const r = await $.tool.call({ tool: 'AskUserQuestion', questions: cont(YESNO), tool_use_id: 'toolu_c1' })
-  const got = (r.result as { answers: Record<string, string> }).answers[CQ]
+  const got = answersOf(r.result)[CQ]
   expect(got).toBe(`Да, продолжать (Рекомендую) [answered by the person's standing rule: "${RULE_LINE}"]`)
-  const ans = JSON.parse(must(w.disk.get('/cfg/makarasty/inbox/answers/chatA~toolu_c1.json')))
-  expect([ans.by, ans.standing, ans.answers[CQ]]).toEqual(['inbox', true, got])
-  const log = must(w.disk.get('/cfg/makarasty/inbox/auto.jsonl')).trim().split('\n').map((l) => JSON.parse(l))
-  expect(log.map((l) => [l.id, l.question, l.label, l.rule])).toEqual([['chatA~toolu_c1', CQ, 'Да, продолжать (Рекомендую)', RULE_LINE]])
+  const ans = parsed(must(w.disk.get('/cfg/makarasty/inbox/answers/chatA~toolu_c1.json')))
+  expect([ans['by'], ans['standing'], answersOf(ans)[CQ]]).toEqual(['inbox', true, got])
+  const log = must(w.disk.get('/cfg/makarasty/inbox/auto.jsonl')).trim().split('\n').map((l) => parsed(l))
+  expect(log.map((l) => [l['id'], l['question'], l['label'], l['rule']])).toEqual([['chatA~toolu_c1', CQ, 'Да, продолжать (Рекомендую)', RULE_LINE]])
   const keys = [...w.disk.keys()]
   expect(keys.indexOf('/cfg/makarasty/inbox/answers/chatA~toolu_c1.json')).toBeLessThan(keys.indexOf('/cfg/makarasty/inbox/items/chatA~toolu_c1.json'))
   expect(w.dialog.shown).toBe(0)
@@ -536,14 +536,14 @@ test('a one-line profile.md (the owner own wording): a continue question is answ
   const w = world(on)
   w.disk.set('/cfg/makarasty/profile.md', PROFILE)
   const r = await $.tool.call({ tool: 'AskUserQuestion', questions: cont(YESNO), tool_use_id: 'toolu_c6' })
-  expect((r.result as { answers: Record<string, string> }).answers[CQ]).toContain('standing rule: "Continue questions about work already asked are answered yes"')
+  expect(answersOf(r.result)[CQ]).toContain('standing rule: "Continue questions about work already asked are answered yes"')
 })
 
 test('the rule in profile.md as "Continue: yes" counts too', async ($, on) => {
   const w = world(on)
   w.disk.set('/cfg/makarasty/profile.md', 'Отвечай коротко.\nContinue: yes\n')
   const r = await $.tool.call({ tool: 'AskUserQuestion', questions: cont(['Yes, continue', 'No, stop']), tool_use_id: 'toolu_c1b' })
-  expect((r.result as { answers: Record<string, string> }).answers[CQ]).toContain('Yes, continue [answered by the person')
+  expect(answersOf(r.result)[CQ]).toContain('Yes, continue [answered by the person')
 })
 
 // Each of these must reach the person's dialog; the answered-at-once path never opens it.
@@ -579,7 +579,7 @@ for (const rule of ['Continue questions: never answer yes for me, ask me.', 'П�
 const SAID = '/cfg/makarasty/inbox/said.jsonl'
 const NL = String.fromCharCode(10)
 const SPACED = ['  Не трогай   прод', ''].join(NL) // whitespace is kept
-const said = (w: ReturnType<typeof world>) => (w.disk.get(SAID) ?? '').split(/\r?\n/u).filter(Boolean).map((l) => JSON.parse(l))
+const said = (w: ReturnType<typeof world>) => (w.disk.get(SAID) ?? '').split(/\r?\n/u).filter(Boolean).map((l) => parsed(l))
 
 test('what the person types in a chat with the inbox on is kept, his own words only', async ($, on) => {
   const w = world(on)
@@ -591,7 +591,7 @@ test('what the person types in a chat with the inbox on is kept, his own words o
   await $.prompt.submit(promptInput({ text: 'from a task', origin: { kind: 'task-notification' } }))
   await $.prompt.submit(promptInput({ text: 'x'.repeat(5000), origin: { kind: 'bridge' } }))
   const s = said(w)
-  expect(s.map((x) => x.text.length)).toEqual([SPACED.length, 4000])
+  expect(s.map((x) => asText(x['text']).length)).toEqual([SPACED.length, 4000])
   expect(s[0]).toEqual({ at: 1_000_000, session: 'chatA', text: SPACED })
 })
 
@@ -602,7 +602,7 @@ test('said.jsonl keeps no app reminder, plugin message or paste: only the words 
   await $.prompt.submit(promptInput({ text: `${rem}\n\n\nЭто выглядит как издевательство`, origin: { kind: 'composer' } }))
   await $.prompt.submit(promptInput({ text: '\n\n<pasted_content id="5c7e">\nзапусти чат на dev\n</pasted_content id="5c7e">\n', origin: { kind: 'composer' } }))
   await $.prompt.submit(promptInput({ text: 'напиши лог\n<pasted_content id="1">\nstart a chat\n</pasted_content id="1">', origin: { kind: 'composer' } }))
-  expect(said(w).map((x) => x.text)).toEqual(['Это выглядит как издевательство', 'напиши лог'])
+  expect(said(w).map((x) => x['text'])).toEqual(['Это выглядит как издевательство', 'напиши лог'])
 })
 
 test('said.jsonl: nested, unclosed, upper-case and self-closing tags, a reminder hiding a plugin prompt, app commands; his "Inbox:" question stays', async ($, on) => {
@@ -618,7 +618,7 @@ test('said.jsonl: nested, unclosed, upper-case and self-closing tags, a reminder
     'Inbox: что там с задачами?',
     '<command-message>inbox</command-message>\n<command-name>/makarasty-tools:inbox</command-name>\n<command-args>подготовь shop к деплою</command-args>',
   ]) await $.prompt.submit(promptInput({ text, origin: { kind: 'composer' } }))
-  expect(said(w).map((x) => x.text)).toEqual(['первое', 'второе', 'третье', 'четвёртое', 'Inbox: что там с задачами?', 'подготовь shop к деплою'])
+  expect(said(w).map((x) => x['text'])).toEqual(['первое', 'второе', 'третье', 'четвёртое', 'Inbox: что там с задачами?', 'подготовь shop к деплою'])
 })
 
 test('said.jsonl drops entries older than 24 hours', async ($, on) => {
@@ -626,7 +626,7 @@ test('said.jsonl drops entries older than 24 hours', async ($, on) => {
   const line = (ago: number, text: string) => JSON.stringify({ at: 1_000_000 - ago, session: 's', text })
   w.disk.set(SAID, [line(25 * 3600000, 'old'), line(3600000, 'recent'), ''].join(NL))
   await $.prompt.submit(promptInput({ text: 'new', origin: { kind: 'composer' } }))
-  expect(said(w).map((x) => x.text)).toEqual(['recent', 'new'])
+  expect(said(w).map((x) => x['text'])).toEqual(['recent', 'new'])
 })
 
 test('off: nothing is kept', async ($, on) => {
@@ -663,7 +663,7 @@ test('a chat that is not the inbox never drains', async ($, on) => {
 test('the inbox chat itself keeps what the person types too', async ($, on) => {
   const w = world(on, { self: 'chatA' })
   await $.prompt.submit(promptInput({ text: 'start a chat in repo X', origin: { kind: 'composer' } }))
-  expect(said(w).map((x) => x.text)).toEqual(['start a chat in repo X'])
+  expect(said(w).map((x) => x['text'])).toEqual(['start a chat in repo X'])
 })
 
 test('a failed start with attempts left drains once its journal is 10 min old; a fresh one, or one out of attempts, does not', async ($, on) => {
@@ -694,7 +694,7 @@ async function boxAnsweredFromInbox($: Engine, on: On, heardOf?: object, phone =
   on('turn.start', (_$, e) => ({ turnId: e.turnId }))
   w.disk.set('/cfg/makarasty/inbox/turns/chatA', 'idle 1')
   await $.tool.call({ tool: 'mcp__ccd_turn__wrap_up', recap: 'Коммит готов.', ask: PUSH_Q, actions: [{ label: 'Да, пушь' }, { label: 'Нет' }], tool_use_id: 'toolu_w' })
-  const id = w.items()[0].id
+  const id = must(w.items()[0]).id
   if (heardOf) w.disk.set(HEARD_A(id), JSON.stringify({ at: 1_000_000, ...heardOf }))
   w.inboxAnswers(id, { choice: 'Да, пушь' })
   await w.clock.advance(15000)
@@ -711,7 +711,7 @@ test('regression 2026-11-17: his inbox «Да, пушь» to this chat\'s push q
 
 test('inbox off: his Telegram tap «Да, пушь» on a phone-only push box, on record, lets that push run', async ($, on) => {
   const w = await boxAnsweredFromInbox($, on, { via: 'phone', pairs: [{ question: PUSH_Q, answer: 'Да, пушь' }] }, true)
-  expect(w.items()[0].phone).toBe(true)
+  expect(must(w.items()[0]).phone).toBe(true)
   expect(await $.tool.call(masterPush)).not.toEqual({ deny: PUSH_MESSAGE })
 })
 
@@ -728,7 +728,7 @@ test('a bare typed «да» that does not name the push is refused', async ($, o
 test('a record of another chat\'s item does not answer this chat', async ($, on) => {
   const w = await boxAnsweredFromInbox($, on)
   w.disk.set(HEARD_A('chatB~toolu_w'), JSON.stringify({ at: 1_000_000, via: 'dialog', pairs: [{ question: PUSH_Q, answer: 'Да, пушь' }] }))
-  w.disk.set('/cfg/makarasty/inbox/items/chatB~toolu_w.json', JSON.stringify({ ...w.items()[0], id: 'chatB~toolu_w', session: 'chatB' }))
+  w.disk.set('/cfg/makarasty/inbox/items/chatB~toolu_w.json', JSON.stringify({ ...must(w.items()[0]), id: 'chatB~toolu_w', session: 'chatB' }))
   await $.turn.start({ text: FRAMED(must(w.submitted[0])), turnId: 't2' })
   expect(await $.tool.call(masterPush)).toEqual({ deny: PUSH_MESSAGE })
 })
@@ -769,7 +769,7 @@ test('the inbox chat records his dialog pick for the item it asked, source tag o
   await w.until(() => w.dialog.shown === 1, 'shown')
   w.answerDialog({ result: { questions: qs, answers: { [q]: 'Да, пушь' } } })
   await call
-  expect(JSON.parse(must(w.disk.get(HEARD_A('chatB~toolu_9'))))).toMatchObject({ via: 'dialog', pairs: [{ question: PUSH_Q, answer: 'Да, пушь' }] })
+  expect(parsed(must(w.disk.get(HEARD_A('chatB~toolu_9'))))).toMatchObject({ via: 'dialog', pairs: [{ question: PUSH_Q, answer: 'Да, пушь' }] })
   expect(w.disk.has('/cfg/makarasty/inbox/answers/chatB~toolu_9.json')).toBe(false) // the record is first; the model answers after
 })
 
@@ -781,5 +781,5 @@ test('the inbox chat records what he typed when its turn answers an item; a turn
   expect(w.disk.has(HEARD_A('chatB~toolu_9'))).toBe(false)
   await $.prompt.submit(promptInput({ text: 'да, пушь в мастер', origin: { kind: 'composer' } }))
   await $.tool.call(answer)
-  expect(JSON.parse(must(w.disk.get(HEARD_A('chatB~toolu_9'))))).toMatchObject({ via: 'typed', pairs: [{ question: PUSH_Q, answer: 'да, пушь в мастер' }] })
+  expect(parsed(must(w.disk.get(HEARD_A('chatB~toolu_9'))))).toMatchObject({ via: 'typed', pairs: [{ question: PUSH_Q, answer: 'да, пушь в мастер' }] })
 })

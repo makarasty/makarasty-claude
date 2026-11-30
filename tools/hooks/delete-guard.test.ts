@@ -133,7 +133,7 @@ test('PowerShell: Remove-Item and its aliases, any -Recurse prefix, cmd switches
   expect(PS_ALLOW.filter((c) => (check(c, 'PowerShell', WIN) ?? '') !== '')).toEqual([])
 })
 
-test('a refusal names what is lost, and the fix is in the denial', async () => {
+test('a refusal names what is lost, and the fix is in the denial', () => {
   expect(check('rm -rf ..', 'Bash', DEEP)).toBe('`rm -rf ..` deletes everything above this folder')
   expect(check('rm -rf ..', 'Bash', WIN)).toContain('home folder')
   expect(check('rm -rf .', 'Bash', WIN)).toContain('whole project folder')
@@ -344,7 +344,7 @@ test('a folder outside the project runs, unless it is the project, holds it, or 
   expect(stop.filter((c) => (check(c, 'Bash', DEEP) ?? '') === '')).toEqual([])
 })
 
-test('Monitor is a shell: its command is read like Bash', async () => {
+test('Monitor is a shell: its command is read like Bash', () => {
   expect(TOOLS.test('Monitor')).toBe(true)
   expect(denial('rm -rf ..', 'Monitor', WIN)).toContain('delete-guard')
   expect(denial('rm -rf dist', 'Monitor', WIN)).toBeNull()
@@ -407,13 +407,13 @@ test('the messages of the audit rows say what to write instead', () => {
   expect(check('rm .git/index', 'Bash', NIX)).toContain('.git/index')
 })
 
-test('rimraf, del-cli and trash reach the refusal through denial(), not only check()', async () => {
+test('rimraf, del-cli and trash reach the refusal through denial(), not only check()', () => {
   for (const c of ['npx rimraf .', 'rimraf ..', 'trash .', 'pnpm dlx rimraf .', 'del-cli ..']) expect([c, denial(c, 'Bash', NIX)]).toEqual([c, expect.stringContaining('delete-guard')])
   for (const c of ['npx rimraf dist', 'trash dist']) expect(denial(c, 'Bash', NIX)).toBeNull()
 })
 
 test('hook: rimraf is not filtered out early, and the terminal tool is read as Bash or PowerShell', async ($, on) => {
-  on('tool.call', async () => ({ result: 'ok' }))
+  on('tool.call', () => ({ result: 'ok' }))
   mock.env(on, { CLAUDE_CONFIG_DIR: '/cfg', MAKARASTY_SCREEN: 'off', USERPROFILE: WIN.home, TEMP: WIN.tmp })
   mock.clock(on, { now: 1_000_000 })
   on('session.id', () => ({ value: 's1' }))
@@ -473,7 +473,7 @@ test('a recursive delete outside the project is handed to the hook as a folder t
 })
 
 test('hook: a recursive delete of another git repository, or a folder holding one, is refused; any other folder outside runs', async ($, on) => {
-  on('tool.call', async () => ({ result: 'ok' }))
+  on('tool.call', () => ({ result: 'ok' }))
   mock.env(on, { CLAUDE_CONFIG_DIR: '/cfg', MAKARASTY_SCREEN: 'off', USERPROFILE: WIN.home, TEMP: WIN.tmp, MAKARASTY_SNAPSHOT: 'off' })
   mock.clock(on, { now: 1_000_000 })
   on('session.id', () => ({ value: 's1' }))

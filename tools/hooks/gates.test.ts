@@ -2,6 +2,7 @@ import { expect, mock, test } from 'claude-code/testing'
 import type { On } from 'claude-code'
 import { PROFILE_MAX, afterCompact, asking, claims, asksForHandoff, delivery, economy, findings, habits, levelFor, literal, parallel, plans, reminder, standingRelaunch } from './gates.ts'
 import { must } from './narrow.mjs'
+import { parsed } from './test-events.ts'
 
 const entry = { kind: 'file' as const, size: 1, mtimeMs: 0, isLink: false }
 const DAY = 86400000
@@ -32,11 +33,11 @@ function world(on: On, o: World = {}) {
   const runs: { argv: readonly string[]; stdin?: string | undefined; timeoutMs?: number | undefined }[] = []
   let says = ''
   // The engine's own end of each classic chain: no settings hook, nothing to say.
-  for (const ev of ['Stop', 'StopFailure', 'Notification', 'UserPromptSubmit', 'SessionStart', 'SessionEnd', 'SubagentStart'] as const) on(`classic.${ev}`, async () => ({}))
+  for (const ev of ['Stop', 'StopFailure', 'Notification', 'UserPromptSubmit', 'SessionStart', 'SessionEnd', 'SubagentStart'] as const) on(`classic.${ev}`, () => ({}))
   mock.env(on, { CLAUDE_CONFIG_DIR: '/cfg', ...o.env })
   mock.clock(on, { now: 10 * DAY })
-  on('session.usage', async () => ({ value: { startedAt: 0, context: { window: 1000000, ...(o.tokens === undefined ? {} : { tokens: o.tokens }) }, rateLimits: [] } }))
-  on('fs.read', async (_$, e) => {
+  on('session.usage', () => ({ value: { startedAt: 0, context: { window: 1000000, ...(o.tokens === undefined ? {} : { tokens: o.tokens }) }, rateLimits: [] } }))
+  on('fs.read', (_$, e) => {
     if (plain(e.path) === '/cfg/makarasty/context/s1' && o.level !== undefined) return { value: o.level }
     if (plain(e.path) === '/cfg/makarasty/fleet-sessions/s1' && o.fleet !== undefined) return { value: `${o.fleet}\nmore` }
     if (plain(e.path) === '/cfg/makarasty/hold/s1.md' && o.hold !== undefined) return { value: o.hold }
@@ -45,7 +46,7 @@ function world(on: On, o: World = {}) {
     if (plain(e.path) === '/cfg/makarasty/answers.md' && o.answers !== undefined) return { value: o.answers }
     return { deny: 'ENOENT' }
   })
-  on('fs.stat', async (_$, e) => {
+  on('fs.stat', (_$, e) => {
     if (plain(e.path) === '/cfg/makarasty/hold/s1.md' && o.hold !== undefined) return { value: { ...entry, mtimeMs: 10 * DAY - (o.holdAge ?? 1000) } }
     if (plain(e.path) === '/cfg/makarasty/hold/s1/index.md' && o.holdIndex !== undefined) return { value: { ...entry, mtimeMs: 10 * DAY - (o.holdAge ?? 1000) } }
     if (plain(e.path) === '/cfg/makarasty/fleet-sessions/s1') return { value: { ...entry, mtimeMs: 10 * DAY - (o.fleetAge ?? 1000) } }
@@ -54,19 +55,19 @@ function world(on: On, o: World = {}) {
     return { deny: 'ENOENT' }
   })
   // lists: every marker path asked about; a marker is notify/<name>.json for each name in o.markers.
-  on('fs.exists', async (_$, e) => {
+  on('fs.exists', (_$, e) => {
     const p = plain(e.path)
     if (p.includes('/makarasty/notify/')) { lists.push(p); return { value: Array.isArray(o.markers) && o.markers.some(n => p.endsWith(`/notify/${n}`)) } }
     return { value: p === o.exists }
   })
-  on('fs.write', async (_$, e) => { writes[plain(e.path)] = e.text; return { value: undefined } })
+  on('fs.write', (_$, e) => { writes[plain(e.path)] = e.text; return { value: undefined } })
   on('process.run', async (_$, e) => {
     runs.push({ argv: e.argv, stdin: e.init?.stdin, timeoutMs: e.init?.timeoutMs })
     if (o.run === 'hang') return new Promise(() => {}) // never answers
     if (o.run === 'fail') return { deny: 'spawn node ENOENT' }
     return { value: { exitCode: 0, stdout: says, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
   })
-  return { writes, lists, runs, say: (s: string) => { says = s }, events: () => runs.map(r => JSON.parse(r.stdin ?? '{}').hook_event_name) }
+  return { writes, lists, runs, say: (s: string) => { says = s }, events: () => runs.map(r => parsed(r.stdin ?? '{}')['hook_event_name']) }
 }
 const prompt = (text = 'go on') => ({ prompt: text, session_id: 's1', transcript_path: '/t.jsonl' })
 
@@ -140,7 +141,7 @@ test('armed: the payload reaches notify.mjs as the command hook got it, on stdin
   expect(w.runs).toHaveLength(1)
   expect(must(w.runs[0]).argv[0]).toBe('node')
   expect(must(w.runs[0]).argv[1]).toMatch(/[\\/]hooks[\\/]notify\.mjs$/u)
-  expect(JSON.parse(must(must(w.runs[0]).stdin))).toMatchObject({ hook_event_name: 'UserPromptSubmit', session_id: 's1', prompt: 'go' })
+  expect(parsed(must(must(w.runs[0]).stdin))).toMatchObject({ hook_event_name: 'UserPromptSubmit', session_id: 's1', prompt: 'go' })
   expect(must(w.runs[0]).timeoutMs).toBe(5000)
 })
 
@@ -350,7 +351,7 @@ test('no reading yet (fresh, resumed or compacted window): context.mjs answers f
   const r = await $.classic.UserPromptSubmit(prompt())
   expect(r.additionalContext).toEqual([reminder(910000)])
   expect(must(w.runs[0]).argv[1]).toMatch(/[\\/]hooks[\\/]context\.mjs$/u)
-  expect(JSON.parse(must(must(w.runs[0]).stdin))).toMatchObject({ hook_event_name: 'UserPromptSubmit', session_id: 's1', prompt: 'go on' })
+  expect(parsed(must(must(w.runs[0]).stdin))).toMatchObject({ hook_event_name: 'UserPromptSubmit', session_id: 's1', prompt: 'go on' })
 })
 
 test('and when context.mjs has nothing to say, neither do the gates', async ($, on) => {

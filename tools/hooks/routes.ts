@@ -152,7 +152,7 @@ ${asText(i['background'])}`
 
   on('classic.SubagentStop', async ($, e, next) => {
     const out = await next(e)
-    if (e.stop_hook_active || out.block || ((await $.env.get('MAKARASTY_ROUTES')) === 'off')) return out
+    if (e.stop_hook_active || (out.block ?? '') !== '' || ((await $.env.get('MAKARASTY_ROUTES')) === 'off')) return out
     const bad = unrouted(e.last_assistant_message ?? '')
     return bad.length ? { ...out, block: SUB + lines(bad) } : out
   })

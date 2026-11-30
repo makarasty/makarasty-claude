@@ -3,7 +3,7 @@ import type { Engine } from 'claude-code/testing'
 import type { On } from 'claude-code'
 import { MAX_MS, QUIET_MS, dueReports, renderReports } from '../skills/inbox/core.mjs'
 import { must } from './narrow.mjs'
-import { promptInput, turnInput, mcpCall } from './test-events.ts'
+import { promptInput, turnInput, mcpCall, parsed, reportOf, itemOf } from './test-events.ts'
 declare const setTimeout: (f: (v?: unknown) => void, ms: number) => unknown // the test runtime has it
 
 // Finish reports: a chat switched on for them writes one per working turn; the inbox chat is woken about them in
@@ -48,8 +48,8 @@ function world(on: On, o: { self?: string; session?: string; failSubmits?: numbe
   on('turn.start', (_$, e) => ({ turnId: e.turnId }))
   on('turn.complete', (_$, e) => ({ text: e.answer }))
   const under = (d: string) => [...disk.keys()].filter((k) => k.startsWith(`${R}/${d}/`) && !k.slice(R.length + d.length + 2).includes('/'))
-  const reports = () => under('reports').filter((k) => k.endsWith('.json')).map((k) => JSON.parse(must(disk.get(k))))
-  const items = () => under('items').map((k) => JSON.parse(must(disk.get(k))))
+  const reports = () => under('reports').filter((k) => k.endsWith('.json')).map((k) => reportOf(must(disk.get(k))))
+  const items = () => under('items').map((k) => itemOf(must(disk.get(k))))
   const until = async (f: () => boolean, what = '') => { for (let i = 0; i < 200 && !f(); i++) await new Promise((r) => setTimeout(r, 5)); expect([what, f()]).toEqual([what, true]) }
   return { clock, disk, mtimes, reports, items, submitted, contexts, until }
 }
@@ -65,10 +65,10 @@ test('opt-in: a chat not switched on writes no report; switched on, a working tu
   await $.tool.call(wrap('Выгрузка готова, тесты зелёные.'))
   await $.turn.complete(turn('Готово. Нашёл ещё: в `export.ts` дата без часового пояса.', { turnId: 't2' }))
   expect(w.reports()).toHaveLength(1)
-  expect(w.reports()[0]).toMatchObject({ id: 'chatA~turn-t2', session: 'chatA', host: 'local_aaaa', recap: 'Выгрузка готова, тесты зелёные.', chat: 'Сделай выгрузку отчётов (chatA)' })
-  expect(w.reports()[0].excerpt).toContain('дата без часового пояса')
+  expect(must(w.reports()[0])).toMatchObject({ id: 'chatA~turn-t2', session: 'chatA', host: 'local_aaaa', recap: 'Выгрузка готова, тесты зелёные.', chat: 'Сделай выгрузку отчётов (chatA)' })
+  expect(must(w.reports()[0]).excerpt).toContain('дата без часового пояса')
   expect(w.items()).toEqual([])
-  expect(renderReports(w.reports(), w.reports()[0].at + 60e3, 'acc1')).toContain('Open the chat: [Сделай выгрузку отчётов (chatA)](#local_aaaa)')
+  expect(renderReports(w.reports(), must(w.reports()[0]).at + 60e3, 'acc1')).toContain('Open the chat: [Сделай выгрузку отчётов (chatA)](#local_aaaa)')
 })
 
 test('switched on by its app id: a plain reply with no wrap_up is a finish; a subagent writes none and leaves no recap; a /loop tick is no finish', async ($, on) => {
@@ -126,7 +126,7 @@ test('a secret in the reply is not copied into the report', async ($, on) => {
   w.disk.set(`${R}/reports/on/chatA`, 'x')
   await $.tool.call(wrap('Ключ настроен.'))
   await $.turn.complete(turn(`Готово, ключ ghp_${'a1B2c3D4e5F6g7H8i9J0'.repeat(2)} записан.`, { turnId: 's1' }))
-  const r = w.reports()[0]
+  const r = must(w.reports()[0])
   expect(r.excerpt).toContain('open the chat')
   expect(JSON.stringify(r)).not.toContain('ghp_a1B2')
 })
@@ -234,7 +234,7 @@ test('a box asked again closes its earlier open copy, kept on disk; a box on ano
   await $.turn.start({ text: 'b', turnId: 'b' })
   await $.tool.call(box(ASK2, 'b2'))
   await $.turn.complete(turn('ok', { turnId: 'b' }))
-  const answer = (id: string) => (w.disk.has(`${R}/answers/${id}.json`) ? JSON.parse(must(w.disk.get(`${R}/answers/${id}.json`))) : undefined)
+  const answer = (id: string) => (w.disk.has(`${R}/answers/${id}.json`) ? parsed(must(w.disk.get(`${R}/answers/${id}.json`))) : undefined)
   expect(answer('chatA~b1')).toMatchObject({ by: 'chat', choice: '[superseded: the chat asked it again]' })
   expect(w.items().map((i) => i.id).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))).toEqual(['chatA~b0', 'chatA~b1', 'chatA~b2'])
   expect(answer('chatA~b0')).toBeUndefined()
@@ -418,7 +418,7 @@ test('a batch-only chat still batches: nothing for 5 min, then one wake', async 
   w.disk.set(`${R}/reports/on/chatB`, '2026-11-12T10:00:00Z')
   await $.turn.complete(turn('Готово, всё зелёное.', { turnId: 'b1' }))
   expect(w.reports()).toMatchObject([{ id: 'chatB~turn-b1' }])
-  expect(w.reports()[0].urgent).toBeUndefined()
+  expect(must(w.reports()[0]).urgent).toBeUndefined()
   asChat(o, 'inbox')
   await $.prompt.submit(promptInput({ text: 'hi' }))
   for (let i = 0; i < 19; i++) await w.clock.advance(15000)

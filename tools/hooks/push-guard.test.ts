@@ -6,7 +6,7 @@ import { promptInput } from './test-events.ts'
 // The whole plugin runs; the bottom runs every call it is handed and answers a dialog with the test's answers.
 function world(on: On, o: { env?: Record<string, string>; answers?: Record<string, string> } = {}) {
   const ran: string[] = []
-  on('tool.call', async (_$, e) => {
+  on('tool.call', (_$, e) => {
     if (e.tool === 'AskUserQuestion') return { result: { questions: e.questions, answers: o.answers ?? {} } }
     ran.push(e.tool === 'Bash' || e.tool === 'PowerShell' ? e.command : e.tool)
     return { result: 'ok' }

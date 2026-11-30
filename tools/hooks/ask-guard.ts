@@ -256,7 +256,7 @@ export function unseenTerms(ask: string, seen: string): string[] {
   const rest = ask.replace(/`[^`\n]*`/gu, ' ')
   const bare = [...rest.matchAll(/(?<![A-Za-z0-9_])[A-Za-z][A-Za-z0-9_]*(?:[.-][A-Za-z0-9_]+)*/gu)].map((m) => m[0]).filter((t) => t.length >= 3 && !COMMON.has(t.toLowerCase()))
   const hay = seen.toLowerCase()
-  return [...new Set([...ticked, ...bare])].filter((t) => t && !hay.includes(t.toLowerCase()))
+  return [...new Set([...ticked, ...bare])].filter((t) => t !== '' && !hay.includes(t.toLowerCase()))
 }
 
 const shapeOn = async ($: { env: { get(k: string): Promise<string | undefined> } }): Promise<boolean> => (await $.env.get('MAKARASTY_ASK_SHAPE')) !== 'off' && (await $.env.get('MAKARASTY_SCREEN')) !== 'off'
@@ -345,7 +345,7 @@ export function noteActed(st: Ledger, command: string): void {
 // At a Stop: the open answers whose chat ran such a command and never wrote the question again. The list empties.
 export function actedAtStop(st: Ledger, msgs: readonly Msg[], last = '', turn = 0, session = ''): Open[] {
   const said = `${msgs.filter((m) => m.role === 'assistant').map((m) => m.text).join('\n')}\n${last}`
-  const left = st.open.filter((o) => o.acted && o.turn === turn && o.session === session && !saidIn(said, o.question))
+  const left = st.open.filter((o) => o.acted !== '' && o.turn === turn && o.session === session && !saidIn(said, o.question))
   st.open = []
   return left
 }

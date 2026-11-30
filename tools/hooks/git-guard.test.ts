@@ -589,7 +589,7 @@ test('-h and --help on any git subcommand only print help; the same line without
 })
 
 test('hook: the terminal tool is read as Bash and as PowerShell', async ($, on) => {
-  on('tool.call', async () => ({ result: 'ok' }))
+  on('tool.call', () => ({ result: 'ok' }))
   mock.env(on, { CLAUDE_CONFIG_DIR: '/cfg', MAKARASTY_SCREEN: 'off' })
   mock.clock(on, { now: 1_000_000 })
   on('session.id', () => ({ value: 's1' }))

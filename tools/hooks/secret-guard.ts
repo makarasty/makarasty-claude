@@ -1,5 +1,5 @@
 import type { Register } from 'claude-code'
-import { filled, fieldsOf } from './narrow.mjs'
+import { filled, fieldsOf, isList, isRecord } from './narrow.mjs'
 
 // Refuses a Write/Edit/MultiEdit/NotebookEdit that puts a live-looking secret (API key, bot token, webhook URL,
 // private key) into a file inside the project. A file in the project is committed, pasted into chats and read by
@@ -112,7 +112,7 @@ export function check(path: string, text: string, env: Env, old = ''): string | 
   const inTests = p.slice(segs(env.cwd, env.cwd).length, -1).some((s) => TEST_DIR.test(s)) || /\.(test|spec)\./iu.test(name)
   const hit = find(text, inTests, old)
   if (!hit) return null
-  if (!under(segs(env.cwd, env.cwd), p) || env.safe.some((s) => s && under(segs(s, env.cwd), p))) return null
+  if (!under(segs(env.cwd, env.cwd), p) || env.safe.some((s) => s !== '' && under(segs(s, env.cwd), p))) return null
   if (IGNORED.test(name) || (name.toLowerCase() === 'settings.local.json' && p.at(-2) === '.claude')) return null
   return `Blocked by makarasty-tools secret-guard: ${path} would get a ${hit.kind} (${hit.mask}). A file in the project is committed, ` +
     'pasted and read by other chats. Put the value in .env (gitignored) or the config dir and read it from the environment; ' +
@@ -125,7 +125,7 @@ const str = (v: unknown): string => (typeof v === 'string' ? v : '')
 // MultiEdit edits[].new_string/old_string, NotebookEdit new_source.
 export function fields(e: object): { path: string; text: string; old: string } {
   const i = fieldsOf(e)
-  const edits = Array.isArray(i['edits']) ? i['edits'].map((x) => x as Record<string, unknown> | null) : []
+  const edits = isList(i['edits']) ? i['edits'].map((x) => (isRecord(x) ? x : null)) : []
   return {
     path: str(i['file_path']) || str(i['notebook_path']),
     text: [str(i['content']), str(i['new_string']), str(i['new_source']), ...edits.map((x) => str(x?.['new_string']))].join('\n'),

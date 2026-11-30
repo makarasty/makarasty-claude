@@ -3,7 +3,7 @@ import type { On } from 'claude-code'
 import { must } from './narrow.mjs'
 declare const setTimeout: (f: (v?: unknown) => void, ms: number) => unknown // the test runtime has it
 import { proseQuestion } from './inbox.ts'
-import { turnInput } from './test-events.ts'
+import { turnInput, itemOf } from './test-events.ts'
 
 // A question asked only in the text of a reply reaches the inbox too. Kept apart from inbox.test.ts, which another
 // chat edits for its strings.
@@ -40,7 +40,7 @@ function world(on: On, o: { self?: string } = {}) {
     return names.length ? { value: names.map((name) => ({ name, kind: 'file' as const, size: 1, mtimeMs: 0, isLink: false })) } : { deny: 'ENOENT' }
   })
   on('turn.complete', (_$, e) => ({ text: e.answer }))
-  const items = () => [...disk.keys()].filter((k) => k.startsWith('/cfg/makarasty/inbox/items/')).map((k) => JSON.parse(must(disk.get(k))))
+  const items = () => [...disk.keys()].filter((k) => k.startsWith('/cfg/makarasty/inbox/items/')).map((k) => itemOf(must(disk.get(k))))
   return { clock, disk, items }
 }
 const turn = turnInput
@@ -51,7 +51,7 @@ test('a reply ending with a question in prose becomes an inbox box item with the
   const it = w.items()
   expect(it.length).toBe(1)
   expect(it[0]).toMatchObject({ kind: 'choice', ask: 'Удалить его?', actions: [] })
-  expect(it[0].recap).toContain('32 байта')
+  expect(must(it[0]).recap).toContain('32 байта')
 })
 
 test('no item for a statement, a subagent turn, the inbox chat itself, or a turn that already asked formally', async ($, on) => {

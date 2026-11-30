@@ -39,7 +39,7 @@ export function check(s: Search, cwd: string, home: string): string | null {
   const p = norm(start(s, cwd, home)), h = norm(home)
   if (/^([a-z]:)?\/$/u.test(p) || /^[a-z]:$/u.test(p) || (h && (p === h || h.startsWith(`${p}/`) || p === `${h}/desktop`))) return MESSAGE
   if (h && p === `${h}/desktop/liveprojects`) {
-    const narrow = s.tool === 'Grep' ? !!(filled(s.glob) ?? (s.type != null && s.type !== '')) : !(s.pattern ?? '').includes('**')
+    const narrow = s.tool === 'Grep' ? (filled(s.glob) ?? filled(s.type)) !== undefined : !(s.pattern ?? '').includes('**')
     if (!narrow) return MESSAGE
   }
   return null
