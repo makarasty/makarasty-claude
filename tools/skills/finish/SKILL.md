@@ -26,8 +26,8 @@ chats may have uncommitted work in the same checkout.
    Before it pushes, `git log --oneline @{u}..HEAD`: commits this run did not make would be pushed too, so
    name them and ask once. Invoking finish is not the person's word to push (the push guard reads only what
    they typed): ship pushes a work branch by name, and asks once for the default branch unless the request said "push".
-   After the push ship finds the CI run for it, waits for it and reports its result; "CI not visible for this repo"
-   when there is none, never "green"; a red run is fixed in this task. A protected-branch rejection is reported with ship's pull-request offer, never retried.
+   After the push ship waits for every CI run of that commit and reports each result (its step 4: "CI not checked: <reason>"
+   or "no CI run appeared for this commit", never "green"; a red run is fixed in this task, three rounds at most). A protected-branch rejection is reported with ship's pull-request offer, never retried.
    With `--no-push` or "без пуша", `makarasty-tools:commit` instead. Also `commit` instead, and report it
    as open, when a confirmed `bug` is still open after step 1's last round or the red team's re-review: nothing
    is pushed with a known bug, on any path, `--no-redteam` included.

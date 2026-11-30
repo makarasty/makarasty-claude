@@ -278,4 +278,7 @@
 {"id":"docdrift-ru-4","text":"а документация вообще соответствует коду? найди, где врёт","gold":"makarasty-tools:docdrift","lang":"ru","style":"casual"},
 {"id":"docdrift-neg-1","text":"fix the typos in the README","gold":"none","lang":"en","style":"near-miss"},
 {"id":"docdrift-neg-2","text":"review this diff for bugs before I merge","gold":"makarasty-tools:review","lang":"en","style":"near-miss"},
-{"id":"docdrift-neg-3","text":"допиши в README раздел про новый флаг --quick","gold":"none","lang":"ru","style":"near-miss"}]
+{"id":"docdrift-neg-3","text":"допиши в README раздел про новый флаг --quick","gold":"none","lang":"ru","style":"near-miss"},
+{"id":"docdrift-neg-4","text":"does the README flag --quick really match what the code does?","gold":"none","lang":"en","style":"near-miss"},
+{"id":"docdrift-neg-5","text":"update the docs for my change","gold":"none","lang":"en","style":"near-miss"},
+{"id":"docdrift-neg-6","text":"обнови документацию под мои правки","gold":"none","lang":"ru","style":"near-miss"}]

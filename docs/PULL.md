@@ -181,7 +181,7 @@ at its next heartbeat instead of finishing work nobody will read.
 Workers never reclaim from each other. Two workers deciding a third is dead is how a live worker gets its
 task stolen mid run.
 
-**Nothing is removed from `ready/`** by a worker, on completion, or by the planner except one case: `sweep --release` moves the released claim's task file to `tasks/released/`, so the same id is never handed back. The
+**Nothing is removed from `ready/`** by a worker, on completion, or by the planner except one case: `sweep --release` moves the released claim's task file to `tasks/released/`, so the same id is never handed back, and with it every task still in `ready/` whose `after:` named that id (and, in turn, theirs), unless a worker already holds or finished it: each is printed as `also released <id>`, and all of them are re-filed under new ids. The
 claim directory and the done marker carry all the state. Deleting the task a worker just took would make
 that worker see its own work vanish with no way to tell a legitimate claim from a lost write, and there is
 no gain to trade against that: an extra file on disk costs nothing, and the claim attempt is what filters

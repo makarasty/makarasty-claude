@@ -19,7 +19,7 @@
 // Deliberately timid, on the same principle as fleet-guard.mjs:
 //   - not an edit, no fleet, no chip registered, or no contract surface generated -> exit 0
 //   - the worker already asked about this name, or already recorded a decision on it -> exit 0
-//   - it blocks a given name once per session, ever, and records that it did
+//   - it blocks a given name once per chat session and once per subagent (the once-marker is keyed by the agent), and records that it did
 // Exit 2 with a sentence on stderr is Claude Code's "do not run this tool, here is why".
 
 import fs from 'node:fs';

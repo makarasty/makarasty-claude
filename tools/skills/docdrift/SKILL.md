@@ -1,6 +1,8 @@
 ---
 description: "Checks a repo's docs against its code and reports where they disagree: wrong numbers and limits, modes that do not exist, 'nobody reads X' claims, each with both lines quoted. check docs drift, are the docs true / проверь доки на расхождения, сверь документацию с кодом. Not fixing docs (ask after), not bugs in a diff (review)."
 argument-hint: [folder or doc files, default the whole repo]
+allowed-tools: Bash(git rev-parse:*), Bash(git check-ignore:*), Read, Grep, Glob, Agent, Write
+disallowed-tools: Edit, MultiEdit, NotebookEdit
 ---
 
 Docs go stale one true sentence at a time, and no test reads a sentence like "three rounds at most" or
@@ -14,12 +16,15 @@ subagent tokens and several minutes. It changes nothing unless the person asks a
 skill texts, and the header comments that tell a reader how a part behaves. Note `git rev-parse --short
 HEAD` now; the report is tied to it, because other chats commit while this runs.
 
-Open the report file first: `docdrift-<hash>.md` in the chat's scratchpad folder (else the project's git-ignored
-temp folder), with the hash and the scope in its first lines, and name its path in your first chat line. A run
-that is cut off, by a budget or by the person, still leaves everything read so far.
+Open the report file first: `docdrift-<hash>.md` in the chat's scratchpad folder when the session names one, else in a
+folder that exists and that `git check-ignore` confirms is ignored (for example `.fleet/`); never an untracked file in
+the checkout. With neither, keep the report in chat only. Put the hash and the scope in its first lines and name its
+path in your first chat line. A run that is cut off, by a budget or by the person, still leaves everything read so far.
+The skill edits no doc (`disallowed-tools` above), and its one Write is this file.
 
-Size the run before it starts: two docs and the code they name cost about $1.20 in readers; the whole repo in four
-groups spent a $4 cap. At most 5 groups per run, each a few documents (about 100 KB) that describe the same part
+Size the run before it starts, and say it in one line before any reader is spawned: the planned groups and the cost
+estimate. Measured on this repo: one group of one doc $0.27, two docs $1.20, four groups $1.71; an earlier whole-repo
+run without the reader cap spent $4. At most 5 groups per run, each a few documents (about 100 KB) that describe the same part
 of the code. With no argument, take the docs most likely stale first (README, the protocol and command texts)
 and name in the report which were left for a later run.
 

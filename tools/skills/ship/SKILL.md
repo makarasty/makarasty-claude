@@ -1,7 +1,7 @@
 ---
 description: "Ships the working tree: separate commits under your name, merges named branches and fixes conflicts, pushes, optionally tags a release; also a bare push or fix the tests and push. commit and push, merge branches / закоммить и запушь, стяни все ветки, залей. No push asked: commit."
 argument-hint: [branch ... | all] [mine] [tag [<name>]] [notes]
-allowed-tools: Bash(git:*), Bash(gh:*), Bash(grep:*), Bash(awk:*), Read, Grep, Glob, Edit, Agent, ToolSearch, mcp__ccd_session_mgmt__list_sessions, mcp__ccd_session_mgmt__list_events
+allowed-tools: Bash(git:*), Bash(gh:*), Bash(timeout:*), Bash(grep:*), Bash(awk:*), Monitor, Read, Grep, Glob, Edit, Agent, ToolSearch, mcp__ccd_session_mgmt__list_sessions, mcp__ccd_session_mgmt__list_events
 ---
 
 Ship does three things: commits the user's work as separate commits under their own name, merges the
@@ -11,7 +11,7 @@ scan, the message, identity and hook rules, and the check and amend rule for the
 
 **Arguments.** `all`, `mine`, `tag`, `tag <name>` and `notes` are keywords only as separate words; every
 other word is a branch, with a remote prefix (`origin/x`, any name `git remote` lists) stripped. A word
-that is both a keyword and an existing branch: ask which. Nothing given: commit and push. A request that
+that is both a keyword and an existing branch: ask which. Nothing given: commit, then push a work branch; the default branch is asked once (step 4). A request that
 only says to push ("запушь", "залей") skips step 1 unless the uncommitted files are this chat's own.
 
 **Guardrails.** Pushes are fast-forward only (never `--force`, `--force-with-lease` or `+refspec`) and every
@@ -164,13 +164,23 @@ command: `git push origin <branch>`, with `-u` when there is no upstream. Read t
   merged locally; the reply says "not pushed: no remote", and that is done.
 - Anything else: stop and quote the line.
 
-Done when `git status -sb` shows neither `ahead` nor `behind`, and the push's CI run has finished (below).
+Done when `git status -sb` shows neither `ahead` nor `behind`, and the CI runs of the pushed commit have finished or the reply says "CI not checked: <reason>" (below).
 
-**CI after the push.** When the repository has a CI, find the run for this push: `gh run list --branch <b>
---limit 5` and take the one whose `headSha` is the pushed commit. Wait with `gh run watch <id> --exit-status`
-under a timeout of about twice the workflow's usual time, and report its result. An empty list, or no run for
-that commit, is "CI not visible for this repo", never "green". A red run is fixed in the same task (read
-`gh run view <id> --log-failed`, fix, commit, push, watch again), not left for the person to find.
+**CI after the push.** A push that reached the remote is not done until its CI said so.
+
+- Not checkable: `gh` missing, `gh auth status` failing, or a remote that is not on GitHub. Say "CI not checked:
+  <reason>" and finish; that is not a failure of this step.
+- Find the runs of the pushed commit, not the branch's latest: `gh run list --commit <sha> --json
+  databaseId,name,status,conclusion`. Right after a push the list is often empty, so poll it every 10 s for up to
+  60 s inside one command (`timeout 75 sh -c '...'`), not one model turn per look. Still empty: "no CI run appeared
+  for this commit (CI not visible or not configured)"; that is never "green".
+- Wait for every run of that commit, not one: `gh run watch <id> --exit-status` for each, started together with
+  `run_in_background` (or Monitor), each under a kill-after of about twice the workflow's typical duration (from
+  `gh run list --workflow <name> --limit 5 --json startedAt,updatedAt`), else 30 minutes. A hit limit is reported
+  as "TIMED OUT, CI still running", not retried.
+- Report each run's name and conclusion. A red run is fixed in the same task: `gh run view <id> --log-failed`, fix,
+  commit, push, look again, at most 3 rounds; then report the run still red with its failing lines. A fix push
+  follows the rule above: a work branch pushes, the default branch needs the person's word.
 
 ## 5. Tag
 
