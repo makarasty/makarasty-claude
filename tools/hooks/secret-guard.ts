@@ -1,4 +1,5 @@
 import type { Register } from 'claude-code'
+import { filled, fieldsOf, isList, isRecord } from './narrow.mjs'
 
 // Refuses a Write/Edit/MultiEdit/NotebookEdit that puts a live-looking secret (API key, bot token, webhook URL,
 // private key) into a file inside the project. A file in the project is committed, pasted into chats and read by
@@ -39,24 +40,24 @@ export type Kind = { kind: string; re: RegExp; ok?: (body: string, whole: string
 // The first group of each pattern is the token body, the part the fake markers are judged on.
 const NL = String.raw`(?:\r?\n|(?:\\r)?\\n)` // a real line break, or one escaped inside a notebook's JSON
 export const KINDS: Kind[] = [
-  { kind: 'Anthropic API key', re: /(?<![A-Za-z0-9])sk-ant-([A-Za-z0-9_-]{20,})/g },
-  { kind: 'OpenAI-style API key', re: /(?<![A-Za-z0-9])sk-(?:proj-)?([A-Za-z0-9_-]{20,})/g, ok: (b, w) => b.length >= 32 && /\d/.test(b) && /[A-Z]/.test(b) && (w.startsWith('sk-proj-') || !b.slice(8).includes('-')) },
-  { kind: 'GitHub token', re: /(?<![A-Za-z0-9])gh[pousr]_([A-Za-z0-9]{36,})/g },
-  { kind: 'GitHub fine-grained token', re: /(?<![A-Za-z0-9])github_pat_([A-Za-z0-9_]{22,})/g },
-  { kind: 'AWS access key id', re: /(?<![0-9A-Z])(?:AKIA|ASIA)([0-9A-Z]{16})(?![0-9A-Z])/g },
-  { kind: 'Slack token', re: /(?<![A-Za-z0-9])xox[abposr]-([A-Za-z0-9-]{10,})/g },
-  { kind: 'Stripe key', re: /(?<![A-Za-z0-9])sk_(?:live|test)_([A-Za-z0-9]{16,})/g },
-  { kind: 'npm token', re: /(?<![A-Za-z0-9])npm_([A-Za-z0-9]{36})(?![A-Za-z0-9])/g },
-  { kind: 'GitLab token', re: /(?<![A-Za-z0-9])glpat-([A-Za-z0-9_-]{20,})/g },
-  { kind: 'SendGrid API key', re: /(?<![A-Za-z0-9])SG\.([A-Za-z0-9_-]{22}\.[A-Za-z0-9_-]{43})/g },
-  { kind: 'Telegram bot token', re: /(?<!\w)\d{8,10}:([A-Za-z0-9_-]{35})(?![A-Za-z0-9_-])/g },
-  { kind: 'Discord webhook URL', re: /https:\/\/(?:canary\.|ptb\.)?discord(?:app)?\.com\/api\/webhooks\/\d+\/([A-Za-z0-9_-]{30,})/g },
+  { kind: 'Anthropic API key', re: /(?<![A-Za-z0-9])sk-ant-([A-Za-z0-9_-]{20,})/gu },
+  { kind: 'OpenAI-style API key', re: /(?<![A-Za-z0-9])sk-(?:proj-)?([A-Za-z0-9_-]{20,})/gu, ok: (b, w) => b.length >= 32 && /\d/u.test(b) && /[A-Z]/u.test(b) && (w.startsWith('sk-proj-') || !b.slice(8).includes('-')) },
+  { kind: 'GitHub token', re: /(?<![A-Za-z0-9])gh[pousr]_([A-Za-z0-9]{36,})/gu },
+  { kind: 'GitHub fine-grained token', re: /(?<![A-Za-z0-9])github_pat_([A-Za-z0-9_]{22,})/gu },
+  { kind: 'AWS access key id', re: /(?<![0-9A-Z])(?:AKIA|ASIA)([0-9A-Z]{16})(?![0-9A-Z])/gu },
+  { kind: 'Slack token', re: /(?<![A-Za-z0-9])xox[abposr]-([A-Za-z0-9-]{10,})/gu },
+  { kind: 'Stripe key', re: /(?<![A-Za-z0-9])sk_(?:live|test)_([A-Za-z0-9]{16,})/gu },
+  { kind: 'npm token', re: /(?<![A-Za-z0-9])npm_([A-Za-z0-9]{36})(?![A-Za-z0-9])/gu },
+  { kind: 'GitLab token', re: /(?<![A-Za-z0-9])glpat-([A-Za-z0-9_-]{20,})/gu },
+  { kind: 'SendGrid API key', re: /(?<![A-Za-z0-9])SG\.([A-Za-z0-9_-]{22}\.[A-Za-z0-9_-]{43})/gu },
+  { kind: 'Telegram bot token', re: /(?<!\w)\d{8,10}:([A-Za-z0-9_-]{35})(?![A-Za-z0-9_-])/gu },
+  { kind: 'Discord webhook URL', re: /https:\/\/(?:canary\.|ptb\.)?discord(?:app)?\.com\/api\/webhooks\/\d+\/([A-Za-z0-9_-]{30,})/gu },
   // The header, then (after optional `Proc-Type: ...` lines) a first base64 line.
-  { kind: 'private key (PEM)', re: new RegExp(String.raw`-----BEGIN [A-Z ]*PRIVATE KEY-----(?:[ \t]*${NL})+(?:[A-Za-z-]+: [^\r\n\\]*${NL})*([A-Za-z0-9+/=]{32,})`, 'g') },
+  { kind: 'private key (PEM)', re: new RegExp(String.raw`-----BEGIN [A-Z ]*PRIVATE KEY-----(?:[ \t]*${NL})+(?:[A-Za-z-]+: [^\r\n\\]*${NL})*([A-Za-z0-9+/=]{32,})`, 'gu') },
 ]
 
-const FAKE = /xxxx|your_|example|dummy|fake|decoy|test|123456789|abcdefghij/i
-const FAKE_IN_TESTS = /mock|sample|demo|placeholder|abcdef|123456|987654|9f8e7d|4eC39HqLyjWDarjtT1zdp7dc/i
+const FAKE = /xxxx|your_|example|dummy|fake|decoy|test|123456789|abcdefghij/iu
+const FAKE_IN_TESTS = /mock|sample|demo|placeholder|abcdef|123456|987654|9f8e7d|4eC39HqLyjWDarjtT1zdp7dc/iu
 // Six or more ascending or descending characters in a row (abcdef, 654321).
 function stepped(body: string): boolean {
   const b = body.toLowerCase()
@@ -68,17 +69,17 @@ function stepped(body: string): boolean {
   }
   return false
 }
-const RUN = /(.)\1{9}/
-const TEST_DIR = /^(tests?|__tests__|__fixtures__|fixtures?|specs?)$/i
-const IGNORED = /^(\.env(\.local|\.[^/]*\.local)?)$/i
+const RUN = /(.)\1{9}/u
+const TEST_DIR = /^(tests?|__tests__|__fixtures__|fixtures?|specs?)$/iu
+const IGNORED = /^(\.env(\.local|\.[^/]*\.local)?)$/iu
 
 // A path with forward slashes only, a long-path prefix (backslash, backslash, ?, backslash) dropped: it is not a folder.
-const slash = (p: string): string => p.replace(/^\\\\\?\\/, '').replace(/\\/g, '/').replace(/^\/(?:mnt\/)?([A-Za-z])(?=\/|$)/, '$1:')
+const slash = (p: string): string => p.replace(/^\\\\\?\\/u, '').replace(/\\/gu, '/').replace(/^\/(?:mnt\/)?([A-Za-z])(?=\/|$)/u, '$1:')
 // Segments of `p` resolved against `base`, lower-cased (a case alias is read as the same folder: over-refuses, never lets one by).
 function segs(p: string, base: string): string[] {
   const w = slash(p)
   const out: string[] = []
-  for (const s of (/^(?:[A-Za-z]:)?\//.test(w) ? w : `${slash(base)}/${w}`).split('/')) {
+  for (const s of (/^(?:[A-Za-z]:)?\//u.test(w) ? w : `${slash(base)}/${w}`).split('/')) {
     if (s === '..') out.pop()
     else if (s && s !== '.') out.push(s.toLowerCase())
   }
@@ -106,12 +107,12 @@ export type Env = { cwd: string; safe: string[] }
 // null = let it be written, otherwise the message the model is told.
 export function check(path: string, text: string, env: Env, old = ''): string | null {
   const p = segs(path, env.cwd)
-  const name = path.replace(/\\/g, '/').split('/').pop() ?? ''
+  const name = path.replace(/\\/gu, '/').split('/').pop() ?? ''
   // Test folders count below the project root only: a session folder `C:/Users/dev/specs/proj` is no test folder.
-  const inTests = p.slice(segs(env.cwd, env.cwd).length, -1).some((s) => TEST_DIR.test(s)) || /\.(test|spec)\./i.test(name)
+  const inTests = p.slice(segs(env.cwd, env.cwd).length, -1).some((s) => TEST_DIR.test(s)) || /\.(test|spec)\./iu.test(name)
   const hit = find(text, inTests, old)
   if (!hit) return null
-  if (!under(segs(env.cwd, env.cwd), p) || env.safe.some((s) => s && under(segs(s, env.cwd), p))) return null
+  if (!under(segs(env.cwd, env.cwd), p) || env.safe.some((s) => s !== '' && under(segs(s, env.cwd), p))) return null
   if (IGNORED.test(name) || (name.toLowerCase() === 'settings.local.json' && p.at(-2) === '.claude')) return null
   return `Blocked by makarasty-tools secret-guard: ${path} would get a ${hit.kind} (${hit.mask}). A file in the project is committed, ` +
     'pasted and read by other chats. Put the value in .env (gitignored) or the config dir and read it from the environment; ' +
@@ -123,8 +124,8 @@ const str = (v: unknown): string => (typeof v === 'string' ? v : '')
 // The path, the new text and the replaced text of each tool: Write content, Edit new_string/old_string,
 // MultiEdit edits[].new_string/old_string, NotebookEdit new_source.
 export function fields(e: object): { path: string; text: string; old: string } {
-  const i = e as Record<string, unknown>
-  const edits = Array.isArray(i['edits']) ? i['edits'].map((x) => x as Record<string, unknown> | null) : []
+  const i = fieldsOf(e)
+  const edits = isList(i['edits']) ? i['edits'].map((x) => (isRecord(x) ? x : null)) : []
   return {
     path: str(i['file_path']) || str(i['notebook_path']),
     text: [str(i['content']), str(i['new_string']), str(i['new_source']), ...edits.map((x) => str(x?.['new_string']))].join('\n'),
@@ -133,14 +134,14 @@ export function fields(e: object): { path: string; text: string; old: string } {
 }
 
 export const register: Register = on => {
-  on('tool.call', { tool: /^(Write|Edit|MultiEdit|NotebookEdit)$/ }, async ($, e, next) => {
+  on('tool.call', { tool: /^(Write|Edit|MultiEdit|NotebookEdit)$/u }, async ($, e, next) => {
     let deny: string | null = null
     try {
       const { path, text, old } = fields(e)
       // Cheap first: no hit even under the strictest reading (not a test path), no env or cwd call.
       if (path && find(text, false, old) && (await $.env.get('MAKARASTY_SECRET_GUARD')) !== 'off') {
-        const home = (await $.env.get('USERPROFILE')) || (await $.env.get('HOME')) || ''
-        const cfg = (await $.env.get('CLAUDE_CONFIG_DIR')) || (home && `${home}/.claude`) || ''
+        const home = filled(await $.env.get('USERPROFILE')) ?? filled(await $.env.get('HOME')) ?? ''
+        const cfg = filled(await $.env.get('CLAUDE_CONFIG_DIR')) ?? (home === '' ? '' : `${home}/.claude`)
         const file = path.startsWith('~') && home ? home + path.slice(1) : path
         // A Write or notebook edit over a file that already holds the token adds nothing new.
         const was = e.tool === 'Write' || e.tool === 'NotebookEdit' ? await $.fs.read(file).catch(() => '') : ''
@@ -149,6 +150,6 @@ export const register: Register = on => {
     } catch {
       // A bug in this guard (not a refusal) lets the write through rather than blocking every edit.
     }
-    return deny ? { deny } : next(e)
+    return deny != null && deny !== '' ? { deny } : next(e)
   }).catch((_$, e, next) => next(e))
 }

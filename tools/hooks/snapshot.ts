@@ -1,4 +1,5 @@
 import type { Register } from 'claude-code'
+import { filled, asText, field } from './narrow.mjs'
 
 // Saves the project's uncommitted files before a shell line that may overwrite or delete what no guard can read: `> file`,
 // `mv`, `cp`, `sed -i`, `Set-Content`, an interpreter's code, a delete delete-guard let through. Several chats share one
@@ -15,7 +16,7 @@ import type { Register } from 'claude-code'
 // files outside the project, a line this trigger does not read (a GUI, a script started by another script).
 
 // A truncating redirect to a real file: `>`, `>|`, `2>`, not `>>`, `>&2`, `=>`, `->`, `>/dev/null`, `> $null`, `>nul`.
-const REDIRECT = /(?<![<>=&|\d-])\d?>\|?(?![>&])(?!\s*(?:\/dev\/null|\$null|nul)(?![\w./\\-]))/i
+const REDIRECT = /(?<![<>=&|\d-])\d?>\|?(?![>&])(?!\s*(?:\/dev\/null|\$null|nul)(?![\w./\\-]))/iu
 // Commands that move, copy over, edit in place, truncate or delete; git that rewrites files; inline interpreter code and
 // scripts, which may do any of these.
 const WRITES = new RegExp([
@@ -27,7 +28,7 @@ const WRITES = new RegExp([
   String.raw`\b(python[\d.]*|py|pypy[\d.]*|node|nodejs|bun|deno|perl|ruby|php)(\.exe)?\s+(-\S+\s+)*(-[a-zA-Z]*[ce]|--eval|eval)\s`,
   String.raw`\b(python[\d.]*|py|node|bun|deno|perl|ruby|bash|sh|pwsh|powershell)(\.exe)?\s+(-\S+\s+)*[\w./\\:-]+\.(py|m?[jt]s|cjs|pl|rb|sh|ps1)\b`,
   String.raw`(^|[\s;&|(])\.?\.?[\w./\\-]*\.(sh|ps1|bat|cmd)\b`, String.raw`\b(python[\d.]*|py|node|bun|deno|perl|ruby)(\.exe)?(\s+-[\w-]*)*\s*<<`,
-].join('|'), 'i')
+].join('|'), 'iu')
 
 export const risky = (command: string): boolean => REDIRECT.test(command) || WRITES.test(command)
 
@@ -67,7 +68,7 @@ export async function snapshot(run: Run, stat: Stat, cwd: string, index: string,
   if ((await git(['add', '-A', '--pathspec-from-file=-', '--pathspec-file-nul'], { env: idx, stdin: keep.map(({ e }) => e.slice(3)).join('\0') })).exitCode) return undefined
   const tree = (await git(['write-tree'], { env: idx })).stdout.trim()
   if (!tree) return undefined
-  const msg = label.replace(/\s+/g, ' ').slice(0, 200)
+  const msg = label.replace(/\s+/gu, ' ').slice(0, 200)
   const c = await git(['commit-tree', tree, '-p', 'HEAD', '-m', msg], { env: ID })
   const commit = c.stdout.trim()
   if (c.exitCode || !commit) return undefined
@@ -78,13 +79,13 @@ export async function snapshot(run: Run, stat: Stat, cwd: string, index: string,
 }
 
 export const register: Register = on => {
-  on('tool.call', { tool: /^(Bash|PowerShell|mcp__terminal__run_in_terminal)$/ }, async ($, e, next) => {
-    const command = String((e as unknown as { command?: unknown }).command ?? '')
+  on('tool.call', { tool: /^(Bash|PowerShell|mcp__terminal__run_in_terminal)$/u }, async ($, e, next) => {
+    const command = asText(field(e, 'command'))
     if (!risky(command)) return next(e)
     try {
       if ((await $.env.get('MAKARASTY_SNAPSHOT')) !== 'off') {
-        const tmp = (await $.env.get('TEMP')) || (await $.env.get('TMPDIR')) || (await $.env.get('TMP')) || '/tmp'
-        const index = `${tmp.replace(/[\\/]$/, '')}/makarasty-snapshot-${await $.session.id()}.index`
+        const tmp = filled(await $.env.get('TEMP')) ?? filled(await $.env.get('TMPDIR')) ?? filled(await $.env.get('TMP')) ?? '/tmp'
+        const index = `${tmp.replace(/[\\/]$/u, '')}/makarasty-snapshot-${await $.session.id()}.index`
         await snapshot((a, i) => $.process.run(a, i), (p) => $.fs.stat(p), await $.session.cwd(), index, command)
       }
     } catch {

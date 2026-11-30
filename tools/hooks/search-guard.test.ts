@@ -1,5 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 import { MESSAGE, check } from './search-guard.ts'
+import { must } from './narrow.mjs'
 
 const CWD = 'C:\\Users\\dev\\Desktop\\LiveProjects\\app', HOME = 'C:\\Users\\dev'
 
@@ -40,9 +41,9 @@ test('a relative, dotted or home-spelled path is resolved against the working fo
   for (const [cwd, path] of [[HOME, '.'], [HOME, './'], [HOME, '..'], ['C:\\Users\\dev\\Desktop', '..'], [HOME, 'Desktop'], [HOME, 'Desktop\\'], [CWD, '..\\..'], [CWD, '../../..'], [CWD, '..\\..\\..\\..'],
     ['D:\\x', '~'], ['D:\\x', '~/Desktop'], ['D:\\x', '~\\Desktop\\'], ['D:\\x', '$HOME'], ['D:\\x', '${HOME}/Desktop'], ['D:\\x', '$env:USERPROFILE'], ['D:\\x', '$USERPROFILE\\Desktop'],
     ['D:\\x', '%USERPROFILE%'], ['D:\\x', '%USERPROFILE%\\Desktop'], ['D:\\x', '\\'], ['D:\\x', 'D:\\'], ['D:\\x', '..']])
-    for (const tool of ['Glob', 'Grep']) expect([cwd, path, tool, at(cwd!, path!, tool)]).toEqual([cwd, path, tool, MESSAGE])
+    for (const tool of ['Glob', 'Grep']) expect([cwd, path, tool, at(must(cwd), must(path), tool)]).toEqual([cwd, path, tool, MESSAGE])
   for (const [cwd, path] of [[CWD, '.'], [CWD, 'src'], [CWD, '..'], [HOME, 'Documents'], [HOME, '.claude\\projects'], [HOME, '~/Documents'], ['D:\\x', '~/.claude/projects'], ['D:\\x', '$HOME/Desktop/notes'], [HOME, '%USERPROFILE%\\.claude']])
-    expect([cwd, path, at(cwd!, path!)]).toEqual([cwd, path, null])
+    expect([cwd, path, at(must(cwd), must(path))]).toEqual([cwd, path, null])
 })
 
 test('with no path, an absolute pattern starts where its first glob does', () => {

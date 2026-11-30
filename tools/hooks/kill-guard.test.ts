@@ -1,5 +1,6 @@
 import { expect, mock, test } from 'claude-code/testing'
-import { check, denial, register } from './kill-guard.ts'
+import { check, denial, TOOLS } from './kill-guard.ts'
+import { must } from './narrow.mjs'
 
 const BLOCK = ['taskkill /IM node.exe', 'taskkill /F /IM node.exe', 'taskkill /f /im node.exe /t', 'taskkill //F //IM node.exe', 'taskkill.exe /IM chrome.exe',
   'taskkill /FI "IMAGENAME eq node.exe"', 'taskkill /F /FI "WINDOWTITLE eq x"', 'pkill node', 'pkill -f vite', 'killall node', 'sudo killall -9 node',
@@ -42,13 +43,13 @@ const ALLOW_PS = ['Stop-Process -Id 4242', 'Stop-Process -Id 4242 -Force', 'Stop
   'Get-NetTCPConnection -LocalPort 3000 | ForEach-Object { Stop-Process -Id $_.OwningProcess }']
 
 test('kill by name is refused, in Bash and PowerShell, direct or through a nested shell', () => {
-  expect(BLOCK.filter((c) => !check(c))).toEqual([])
-  expect(BLOCK_PS.filter((c) => !check(c, 'PowerShell'))).toEqual([])
-  expect(BLOCK_PS2.filter((c) => !check(c, 'PowerShell'))).toEqual([])
+  expect(BLOCK.filter((c) => (check(c) ?? '') === '')).toEqual([])
+  expect(BLOCK_PS.filter((c) => (check(c, 'PowerShell') ?? '') === '')).toEqual([])
+  expect(BLOCK_PS2.filter((c) => (check(c, 'PowerShell') ?? '') === '')).toEqual([])
 })
 
 test('taskkill /T (tree kill) is refused even with a PID, in any case and dash form', () => {
-  expect(TREE_BLOCK.filter((c) => !check(c))).toEqual([])
+  expect(TREE_BLOCK.filter((c) => (check(c) ?? '') === '')).toEqual([])
   expect(check('taskkill /PID 4242 /T', 'PowerShell')).toContain('whole child tree')
   expect(denial('taskkill /PID 4242 /T /F', false)).toContain('taskkill /PID n /F')
   expect(denial('taskkill /PID 4242 /T /F', true)).toBeNull()
@@ -61,12 +62,12 @@ test('a long hostile line is read in linear time', () => {
 })
 
 test('kill by PID is allowed, and so is text that only mentions a kill command', () => {
-  expect(ALLOW.filter((c) => check(c))).toEqual([])
-  expect(ALLOW_PS.filter((c) => check(c, 'PowerShell'))).toEqual([])
+  expect(ALLOW.filter((c) => (check(c) ?? '') !== '')).toEqual([])
+  expect(ALLOW_PS.filter((c) => (check(c, 'PowerShell') ?? '') !== '')).toEqual([])
 })
 
 test('the refusal says how to kill by PID, and the switch turns the guard off', () => {
-  const m = denial('taskkill /F /IM node.exe', false)!
+  const m = must(denial('taskkill /F /IM node.exe', false))
   expect(m).toContain('taskkill /PID <n> /F')
   expect(m).toContain('Stop-Process -Id <n>')
   expect(m).toContain('MAKARASTY_KILL_GUARD=off')
@@ -75,9 +76,8 @@ test('the refusal says how to kill by PID, and the switch turns the guard off', 
   expect(denial('taskkill /PID 4242 /F', false)).toBeNull()
 })
 
-const matcher = (register: (on: never, options: never) => unknown): RegExp => { let m!: RegExp; register((((_e: string, o: { tool: RegExp }) => { m = o.tool; return { catch: () => {} } }) as never), {} as never); return m }
 test('Monitor is a shell: its command is read like Bash', () => {
-  expect(matcher(register).test('Monitor')).toBe(true)
+  expect(TOOLS.test('Monitor')).toBe(true)
   expect(denial('taskkill /IM node.exe', false, 'Monitor')).toContain('taskkill')
   expect(denial('taskkill //PID 12 //F', false, 'Monitor')).toBeNull()
 })
@@ -86,20 +86,20 @@ test('Monitor is a shell: its command is read like Bash', () => {
 test('a kill command quoted in single quotes or a PowerShell here-string is text, a real substitution still runs', () => {
   const TEXT = ["git commit -m 'docs: never `pkill node`'", "echo '`taskkill /IM node.exe` is bad' >> notes.md", "git commit -m 'docs: never $(pkill node)'",
     "git commit -m \"it's\" -m 'x `pkill node`'"]
-  expect(TEXT.filter((c) => check(c))).toEqual([])
+  expect(TEXT.filter((c) => (check(c) ?? '') !== '')).toEqual([])
   const TEXT_PS = ["$t = @'\nnotes: `Stop-Process -Name node` is refused\n'@", "Write-Output 'use `kill -Name x`'", "git commit -m @'\nit's `Stop-Process -Name node`\n'@",
     'git commit -m "docs: `Stop-Process -Name node`"']
-  expect(TEXT_PS.filter((c) => check(c, 'PowerShell'))).toEqual([])
-  expect(['echo $(pkill node)', 'echo "$(pkill node)"', 'echo "it\'s" `pkill node`', "echo 'a' $(pkill node)"].filter((c) => !check(c))).toEqual([])
+  expect(TEXT_PS.filter((c) => (check(c, 'PowerShell') ?? '') !== '')).toEqual([])
+  expect(['echo $(pkill node)', 'echo "$(pkill node)"', 'echo "it\'s" `pkill node`', "echo 'a' $(pkill node)"].filter((c) => (check(c) ?? '') === '')).toEqual([])
   expect(check('echo $(Stop-Process -Name node)', 'PowerShell')).not.toBeNull()
 })
 
 test('powershell with its command as the first bare word, or an abbreviated -Command, is read; -ProcessName and ps -C are by name', () => {
   expect(['powershell Stop-Process -Name node', 'powershell.exe "Stop-Process -Name node"', 'pwsh -NoProfile Stop-Process -Name node', 'powershell -Com "Stop-Process -Name node"',
     'powershell -ExecutionPolicy Bypass -NoProfile Stop-Process -Name node', 'cmd //c taskkill //IM node.exe',
-    'kill -9 $(ps -C node -o pid=)', 'ps -C node -o pid= | xargs kill'].filter((c) => !check(c))).toEqual([])
-  expect(['Stop-Process -ProcessName node', 'Stop-Process -ProcessName:node', 'spps -Pr node'].filter((c) => !check(c, 'PowerShell'))).toEqual([])
-  expect(['powershell Stop-Process -Id 4242', 'powershell -File x.ps1', 'powershell -NoProfile -Command "Stop-Process -Id 4242"', 'ps -C node'].filter((c) => check(c))).toEqual([])
+    'kill -9 $(ps -C node -o pid=)', 'ps -C node -o pid= | xargs kill'].filter((c) => (check(c) ?? '') === '')).toEqual([])
+  expect(['Stop-Process -ProcessName node', 'Stop-Process -ProcessName:node', 'spps -Pr node'].filter((c) => (check(c, 'PowerShell') ?? '') === '')).toEqual([])
+  expect(['powershell Stop-Process -Id 4242', 'powershell -File x.ps1', 'powershell -NoProfile -Command "Stop-Process -Id 4242"', 'ps -C node'].filter((c) => (check(c) ?? '') !== '')).toEqual([])
 })
 
 test('taskkill /T on one explicit PID stays refused: the child tree can hold other sessions\' processes (the header\'s reason)', () => {
@@ -130,9 +130,9 @@ const OWN_NEAR = [
 ]
 
 test('a tree kill of a process the same command started is allowed; by name, a literal PID or an unstarted variable stays refused', () => {
-  expect(OWN_START.slice(0, 3).filter((c) => check(c, 'PowerShell'))).toEqual([])
-  expect(OWN_START.slice(3).filter((c) => check(c, 'Bash'))).toEqual([])
-  expect(OWN_NEAR.filter((c) => !check(c, c.includes('$!') ? 'Bash' : 'PowerShell'))).toEqual([])
+  expect(OWN_START.slice(0, 3).filter((c) => (check(c, 'PowerShell') ?? '') !== '')).toEqual([])
+  expect(OWN_START.slice(3).filter((c) => (check(c, 'Bash') ?? '') !== '')).toEqual([])
+  expect(OWN_NEAR.filter((c) => (check(c, c.includes('$!') ? 'Bash' : 'PowerShell') ?? '') === '')).toEqual([])
 })
 
 test('only a PowerShell single-quoted here-string is text: an expandable @".."@ runs its subexpression, in either shell', () => {
@@ -143,20 +143,20 @@ test('only a PowerShell single-quoted here-string is text: an expandable @".."@ 
 })
 
 test('an unknown PowerShell option with a value does not hide -Command', () => {
-  expect(['pwsh -SettingsFile s.json -Command "Stop-Process -Name node"', 'powershell -PSConsoleFile x.psc1 -Command "Stop-Process -Name node"'].filter((c) => !check(c))).toEqual([])
-  expect(['pwsh -SettingsFile s.json -Command "Stop-Process -Id 4242"'].filter((c) => check(c))).toEqual([])
+  expect(['pwsh -SettingsFile s.json -Command "Stop-Process -Name node"', 'powershell -PSConsoleFile x.psc1 -Command "Stop-Process -Name node"'].filter((c) => (check(c) ?? '') === '')).toEqual([])
+  expect(['pwsh -SettingsFile s.json -Command "Stop-Process -Id 4242"'].filter((c) => (check(c) ?? '') !== '')).toEqual([])
 })
 
 // Audit round: the person's terminal is guarded too.
 test('hook: the terminal tool is read as Bash and as PowerShell', async ($, on) => {
-  on('tool.call', async () => ({ result: 'ok' }))
+  on('tool.call', () => ({ result: 'ok' }))
   mock.env(on, { CLAUDE_CONFIG_DIR: '/cfg', MAKARASTY_SCREEN: 'off' })
   mock.clock(on, { now: 1_000_000 })
   on('session.id', () => ({ value: 's1' }))
   on('session.cwd', () => ({ value: 'C:/work/app' }))
   on('fs.exists', () => ({ value: false }))
   on('fs.read', () => ({ deny: 'ENOENT' }))
-  const call = (command: string) => $.tool.call({ tool: 'mcp__terminal__run_in_terminal', command } as never)
+  const call = (command: string) => $.tool.call({ tool: 'mcp__terminal__run_in_terminal', command })
   expect(await call('taskkill /IM node.exe')).toEqual({ deny: expect.stringContaining('kill-guard') })
   expect(await call('Stop-Process -Name node')).toEqual({ deny: expect.stringContaining('kill-guard') })
   expect(await call('taskkill /PID 4242 /F')).toEqual({ result: 'ok' })

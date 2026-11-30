@@ -5,8 +5,8 @@ import { LICENSE, MAIN, SUB, briefDeny, briefLacksDone, briefLicensesAsk, unrout
 // The plugin's hooks module (gates.ts registers routes.ts and calls it from its one Stop hook) runs above these stubs.
 function world(on: On, env: Record<string, string> = {}) {
   const ran: string[] = []
-  for (const ev of ['Stop', 'SubagentStop'] as const) on(`classic.${ev}`, async () => ({}))
-  on('tool.call', async (_$, e) => { ran.push(e.tool); return { result: 'ok' } })
+  for (const ev of ['Stop', 'SubagentStop'] as const) on(`classic.${ev}`, () => ({}))
+  on('tool.call', (_$, e) => { ran.push(e.tool); return { result: 'ok' } })
   mock.env(on, { CLAUDE_CONFIG_DIR: '/cfg', MAKARASTY_SCREEN: 'off', ...env })
   mock.clock(on, { now: 1_000_000 })
   on('session.id', () => ({ value: 's1' }))
@@ -33,18 +33,18 @@ test('Stop: a done reply with an unrouted finding is refused once; an ask, a fin
   const last = 'Все 10 пунктов закрыты.\nЭто ошибка не из этой работы, я её не трогал.'
   expect(String((await $.classic.Stop({ stop_hook_active: false, last_assistant_message: last })).block)).toContain(MAIN)
   expect((await $.classic.Stop({ stop_hook_active: true, last_assistant_message: last })).block).toBeUndefined()
-  await $.tool.call({ tool: 'mcp__ccd_turn__wrap_up', recap: 'r', ask: 'Чинить тест inboxes.page?' } as never)
+  await $.tool.call({ tool: 'mcp__ccd_turn__wrap_up', recap: 'r', ask: 'Чинить тест inboxes.page?' })
   expect((await $.classic.Stop({ stop_hook_active: false, last_assistant_message: last })).block).toBeUndefined()
-  await $.tool.call({ tool: 'Edit', file_path: '/w/docs/FINDINGS-OPEN.md', old_string: 'a', new_string: 'b' } as never)
+  await $.tool.call({ tool: 'Edit', file_path: '/w/docs/FINDINGS-OPEN.md', old_string: 'a', new_string: 'b' })
   expect((await $.classic.Stop({ stop_hook_active: false, last_assistant_message: last })).block).toBeUndefined()
   expect((await $.classic.Stop({ stop_hook_active: false, last_assistant_message: 'Готово, тесты зелёные.' })).block).toBeUndefined()
 })
 
 test('SubagentStop: a report that skips an item with no blocker is sent back once', async ($, on) => {
   world(on)
-  const r = await $.classic.SubagentStop({ stop_hook_active: false, last_assistant_message: 'ponytail: OFF.\nОстальные тулы группы (mattpocock-skills, sunup) не разбирал: ты спрашивал про ponytail.' } as never)
+  const r = await $.classic.SubagentStop({ agent_id: 'a1', agent_transcript_path: '', agent_type: 'general-purpose', stop_hook_active: false, last_assistant_message: 'ponytail: OFF.\nОстальные тулы группы (mattpocock-skills, sunup) не разбирал: ты спрашивал про ponytail.' })
   expect(String(r.block)).toContain(SUB)
-  expect((await $.classic.SubagentStop({ stop_hook_active: false, last_assistant_message: 'sunup не разбирал: нет доступа к его репо.' } as never)).block).toBeUndefined()
+  expect((await $.classic.SubagentStop({ agent_id: 'a1', agent_transcript_path: '', agent_type: 'general-purpose', stop_hook_active: false, last_assistant_message: 'sunup не разбирал: нет доступа к его репо.' })).block).toBeUndefined()
 })
 
 test('a brief with three items and no "done when" is refused; with one, or with fewer items, it goes; off by env', async ($, on) => {
@@ -53,8 +53,8 @@ test('a brief with three items and no "done when" is refused; with one, or with 
   expect(briefLacksDone(`${brief}\nDone when: a verdict with evidence for each of ponytail, mattpocock-skills, sunup.`)).toBe(false)
   expect(briefLacksDone('Find the caller of foo.\n- in src\n- in tests')).toBe(false)
   const ran = world(on)
-  expect(await $.tool.call({ tool: 'Agent', prompt: brief } as never)).toEqual({ deny: briefDeny(brief) })
-  await $.tool.call({ tool: 'Agent', prompt: `${brief}\nГотово, когда: вердикт по каждому из трёх.` } as never)
+  expect(await $.tool.call({ tool: 'Agent', description: '', prompt: brief })).toEqual({ deny: briefDeny(brief) })
+  await $.tool.call({ tool: 'Agent', description: '', prompt: `${brief}\nГотово, когда: вердикт по каждому из трёх.` })
   expect(ran).toEqual(['Agent'])
 })
 
@@ -81,8 +81,8 @@ test('briefs that already say where they end, or list files and questions, are n
   const msg = briefDeny(STILL_REFUSED)
   expect(msg).toContain('Done when: Review plugin alpha for hooks; Review plugin beta for hooks; Review plugin gamma for hooks - each done')
   const ran = world(on)
-  expect(await $.tool.call({ tool: 'Agent', prompt: STILL_REFUSED } as never)).toEqual({ deny: msg })
-  await $.tool.call({ tool: 'Agent', prompt: REAL_REFUSED.research } as never)
+  expect(await $.tool.call({ tool: 'Agent', description: '', prompt: STILL_REFUSED })).toEqual({ deny: msg })
+  await $.tool.call({ tool: 'Agent', description: '', prompt: REAL_REFUSED.research })
   expect(ran).toEqual(['Agent'])
 })
 
@@ -100,14 +100,14 @@ test('a brief that licenses a product question with no investigation is refused,
   expect(briefLicensesAsk('Read-only transcript analysis. When a chat builds a feature across 3+ files, does it design first? Sample 10 tasks (the owner asked for a feature; the chat edited 3+ files).')).toBe(false)
   expect(briefLicensesAsk("Check the ledger. When the reviewer runs not in production (reusing the existing production check), the owner's ask is ledger-2026-11-25.md.")).toBe(false)
   const ran = world(on)
-  expect(await $.tool.call({ tool: 'mcp__ccd_session__start_session', prompt: 'Close leftovers.', background: item } as never)).toEqual({ deny: LICENSE })
-  await $.tool.call({ tool: 'Agent', subagent_type: 'makarasty:fleet-coder', prompt: 'Task t3:\n1. a\n2. b\n3. c' } as never)
+  expect(await $.tool.call({ tool: 'mcp__ccd_session__start_session', prompt: 'Close leftovers.', background: item })).toEqual({ deny: LICENSE })
+  await $.tool.call({ tool: 'Agent', description: '', subagent_type: 'makarasty:fleet-coder', prompt: 'Task t3:\n1. a\n2. b\n3. c' })
   expect(ran).toEqual(['Agent'])
 })
 
 test('MAKARASTY_ROUTES=off drops every check', async ($, on) => {
   const ran = world(on, { MAKARASTY_ROUTES: 'off' })
-  await $.tool.call({ tool: 'Agent', prompt: 'x:\n1. a\n2. b\n3. c' } as never)
+  await $.tool.call({ tool: 'Agent', description: '', prompt: 'x:\n1. a\n2. b\n3. c' })
   expect(ran).toEqual(['Agent'])
   expect((await $.classic.Stop({ stop_hook_active: false, last_assistant_message: 'Готово. Это ошибка, я её не трогал.' })).block).toBeUndefined()
 })

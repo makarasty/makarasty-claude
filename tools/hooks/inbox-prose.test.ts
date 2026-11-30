@@ -1,7 +1,9 @@
 import { expect, mock, test } from 'claude-code/testing'
 import type { On } from 'claude-code'
+import { must } from './narrow.mjs'
 declare const setTimeout: (f: (v?: unknown) => void, ms: number) => unknown // the test runtime has it
 import { proseQuestion } from './inbox.ts'
+import { turnInput, itemOf } from './test-events.ts'
 
 // A question asked only in the text of a reply reaches the inbox too. Kept apart from inbox.test.ts, which another
 // chat edits for its strings.
@@ -22,15 +24,15 @@ test('the last question of a reply is found; code, statements and early question
 
 function world(on: On, o: { self?: string } = {}) {
   const disk = new Map<string, string>([['/cfg/makarasty/inbox.on', 'x'], ['/cfg/makarasty/inbox/reports/on/chatA', '2026-11-18T00:00:00Z']]) // a watched chat
-  if (o.self) disk.set('/cfg/makarasty/inbox/self', o.self)
-  const plain = (p: string): string => p.replace(/^[A-Za-z]:/, '').replaceAll('\\', '/')
+  if (o.self != null && o.self !== '') disk.set('/cfg/makarasty/inbox/self', o.self)
+  const plain = (p: string): string => p.replace(/^[A-Za-z]:/u, '').replaceAll('\\', '/')
   mock.env(on, { CLAUDE_CONFIG_DIR: '/cfg' })
   const clock = mock.clock(on, { now: 1_000_000 })
   on('session.id', () => ({ value: 'chatA' }))
   on('session.cwd', () => ({ value: 'C:/work/app' }))
   on('session.messages', () => ({ value: [{ role: 'user' as const, text: 'почини логи', toolUses: [] }] }))
   on('fs.exists', (_$, e) => ({ value: disk.has(plain(e.path)) }))
-  on('fs.read', (_$, e) => (disk.has(plain(e.path)) ? { value: disk.get(plain(e.path))! } : { deny: 'ENOENT' }))
+  on('fs.read', (_$, e) => (disk.has(plain(e.path)) ? { value: must(disk.get(plain(e.path))) } : { deny: 'ENOENT' }))
   on('fs.write', (_$, e) => { disk.set(plain(e.path), e.text); return { value: undefined } })
   on('fs.list', (_$, e) => {
     const dir = `${plain(e.path)}/`
@@ -38,10 +40,10 @@ function world(on: On, o: { self?: string } = {}) {
     return names.length ? { value: names.map((name) => ({ name, kind: 'file' as const, size: 1, mtimeMs: 0, isLink: false })) } : { deny: 'ENOENT' }
   })
   on('turn.complete', (_$, e) => ({ text: e.answer }))
-  const items = () => [...disk.keys()].filter((k) => k.startsWith('/cfg/makarasty/inbox/items/')).map((k) => JSON.parse(disk.get(k)!))
+  const items = () => [...disk.keys()].filter((k) => k.startsWith('/cfg/makarasty/inbox/items/')).map((k) => itemOf(must(disk.get(k))))
   return { clock, disk, items }
 }
-const turn = (answer: string, extra: object = {}) => ({ answer, reason: 'answer', durationMs: 5000, isAborted: false, turnId: 't1', ...extra }) as never
+const turn = turnInput
 
 test('a reply ending with a question in prose becomes an inbox box item with the question and the tail', async ($, on) => {
   const w = world(on)
@@ -49,7 +51,7 @@ test('a reply ending with a question in prose becomes an inbox box item with the
   const it = w.items()
   expect(it.length).toBe(1)
   expect(it[0]).toMatchObject({ kind: 'choice', ask: 'Удалить его?', actions: [] })
-  expect(it[0].recap).toContain('32 байта')
+  expect(must(it[0]).recap).toContain('32 байта')
 })
 
 test('no item for a statement, a subagent turn, the inbox chat itself, or a turn that already asked formally', async ($, on) => {
@@ -75,9 +77,9 @@ test('a session start or plugin reload starts the inbox chat timer, so a new ite
   on('prompt.submit', (_$, e) => { woke.push(e.text); return { text: e.text } })
   w.disk.set('/cfg/makarasty/inbox/items/chatB~t1.json', JSON.stringify({ id: 'chatB~t1', kind: 'choice', at: 1, session: 'chatB', cwd: 'C:/work/app', chat: 'c', ask: 'Запушить?' }))
   on('session.start', (_$, e) => ({ cwd: e.cwd }))
-  on('command.register', () => ({ value: undefined }) as never)
+  on('command.register', () => ({ value: { command: 'inbox' } }))
   await $.session.start({ cwd: 'C:/work/app', surface: null, isInteractive: true })
   await clock.advance(15000)
-  for (let i = 0; i < 100 && !woke.length; i++) await new Promise((r) => setTimeout(r, 5))
+  for (let i = 0; i < 100 && !woke.length; i++) await new Promise((r) => { setTimeout(r, 5) })
   expect(woke[0]).toContain('- app · c: Запушить?')
 })

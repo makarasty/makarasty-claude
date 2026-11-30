@@ -1,10 +1,11 @@
 import { expect, mock, test } from 'claude-code/testing'
-import { check, denial, register, type Env } from './delete-guard.ts'
+import { check, denial, type Env, TOOLS } from './delete-guard.ts'
+import { asText, field } from './narrow.mjs'
 
 const WIN: Env = { cwd: 'C:\\Users\\dev\\proj', home: 'C:\\Users\\dev', tmp: 'C:\\Users\\dev\\AppData\\Local\\Temp' }
 const NIX: Env = { cwd: '/home/dev/proj', home: '/home/dev', tmp: '/tmp' }
 const DEEP: Env = { ...WIN, cwd: 'C:\\Users\\dev\\work\\proj' }
-const enc = (s: string): string => btoa([...s].map((c) => `${c}\0`).join(''))
+const enc = (s: string): string => btoa(Array.from(s).map((c) => `${c}\0`).join(''))
 
 // Every one of these deletes more than a named folder inside the project.
 const BLOCK = ['rm -rf .', 'rm -rf ./', 'rm -rf ..', 'rm -rf ../x', 'rm -rf *', 'rm -rf ./*', 'rm -rf .*', 'rm -rf ~', 'rm -rf ~/', 'rm -rf ~/*',
@@ -61,8 +62,8 @@ const ALLOW2 = [
 
 for (const [name, env, tool] of [['Windows', WIN, 'Bash'], ['POSIX', NIX, 'Bash']] as const) {
   test(`${name} cwd: the red-team rows (variables, cd, dotted globs, find narrowing, wrappers, depth)`, () => {
-    expect(BLOCK2.filter((c) => !check(c, tool, env))).toEqual([])
-    expect(ALLOW2.filter((c) => check(c, tool, env))).toEqual([])
+    expect(BLOCK2.filter((c) => (check(c, tool, env) ?? '') === '')).toEqual([])
+    expect(ALLOW2.filter((c) => (check(c, tool, env) ?? '') !== '')).toEqual([])
   })
 }
 
@@ -82,8 +83,8 @@ const PS_ALLOW2 = ['Remove-Item -Recurse $tmp\\x', 'Remove-Item -Recurse "$temp\
   'Remove-Item -Recurse .cache*', 'Remove-Item -Recurse .{cache,tmp}']
 
 test('PowerShell: variables, cd, $PWD and dotted globs', () => {
-  expect(PS_BLOCK2.filter((c) => !check(c, 'PowerShell', WIN))).toEqual([])
-  expect(PS_ALLOW2.filter((c) => check(c, 'PowerShell', WIN))).toEqual([])
+  expect(PS_BLOCK2.filter((c) => (check(c, 'PowerShell', WIN) ?? '') === '')).toEqual([])
+  expect(PS_ALLOW2.filter((c) => (check(c, 'PowerShell', WIN) ?? '') !== '')).toEqual([])
 })
 
 const ALLOW = ['rm -rf node_modules', 'rm -rf dist build', 'rm -rf ./dist', 'rm -rf dist/', 'rm -rf dist/*', 'rm -rf src/tmp', 'rm -rf "my dir"',
@@ -97,16 +98,16 @@ const ALLOW = ['rm -rf node_modules', 'rm -rf dist build', 'rm -rf ./dist', 'rm 
 
 for (const [name, env, tool] of [['Windows', WIN, 'Bash'], ['POSIX', NIX, 'Bash']] as const) {
   test(`${name} cwd: refuses every recursive delete that reaches past a folder inside the project and none that stays inside`, () => {
-    expect(BLOCK.filter((c) => !check(c, tool, env))).toEqual([])
-    expect(ALLOW.filter((c) => check(c, tool, env))).toEqual([])
+    expect(BLOCK.filter((c) => (check(c, tool, env) ?? '') === '')).toEqual([])
+    expect(ALLOW.filter((c) => (check(c, tool, env) ?? '') !== '')).toEqual([])
   })
 }
 
 test('Windows spellings: drive roots, Git Bash drive paths, home variables', () => {
   expect(['rm -rf C:\\', 'rm -rf C:/', 'rm -rf c:', 'rm -rf /c', 'rm -rf /c/', 'rm -rf /cygdrive/c/', 'rm -rf /c/Users/dev', 'rm -rf C:\\Users\\dev\\Desktop', 'rm -rf %USERPROFILE%', 'rm -rf C:\\Users',
-    'rm -rf c:\\users\\DEV\\proj\\..', 'rm -rf C:\\', 'rm -rf /tmp', 'rd /s /q C:\\', 'cmd /c "rd /s /q C:\\"'].filter((c) => !check(c, 'Bash', WIN))).toEqual([])
+    'rm -rf c:\\users\\DEV\\proj\\..', 'rm -rf C:\\', 'rm -rf /tmp', 'rd /s /q C:\\', 'cmd /c "rd /s /q C:\\"'].filter((c) => (check(c, 'Bash', WIN) ?? '') === '')).toEqual([])
   expect(['rm -rf C:\\Users\\dev\\proj\\dist', 'rm -rf c:/users/dev/proj/dist', 'rm -rf /c/Users/dev/proj/dist', 'rm -rf C:\\Users\\dev\\AppData\\Local\\Temp\\x',
-    'rm -rf /tmp/x', 'rm -rf %TEMP%\\x', 'rm -rf $env:TEMP/x'].filter((c) => check(c, 'Bash', WIN))).toEqual([])
+    'rm -rf /tmp/x', 'rm -rf %TEMP%\\x', 'rm -rf $env:TEMP/x'].filter((c) => (check(c, 'Bash', WIN) ?? '') !== '')).toEqual([])
 })
 
 const PS_BLOCK = ['Remove-Item -Recurse -Force .', 'Remove-Item -Recurse -Force ..', 'Remove-Item -Force -Recurse *', 'Remove-Item -Recurse .\\*', 'ri . -r -fo',
@@ -129,11 +130,11 @@ const PS_ALLOW = ['Remove-Item -Recurse -Force .\\tmp', 'Remove-Item -Recurse -F
   `powershell -EncodedCommand ${enc('Remove-Item -Recurse dist')}`, 'Remove-Item -Recurse "C:\\Users\\dev\\proj\\dist"', 'Remove-Item "C:\\Users\\dev\\proj" -Force']
 
 test('PowerShell: Remove-Item and its aliases, any -Recurse prefix, cmd switches, nested shells', () => {
-  expect(PS_BLOCK.filter((c) => !check(c, 'PowerShell', WIN))).toEqual([])
-  expect(PS_ALLOW.filter((c) => check(c, 'PowerShell', WIN))).toEqual([])
+  expect(PS_BLOCK.filter((c) => (check(c, 'PowerShell', WIN) ?? '') === '')).toEqual([])
+  expect(PS_ALLOW.filter((c) => (check(c, 'PowerShell', WIN) ?? '') !== '')).toEqual([])
 })
 
-test('a refusal names what is lost, and the fix is in the denial', async () => {
+test('a refusal names what is lost, and the fix is in the denial', () => {
   expect(check('rm -rf ..', 'Bash', DEEP)).toBe('`rm -rf ..` deletes everything above this folder')
   expect(check('rm -rf ..', 'Bash', WIN)).toContain('home folder')
   expect(check('rm -rf .', 'Bash', WIN)).toContain('whole project folder')
@@ -203,8 +204,8 @@ const ALLOW3 = [
 
 for (const [name, env] of [['Windows', WIN], ['POSIX', NIX]] as const) {
   test(`${name} cwd: round 2 rows (.git, find -exec bodies, find narrowing, wrappers, rimraf, project root, loops, home caches)`, () => {
-    expect(BLOCK3.filter((c) => !check(c, 'Bash', env))).toEqual([])
-    expect(ALLOW3.filter((c) => check(c, 'Bash', env))).toEqual([])
+    expect(BLOCK3.filter((c) => (check(c, 'Bash', env) ?? '') === '')).toEqual([])
+    expect(ALLOW3.filter((c) => (check(c, 'Bash', env) ?? '') !== '')).toEqual([])
   })
 }
 
@@ -238,8 +239,8 @@ const PS_ALLOW3 = [
   'Remove-Item -Recurse -WhatIf:$true ..', 'Remove-Item -Recurse -WhatIf ..', 'rimraf dist']
 
 test('PowerShell round 2: pipeline paths, members, .git, -WhatIf:$false, literal foreach, Join-Path', () => {
-  expect(PS_BLOCK3.filter((c) => !check(c, 'PowerShell', WIN))).toEqual([])
-  expect(PS_ALLOW3.filter((c) => check(c, 'PowerShell', WIN))).toEqual([])
+  expect(PS_BLOCK3.filter((c) => (check(c, 'PowerShell', WIN) ?? '') === '')).toEqual([])
+  expect(PS_ALLOW3.filter((c) => (check(c, 'PowerShell', WIN) ?? '') !== '')).toEqual([])
 })
 
 test('a refusal inside .git names the part it protects', () => {
@@ -285,14 +286,14 @@ const BLOCK4 = [
 
 for (const [name, env] of [['Windows', WIN], ['POSIX', NIX]] as const) {
   test(`${name} cwd: round 3 rows (unknown is allowed, a literal danger is not)`, () => {
-    expect(ALLOW4.filter((c) => check(c, 'Bash', env))).toEqual([])
-    expect(BLOCK4.filter((c) => !check(c, 'Bash', env))).toEqual([])
+    expect(ALLOW4.filter((c) => (check(c, 'Bash', env) ?? '') !== '')).toEqual([])
+    expect(BLOCK4.filter((c) => (check(c, 'Bash', env) ?? '') === '')).toEqual([])
   })
 }
 
 test('Windows scratch folders: below them may go, they themselves may not', () => {
-  expect(['rm -rf C:\\temp\\x', 'rm -rf C:\\tmp\\x', 'rm -rf C:\\Windows\\Temp\\x', 'rm -rf /c/temp/x', 'rm -rf /c/tmp/x', 'rm -rf /c/Windows/Temp/x'].filter((c) => check(c, 'Bash', WIN))).toEqual([])
-  expect(['rm -rf C:\\temp', 'rm -rf C:\\tmp', 'rm -rf C:\\Windows\\Temp', 'rm -rf /c/temp'].filter((c) => !check(c, 'Bash', WIN))).toEqual([])
+  expect(['rm -rf C:\\temp\\x', 'rm -rf C:\\tmp\\x', 'rm -rf C:\\Windows\\Temp\\x', 'rm -rf /c/temp/x', 'rm -rf /c/tmp/x', 'rm -rf /c/Windows/Temp/x'].filter((c) => (check(c, 'Bash', WIN) ?? '') !== '')).toEqual([])
+  expect(['rm -rf C:\\temp', 'rm -rf C:\\tmp', 'rm -rf C:\\Windows\\Temp', 'rm -rf /c/temp'].filter((c) => (check(c, 'Bash', WIN) ?? '') === '')).toEqual([])
 })
 
 const PS_ALLOW4 = ['Get-ChildItem | Remove-Item -Recurse -Force', "'.' | Remove-Item -Recurse", 'Get-ChildItem dist | Remove-Item -Recurse', 'ls | rm -r',
@@ -305,8 +306,8 @@ const PS_BLOCK4 = ['Remove-Item -Recurse -Include * .', 'Remove-Item -Recurse -E
   'Remove-Item -Recurse C:\\temp', 'Remove-Item -Recurse -Force ~\\.nuget']
 
 test('PowerShell round 3: unknown is allowed, -Include/-Filter narrow, block comments are comments', () => {
-  expect(PS_ALLOW4.filter((c) => check(c, 'PowerShell', WIN))).toEqual([])
-  expect(PS_BLOCK4.filter((c) => !check(c, 'PowerShell', WIN))).toEqual([])
+  expect(PS_ALLOW4.filter((c) => (check(c, 'PowerShell', WIN) ?? '') !== '')).toEqual([])
+  expect(PS_BLOCK4.filter((c) => (check(c, 'PowerShell', WIN) ?? '') === '')).toEqual([])
 })
 
 test('a long input is lexed in a bounded time', () => {
@@ -327,26 +328,25 @@ test('the folder the session runs in is refused by name after a cd out of it, an
   expect(check('cd ../.. && rm -rf work', 'Bash', DEEP)).toContain('above this folder')
   expect(check('Set-Location .. ; Remove-Item -Recurse -Force proj', 'PowerShell', WIN)).toContain('whole project folder')
   expect(check('cd .. && rm -rf proj-backup', 'Bash', NIX)).toContain('directly in your home folder')
-  expect(['cd .. && rm -rf proj/dist', 'cd .. && cd proj && rm -rf dist', 'pushd .. && popd && rm -rf dist'].filter((c) => check(c, 'Bash', NIX))).toEqual([])
+  expect(['cd .. && rm -rf proj/dist', 'cd .. && cd proj && rm -rf dist', 'pushd .. && popd && rm -rf dist'].filter((c) => (check(c, 'Bash', NIX) ?? '') !== '')).toEqual([])
 })
 
 test('$PWD, cmd /c rd /s /q . and find . -delete are refused', () => {
-  expect(['rm -rf "$PWD"', 'rm -rf $PWD', 'cmd /c rd /s /q .', 'cmd.exe /c "rmdir /s /q ."', 'find . -delete', 'rm -rf .git', 'rm -rf .git/objects'].filter((c) => !check(c, 'Bash', WIN))).toEqual([])
+  expect(['rm -rf "$PWD"', 'rm -rf $PWD', 'cmd /c rd /s /q .', 'cmd.exe /c "rmdir /s /q ."', 'find . -delete', 'rm -rf .git', 'rm -rf .git/objects'].filter((c) => (check(c, 'Bash', WIN) ?? '') === '')).toEqual([])
   expect(check('cmd /c rd /s /q .', 'PowerShell', WIN)).toContain('whole project folder')
 })
 
 // Round 4: a sibling or unrelated folder runs; the project, what holds it, home and its folders, drives, temp and .git do not.
 test('a folder outside the project runs, unless it is the project, holds it, or is home or a drive', () => {
   const run = ['rm -rf ../other', 'rm -rf ../other/dist', 'rm -rf /etc/x', 'rm -rf /opt/foo', 'rm -rf D:\\scratch\\x', 'rm -rf C:\\llq', 'cd / && rm -rf usr', 'rm -rf ~/proj2/dist', 'rm -rf ~/Documents/old/x']
-  expect(run.filter((c) => check(c, 'Bash', DEEP))).toEqual([])
-  expect(['Remove-Item -Recurse -Force C:\\llq', 'Remove-Item -Recurse D:\\scratch', 'Remove-Item -Recurse -Force ..\\other', 'Remove-Item -Recurse -Force "C:\\Program Files\\x"'].filter((c) => check(c, 'PowerShell', DEEP))).toEqual([])
+  expect(run.filter((c) => (check(c, 'Bash', DEEP) ?? '') !== '')).toEqual([])
+  expect(['Remove-Item -Recurse -Force C:\\llq', 'Remove-Item -Recurse D:\\scratch', 'Remove-Item -Recurse -Force ..\\other', 'Remove-Item -Recurse -Force "C:\\Program Files\\x"'].filter((c) => (check(c, 'PowerShell', DEEP) ?? '') !== '')).toEqual([])
   const stop = ['rm -rf ..', 'rm -rf ../..', 'rm -rf .', 'rm -rf ../../..', 'cd .. && rm -rf proj', 'rm -rf ~', 'rm -rf ~/Documents', 'rm -rf ~/.ssh', 'rm -rf ~/proj-sibling', 'rm -rf /', 'rm -rf .git', 'rm -rf .git/objects', 'rm -rf $TMPDIR']
-  expect(stop.filter((c) => !check(c, 'Bash', DEEP))).toEqual([])
+  expect(stop.filter((c) => (check(c, 'Bash', DEEP) ?? '') === '')).toEqual([])
 })
 
-const matcher = (register: (on: never, options: never) => unknown): RegExp => { let m!: RegExp; register((((_e: string, o: { tool: RegExp }) => { m = o.tool; return { catch: () => {} } }) as never), {} as never); return m }
-test('Monitor is a shell: its command is read like Bash', async () => {
-  expect(matcher(register).test('Monitor')).toBe(true)
+test('Monitor is a shell: its command is read like Bash', () => {
+  expect(TOOLS.test('Monitor')).toBe(true)
   expect(denial('rm -rf ..', 'Monitor', WIN)).toContain('delete-guard')
   expect(denial('rm -rf dist', 'Monitor', WIN)).toBeNull()
 })
@@ -354,18 +354,18 @@ test('Monitor is a shell: its command is read like Bash', async () => {
 // Review round 3: Git Bash's cmd //c, cmd /k, and Windows PowerShell's positional command.
 test('cmd //c, cmd /k and a positional powershell command are read as the inner command line', () => {
   expect(['cmd //c "rd /s /q .."', 'cmd //c rd //s //q ..', 'cmd /k "rd /s /q .."', 'powershell Remove-Item -Recurse -Force ..', 'powershell "Remove-Item -Recurse -Force .."',
-    'pwsh -NoProfile Remove-Item -Recurse -Force ..', 'powershell -Com "Remove-Item -Recurse -Force .."'].filter((c) => !check(c, 'Bash', WIN))).toEqual([])
-  expect(['cmd //c "rd /s /q dist"', 'cmd //c rd //s //q dist', 'powershell Remove-Item -Recurse -Force dist', 'powershell -File clean.ps1', 'powershell Get-ChildItem ..'].filter((c) => check(c, 'Bash', WIN))).toEqual([])
+    'pwsh -NoProfile Remove-Item -Recurse -Force ..', 'powershell -Com "Remove-Item -Recurse -Force .."'].filter((c) => (check(c, 'Bash', WIN) ?? '') === '')).toEqual([])
+  expect(['cmd //c "rd /s /q dist"', 'cmd //c rd //s //q dist', 'powershell Remove-Item -Recurse -Force dist', 'powershell -File clean.ps1', 'powershell Get-ChildItem ..'].filter((c) => (check(c, 'Bash', WIN) ?? '') !== '')).toEqual([])
 })
 
 test('an unknown PowerShell option with a value does not hide -Command', () => {
-  expect(['pwsh -SettingsFile s.json -Command "Remove-Item -Recurse -Force C:\\Users\\dev"', 'powershell -PSConsoleFile x.psc1 -Command "Remove-Item -Recurse -Force .."'].filter((c) => !check(c, 'PowerShell', WIN))).toEqual([])
-  expect(['pwsh -SettingsFile s.json -Command "Remove-Item -Recurse dist"'].filter((c) => check(c, 'Bash', WIN))).toEqual([])
+  expect(['pwsh -SettingsFile s.json -Command "Remove-Item -Recurse -Force C:\\Users\\dev"', 'powershell -PSConsoleFile x.psc1 -Command "Remove-Item -Recurse -Force .."'].filter((c) => (check(c, 'PowerShell', WIN) ?? '') === '')).toEqual([])
+  expect(['pwsh -SettingsFile s.json -Command "Remove-Item -Recurse dist"'].filter((c) => (check(c, 'Bash', WIN) ?? '') !== '')).toEqual([])
 })
 
 test('bare -e is -EncodedCommand: decoded like the long form', () => {
-  expect([`powershell -e ${enc('Remove-Item -Recurse -Force ..')}`, `pwsh -ec ${enc('rd /s ..')}`].filter((c) => !check(c, 'Bash', WIN))).toEqual([])
-  expect([`powershell -e ${enc('Remove-Item -Recurse dist')}`].filter((c) => check(c, 'Bash', WIN))).toEqual([])
+  expect([`powershell -e ${enc('Remove-Item -Recurse -Force ..')}`, `pwsh -ec ${enc('rd /s ..')}`].filter((c) => (check(c, 'Bash', WIN) ?? '') === '')).toEqual([])
+  expect([`powershell -e ${enc('Remove-Item -Recurse dist')}`].filter((c) => (check(c, 'Bash', WIN) ?? '') !== '')).toEqual([])
 })
 
 // Audit round: rimraf past the prefilter, the person's terminal, a cd before a match-all, a bare variable, negated finds, non-recursive accidents.
@@ -391,14 +391,14 @@ const PS_ALLOW5 = ['Remove-Item -Recurse -Force build\\*', 'Remove-Item -Recurse
 
 for (const [name, env] of [['Windows', WIN], ['POSIX', NIX]] as const) {
   test(`${name} cwd: audit rows (cd then match-all, bare variable, negated find, non-recursive accidents)`, () => {
-    expect(BLOCK5.filter((c) => !check(c, 'Bash', env))).toEqual([])
-    expect(ALLOW5.filter((c) => check(c, 'Bash', env))).toEqual([])
+    expect(BLOCK5.filter((c) => (check(c, 'Bash', env) ?? '') === '')).toEqual([])
+    expect(ALLOW5.filter((c) => (check(c, 'Bash', env) ?? '') !== '')).toEqual([])
   })
 }
 
 test('PowerShell audit rows: cd then match-all, bare variable, non-recursive accidents', () => {
-  expect(PS_BLOCK5.filter((c) => !check(c, 'PowerShell', WIN))).toEqual([])
-  expect(PS_ALLOW5.filter((c) => check(c, 'PowerShell', WIN))).toEqual([])
+  expect(PS_BLOCK5.filter((c) => (check(c, 'PowerShell', WIN) ?? '') === '')).toEqual([])
+  expect(PS_ALLOW5.filter((c) => (check(c, 'PowerShell', WIN) ?? '') !== '')).toEqual([])
 })
 
 test('the messages of the audit rows say what to write instead', () => {
@@ -408,20 +408,20 @@ test('the messages of the audit rows say what to write instead', () => {
   expect(check('rm .git/index', 'Bash', NIX)).toContain('.git/index')
 })
 
-test('rimraf, del-cli and trash reach the refusal through denial(), not only check()', async () => {
+test('rimraf, del-cli and trash reach the refusal through denial(), not only check()', () => {
   for (const c of ['npx rimraf .', 'rimraf ..', 'trash .', 'pnpm dlx rimraf .', 'del-cli ..']) expect([c, denial(c, 'Bash', NIX)]).toEqual([c, expect.stringContaining('delete-guard')])
   for (const c of ['npx rimraf dist', 'trash dist']) expect(denial(c, 'Bash', NIX)).toBeNull()
 })
 
 test('hook: rimraf is not filtered out early, and the terminal tool is read as Bash or PowerShell', async ($, on) => {
-  on('tool.call', async () => ({ result: 'ok' }))
+  on('tool.call', () => ({ result: 'ok' }))
   mock.env(on, { CLAUDE_CONFIG_DIR: '/cfg', MAKARASTY_SCREEN: 'off', USERPROFILE: WIN.home, TEMP: WIN.tmp })
   mock.clock(on, { now: 1_000_000 })
   on('session.id', () => ({ value: 's1' }))
   on('session.cwd', () => ({ value: WIN.cwd }))
   on('fs.exists', () => ({ value: false }))
   on('fs.read', () => ({ deny: 'ENOENT' }))
-  const call = (tool: string, command: string) => $.tool.call({ tool, command } as never)
+  const call = (tool: 'Bash' | 'mcp__terminal__run_in_terminal', command: string) => $.tool.call({ tool, command })
   expect(await call('Bash', 'npx rimraf .')).toEqual({ deny: expect.stringContaining('delete-guard') })
   expect(await call('mcp__terminal__run_in_terminal', 'rm -rf ..')).toEqual({ deny: expect.stringContaining('delete-guard') })
   // `$env:TEMP` is a variable only PowerShell resolves: the Bash reading lets it run, the PowerShell one refuses
@@ -452,8 +452,8 @@ const INTERP_ALLOW = [
   `cat > clean.py <<'EOF'\nimport shutil\nshutil.rmtree('..')\nEOF`, `node -e "[].remove('*')"`]
 for (const [name, env] of [['Windows', WIN], ['POSIX', NIX]] as const) {
   test(`${name} cwd: interpreter code is read for deletes with a literal path`, () => {
-    expect(INTERP_BLOCK.filter((c) => !check(c, 'Bash', env))).toEqual([])
-    expect(INTERP_ALLOW.filter((c) => check(c, 'Bash', env))).toEqual([])
+    expect(INTERP_BLOCK.filter((c) => (check(c, 'Bash', env) ?? '') === '')).toEqual([])
+    expect(INTERP_ALLOW.filter((c) => (check(c, 'Bash', env) ?? '') !== '')).toEqual([])
   })
 }
 
@@ -474,18 +474,18 @@ test('a recursive delete outside the project is handed to the hook as a folder t
 })
 
 test('hook: a recursive delete of another git repository, or a folder holding one, is refused; any other folder outside runs', async ($, on) => {
-  on('tool.call', async () => ({ result: 'ok' }))
+  on('tool.call', () => ({ result: 'ok' }))
   mock.env(on, { CLAUDE_CONFIG_DIR: '/cfg', MAKARASTY_SCREEN: 'off', USERPROFILE: WIN.home, TEMP: WIN.tmp, MAKARASTY_SNAPSHOT: 'off' })
   mock.clock(on, { now: 1_000_000 })
   on('session.id', () => ({ value: 's1' }))
   on('session.cwd', () => ({ value: DEEP.cwd }))
   const repos = new Set(['C:/Users/dev/work/neighbour/.git', 'C:/src/app/.git'])
   // The engine may hand the path on in its own spelling (backslashes on Windows).
-  const at = (e: unknown): string => (e as { path: string }).path.replaceAll('\\', '/')
+  const at = (e: unknown): string => asText(field(e, 'path')).replaceAll('\\', '/')
   on('fs.exists', (_$, e) => ({ value: repos.has(at(e)) }))
   on('fs.list', (_$, e) => ({ value: at(e) === 'C:/src' ? [{ name: 'app', kind: 'dir', size: 0, mtimeMs: 0, isLink: false }] : [] }))
   on('fs.read', () => ({ deny: 'ENOENT' }))
-  const call = (command: string) => $.tool.call({ tool: 'Bash', command } as never)
+  const call = (command: string) => $.tool.call({ tool: 'Bash', command })
   expect(await call('rm -rf ../neighbour')).toEqual({ deny: expect.stringContaining('another git repository') })
   expect(await call(`python -c "import shutil; shutil.rmtree('../neighbour')"`)).toEqual({ deny: expect.stringContaining('C:/Users/dev/work/neighbour') })
   expect(await call('rm -rf C:/src')).toEqual({ deny: expect.stringContaining('C:/src/app') })

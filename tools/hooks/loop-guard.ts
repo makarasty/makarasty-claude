@@ -1,4 +1,5 @@
 import type { Register } from 'claude-code'
+import { must } from './narrow.mjs'
 
 // Catches an agent stuck in a loop in seconds: the same call failing the same way three times, or two failing
 // calls taking turns three times. The engine lets a tool.call hook add a
@@ -14,7 +15,7 @@ const GAP_MS = 10 * 60 * 1000 // a longer pause starts the history over
 const HEAD = 2048 // chars from the start and
 const TAIL = 512 // from the end of the output identify an outcome
 // Calls that never count and never reset: reading and searching are what a stuck agent does between retries.
-const IGNORED = /^(Read|Grep|Glob|LSP|ToolSearch)$/
+const IGNORED = /^(Read|Grep|Glob|LSP|ToolSearch)$/u
 
 type Entry = { key: string; fail: boolean; sig: string; at: number }
 export type State = { calls: Entry[]; noted: Set<string> }
@@ -34,7 +35,7 @@ export const hash = (s: string): string => {
 export function callOf(e: Record<string, unknown>): Call {
   const tool = String(e['tool'])
   const str = (v: unknown): string => (typeof v === 'string' ? v : '')
-  if (tool === 'Bash' || tool === 'PowerShell' || (tool === 'Monitor' && typeof e['command'] === 'string')) return { tool, input: str(e['command']).replace(/\s+/g, ' ').trim() }
+  if (tool === 'Bash' || tool === 'PowerShell' || (tool === 'Monitor' && typeof e['command'] === 'string')) return { tool, input: str(e['command']).replace(/\s+/gu, ' ').trim() }
   if (tool === 'Edit') return { tool, input: `${str(e['file_path'])} ${hash(str(e['old_string']) + '\0' + str(e['new_string']))}` }
   if (tool === 'Write') return { tool, input: `${str(e['file_path'])} ${hash(str(e['content']))}` }
   const { tool_use_id: _a, agentId: _b, tool: _c, ...rest } = e
@@ -46,12 +47,12 @@ export function callOf(e: Record<string, unknown>): Call {
 // Head and tail both count: the cause of a failure is often the last lines.
 export function normalize(text: string): string {
   return (text.length > HEAD + TAIL ? text.slice(0, HEAD) + '\n' + text.slice(-TAIL) : text)
-    .replace(/(?:[A-Za-z]:)?[\\/][^\s'"]*?[\\/](?:Temp|tmp)[\\/][^\s'"]*/gi, '<tmp>')
-    .replace(/\/tmp\/[^\s'"]*/g, '<tmp>')
-    .replace(/\d{4}-\d\d-\d\d[T ]\d\d:\d\d(?::\d\d(?:[.,]\d+)?)?(?:Z|[+-]\d\d:?\d\d)?/g, '<time>')
-    .replace(/\d+(?:\.\d+)?\s?(?:ms|milliseconds?|seconds?|secs?|s|minutes?|mins?|m)\b/gi, '<dur>')
-    .replace(/\b0x[0-9a-f]+\b|\b[0-9a-f]{8,}\b/gi, '<id>')
-    .replace(/\d{5,}/g, '#')
+    .replace(/(?:[A-Za-z]:)?[\\/][^\s'"]*?[\\/](?:Temp|tmp)[\\/][^\s'"]*/giu, '<tmp>')
+    .replace(/\/tmp\/[^\s'"]*/gu, '<tmp>')
+    .replace(/\d{4}-\d\d-\d\d[T ]\d\d:\d\d(?::\d\d(?:[.,]\d+)?)?(?:Z|[+-]\d\d:?\d\d)?/gu, '<time>')
+    .replace(/\d+(?:\.\d+)?\s?(?:ms|milliseconds?|seconds?|secs?|s|minutes?|mins?|m)\b/giu, '<dur>')
+    .replace(/\b0x[0-9a-f]+\b|\b[0-9a-f]{8,}\b/giu, '<id>')
+    .replace(/\d{5,}/gu, '#')
 }
 
 const sigOf = (o: Outcome): string => hash(normalize(o.text))
@@ -63,7 +64,7 @@ export function observe(st: State, call: Call, outcome: Outcome, at = Date.now()
   const entry: Entry = { key: `${call.tool}\0${call.input}`, fail: outcome.isError, sig: sigOf(outcome), at }
   // A refusal by a guard counts as a failing outcome: its text is the output.
   // A success ends the trouble: the notes may speak again if it comes back.
-  if (!entry.fail) { st.noted.clear(); if (st.calls.length && st.calls.at(-1)!.key !== entry.key) st.calls.length = 0 }
+  if (!entry.fail) { st.noted.clear(); if (st.calls.length && must(st.calls.at(-1)).key !== entry.key) st.calls.length = 0 }
   st.calls.push(entry)
   if (st.calls.length > KEEP) st.calls.shift()
   if (!entry.fail) return null
@@ -75,7 +76,7 @@ export function observe(st: State, call: Call, outcome: Outcome, at = Date.now()
   if (a && b && d && same(a, b) && same(b, d)) { id = `A\0${d.key}\0${d.sig}`; note = NOTE_A }
   else if (c.length >= 6) {
     const w = c.slice(-6)
-    if (w[0]!.key !== w[1]!.key && w.every((x, i) => same(x, w[i % 2]!))) { id = `B\0${[w[0]!.key, w[1]!.key].sort().join('\0')}`; note = NOTE_B }
+    if (must(w[0]).key !== must(w[1]).key && w.every((x, i) => same(x, must(w[i % 2])))) { id = `B\0${[must(w[0]).key, must(w[1]).key].sort().join('\0')}`; note = NOTE_B }
   }
   if (id === null || st.noted.has(id)) return null
   if (st.noted.size >= 20) st.noted.clear()
@@ -89,22 +90,22 @@ export function stateFor(id: string): State {
   const st = states.get(id) ?? fresh()
   states.delete(id)
   states.set(id, st)
-  if (states.size > SESSIONS) states.delete(states.keys().next().value!)
+  if (states.size > SESSIONS) states.delete(must(states.keys().next().value))
   return st
 }
 
 export const register: Register = on => {
   on('tool.call', async ($, e, next) => {
     const ran = await next(e)
-    if (IGNORED.test(String(e.tool)) || (await $.env.get('MAKARASTY_LOOP_GUARD')) === 'off') return ran
+    if (IGNORED.test(e.tool) || (await $.env.get('MAKARASTY_LOOP_GUARD')) === 'off') return ran
     const id = `${await $.session.id()}|${e.agentId ?? ''}`
     const call = callOf(e), at = await $.clock.now()
     if (ran.deny !== undefined) {
       // A refusal by a guard is a failing outcome, its text the output. It carries no context: the note rides on the text.
       const note = observe(stateFor(id), call, { isError: true, text: ran.deny }, at)
-      return note ? { ...ran, deny: ran.deny + '\n' + note } : ran
+      return note != null && note !== '' ? { ...ran, deny: ran.deny + '\n' + note } : ran
     }
     const note = observe(stateFor(id), call, { isError: ran.isError === true, text: ran.text ?? '' }, at)
-    return note ? { ...ran, context: [...(ran.context ?? []), note] } : ran
+    return note != null && note !== '' ? { ...ran, context: [...(ran.context ?? []), note] } : ran
   }).catch((_$, e, next) => next(e))
 }

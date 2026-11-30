@@ -1,5 +1,6 @@
 import { expect, test } from 'claude-code/testing'
-import { check, heavy, register, isWindows, parse, STALE_SECONDS, WIN_LIST, type Proc } from './budget-guard.ts'
+import { check, heavy, isWindows, parse, STALE_SECONDS, WIN_LIST, type Proc, TOOLS } from './budget-guard.ts'
+import { must } from './narrow.mjs'
 
 const NONE: Proc[] = []
 const LIVE_VITEST: Proc[] = [{ pid: 4321, cmd: '"C:\\Program Files\\nodejs\\node.exe" C:\\work\\app\\node_modules\\vitest\\vitest.mjs run' }]
@@ -53,7 +54,7 @@ test('a heavy run with another heavy run live is refused, and the refusal names 
   expect(why).toContain('its result is yours to read')
   expect(why).toContain('scope your run to one file or project')
   expect(why).toContain('MAKARASTY_BUDGET_GUARD=off')
-  for (const c of HEAVY) expect([c, !!check(c, 'Bash', {}, LIVE_VITEST)]).toEqual([c, true])
+  for (const c of HEAVY) expect([c, (check(c, 'Bash', {}, LIVE_VITEST) ?? '') !== '']).toEqual([c, true])
 })
 
 test('live runs of every kind count, and show shortened', () => {
@@ -130,7 +131,7 @@ test('PowerShell has no timeout prefix: the background refusal says what to do i
 })
 
 test('both reasons are told at once', () => {
-  const why = check('npm test', 'Bash', { run_in_background: true }, LIVE_VITEST)!
+  const why = must(check('npm test', 'Bash', { run_in_background: true }, LIVE_VITEST))
   expect(why).toContain('another heavy verify run is live')
   expect(why).toContain('no kill-after limit')
 })
@@ -177,14 +178,14 @@ test('a live heavy run older than an hour is named as hung and never blocks; one
   const fresh: Proc = { pid: 66, age: 120, cmd: 'node C:/p/node_modules/vitest/vitest.mjs run' }
   expect(check('npm test', 'Bash', {}, [stale])).toBeNull()
   expect(check('npm test', 'Bash', {}, [{ ...stale, age: STALE_SECONDS }])).toContain('pid 55')
-  const both = check('npm test', 'Bash', {}, [stale, fresh])!
+  const both = must(check('npm test', 'Bash', {}, [stale, fresh]))
   expect(both).toContain('another heavy verify run is live on this machine: pid 66')
   expect(both).toContain('pid 55')
   expect(both).toContain('looks hung: tell the user')
   expect(both.indexOf('pid 55')).toBeGreaterThan(both.indexOf('looks hung') - 200)
   expect(check('npm test', 'Bash', {}, [{ pid: 7, cmd: stale.cmd }])).toContain('pid 7')
   // the hung one is told along with any other refusal
-  const bg = check('npm test', 'Bash', { run_in_background: true }, [stale])!
+  const bg = must(check('npm test', 'Bash', { run_in_background: true }, [stale]))
   expect(bg).toContain('no kill-after limit')
   expect(bg).toContain('pid 55')
   expect(bg).toContain('looks hung')
@@ -212,9 +213,8 @@ test('a long or odd line is lexed in a bounded time', () => {
   }
 })
 
-const matcher = (register: (on: never, options: never) => unknown): RegExp => { let m!: RegExp; register((((_e: string, o: { tool: RegExp }) => { m = o.tool; return { catch: () => {} } }) as never), {} as never); return m }
 test('Monitor: a heavy run counts against a live one, but is never loose (its timeout_ms ends it)', () => {
-  expect(matcher(register).test('Monitor')).toBe(true)
+  expect(TOOLS.test('Monitor')).toBe(true)
   expect(check('npm test', 'Monitor', {}, LIVE_VITEST)).toContain('another heavy verify run is live')
   expect(check('npm test &', 'Monitor', {}, NONE)).toBeNull()
   expect(check('npm test', 'Monitor', {}, undefined)).toBeNull()

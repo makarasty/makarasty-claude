@@ -1,10 +1,12 @@
 import { expect, mock, test } from 'claude-code/testing'
+import type { Engine } from 'claude-code/testing'
 import type { On } from 'claude-code'
 import { MESSAGE, RESEARCH, claimLines, freshResearch, noteTool, researchRefusal } from './verify-guard.ts'
+import { mcpCall } from './test-events.ts'
 
 function world(on: On, env: Record<string, string> = {}) {
   const ran: string[] = []
-  on('tool.call', async (_$, e) => { ran.push(e.tool); return { result: 'ok' } })
+  on('tool.call', (_$, e) => { ran.push(e.tool); return { result: 'ok' } })
   on('prompt.submit', (_$, e) => ({ text: e.text }))
   mock.env(on, { CLAUDE_CONFIG_DIR: '/cfg', MAKARASTY_SCREEN: 'off', ...env })
   mock.clock(on, { now: 1_000_000 })
@@ -14,9 +16,9 @@ function world(on: On, env: Record<string, string> = {}) {
   on('fs.read', () => ({ deny: 'ENOENT' }))
   return ran
 }
-const edit = (file_path: string) => ({ tool: 'Edit', file_path, old_string: 'a', new_string: 'b' }) as never
-const bash = (command: string) => ({ tool: 'Bash', command }) as never
-const wrap = (recap: string) => ({ tool: 'mcp__ccd_turn__wrap_up', recap }) as never
+const edit = (file_path: string) => ({ tool: 'Edit' as const, file_path, old_string: 'a', new_string: 'b' })
+const bash = (command: string) => ({ tool: 'Bash' as const, command })
+const wrap = (recap: string) => mcpCall('mcp__ccd_turn__wrap_up', { recap })
 
 test('code edited, nothing run, "fixed": refused once, then the second call passes', async ($, on) => {
   const ran = world(on)
@@ -68,9 +70,9 @@ test('real checks count: Pester, py, a .ps1, a subagent, a skill; an Explore sea
   for (const c of ['Invoke-Pester tests', 'py -3 check.py', 'pwsh -File .\\check.ps1', 'bun test']) {
     await $.tool.call(edit('/work/a.ts')); await $.tool.call(bash(c)); await $.tool.call(wrap('Fixed.'))
   }
-  await $.tool.call(edit('/work/a.ts')); await $.tool.call({ tool: 'Agent', subagent_type: 'makarasty:fleet-coder', prompt: 'run tests' } as never); await $.tool.call(wrap('Fixed.'))
+  await $.tool.call(edit('/work/a.ts')); await $.tool.call({ tool: 'Agent', description: '', subagent_type: 'makarasty:fleet-coder', prompt: 'run tests' }); await $.tool.call(wrap('Fixed.'))
   expect(ran.filter((t) => t === 'mcp__ccd_turn__wrap_up').length).toBe(5)
-  for (const step of [bash('git commit -m "fix test"'), bash('cat tests/a.ts'), bash('sed -n 1,40p src/a.ts'), bash('Get-ChildItem tests'), { tool: 'Agent', subagent_type: 'Explore', prompt: 'find' } as never]) {
+  for (const step of [bash('git commit -m "fix test"'), bash('cat tests/a.ts'), bash('sed -n 1,40p src/a.ts'), bash('Get-ChildItem tests'), { tool: 'Agent' as const, description: '', subagent_type: 'Explore', prompt: 'find' }]) {
     await $.tool.call(edit('/work/a.ts')); await $.tool.call(step)
     expect(await $.tool.call(wrap('Fixed.'))).toEqual({ deny: MESSAGE })
     await $.tool.call(wrap('Fixed.')) // the second call passes
@@ -104,9 +106,9 @@ const C46 = `Готово. Отчёт: \`C:UsersmkyDesktopТренды ИИ-ра
 4. **Лимит.** На этой неделе не хватает: 51% потрачено за 31% недели.
 **Не менять:** охранные хуки, повторное ревью (41% находок), ponytail, параллельные чаты.
 Не проверял: работает ли agent view с чатами desktop на Windows.`
-const agent = (description: string, subagent_type = 'general-purpose') => ({ tool: 'Agent', description, subagent_type, prompt: 'Review the setup and report numbers.' }) as never
+const agent = (description: string, subagent_type = 'general-purpose') => ({ tool: 'Agent' as const, description, subagent_type, prompt: 'Review the setup and report numbers.' })
 const said = (on: On, text: string) => on('session.messages', () => ({ value: [{ role: 'user' as const, text: 'Ресерч трендов', toolUses: [] }, { role: 'assistant' as const, text, toolUses: [] }] }))
-const stop = ($: { classic: { Stop(e: never): Promise<{ block?: unknown }> } }) => $.classic.Stop({ stop_hook_active: false, last_assistant_message: 'Окно с вопросами не открылось.' } as never)
+const stop = ($: Engine) => $.classic.Stop({ stop_hook_active: false, last_assistant_message: 'Окно с вопросами не открылось.' })
 
 test('claim lines: numbers and verdicts with no source on the line; a caveat, a source, a test result or a version is none', () => {
   expect(claimLines(C46)).toHaveLength(5)
@@ -137,11 +139,11 @@ test('state: three hand-backs need a red team or a verifier; one or two are cove
 })
 
 test('Stop: the c46c3894 report is refused once with its lines, read from the whole turn; the second Stop ends the turn', async ($, on) => {
-  for (const ev of ['Stop', 'SubagentStop'] as const) on(`classic.${ev}`, async () => ({}))
+  for (const ev of ['Stop', 'SubagentStop'] as const) on(`classic.${ev}`, () => ({}))
   world(on)
   said(on, C46)
   for (const d of ['Inventory current Claude setup', 'Research AI coding tools trends', 'Research AI dev approaches trends']) await $.tool.call(agent(d))
-  await $.tool.call({ tool: 'Grep', pattern: 'Stop' } as never)
+  await $.tool.call({ tool: 'Grep', pattern: 'Stop' })
   const b = String((await stop($)).block)
   expect(b).toContain(RESEARCH)
   expect(b).toContain('105 из 195')
@@ -149,7 +151,7 @@ test('Stop: the c46c3894 report is refused once with its lines, read from the wh
 })
 
 test('Stop: no subagent, a red team after the hand-backs, or MAKARASTY_VERIFY_GUARD=off ends the turn', async ($, on) => {
-  for (const ev of ['Stop', 'SubagentStop'] as const) on(`classic.${ev}`, async () => ({}))
+  for (const ev of ['Stop', 'SubagentStop'] as const) on(`classic.${ev}`, () => ({}))
   world(on, { MAKARASTY_VERIFY_GUARD: 'off' })
   said(on, C46)
   expect((await stop($)).block).toBeUndefined()

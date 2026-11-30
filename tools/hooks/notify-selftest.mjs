@@ -27,6 +27,7 @@ import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readFileSyn
 import { basename, dirname, join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { pathToFileURL } from 'node:url';
+import { must, asText, field, isList, isRecord } from './narrow.mjs';
 // Forward slashes everywhere: sh and node both take C:/x, and a backslash path pasted into a sh command
 // line or a JSON payload would need escaping.
 const fwd = (p) => p.split('\\').join('/');
@@ -57,7 +58,7 @@ function run(file, args, o = {}) {
         if (env[k] === undefined)
             delete env[k];
     const r = spawnSync(file, args, { input: o.input ?? '', env, cwd: o.cwd, encoding: 'utf8', maxBuffer: 64 << 20 });
-    const cut = (s) => (s ?? '').replace(/\n+$/, '');
+    const cut = (s) => (s ?? '').replace(/\n+$/u, '');
     // No status means it never ran or a signal killed it: 128, so no "exits 1" check passes by accident.
     return { out: cut(r.stdout), err: cut(r.stderr || (r.error ? String(r.error) : '')), code: r.status ?? 128 };
 }
@@ -90,14 +91,20 @@ function count(name, want) { const l = lines(); if (l === want)
     ok(name);
 else
     bad(name, `${l} lines in the sink, wanted ${want}`); }
-const last = () => read(sink).replace(/\n+$/, '').split('\n').pop() ?? '';
+const last = () => read(sink).replace(/\n+$/u, '').split('\n').pop() ?? '';
 const hook = (payload, env) => node([n], { input: payload, env });
 const section = (title) => { console.log(`\n${title}`); };
+// The exact commands plugin.json runs, read from it: <event> <a substring of the command>. A script plugin.json no
+// longer runs by command (notify.mjs and context.mjs are started by the function hooks in gates.ts, which has its
+// own tests in gates.test.ts) is run directly with node; '' for any other absent command.
 const plugin = JSON.parse(readFileSync(`${here}/../.claude-plugin/plugin.json`, 'utf8'));
+const jsonOf = (s) => { const v = JSON.parse(s); return isRecord(v) ? v : {}; };
 const cmdOf = (ev, has) => {
-    const c = (plugin.hooks?.[ev] ?? []).flatMap((g) => g.hooks.map((h) => h.command)).find((c) => c.includes(has));
+    const groups = field(field(plugin, 'hooks'), ev);
+    const commands = isList(groups) ? groups.flatMap((g) => { const hs = field(g, 'hooks'); return isList(hs) ? hs.map((h) => field(h, 'command')).filter((x) => typeof x === 'string') : []; }) : [];
+    const c = commands.find((cmd) => cmd.includes(has));
     if (c === undefined)
-        return /^(notify|context)\.mjs$/.test(has) ? `node "${here}/${has}"` : '';
+        return /^(notify|context)\.mjs$/u.test(has) ? `node "${here}/${has}"` : '';
     return c.split('${CLAUDE_PLUGIN_ROOT}').join(`${here}/..`);
 };
 const notifyCmd = cmdOf('Stop', 'notify.mjs');
@@ -234,7 +241,7 @@ count('and sends nothing itself', 11);
 hook('{"hook_event_name":"Stop","session_id":"s1","last_assistant_message":"The migration had already run; nothing left to do."}');
 check('the finish after a reopen says so', 'чат перезапускался', last());
 section('elapsed time, and the mark per kind');
-const armedAgo = (min) => { const o = JSON.parse(read(marker)); o.armed = new Date(Date.now() - min * 60e3).toISOString(); writeFileSync(marker, JSON.stringify(o)); };
+const armedAgo = (min) => { const o = jsonOf(read(marker)); o['armed'] = new Date(Date.now() - min * 60e3).toISOString(); writeFileSync(marker, JSON.stringify(o)); };
 node([n, '--arm', 'long', 'job']);
 armedAgo(12);
 hook('{"hook_event_name":"Notification","session_id":"s1","notification_type":"permission_prompt","message":"ok?"}');
@@ -248,7 +255,7 @@ node([n, '--arm', '--next', 'late']);
 armedAgo(30);
 hook('{"hook_event_name":"UserPromptSubmit","session_id":"s1","prompt":"go"}');
 hook('{"hook_event_name":"Stop","session_id":"s1","last_assistant_message":"done"}');
-if (/готово · \d/.test(last()))
+if (/готово · \d/u.test(last()))
     bad('a --next marker counts from the prompt, not from the arming', last());
 else
     ok('a --next marker counts from the prompt, not from the arming');
@@ -257,7 +264,7 @@ armedAgo(70 * 60 + 12);
 hook('{"hook_event_name":"SessionStart","session_id":"s1","source":"resume"}');
 hook('{"hook_event_name":"Stop","session_id":"s1","last_assistant_message":"done"}');
 check('a reopened chat counts from the resume, not the closed time', 'weekend · готово', last());
-if (/готово · \d/.test(last()))
+if (/готово · \d/u.test(last()))
     bad('and not from the arming', last());
 else
     ok('and not from the arming');
@@ -386,15 +393,15 @@ section('a marker file Windows holds for a moment (EPERM on rename or read)');
 // fail with EPERM a set number of times, the way a second writer or an antivirus scan makes them fail.
 // The child reads the module source from stdin: it is longer than a Windows command line takes.
 function flaky(file, renameFails, readFails) {
-    const src = readFileSync(n, 'utf8').replace(/^main\(\)\.then.*$/m, '').replaceAll('import.meta.url', JSON.stringify(pathToFileURL(n).href)) // the module runs from a data: URL, which has no directory of its own
-        .replace(/^import \{[^}]*\} from .node:fs.;$/m, (l) => l.replace(/\breadFileSync\b/, 'readFileSync as realRead').replace(/\brenameSync\b/, 'renameSync as realRename'));
+    const src = readFileSync(n, 'utf8').replace(/^main\(\)\.then.*$/mu, '').replaceAll('import.meta.url', JSON.stringify(pathToFileURL(n).href)) // the module runs from a data: URL, which has no directory of its own
+        .replace(/^import \{[^}]*\} from .node:fs.;$/mu, (l) => l.replace(/\breadFileSync\b/u, 'readFileSync as realRead').replace(/\brenameSync\b/u, 'renameSync as realRename'));
     const m = JSON.stringify(file);
     const harness = `let rf = +process.env.RENAME_FAILS, rd = +process.env.READ_FAILS;
 const eperm = () => Object.assign(new Error("busy"), { code: "EPERM" });
 const renameSync = (a, b) => { if (rf-- > 0) throw eperm(); return realRename(a, b); };
 const readFileSync = (f, e) => { if (f === ${m} && rd-- > 0) throw eperm(); return realRead(f, e); };
 `;
-    const mod = src.replace(/^(import [^\n]*\n)+/m, (i) => i + harness) + `
+    const mod = src.replace(/^(import [^\n]*\n)+/mu, (i) => i + harness) + `
 writeJSON(${m}, { armed: "x" });
 console.log(JSON.stringify(readJSON(${m})));`;
     return both(node(['--input-type=module', '-e', 'const { readFileSync } = await import("node:fs"); await import("data:text/javascript," + encodeURIComponent(readFileSync(0, "utf8")));'], { input: mod, env: { RENAME_FAILS: String(renameFails), READ_FAILS: String(readFails) } }));
@@ -491,7 +498,7 @@ writeFileSync(conf, confPlain);
 node([n, '--arm', 'first']);
 const errText = hook('{"hook_event_name":"Stop","session_id":"s1","last_assistant_message":"done"}', { NOTIFY_DRY_RUN: '', NOTIFY_TELEGRAM_API: `http://127.0.0.1:${s2.port}` }).err;
 check('a failed send says what failed', 'telegram failed: 400 no such hook <url> <token>', errText);
-if (/SECRETSECRET|ABCDEFGHIJ/.test(errText + read(marker)))
+if (/SECRETSECRET|ABCDEFGHIJ/u.test(errText + read(marker)))
     bad('with no URL or token in the error or the marker');
 else
     ok('with no URL or token in the error or the marker');
@@ -500,7 +507,7 @@ node([n, '--arm', 'first']);
 writeFileSync(`${tmp}/slow-in`, '{"hook_event_name":"Stop","session_id":"s1","last_assistant_message":"done"}');
 const slowIn = openSync(`${tmp}/slow-in`, 'r');
 const slow = spawn(process.execPath, [n], { env: { ...process.env, NOTIFY_DRY_RUN: '', NOTIFY_TELEGRAM_API: `http://127.0.0.1:${s2.port}` }, stdio: [slowIn, 'ignore', 'ignore'] });
-const slowDone = new Promise((res) => slow.on('close', res));
+const slowDone = new Promise((res) => { slow.on('close', res); });
 sleep(0.7);
 node([n, '--arm', 'second']);
 await slowDone;
@@ -717,32 +724,33 @@ http.createServer((q, r) => {
 section('setup, against a fake Telegram');
 const tg = server(tgScript, `${tmp}/porttg`);
 const api = `http://127.0.0.1:${tg.port}`;
-const tgLog = () => read(`${tmp}/porttg.log`).split('\n').filter(Boolean).map((l) => JSON.parse(l));
+const callOf = (l) => { const f = jsonOf(l); const payload = f['body']; return { method: asText(f['method']), url: asText(f['url']), body: isRecord(payload) ? payload : {} }; };
+const tgLog = () => read(`${tmp}/porttg.log`).split('\n').filter(Boolean).map(callOf);
 const calls = (method) => tgLog().filter((c) => c.method === method);
 const resetLog = () => { rmSync(`${tmp}/porttg.log`, { force: true }); };
 const updatesFile = `${tmp}/porttg.updates`;
 // Async, so the setup child's events keep flowing while this waits.
 const until = async (cond, sec = 10) => { for (let i = 0; i < sec * 20 && !cond(); i++)
-    await new Promise((res) => setTimeout(res, 50)); return cond(); };
+    await new Promise((res) => { setTimeout(res, 50); }); return cond(); };
 rmSync(conf, { force: true });
 node([n, '--arm', 'the', 'report']);
 hook('{"hook_event_name":"Stop","session_id":"s1","last_assistant_message":"report written"}', { NOTIFY_DRY_RUN: nowhere });
 const clip = `${tmp}/clipboard`, setupLog = `${tmp}/setup.out`, botTok = '987654321:' + body.slice(0, 36);
 const setupFd = openSync(setupLog, 'w');
 const setupProc = spawn(process.execPath, [n, 'setup'], { env: { ...process.env, NOTIFY_DRY_RUN: '', NOTIFY_TELEGRAM_API: api, NOTIFY_CLIPBOARD: clip, NOTIFY_NO_OPEN: '1' }, stdio: ['ignore', setupFd, setupFd] });
-const setupDone = new Promise((res) => setupProc.on('close', (c) => { res(c ?? 128); }));
-if (await until(() => /^claude_[0-9a-f]{6}_bot$/.test(read(clip).trim())))
+const setupDone = new Promise((res) => { setupProc.on('close', (c) => { res(c ?? 128); }); });
+if (await until(() => /^claude_[0-9a-f]{6}_bot$/u.test(read(clip).trim())))
     ok('setup puts a bot username on the clipboard');
 else
     bad('setup puts a bot username on the clipboard', read(clip));
 writeFileSync(clip, botTok); // what tapping the token in BotFather copies
-await until(() => /\?start=[0-9a-f]+\)/.test(read(setupLog)));
-const startCode = /\?start=([0-9a-f]+)\)/.exec(read(setupLog))?.[1] ?? '';
+await until(() => /\?start=[0-9a-f]+\)/u.test(read(setupLog)));
+const startCode = /\?start=([0-9a-f]+)\)/u.exec(read(setupLog))?.[1] ?? '';
 if (startCode)
     ok('it picks the token up and prints a Start link with a one-time code');
 else
     bad('it prints a Start link with a code', read(setupLog));
-if (calls('getMe')[0]?.url.includes(`/bot${botTok}/`))
+if (calls('getMe')[0]?.url.includes(`/bot${botTok}/`) === true)
     ok('getMe was asked with the token from the clipboard');
 else
     bad('getMe was asked with the clipboard token', JSON.stringify(calls('getMe')));
@@ -751,15 +759,15 @@ writeFileSync(updatesFile, JSON.stringify([
     { update_id: 1, message: { message_id: 1, chat: { id: 99 }, from: { id: 99 }, text: '/start 000000000000' } },
     { update_id: 2, message: { message_id: 2, chat: { id: 42 }, from: { id: 42 }, text: `/start ${startCode}` } },
 ]));
-const setupExit = await Promise.race([setupDone, new Promise((res) => setTimeout(() => { setupProc.kill(); res(-1); }, 20000))]);
+const setupExit = await Promise.race([setupDone, new Promise((res) => { setTimeout(() => { setupProc.kill(); res(-1); }, 20000); })]);
 closeSync(setupFd);
 code('setup ends well', 0, setupExit);
-const saved = JSON.parse(read(conf) || '{}');
-if (saved.telegram?.chat_id === '42' && saved.telegram?.token === botTok)
+const saved = jsonOf(read(conf) || '{}');
+if (field(saved['telegram'], 'chat_id') === '42' && field(saved['telegram'], 'token') === botTok)
     ok('the chat that sent the code is saved, not the stranger');
 else
     bad('the chat that sent the code is saved', read(conf));
-const sentTexts = calls('sendMessage').map((c) => `${c.body['chat_id']} ${c.body['text']}`).join('|');
+const sentTexts = calls('sendMessage').map((c) => `${asText(c.body['chat_id'])} ${asText(c.body['text'])}`).join('|');
 check('a test message went to that chat', '42 ⚠️ <b>Claude Code на ', sentTexts);
 check('and says it is connected', 'подключён.</b>', sentTexts);
 check('and the finish that was waiting went out', 'the report · готово', sentTexts);
@@ -800,7 +808,7 @@ resetLog();
 const a1 = node([n, 'ask'], { input: JSON.stringify(askIn), env: liveTg });
 code('ask exits 0', 0, a1.code);
 check('and prints the message id', 'asked, message', a1.out);
-const askId = /message (\d+)/.exec(a1.out)?.[1] ?? '';
+const askId = /message (\d+)/u.exec(a1.out)?.[1] ?? '';
 const sm = calls('sendMessage')[0]?.body ?? {};
 if (sm['text'] === askIn.html && sm['parse_mode'] === 'HTML' && sm['chat_id'] === '42')
     ok('the question goes out as the inbox made it, HTML, to the bound chat');
@@ -814,18 +822,18 @@ if (sm['disable_notification'] === undefined)
     ok('and a question rings');
 else
     bad('and a question rings', JSON.stringify(sm));
-const saved1 = JSON.parse(read(`${askDir}/${askId}.json`) || '{}');
-if (saved1.item === 'i1' && saved1.short === askIn.short && saved1.html === askIn.html && String(saved1.options) === 'Да,Нет' && saved1.reply === true && typeof saved1.at === 'number')
+const saved1 = jsonOf(read(`${askDir}/${askId}.json`) || '{}');
+if (saved1['item'] === 'i1' && saved1['short'] === askIn.short && saved1['html'] === askIn.html && asText(saved1['options']) === 'Да,Нет' && saved1['reply'] === true && typeof saved1['at'] === 'number')
     ok('the ask is saved under its message id for the hook engine');
 else
     bad('the ask is saved under its message id', JSON.stringify(saved1));
-if (saved1.multi === undefined && saved1.later === undefined)
+if (saved1['multi'] === undefined && saved1['later'] === undefined)
     ok('a plain ask saves no multi-select or "Later" flag');
 else
     bad('a plain ask saves no multi-select or "Later" flag', JSON.stringify(saved1));
 const a1b = node([n, 'ask'], { input: JSON.stringify({ ...askIn, item: 'i1b', q: 'Q', of: 2, multi: true, later: true }), env: liveTg });
-const saved1b = JSON.parse(read(`${askDir}/${/message (\d+)/.exec(a1b.out)?.[1]}.json`) || '{}');
-if (saved1b.multi === true && saved1b.later === true && saved1b.of === 2)
+const saved1b = jsonOf(read(`${askDir}/${/message (\d+)/u.exec(a1b.out)?.[1]}.json`) || '{}');
+if (saved1b['multi'] === true && saved1b['later'] === true && saved1b['of'] === 2)
     ok('one of several, multi-select: both flags are saved for the poller');
 else
     bad('multi-select and "Later" flags are saved', JSON.stringify(saved1b));
@@ -833,12 +841,12 @@ else
 resetLog();
 const leak = 'sk-' + body;
 const a2 = node([n, 'ask'], { input: JSON.stringify({ item: 'i2', html: `<b>Ключ ${leak} верен?</b>`, short: 'Ключ?', options: [], reply: false }), env: liveTg });
-const sm2 = String(calls('sendMessage')[0]?.body['text'] ?? '');
+const sm2 = calls('sendMessage')[0]?.body['text'] ?? '';
 if (!sm2.includes(leak.slice(-12)) && sm2.includes('[скрыто]'))
     ok('a secret in the question is blanked before it is sent');
 else
     bad('a secret in the question is blanked', sm2);
-if (read(`${askDir}/${/message (\d+)/.exec(a2.out)?.[1]}.json`).includes(leak.slice(-12)))
+if (read(`${askDir}/${/message (\d+)/u.exec(a2.out)?.[1]}.json`).includes(leak.slice(-12)))
     bad('and in the saved ask');
 else
     ok('and in the saved ask');
@@ -900,7 +908,7 @@ const png = `${tmp}/кот.png`, ogg = `${tmp}/voice.ogg`, mp3 = `${tmp}/song.mp
 for (const p of [png, ogg, mp3])
     writeFileSync(p, 'not really media');
 code('file <png> exits 0', 0, node([n, 'file', png, '--caption', `котик ${tok}`, '--reply-to', '55'], { env: liveTg }).code);
-const ph = String(calls('sendPhoto')[0]?.body['form'] ?? '');
+const ph = asText(calls('sendPhoto')[0]?.body['form']);
 if (ph.includes('name="photo"; filename="кот.png"') && ph.includes('котик') && ph.includes('"message_id":55'))
     ok('a picture goes as a photo with its name, caption and reply');
 else
@@ -943,15 +951,15 @@ if (mWait && mFail && mDone)
     ok('a needs-you, an error and a finish each went out');
 else
     bad('three messages went out', JSON.stringify(calls('sendMessage')));
-if (mDone?.['disable_notification'] === true && mDone['text']?.startsWith('✅ '))
+if (mDone?.['disable_notification'] === true && mDone['text']?.startsWith('✅ ') === true)
     ok('a done message carries disable_notification');
 else
     bad('a done message carries disable_notification', JSON.stringify(mDone));
-if (mWait?.['disable_notification'] === undefined && mWait?.['text']?.startsWith('⚠️ '))
+if (mWait?.['disable_notification'] === undefined && mWait?.['text']?.startsWith('⚠️ ') === true)
     ok('a wait message does not');
 else
     bad('a wait message does not', JSON.stringify(mWait));
-if (mFail?.['disable_notification'] === undefined && mFail?.['text']?.startsWith('❌ '))
+if (mFail?.['disable_notification'] === undefined && mFail?.['text']?.startsWith('❌ ') === true)
     ok('nor does an error');
 else
     bad('nor does an error', JSON.stringify(mFail));
@@ -971,7 +979,7 @@ const okBody = { ok: true, result: { message_id: 5 } };
 const withScript = (name, script) => {
     writeFileSync(`${tmp}/${name}.script`, JSON.stringify(script));
     const s = server(scripted, `${tmp}/${name}`);
-    return { ...s, api: `http://127.0.0.1:${s.port}`, log: () => read(`${tmp}/${name}.log`).split('\n').filter(Boolean).map((l) => JSON.parse(l)) };
+    return { ...s, api: `http://127.0.0.1:${s.port}`, log: () => read(`${tmp}/${name}.log`).split('\n').filter(Boolean).map(callOf) };
 };
 // A 429 asks to wait: one retry after retry_after, then it goes through.
 const s429 = withScript('s429', [{ status: 429, body: { ok: false, description: 'Too Many Requests: retry after 1', parameters: { retry_after: 1 } } }, { status: 200, body: okBody }]);
@@ -1028,18 +1036,22 @@ for (const good of ['http://127.0.0.1:9', 'http://localhost:9']) {
         bad(`the override ${good} is honoured`, url);
 }
 tg.srv.kill();
+const isRegister = (v) => typeof v === 'function';
 // The in-engine start hook (hooks/modes.ts) on the temporary config dir and the plugin root: the context a SessionStart adds.
 async function modesContext(root, cfgDir) {
-    const { register } = await import(__rewriteRelativeImportExtension(pathToFileURL(`${root}/hooks/modes.ts`).href));
+    const mod = await import(__rewriteRelativeImportExtension(pathToFileURL(`${root}/hooks/modes.ts`).href));
+    const register = field(mod, 'register');
+    if (!isRegister(register))
+        throw new Error('hooks/modes.ts has no register');
     const handlers = [];
     register((ev, matcher, fn) => { if (ev === 'classic.SessionStart' && matcher.source === 'startup')
         handlers.push(fn); }, {});
     const $ = {
-        env: { get: async (n) => (n === 'CLAUDE_CONFIG_DIR' ? cfgDir : undefined) },
-        fs: { exists: async (p) => existsSync(p), read: async (p) => readFileSync(p, 'utf8') },
+        env: { get: (name) => Promise.resolve(name === 'CLAUDE_CONFIG_DIR' ? cfgDir : undefined) },
+        fs: { exists: (p) => Promise.resolve(existsSync(p)), read: (p) => Promise.resolve(readFileSync(p, 'utf8')) },
         plugin: { root: resolve(root) },
     };
-    return (await handlers[0]($, { source: 'startup' }, async () => ({}))).additionalContext ?? [];
+    return (await must(handlers[0])($, { source: 'startup' }, () => Promise.resolve({}))).additionalContext ?? [];
 }
 section('unslop');
 const unslop = `${here}/unslop.mjs`;
@@ -1207,7 +1219,7 @@ writeFileSync(conf, confExcerpt);
 node([n, '--arm', 'lang']);
 hook('{"hook_event_name":"Stop","session_id":"s1","last_assistant_message":"Ship it?"}');
 check('with no profile a finish with a question is English', '· done, with a question for you', last());
-if (/готово|вопрос/.test(last()))
+if (/готово|вопрос/u.test(last()))
     bad('and has no Russian in it', last());
 else
     ok('and has no Russian in it');

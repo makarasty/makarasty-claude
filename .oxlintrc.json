@@ -116,51 +116,7 @@
     },
     {
       "files": [
-        "hooks/gate.ts",
-        "tools/hooks/ask-guard.test.ts",
-        "tools/hooks/ask-guard.ts",
-        "tools/hooks/budget-guard.test.ts",
-        "tools/hooks/consent.test.ts",
-        "tools/hooks/consent.ts",
-        "tools/hooks/delete-guard.test.ts",
-        "tools/hooks/delete-guard.ts",
-        "tools/hooks/detach.test.ts",
-        "tools/hooks/detach.ts",
-        "tools/hooks/git-guard.test.ts",
-        "tools/hooks/git-guard.ts",
-        "tools/hooks/inbox-concept.test.ts",
-        "tools/hooks/inbox-prose.test.ts",
-        "tools/hooks/inbox-reports.test.ts",
-        "tools/hooks/inbox.test.ts",
-        "tools/hooks/kill-guard.test.ts",
-        "tools/hooks/kill-guard.ts",
-        "tools/hooks/pace.test.ts",
-        "tools/hooks/pace.ts",
-        "tools/hooks/pane-guard.test.ts",
-        "tools/hooks/pane-guard.ts",
-        "tools/hooks/push-guard.test.ts",
-        "tools/hooks/push-guard.ts",
-        "tools/hooks/read-before-edit.test.ts",
-        "tools/hooks/read-before-edit.ts",
-        "tools/hooks/reads.test.ts",
-        "tools/hooks/review-loop.ts",
-        "tools/hooks/router.test.ts",
-        "tools/hooks/router.ts",
-        "tools/hooks/routes.test.ts",
-        "tools/hooks/routes.ts",
-        "tools/hooks/secret-guard.ts",
-        "tools/hooks/skill-router.test.ts",
-        "tools/hooks/skill-router.ts",
-        "tools/hooks/snapshot.test.ts",
-        "tools/hooks/snapshot.ts",
-        "tools/hooks/telegram.test.ts",
-        "tools/hooks/verify-guard.test.ts",
-        "tools/hooks/verify-guard.ts",
-        "tools/src/hooks/antislop-selftest.mts",
-        "tools/src/hooks/antislop.mts",
-        "tools/src/hooks/notify-selftest.mts",
-        "tools/src/hooks/notify.mts",
-        "tools/src/hooks/unslop-scan.mts"
+        "tools/hooks/telegram.test.ts"
       ],
       "rules": {
         "typescript/no-unsafe-type-assertion": "warn"
@@ -168,49 +124,7 @@
     },
     {
       "files": [
-        "hooks/gate.test.ts",
-        "hooks/gate.ts",
-        "tools/hooks/ask-guard.test.ts",
-        "tools/hooks/ask-guard.ts",
-        "tools/hooks/budget-guard.test.ts",
-        "tools/hooks/budget-guard.ts",
-        "tools/hooks/consent.ts",
-        "tools/hooks/delete-guard.ts",
-        "tools/hooks/detach.ts",
-        "tools/hooks/gates.test.ts",
-        "tools/hooks/gates.ts",
-        "tools/hooks/generated-guard.ts",
-        "tools/hooks/git-guard.test.ts",
-        "tools/hooks/git-guard.ts",
-        "tools/hooks/inbox-concept.test.ts",
-        "tools/hooks/inbox-prose.test.ts",
-        "tools/hooks/inbox-reports.test.ts",
-        "tools/hooks/inbox.test.ts",
-        "tools/hooks/kill-guard.test.ts",
-        "tools/hooks/kill-guard.ts",
-        "tools/hooks/loop-guard.ts",
-        "tools/hooks/modes.test.ts",
-        "tools/hooks/pace.ts",
-        "tools/hooks/pane-guard.ts",
-        "tools/hooks/push-guard.ts",
-        "tools/hooks/reads.ts",
-        "tools/hooks/review-loop.test.ts",
-        "tools/hooks/review-loop.ts",
-        "tools/hooks/router.test.ts",
-        "tools/hooks/routes.ts",
-        "tools/hooks/search-guard.test.ts",
-        "tools/hooks/search-guard.ts",
-        "tools/hooks/secret-guard.test.ts",
-        "tools/hooks/skill-router.test.ts",
-        "tools/hooks/skill-router.ts",
-        "tools/hooks/snapshot.test.ts",
-        "tools/hooks/strings.test.ts",
-        "tools/hooks/telegram.test.ts",
-        "tools/hooks/verify-guard.ts",
-        "tools/src/hooks/antislop-selftest.mts",
-        "tools/src/hooks/notify-selftest.mts",
-        "tools/src/hooks/notify.mts",
-        "tools/src/hooks/unslop-scan.mts"
+        "tools/hooks/telegram.test.ts"
       ],
       "rules": {
         "typescript/no-non-null-assertion": "warn"
@@ -218,15 +132,7 @@
     },
     {
       "files": [
-        "tools/hooks/budget-guard.test.ts",
-        "tools/hooks/budget-guard.ts",
-        "tools/hooks/delete-guard.test.ts",
-        "tools/hooks/delete-guard.ts",
-        "tools/hooks/gates.ts",
-        "tools/hooks/git-guard.test.ts",
-        "tools/hooks/kill-guard.test.ts",
-        "tools/hooks/telegram.test.ts",
-        "tools/src/hooks/notify-selftest.mts"
+        "tools/hooks/telegram.test.ts"
       ],
       "rules": {
         "eslint/no-shadow": "warn"
@@ -234,56 +140,7 @@
     },
     {
       "files": [
-        "tools/hooks/consent.ts",
-        "tools/hooks/detach.ts",
-        "tools/hooks/gates.ts",
-        "tools/hooks/loop-guard.ts",
-        "tools/hooks/modes.ts",
-        "tools/hooks/pace.test.ts",
-        "tools/hooks/read-before-edit.test.ts",
-        "tools/hooks/routes.ts",
-        "tools/hooks/skill-router.test.ts",
-        "tools/hooks/skill-router.ts",
-        "tools/src/hooks/notify-selftest.mts",
-        "tools/src/hooks/notify.mts"
-      ],
-      "rules": {
-        "typescript/no-unnecessary-type-conversion": "warn"
-      }
-    },
-    {
-      "files": [
-        "hooks/gate.ts",
-        "tools/hooks/delete-guard.ts",
-        "tools/hooks/detach.ts",
-        "tools/hooks/git-guard.ts",
-        "tools/hooks/kill-guard.ts",
-        "tools/hooks/pace.ts",
-        "tools/hooks/pane-guard.ts",
-        "tools/hooks/push-guard.ts",
-        "tools/hooks/review-loop.ts",
-        "tools/hooks/routes.ts",
-        "tools/hooks/skill-router.ts",
-        "tools/hooks/snapshot.ts",
-        "tools/hooks/verify-guard.ts",
-        "tools/src/hooks/notify-selftest.mts",
-        "tools/src/hooks/notify.mts"
-      ],
-      "rules": {
-        "typescript/no-base-to-string": "warn"
-      }
-    },
-    {
-      "files": [
-        "hooks/gate.test.ts",
-        "tools/hooks/ask-guard.ts",
-        "tools/hooks/inbox-reports.test.ts",
-        "tools/hooks/inbox.test.ts",
-        "tools/hooks/telegram.test.ts",
-        "tools/src/hooks/antislop-selftest.mts",
-        "tools/src/hooks/context.mts",
-        "tools/src/hooks/notify-selftest.mts",
-        "tools/src/hooks/notify.mts"
+        "tools/hooks/telegram.test.ts"
       ],
       "rules": {
         "typescript/no-unsafe-assignment": "warn"
@@ -291,22 +148,7 @@
     },
     {
       "files": [
-        "tools/hooks/ask-guard.test.ts",
-        "tools/hooks/consent.test.ts",
-        "tools/hooks/delete-guard.test.ts",
-        "tools/hooks/gates.test.ts",
-        "tools/hooks/git-guard.test.ts",
-        "tools/hooks/kill-guard.test.ts",
-        "tools/hooks/modes.test.ts",
-        "tools/hooks/push-guard.test.ts",
-        "tools/hooks/router.test.ts",
-        "tools/hooks/routes.test.ts",
-        "tools/hooks/skill-router.test.ts",
-        "tools/hooks/snapshot.test.ts",
-        "tools/hooks/telegram.test.ts",
-        "tools/hooks/verify-guard.test.ts",
-        "tools/src/hooks/antislop-selftest.mts",
-        "tools/src/hooks/notify-selftest.mts"
+        "tools/hooks/telegram.test.ts"
       ],
       "rules": {
         "typescript/require-await": "warn"
@@ -314,18 +156,7 @@
     },
     {
       "files": [
-        "hooks/gate.test.ts",
-        "tools/hooks/ask-guard.ts",
-        "tools/hooks/gates.test.ts",
-        "tools/hooks/inbox-concept.test.ts",
-        "tools/hooks/inbox-prose.test.ts",
-        "tools/hooks/inbox-reports.test.ts",
-        "tools/hooks/inbox.test.ts",
-        "tools/hooks/telegram.test.ts",
-        "tools/src/hooks/antislop-selftest.mts",
-        "tools/src/hooks/context.mts",
-        "tools/src/hooks/notify-selftest.mts",
-        "tools/src/hooks/notify.mts"
+        "tools/hooks/telegram.test.ts"
       ],
       "rules": {
         "typescript/no-unsafe-member-access": "warn"
@@ -333,15 +164,7 @@
     },
     {
       "files": [
-        "tools/hooks/git-guard.ts",
-        "tools/hooks/inbox-concept.test.ts",
-        "tools/hooks/inbox-prose.test.ts",
-        "tools/hooks/inbox-reports.test.ts",
-        "tools/hooks/inbox.test.ts",
-        "tools/hooks/skill-router.test.ts",
-        "tools/hooks/telegram.test.ts",
-        "tools/src/hooks/notify-selftest.mts",
-        "tools/src/hooks/notify.mts"
+        "tools/hooks/telegram.test.ts"
       ],
       "rules": {
         "typescript/strict-void-return": "warn"
@@ -349,15 +172,7 @@
     },
     {
       "files": [
-        "hooks/gate.ts",
-        "tools/hooks/gates.test.ts",
-        "tools/hooks/inbox-concept.test.ts",
-        "tools/hooks/inbox-prose.test.ts",
-        "tools/hooks/inbox-reports.test.ts",
-        "tools/hooks/inbox.test.ts",
-        "tools/hooks/telegram.test.ts",
-        "tools/src/hooks/context.mts",
-        "tools/src/hooks/notify.mts"
+        "tools/hooks/telegram.test.ts"
       ],
       "rules": {
         "typescript/no-unsafe-return": "warn"
@@ -365,14 +180,7 @@
     },
     {
       "files": [
-        "tools/hooks/inbox-concept.test.ts",
-        "tools/hooks/inbox-prose.test.ts",
-        "tools/hooks/inbox-reports.test.ts",
-        "tools/hooks/inbox.test.ts",
-        "tools/hooks/skill-router.test.ts",
-        "tools/hooks/telegram.test.ts",
-        "tools/src/hooks/notify-selftest.mts",
-        "tools/src/hooks/notify.mts"
+        "tools/hooks/telegram.test.ts"
       ],
       "rules": {
         "eslint/no-promise-executor-return": "warn"
@@ -380,77 +188,7 @@
     },
     {
       "files": [
-        "tools/hooks/budget-guard.ts",
-        "tools/hooks/delete-guard.ts",
-        "tools/hooks/git-guard.ts",
-        "tools/hooks/inbox.test.ts"
-      ],
-      "rules": {
-        "eslint/no-loop-func": "warn"
-      }
-    },
-    {
-      "files": [
-        "tools/hooks/ask-guard.ts",
-        "tools/hooks/inbox-reports.test.ts",
-        "tools/hooks/inbox.test.ts",
-        "tools/src/hooks/context.mts"
-      ],
-      "rules": {
-        "typescript/no-unsafe-argument": "warn"
-      }
-    },
-    {
-      "files": [
-        "tools/hooks/git-guard.ts",
-        "tools/hooks/kill-guard.ts",
-        "tools/hooks/push-guard.ts"
-      ],
-      "rules": {
-        "eslint/no-control-regex": "warn"
-      }
-    },
-    {
-      "files": [
-        "tools/hooks/ask-guard.ts",
-        "tools/src/hooks/antislop-selftest.mts",
-        "tools/src/hooks/notify-selftest.mts"
-      ],
-      "rules": {
-        "typescript/no-unsafe-call": "warn"
-      }
-    },
-    {
-      "files": [
-        "tools/hooks/git-guard.ts"
-      ],
-      "rules": {
-        "eslint/no-unmodified-loop-condition": "warn"
-      }
-    },
-    {
-      "files": [
-        "tools/hooks/delete-guard.test.ts",
-        "tools/hooks/delete-guard.ts",
-        "tools/hooks/git-guard.ts"
-      ],
-      "rules": {
-        "typescript/no-misused-spread": "warn"
-      }
-    },
-    {
-      "files": [
-        "tools/hooks/delete-guard.ts",
-        "tools/hooks/pane-guard.ts"
-      ],
-      "rules": {
-        "typescript/return-await": "warn"
-      }
-    },
-    {
-      "files": [
-        "tools/hooks/telegram.test.ts",
-        "tools/src/hooks/notify.mts"
+        "tools/hooks/telegram.test.ts"
       ],
       "rules": {
         "typescript/no-unnecessary-type-parameters": "warn"
@@ -464,12 +202,120 @@
         "typescript/no-explicit-any": "warn"
       }
     },
+    // The function hooks (tools/hooks, hooks/gate.ts) and the tools/src/hooks scripts: every safety and typing rule is an
+    // error. Four style counters are off, as for src/: no-inline-comments (trailing why-comments are the house style),
+    // no-useless-concat (secret-shaped test strings are split on purpose so no file holds one), sort-vars, max-depth.
     {
       "files": [
-        "tools/src/hooks/notify-selftest.mts"
+        "hooks/gate.test.ts",
+        "hooks/gate.ts",
+        "tools/hooks/ask-guard.test.ts",
+        "tools/hooks/ask-guard.ts",
+        "tools/hooks/budget-guard.test.ts",
+        "tools/hooks/budget-guard.ts",
+        "tools/hooks/comment-guard.test.ts",
+        "tools/hooks/comment-guard.ts",
+        "tools/hooks/consent.test.ts",
+        "tools/hooks/consent.ts",
+        "tools/hooks/delete-guard.test.ts",
+        "tools/hooks/delete-guard.ts",
+        "tools/hooks/detach.test.ts",
+        "tools/hooks/detach.ts",
+        "tools/hooks/gates.test.ts",
+        "tools/hooks/gates.ts",
+        "tools/hooks/generated-guard.test.ts",
+        "tools/hooks/generated-guard.ts",
+        "tools/hooks/git-guard.test.ts",
+        "tools/hooks/git-guard.ts",
+        "tools/hooks/inbox-concept.test.ts",
+        "tools/hooks/inbox-prose.test.ts",
+        "tools/hooks/inbox-reports.test.ts",
+        "tools/hooks/inbox.test.ts",
+        "tools/hooks/index.ts",
+        "tools/hooks/kill-guard.test.ts",
+        "tools/hooks/kill-guard.ts",
+        "tools/hooks/loop-guard.test.ts",
+        "tools/hooks/loop-guard.ts",
+        "tools/hooks/modes.test.ts",
+        "tools/hooks/modes.ts",
+        "tools/hooks/own-words.ts",
+        "tools/hooks/pace.test.ts",
+        "tools/hooks/pace.ts",
+        "tools/hooks/pane-guard.test.ts",
+        "tools/hooks/pane-guard.ts",
+        "tools/hooks/push-guard.test.ts",
+        "tools/hooks/push-guard.ts",
+        "tools/hooks/read-before-edit.test.ts",
+        "tools/hooks/read-before-edit.ts",
+        "tools/hooks/reads.test.ts",
+        "tools/hooks/reads.ts",
+        "tools/hooks/review-loop.test.ts",
+        "tools/hooks/review-loop.ts",
+        "tools/hooks/router.test.ts",
+        "tools/hooks/router.ts",
+        "tools/hooks/routes.test.ts",
+        "tools/hooks/routes.ts",
+        "tools/hooks/search-guard.test.ts",
+        "tools/hooks/search-guard.ts",
+        "tools/hooks/secret-guard.test.ts",
+        "tools/hooks/secret-guard.ts",
+        "tools/hooks/skill-router.test.ts",
+        "tools/hooks/skill-router.ts",
+        "tools/hooks/snapshot.test.ts",
+        "tools/hooks/snapshot.ts",
+        "tools/hooks/strings.test.ts",
+        "tools/hooks/test-events.ts",
+        "tools/hooks/verify-guard.test.ts",
+        "tools/hooks/verify-guard.ts",
+        "tools/src/hooks/antislop-selftest.mts",
+        "tools/src/hooks/antislop.mts",
+        "tools/src/hooks/context.mts",
+        "tools/src/hooks/narrow.mts",
+        "tools/src/hooks/notify-selftest.mts",
+        "tools/src/hooks/notify.mts",
+        "tools/src/hooks/unslop-scan-selftest.mts",
+        "tools/src/hooks/unslop-scan.mts",
+        "tools/src/hooks/unslop.mts"
       ],
       "rules": {
-        "typescript/restrict-template-expressions": "warn"
+        "eslint/require-unicode-regexp": "error",
+        "eslint/no-inline-comments": "off",
+        "eslint/sort-vars": "off",
+        "eslint/max-depth": "off",
+        "eslint/no-negated-condition": "error",
+        "eslint/no-useless-concat": "off",
+        "eslint/no-underscore-dangle": "error",
+        "typescript/strict-boolean-expressions": "error",
+        "typescript/prefer-nullish-coalescing": "error",
+        "typescript/no-unsafe-type-assertion": "error",
+        "typescript/no-non-null-assertion": "error",
+        "eslint/no-shadow": "error",
+        "typescript/no-unnecessary-type-conversion": "error",
+        "typescript/no-base-to-string": "error",
+        "typescript/no-unsafe-assignment": "error",
+        "typescript/require-await": "error",
+        "typescript/no-unsafe-member-access": "error",
+        "typescript/strict-void-return": "error",
+        "typescript/no-unsafe-return": "error",
+        "eslint/no-promise-executor-return": "error",
+        "eslint/no-loop-func": "error",
+        "typescript/no-unsafe-argument": "error",
+        "eslint/no-control-regex": "error",
+        "typescript/no-unsafe-call": "error",
+        "eslint/no-unmodified-loop-condition": "error",
+        "typescript/no-misused-spread": "error",
+        "typescript/return-await": "error",
+        "typescript/no-unnecessary-type-parameters": "error",
+        "eslint/no-unused-vars": "error",
+        "typescript/no-explicit-any": "error",
+        "eslint/no-misleading-character-class": "error",
+        "typescript/restrict-template-expressions": "error",
+        "import/max-dependencies": [
+          "error",
+          {
+            "max": 30
+          }
+        ]
       }
     }
   ]

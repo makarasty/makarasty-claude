@@ -1,6 +1,8 @@
 import { expect, mock, test } from 'claude-code/testing'
 import type { On } from 'claude-code'
-import { HINT, OFF_HINT, type SkillStats, skillStatsText, frontmatter, hintFor, newest, pick, plainAction, sawListing, system, worth } from './skill-router.ts'
+import { HINT, OFF_HINT, type SkillStats, skillStatsText, statsOf, frontmatter, hintFor, newest, pick, plainAction, sawListing, system, worth } from './skill-router.ts'
+import { must, asText, field, fieldsOf } from './narrow.mjs'
+import { promptInput } from './test-events.ts'
 declare const setTimeout: (f: (v?: unknown) => void, ms: number) => unknown // the test runtime has it
 const SKILLS = [{ name: 'makarasty-tools:commit', description: 'Commits this chat as you.' }, { name: 'makarasty:fleet-wait', description: 'Waits for a fleet.' }]
 
@@ -34,7 +36,7 @@ test('worth: the person\'s own short prompt, pastes left out; a slash command, a
 })
 
 test('fleet off in this project: a fleet hint says how to turn it on; a tools hint, or fleet on or unknown, is the plain hint', () => {
-  const wait = SKILLS[1]!, commit = SKILLS[0]!
+  const wait = must(SKILLS[1]), commit = must(SKILLS[0])
   expect(sawListing('- makarasty-tools:commit: x\n- makarasty:fleet-wait: y', true)).toBe(true)
   expect(sawListing('- makarasty-tools:commit: x', true)).toBe(false)
   expect(sawListing('- makarasty-tools:commit: x', false)).toBeUndefined() // a later delta without fleet changes nothing
@@ -54,8 +56,8 @@ function world(on: On, reply: string | undefined, env: Record<string, string> = 
   const ran: string[] = []
   const asked: string[] = []
   const prompts: string[] = []
-  on('session.messages', () => ({ value: said.map((m) => ({ ...m, toolUses: [] })) as never }))
-  on('tool.call', async (_$, e) => { ran.push(e.tool); return { result: 'ok' } })
+  on('session.messages', () => ({ value: said.map((m) => ({ ...m, toolUses: [] })) }))
+  on('tool.call', (_$, e) => { ran.push(e.tool); return { result: 'ok' } })
   on('prompt.submit', (_$, e) => ({ text: e.text }))
   mock.env(on, { CLAUDE_CONFIG_DIR: '/cfg', MAKARASTY_SCREEN: 'off', ...env })
   const clock = mock.clock(on, { now: 1_000_000 })
@@ -63,8 +65,8 @@ function world(on: On, reply: string | undefined, env: Record<string, string> = 
   on('session.cwd', () => ({ value: '/work' }))
   on('fs.exists', () => ({ value: false }))
   // The engine may hand a path on with the drive and backslashes of Windows.
-  const at = (e: unknown) => (e as { path: string }).path.replace(/^[A-Za-z]:/, '').replaceAll('\\', '/')
-  on('fs.list', (_$, e) => ({ value: at(e).endsWith('/skills') ? [{ name: 'commit', kind: 'dir', size: 0, mtimeMs: 0, isLink: false }, { name: 'tune', kind: 'dir', size: 0, mtimeMs: 0, isLink: false }] : [] }) as never)
+  const at = (e: unknown) => asText(field(e, 'path')).replace(/^[A-Za-z]:/u, '').replaceAll('\\', '/')
+  on('fs.list', (_$, e) => ({ value: at(e).endsWith('/skills') ? [{ name: 'commit', kind: 'dir', size: 0, mtimeMs: 0, isLink: false }, { name: 'tune', kind: 'dir', size: 0, mtimeMs: 0, isLink: false }] : [] }))
   on('fs.read', (_$, e) => {
     const p = at(e)
     if (p.endsWith('/skills/commit/SKILL.md')) return { value: '---\ndescription: "Commits this chat as you. commit / закоммить"\n---\n' }
@@ -72,20 +74,20 @@ function world(on: On, reply: string | undefined, env: Record<string, string> = 
     if (hold && p === '/cfg/makarasty/hold/s1/index.md') return { value: 'collecting\n- a' }
     return { deny: 'ENOENT' }
   })
-  on('fs.stat', () => ({ value: { kind: 'file', size: 1, mtimeMs: 999_000, isLink: false } }) as never)
+  on('fs.stat', () => ({ value: { kind: 'file', size: 1, mtimeMs: 999_000, isLink: false } }))
   const store = new Map<string, unknown>()
-  on('store.get', (_$, e) => ({ value: store.get((e as unknown as { key: string }).key) }))
-  on('store.set', (_$, e) => { const x = e as unknown as { key: string; value: unknown }; store.set(x.key, x.value); return { value: undefined } })
+  on('store.get', (_$, e) => ({ value: store.get(asText(field(e, 'key'))) }))
+  on('store.set', (_$, e) => { const x = fieldsOf(e); store.set(asText(x['key']), x['value']); return { value: undefined } })
   on('model.complete', async (_$, e) => {
     await gate
     asked.push(JSON.stringify((e as { system?: unknown }).system ?? ''))
-    prompts.push(String((e as { prompt?: string }).prompt ?? ''))
-    return { value: reply === undefined ? { isAnswered: false, reason: 'empty-reply', usage: { input_tokens: 1, output_tokens: 0, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 } } : { isAnswered: true, text: reply, usage: { input_tokens: 1, output_tokens: 1, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 } } } as never
+    prompts.push((e as { prompt?: string }).prompt ?? '')
+    return { value: reply === undefined ? { isAnswered: false, reason: 'empty-reply', usage: { input_tokens: 1, output_tokens: 0, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 } } : { isAnswered: true, text: reply, usage: { input_tokens: 1, output_tokens: 1, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 } } }
   })
   return { ran, asked, prompts, clock, store }
 }
-const typed = (text: string) => ({ text, origin: { kind: 'composer' } }) as never
-const glob = { tool: 'Glob', pattern: '**/*' } as never
+const typed = (text: string) => promptInput({ text, origin: { kind: 'composer' } })
+const glob = { tool: 'Glob' as const, pattern: '**/*' }
 
 test('a named skill sends the first tool call back once with the hint; the call after it runs', async ($, on) => {
   const w = world(on, 'makarasty-tools:commit')
@@ -101,7 +103,7 @@ test('a named skill sends the first tool call back once with the hint; the call 
 test('a Skill call first: the model\'s own pick stands, nothing is sent back', async ($, on) => {
   const w = world(on, 'makarasty-tools:commit')
   await $.prompt.submit(typed('закоммить'))
-  expect(await $.tool.call({ tool: 'Skill', skill: 'makarasty-tools:ship' } as never)).toEqual({ result: 'ok' })
+  expect(await $.tool.call({ tool: 'Skill', skill: 'makarasty-tools:ship' })).toEqual({ result: 'ok' })
   expect(await $.tool.call(glob)).toEqual({ result: 'ok' })
   expect(w.ran).toEqual(['Skill', 'Glob'])
 })
@@ -129,7 +131,7 @@ test('MAKARASTY_SKILL_ROUTER=off asks no model', async ($, on) => {
 
 test('a text-only turn gets the hint once at its end; a turn that made a call, or one sent back already, does not', async ($, on) => {
   world(on, 'makarasty-tools:commit')
-  on('classic.Stop', async () => ({}))
+  on('classic.Stop', () => ({}))
   const stop = async (active: boolean) => (await $.classic.Stop({ stop_hook_active: active, last_assistant_message: 'Вот как закоммитить.' })).block
   await $.prompt.submit(typed('закоммить'))
   expect(String(await stop(false))).toContain('end the turn as it is')
@@ -137,18 +139,18 @@ test('a text-only turn gets the hint once at its end; a turn that made a call, o
   await $.prompt.submit(typed('закоммить'))
   expect(await stop(true)).toBeUndefined()
   await $.prompt.submit(typed('закоммить'))
-  await $.tool.call({ tool: 'Edit', file_path: '/work/a.ts', old_string: 'a', new_string: 'b' } as never)
+  await $.tool.call({ tool: 'Edit', file_path: '/work/a.ts', old_string: 'a', new_string: 'b' })
   expect(await stop(false)).toBeUndefined()
 })
 
 test('a plan update keeps the hint for the look-around call after it; a Write or Edit is never sent back and ends the hint', async ($, on) => {
   const w = world(on, 'makarasty-tools:commit')
   await $.prompt.submit(typed('закоммить'))
-  expect(await $.tool.call({ tool: 'mcp__ccd_turn__update_plan', items: [] } as never)).toEqual({ result: 'ok' })
+  expect(await $.tool.call({ tool: 'mcp__ccd_turn__update_plan', items: [] })).toEqual({ result: 'ok' })
   expect(await $.tool.call(glob)).toEqual({ deny: expect.stringContaining('makarasty-tools:commit') })
   await $.prompt.submit(typed('закоммить'))
   // A new source file may carry pace.ts's reuse note; this test is about the hint, so only the result is checked.
-  expect(await $.tool.call({ tool: 'Write', file_path: '/work/a.ts', content: 'x' } as never)).toMatchObject({ result: 'ok' })
+  expect(await $.tool.call({ tool: 'Write', file_path: '/work/a.ts', content: 'x' })).toMatchObject({ result: 'ok' })
   expect(await $.tool.call(glob)).toEqual({ result: 'ok' })
   expect(w.ran).toEqual(['mcp__ccd_turn__update_plan', 'Write', 'Glob'])
 })
@@ -170,7 +172,7 @@ test('while a hold is collecting, no prompt is routed', async ($, on) => {
 test('a prompt delivered into a running turn keeps that turn\'s hint', async ($, on) => {
   world(on, 'makarasty-tools:commit')
   await $.prompt.submit(typed('закоммить'))
-  await $.prompt.submit({ text: 'и ещё одно', origin: { kind: 'composer' }, turnId: 't1' } as never)
+  await $.prompt.submit(promptInput({ text: 'и ещё одно', origin: { kind: 'composer' }, turnId: 't1' }))
   expect(await $.tool.call(glob)).toEqual({ deny: expect.stringContaining('makarasty-tools:commit') })
 })
 
@@ -203,16 +205,16 @@ test('plainAction: one git push, commit or pull, with a cd or -C before it; a ch
 test('the held call is the plain git action: it runs, nothing is sent back, and the hint is spent', async ($, on) => {
   const w = world(on, 'makarasty-tools:commit')
   await $.prompt.submit(typed('закоммить и запушь'))
-  expect(await $.tool.call({ tool: 'Bash', command: 'git push origin master' } as never)).toEqual({ result: 'ok' })
+  expect(await $.tool.call({ tool: 'Bash', command: 'git push origin master' })).toEqual({ result: 'ok' })
   expect(await $.tool.call(glob)).toEqual({ result: 'ok' })
   expect(w.ran).toEqual(['Bash', 'Glob'])
   await $.prompt.submit(typed('закоммить'))
-  expect(await $.tool.call({ tool: 'Bash', command: 'git log --oneline' } as never)).toEqual({ deny: expect.stringContaining('makarasty-tools:commit') })
+  expect(await $.tool.call({ tool: 'Bash', command: 'git log --oneline' })).toEqual({ deny: expect.stringContaining('makarasty-tools:commit') })
 })
 
 test('a hint older than 60 s is dropped at the first call and at the end of the turn; a fresh one is not', async ($, on) => {
   const { clock } = world(on, 'makarasty-tools:commit')
-  on('classic.Stop', async () => ({}))
+  on('classic.Stop', () => ({}))
   await $.prompt.submit(typed('закоммить'))
   await clock.advance(61_000)
   expect(await $.tool.call(glob)).toEqual({ result: 'ok' })
@@ -225,7 +227,7 @@ test('a hint older than 60 s is dropped at the first call and at the end of the 
 })
 
 const today = '1970-01-01'
-const counts = (w: { store: Map<string, unknown> }) => (w.store.get('skillStats') as SkillStats | undefined)?.[today]
+const counts = (w: { store: Map<string, unknown> }) => statsOf(w.store.get('skillStats'))[today]
 
 test('stats: a named call counts named, with its time', async ($, on) => {
   const w = world(on, 'makarasty-tools:commit')
@@ -256,7 +258,7 @@ test('stats: an answer that comes after the wait counts late, not named, and sen
   await w.clock.advance(1500)
   expect(await call).toEqual({ result: 'ok' })
   release()
-  for (let i = 0; i < 200 && !counts(w)?.late; i++) await new Promise((r) => setTimeout(r, 5))
+  for (let i = 0; i < 200 && (counts(w)?.late ?? 0) === 0; i++) await new Promise((r) => { setTimeout(r, 5) })
   expect(counts(w)).toMatchObject({ named: 0, none: 0, failed: 0, late: 1, answered: 1 })
 })
 
@@ -268,7 +270,7 @@ test('stats: only the last 7 days are kept, and skillStatsText names every outco
   w.store.set('skillStats', rec)
   await $.prompt.submit(typed('what does git commit --amend do?'))
   await $.tool.call(glob)
-  expect(Object.keys(w.store.get('skillStats') as SkillStats).sort()).toEqual([3, 4, 5, 6, 7, 8, 9].map(day))
-  const text = await skillStatsText({ store: { get: async (k: string) => w.store.get(k) }, clock: { now: async () => 0 } } as never)
+  expect(Object.keys(statsOf(w.store.get('skillStats'))).sort()).toEqual([3, 4, 5, 6, 7, 8, 9].map(day))
+  const text = await skillStatsText({ store: { get: (k: string) => Promise.resolve(w.store.get(k)) }, clock: { now: () => Promise.resolve(0) } })
   expect(text).toContain(`${day(9)}: named 1, none 2, failed 3, late 4; answered 2, avg 150 ms`)
 })

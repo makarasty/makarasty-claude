@@ -14,7 +14,12 @@ import { join, dirname } from 'node:path';
 import { homedir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 
-const stateFile = join(process.env['CLAUDE_CONFIG_DIR'] || join(homedir(), '.claude'), 'makarasty', 'unslop.on');
+// `a || b` on strings, where an empty string counts as missing: `filled(a) ?? b`.
+function filled(value: string | null | undefined): string | undefined {
+  return value === undefined || value === null || value === '' ? undefined : value;
+}
+
+const stateFile = join(filled(process.env['CLAUDE_CONFIG_DIR']) ?? join(homedir(), '.claude'), 'makarasty', 'unslop.on');
 const rules = () => readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'unslop.txt'), 'utf8');
 const arg = process.argv[2];
 

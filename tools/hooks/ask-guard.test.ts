@@ -3,6 +3,7 @@ import type { Engine } from 'claude-code/testing'
 import type { On } from 'claude-code'
 import { BEHAVIOUR, BOX, COMMAND, DEFERRED, ELSEWHERE, MESSAGE, NOT_DROPPED, NO_COST, OTHER_CHAT, SELF, UNSEEN, actedAtStop, asksSelf, behaviour, continueBox, continueQuestions, costless, defers, freeAnswers, freshLedger, holdsCommand, investigated, leftAtStop, noCost, noteActed, noteFree, notePassed, noteRefusal, onlyContinue, openReminder, pointsAbove, reminder, sendsToChat, stakedOne, unseenTerms } from './ask-guard.ts'
 import { asking } from './gates.ts'
+import { must } from './narrow.mjs'
 
 const q = (question: string, ...labels: string[]) => ({ question, header: 'h', multiSelect: false, options: labels.map((label) => ({ label, description: '' })) })
 
@@ -47,7 +48,7 @@ test('the end-of-turn box: reply buttons only; an app action is a real step', ()
 
 function world(on: On, env: Record<string, string> = {}, answers?: Record<string, string>) {
   const passed: string[] = []
-  on('tool.call', async (_$, e) => { passed.push(e.tool); return { result: answers && e.tool === 'AskUserQuestion' ? { answers } : 'ok' } })
+  on('tool.call', (_$, e) => { passed.push(e.tool); return { result: answers && e.tool === 'AskUserQuestion' ? { answers } : 'ok' } })
   mock.env(on, { CLAUDE_CONFIG_DIR: '/cfg', MAKARASTY_SCREEN: 'off', ...env }) // the screen has its own tests below
   // Every other hook of the plugin runs too: no inbox, no state on disk, one session.
   mock.clock(on, { now: 1_000_000 })
@@ -60,59 +61,59 @@ function world(on: On, env: Record<string, string> = {}, answers?: Record<string
 
 test('hook: a continue-only dialog is refused; a mixed one names the question to drop; others pass', async ($, on) => {
   const passed = world(on)
-  expect(await $.tool.call({ tool: 'AskUserQuestion', questions: [q('Продолжать?', 'Да', 'Нет')] } as never)).toEqual({ deny: MESSAGE })
-  const mixed = await $.tool.call({ tool: 'AskUserQuestion', questions: [q('Какую базу?', 'Postgres', 'SQLite'), q('Продолжать?', 'Да', 'Нет')] } as never)
+  expect(await $.tool.call({ tool: 'AskUserQuestion', questions: [q('Продолжать?', 'Да', 'Нет')] })).toEqual({ deny: MESSAGE })
+  const mixed = await $.tool.call({ tool: 'AskUserQuestion', questions: [q('Какую базу?', 'Postgres', 'SQLite'), q('Продолжать?', 'Да', 'Нет')] })
   expect(mixed).toEqual({ deny: `${MESSAGE} Ask the other questions again without question 2.` })
-  await $.tool.call({ tool: 'AskUserQuestion', questions: [q('Какую базу?', 'Postgres', 'SQLite')] } as never)
+  await $.tool.call({ tool: 'AskUserQuestion', questions: [q('Какую базу?', 'Postgres', 'SQLite')] })
   expect(passed).toEqual(['AskUserQuestion'])
 })
 
 test('a question pointing at a link "above" without naming the place is refused; one that names it passes', async ($, on) => {
   const passed = world(on)
   for (const t of ['В чате по ссылке выше напиши «запусти тест». Написал?', 'Open the chat linked above and type go. Done?', 'Нажми в окне выше Allow. Готово?'])
-    expect(await $.tool.call({ tool: 'AskUserQuestion', questions: [q(t, 'Написал', 'Не сейчас')] } as never)).toEqual({ deny: ELSEWHERE })
+    expect(await $.tool.call({ tool: 'AskUserQuestion', questions: [q(t, 'Написал', 'Не сейчас')] })).toEqual({ deny: ELSEWHERE })
   expect(pointsAbove([{ question: 'В чате «Coordinator» (аккаунт main, [чат](#local_339c936f-797e)) по ссылке выше напиши go. Написал?' }])).toBe(false)
-  await $.tool.call({ tool: 'AskUserQuestion', questions: [q('Какой вариант выше нравится больше?', 'A', 'B')] } as never)
+  await $.tool.call({ tool: 'AskUserQuestion', questions: [q('Какой вариант выше нравится больше?', 'A', 'B')] })
   expect(passed).toEqual(['AskUserQuestion'])
 })
 
 test('a step in another chat is never a dialog', async ($, on) => {
   const passed = world(on)
   for (const [t, a, b] of [['Нажми карточку в чате «Relaunch». Нажал?', 'Нажал', 'Не сейчас'], ['В чате «Coordinator» на аккаунте dev ответь «да». Ответил?', 'Открой мне этот чат', 'Ответил'], ['Answer in the chat "Fleet B". Done?', 'Done', 'Not now']])
-    expect(await $.tool.call({ tool: 'AskUserQuestion', questions: [q(t!, a!, b!)] } as never)).toEqual({ deny: OTHER_CHAT })
+    expect(await $.tool.call({ tool: 'AskUserQuestion', questions: [q(must(t), must(a), must(b))] })).toEqual({ deny: OTHER_CHAT })
   expect(sendsToChat([{ question: 'Какую базу берём в этом чате?' }])).toBe(false)
-  await $.tool.call({ tool: 'AskUserQuestion', questions: [q('Какую базу берём в этом чате?', 'Postgres', 'SQLite')] } as never)
+  await $.tool.call({ tool: 'AskUserQuestion', questions: [q('Какую базу берём в этом чате?', 'Postgres', 'SQLite')] })
   expect(passed).toEqual(['AskUserQuestion'])
 })
 
 test('a command in a question or an option is refused; a short title or a bare tool name passes', async ($, on) => {
   const passed = world(on)
   for (const t of ['Запусти `cd C:\\work\\app && bun run dev`. Запустил?', 'Run npm run build -- --prod and tell me. Done?', 'Выполни git push --force origin main. Готово?', 'Запусти node scripts/fleet.mjs check. Что вышло?'])
-    expect(await $.tool.call({ tool: 'AskUserQuestion', questions: [q(t, 'Запустил', 'Не сейчас')] } as never)).toEqual({ deny: COMMAND })
+    expect(await $.tool.call({ tool: 'AskUserQuestion', questions: [q(t, 'Запустил', 'Не сейчас')] })).toEqual({ deny: COMMAND })
   expect(holdsCommand([{ question: 'Запустил?', options: [{ label: 'Да', description: 'cd C:\\work; bun run dev' }] }])).toBe(true)
   for (const t of ['Запустил? Что вышло?', 'Пушим в git?', 'Коммитим 3 файла (git, без пуша)?', 'Какой пакетный менеджер: npm или bun?'])
-    await $.tool.call({ tool: 'AskUserQuestion', questions: [q(t, 'Да', 'Нет')] } as never)
+    await $.tool.call({ tool: 'AskUserQuestion', questions: [q(t, 'Да', 'Нет')] })
   expect(passed).toEqual(['AskUserQuestion', 'AskUserQuestion', 'AskUserQuestion', 'AskUserQuestion'])
 })
 
 test('asking for a secret or to run something by hand is refused; a decision passes', async ($, on) => {
   const passed = world(on)
   for (const t of ['Дай пароль от базы песочницы (SQL_DB_PASS)?', 'Пришлёшь токен бота?', 'What is the API key for staging?', 'Запустишь скрипт сам и скажешь результат?', 'Can you run the migration yourself and tell me?'])
-    expect(await $.tool.call({ tool: 'AskUserQuestion', questions: [q(t, 'Да', 'Нет')] } as never)).toEqual({ deny: SELF })
+    expect(await $.tool.call({ tool: 'AskUserQuestion', questions: [q(t, 'Да', 'Нет')] })).toEqual({ deny: SELF })
   for (const t of ['Пушим 3 коммита в master?', 'Какую базу берём: Postgres или SQLite?', 'Перезапустил приложение? Окно открылось?'])
-    await $.tool.call({ tool: 'AskUserQuestion', questions: [q(t, 'Да', 'Нет')] } as never)
+    await $.tool.call({ tool: 'AskUserQuestion', questions: [q(t, 'Да', 'Нет')] })
   expect(passed).toEqual(['AskUserQuestion', 'AskUserQuestion', 'AskUserQuestion'])
 })
 
 test('hook: wrap_up with a continue-only ask is refused with the re-call hint', async ($, on) => {
   world(on)
-  expect(await $.tool.call({ tool: 'mcp__ccd_turn__wrap_up', recap: 'r', ask: 'Продолжить?', actions: [{ label: 'Да' }, { label: 'Нет' }] } as never)).toEqual({ deny: BOX })
+  expect(await $.tool.call({ tool: 'mcp__ccd_turn__wrap_up', recap: 'r', ask: 'Продолжить?', actions: [{ label: 'Да' }, { label: 'Нет' }] })).toEqual({ deny: BOX })
 })
 
 test('hook: MAKARASTY_ASK_GUARD=off', async ($, on) => {
   const passed = world(on, { MAKARASTY_ASK_GUARD: 'off' })
-  await $.tool.call({ tool: 'AskUserQuestion', questions: [q('Продолжать?', 'Да', 'Нет')] } as never)
-  await $.tool.call({ tool: 'mcp__ccd_turn__wrap_up', recap: 'r', ask: 'Продолжить?' } as never)
+  await $.tool.call({ tool: 'AskUserQuestion', questions: [q('Продолжать?', 'Да', 'Нет')] })
+  await $.tool.call({ tool: 'mcp__ccd_turn__wrap_up', recap: 'r', ask: 'Продолжить?' })
   expect(passed).toEqual(['AskUserQuestion', 'mcp__ccd_turn__wrap_up'])
 })
 
@@ -148,13 +149,13 @@ test('red team: pure go-on asks with "удалось", emoji labels or resume wo
 })
 
 test('red team: odd inputs pass instead of throwing, and a long question is cheap', () => {
-  expect(onlyContinue(undefined as never, ['Да'])).toBe(false)
-  expect(onlyContinue('Продолжить?', undefined as never)).toBe(false)
-  expect(onlyContinue('Продолжить?', [1, null] as never)).toBe(false)
-  expect(continueQuestions(undefined as never)).toEqual([])
-  expect(continueQuestions([null] as never)).toEqual([])
-  expect(continueBox(undefined as never, [])).toBe(false)
-  expect(continueBox('Продолжить?', null as never)).toBe(false)
+  expect(onlyContinue(undefined, ['Да'])).toBe(false)
+  expect(onlyContinue('Продолжить?', undefined)).toBe(false)
+  expect(onlyContinue('Продолжить?', [1, null])).toBe(false)
+  expect(continueQuestions(undefined)).toEqual([])
+  expect(continueQuestions([null])).toEqual([])
+  expect(continueBox(undefined, [])).toBe(false)
+  expect(continueBox('Продолжить?', null)).toBe(false)
   const t = Date.now()
   onlyContinue('a'.repeat(200000), ['Yes', 'No']); onlyContinue(`${'a. '.repeat(1300)}Продолжить?`, ['Да', 'Нет'])
   expect(Date.now() - t).toBeLessThan(200)
@@ -197,7 +198,7 @@ test('a stake in an option description, the header or the wrap_up recap is a rea
 
 test('hook: a wrap_up recap with a stake lets the ask through', async ($, on) => {
   const passed = world(on)
-  await $.tool.call({ tool: 'mcp__ccd_turn__wrap_up', recap: 'Ready to push 3 commits to origin/master', ask: 'Proceed?', actions: [{ label: 'Yes' }, { label: 'Not now' }] } as never)
+  await $.tool.call({ tool: 'mcp__ccd_turn__wrap_up', recap: 'Ready to push 3 commits to origin/master', ask: 'Proceed?', actions: [{ label: 'Yes' }, { label: 'Not now' }] })
   expect(passed).toEqual(['mcp__ccd_turn__wrap_up'])
 })
 
@@ -241,7 +242,7 @@ test('a recap, header or description that reports status does not hide a bare co
   expect(continueBox('Продолжить?', yn, 'Сделал 3 волны из 5, ничего не закоммичено.')).toBe(true)
   expect(continueBox('Продолжить?', yn, 'Fixed 12 of 20 findings; nothing committed yet.')).toBe(true)
   expect(continueBox('Продолжить?', yn, 'Тесты: 3 failed, 1 error. Исправил остальное.')).toBe(true)
-  const described = (description: string) => [{ question: 'Продолжить?', header: 'h', multiSelect: false, options: [{ label: 'Да', description }, { label: 'Нет' }] }]
+  const described = (description: string) => [{ question: 'Продолжить?', header: 'h', multiSelect: false, options: [{ label: 'Да', description }, { label: 'Нет', description: '' }] }]
   expect(continueQuestions(described('Продолжу исправлять оставшиеся баги'))).toEqual([1])
   expect(continueQuestions(described('Запушу ветку'))).toEqual([])
 })
@@ -265,7 +266,8 @@ test('a reset, clean, rollback or deploy announced before "Continue?" is a real 
 })
 
 const PLAIN = [q('Какую базу взять для отчётов?', 'Postgres', 'SQLite')]
-const ask = ($: Engine, questions: unknown, metadata?: unknown) => $.tool.call({ tool: 'AskUserQuestion', questions, ...(metadata ? { metadata } : {}) } as never)
+type AskQ = Omit<ReturnType<typeof q>, 'multiSelect'> & { multiSelect?: boolean }
+const ask = ($: Engine, questions: AskQ[], metadata?: { source?: string } & Record<string, unknown>) => $.tool.call({ tool: 'AskUserQuestion', questions: questions.map((x) => ({ multiSelect: false, ...x })), ...(metadata ? { metadata } : {}) })
 
 // 11-26: the screen refusal (no metadata.screened) was dropped: it showed the person a dialog that then failed red, and
 // 16 of 18 re-asks carried the same text [M85]. The real question from that day passes on its first call.
@@ -285,7 +287,7 @@ const SM14 = [{ question: 'SM-14. Человеку скрыта колонка (
 const INVESTIGATED = { investigated: 'callers: list menu, case page, server, Pulse bookCall; history: git log -S 59d6879dcd 2025-04-01, e16ecd1491; usage: не посчитано, prod proxy not running' }
 
 test('real questions: evidence words no longer wave them past; behaviour asks need an investigation, a deferred check is refused', async ($, on) => {
-  expect([SCHEDULE, TWILIO, SM14].map((x) => stakedOne(x[0]!))).toEqual([false, false, false])
+  expect([SCHEDULE, TWILIO, SM14].map((x) => stakedOne(must(x[0])))).toEqual([false, false, false])
   expect([behaviour(SCHEDULE), behaviour(SM14)]).toEqual([true, true])
   expect(defers(TWILIO)).toBe(true)
   const passed = world(on, { MAKARASTY_SCREEN: 'on' })
@@ -313,10 +315,10 @@ const WEEKEND = [
   { question: 'HTML-отчёты на рабочем столе тебе не нравятся. Что делать?', header: 'Отчёты', options: opts('Переделать концепцию (Рекомендую)', 'Только текст в чате', 'Оставить как есть') },
   { question: 'Что ещё запустить отдельными задачами (можно несколько)?', header: 'Ещё задачи', options: opts('Pulse — хабу на выходные', 'Расследовать обрыв вопросов', 'Измерить качество судей') },
 ]
-type M = { role: string; text: string }
-const transcript = (on: On) => { let msgs: M[] = [{ role: 'user', text: 'Давай обсудим, задавай вопросы' }]; on('session.messages', () => ({ value: msgs as never })); return (text: string) => { msgs = [...msgs, { role: 'assistant', text }] } }
-const stopNow = ($: { classic: { Stop(e: never): Promise<{ block?: unknown }> } }, last = '', again = false) => $.classic.Stop({ stop_hook_active: again, last_assistant_message: last } as never)
-const stops = (on: On) => on('classic.Stop', async () => ({}))
+type M = { role: 'user' | 'assistant'; text: string; toolUses: [] }
+const transcript = (on: On) => { let msgs: M[] = [{ role: 'user', text: 'Давай обсудим, задавай вопросы', toolUses: [] }]; on('session.messages', () => ({ value: msgs })); return (text: string) => { msgs = [...msgs, { role: 'assistant', text, toolUses: [] }] } }
+const stopNow = ($: Engine, last = '', again = false) => $.classic.Stop({ stop_hook_active: again, last_assistant_message: last })
+const stops = (on: On) => on('classic.Stop', () => ({}))
 
 test('real false positives no longer refuse: "что делать", a usage figure in tokens, a chat that "сам запустил", node in prose', () => {
   expect(behaviour(WEEKEND)).toBe(false)
@@ -461,7 +463,7 @@ test('hook: a refused dialog the chat never asks again comes back at the Stop; a
   expect(await ask($, [q('Какую базу взять для отчётов флита, Postgres или SQLite? Замер: node scripts/bench.mjs --db', 'Postgres', 'SQLite')])).toEqual({ deny: COMMAND })
   await ask($, base)
   expect(await ask($, [q('Продолжать?', 'Да', 'Нет')])).toEqual({ deny: MESSAGE })
-  expect(await $.tool.call({ tool: 'mcp__ccd_turn__wrap_up', recap: 'r', ask: 'Продолжить?', actions: [{ label: 'Да' }, { label: 'Нет' }] } as never)).toEqual({ deny: BOX })
+  expect(await $.tool.call({ tool: 'mcp__ccd_turn__wrap_up', recap: 'r', ask: 'Продолжить?', actions: [{ label: 'Да' }, { label: 'Нет' }] })).toEqual({ deny: BOX })
   expect((await stopNow($, 'Готово.')).block).toBeUndefined()
 })
 
@@ -478,7 +480,7 @@ test('hook: MAKARASTY_ASK_GUARD=off refuses nothing and sends nothing back at th
 // bots are down, or that a second copy avoids it, and it bundled a WARP change into "yes". Six complaints in 30 days (11-07 .. 11-30).
 const DEPLOY_OLD = [{ question: 'Выкатывать то, что уже готово (новые библиотеки, настройки, /terms, таймаут, лог)? Для этого ветку update-2026-11 нужно слить в main и запустить update.sh на сервере, бот и API перезапустятся.', header: 'Выкатка', multiSelect: false, options: opts('Да + убрать мусор WARP (Рекомендую)', 'Да, без WARP', 'Пока нет') }]
 const DEPLOY_NEW = [{ question: 'У тебя есть SSH-доступ к серверу, я по нему читал логи. Хочу слить ветку update-2026-11 в main и выкатить на сервер, чтобы ты мог проверить новые настройки. Бот и API будут недоступны примерно час, откатить можно. Выкатываем?', header: 'Выкатка', multiSelect: false, options: [{ label: 'Да, с простоем около часа', description: 'Бот молчит около часа, потом работает на новой версии' }, { label: 'Да, но через вторую копию', description: 'Поднимаю новую рядом, простоя нет; дольше по времени' }, { label: 'Пока нет', description: 'Ничего не трогаю' }] }]
-const DEPLOY_Q = DEPLOY_NEW[0]!.question
+const DEPLOY_Q = must(DEPLOY_NEW[0]).question
 const SHAPE = { MAKARASTY_SCREEN: 'on' } // the shape checks ride with the screen switch
 
 test('a stake question with no word on its cost is refused with the shape; one that says it passes; a plain question is untouched', async ($, on) => {
@@ -486,7 +488,7 @@ test('a stake question with no word on its cost is refused with the shape; one t
   expect(costless(DEPLOY_OLD)).toEqual([1])
   expect(costless(DEPLOY_NEW)).toEqual([])
   expect(await ask($, DEPLOY_OLD)).toEqual({ deny: `${NO_COST} (question 1)` })
-  expect(NO_COST).toMatch(/downtime and for how long/)
+  expect(NO_COST).toMatch(/downtime and for how long/u)
   expect(NO_COST).toContain(NOT_DROPPED)
   await ask($, DEPLOY_NEW)
   await ask($, PLAIN)
@@ -514,7 +516,7 @@ test('a stake question the inbox relays is not refused for its shape', async ($,
 })
 
 const BOX_RECAP = 'Готово: новые библиотеки, настройки, /terms, таймаут. Ветка update-2026-11 проверена. В логах бота много записей WARP.'
-const box = ($: Engine, text: string, recap = BOX_RECAP) => $.tool.call({ tool: 'mcp__ccd_turn__wrap_up', recap, ask: text, actions: [] } as never)
+const box = ($: Engine, text: string, recap = BOX_RECAP) => $.tool.call({ tool: 'mcp__ccd_turn__wrap_up', recap, ask: text, actions: [] })
 
 test('wrap_up: a stake with no cost word is refused; a term the person never saw is refused, a term from the recap passes', async ($, on) => {
   world(on, SHAPE)
@@ -531,7 +533,7 @@ test('wrap_up: a stake with no cost word is refused; a term the person never saw
 
 test('wrap_up: a term the person typed in his last messages is seen; git and a plain ask are untouched', async ($, on) => {
   world(on, SHAPE)
-  on('session.messages', () => ({ value: [{ role: 'user', text: 'Давай закоммитим и зальём на staging-2' }, { role: 'assistant', text: 'ок' }] as never }))
+  on('session.messages', () => ({ value: [{ role: 'user' as const, text: 'Давай закоммитим и зальём на staging-2', toolUses: [] }, { role: 'assistant' as const, text: 'ок', toolUses: [] }] }))
   expect(await box($, 'Слить в staging-2 (простой минут пять, откатить можно)?', 'Готово.')).toEqual({ result: 'ok' })
   expect(await box($, 'Закоммитить в git эти три файла?', 'Готово.')).toEqual({ result: 'ok' })
   expect(unseenTerms('Какой цвет у кнопки?', '')).toEqual([])
@@ -552,14 +554,14 @@ test('a free-text answer to a stake question is told apart from an option, a yes
   expect(a('Нет, подожди до вечера')).toEqual([])
   expect(a('да, но сначала вторую копию')).toEqual([])
   expect(a('')).toEqual([])
-  expect(freeAnswers(PLAIN, { [PLAIN[0]!.question]: 'Лучше MySQL' })).toEqual([])
+  expect(freeAnswers(PLAIN, { [must(PLAIN[0]).question]: 'Лучше MySQL' })).toEqual([])
   expect(freeAnswers(DEPLOY_NEW, undefined)).toEqual([])
 })
 
 function answering(on: On, answers: Record<string, string>, env: Record<string, string> = {}) {
   world(on, { ...SHAPE, ...env }, answers)
 }
-const deploy = ($: Engine) => $.tool.call({ tool: 'Bash', command: 'git merge update-2026-11 && ssh srv ./update.sh' } as never)
+const deploy = ($: Engine) => $.tool.call({ tool: 'Bash', command: 'git merge update-2026-11 && ssh srv ./update.sh' })
 
 test('hook: a free-text answer then a deploy with no new question is sent back at the Stop, once', async ($, on) => {
   answering(on, { [DEPLOY_Q]: 'Я про WARP: убери его логи' })
@@ -595,7 +597,7 @@ test('hook: a free-text answer is closed by no act, a written question, a clear 
   await ask($, DEPLOY_NEW)
   await deploy($)
   expect((await stopNow($, 'Готово.')).block).toBeUndefined() // an option
-  answers[PLAIN[0]!.question] = 'Лучше MySQL'
+  answers[must(PLAIN[0]).question] = 'Лучше MySQL'
   await ask($, PLAIN)
   await deploy($)
   expect((await stopNow($, 'Готово.')).block).toBeUndefined() // no stake in the question
@@ -643,5 +645,5 @@ test('ledger: an open answer counts only with a deploy command in the same turn 
 })
 
 test('asking text: the shape every stake question follows, the history line', () => {
-  for (const w of [/for someone who opens this task for the first time/, /what you have or know that they may not remember/, /what you want to do and why, one sentence/, /downtime and for how long/, /a second copy, no downtime/, /One decision per question, never a side task/, /No label, file, branch, flag or name they have not seen/, /free text and\s+none of the options/, /no yes to a deploy, a merge to main, a restart or a delete/, /history skill/, /never ask the person which account/]) expect(asking).toMatch(w)
+  for (const w of [/for someone who opens this task for the first time/u, /what you have or know that they may not remember/u, /what you want to do and why, one sentence/u, /downtime and for how long/u, /a second copy, no downtime/u, /One decision per question, never a side task/u, /No label, file, branch, flag or name they have not seen/u, /free text and\s+none of the options/u, /no yes to a deploy, a merge to main, a restart or a delete/u, /history skill/u, /never ask the person which account/u]) expect(asking).toMatch(w)
 })

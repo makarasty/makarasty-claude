@@ -1,11 +1,13 @@
 import { expect, mock, test } from 'claude-code/testing'
 import type { On } from 'claude-code'
 import { PROFILE_MAX, afterCompact, asking, claims, asksForHandoff, delivery, economy, findings, habits, levelFor, literal, parallel, plans, reminder, standingRelaunch } from './gates.ts'
+import { must } from './narrow.mjs'
+import { parsed } from './test-events.ts'
 
 const entry = { kind: 'file' as const, size: 1, mtimeMs: 0, isLink: false }
 const DAY = 86400000
 // The engine resolves a path before the bottom sees it (on Windows `/cfg` becomes `C:\cfg`): compare the plain form.
-const plain = (p: string): string => p.replace(/^[A-Za-z]:/, '').replaceAll('\\', '/')
+const plain = (p: string): string => p.replace(/^[A-Za-z]:/u, '').replaceAll('\\', '/')
 
 // The world beneath the gates: the notify folder, the engine's context size, the level file, a fleet record, and every
 // node start recorded.
@@ -31,11 +33,11 @@ function world(on: On, o: World = {}) {
   const runs: { argv: readonly string[]; stdin?: string | undefined; timeoutMs?: number | undefined }[] = []
   let says = ''
   // The engine's own end of each classic chain: no settings hook, nothing to say.
-  for (const ev of ['Stop', 'StopFailure', 'Notification', 'UserPromptSubmit', 'SessionStart', 'SessionEnd', 'SubagentStart'] as const) on(`classic.${ev}`, async () => ({}))
+  for (const ev of ['Stop', 'StopFailure', 'Notification', 'UserPromptSubmit', 'SessionStart', 'SessionEnd', 'SubagentStart'] as const) on(`classic.${ev}`, () => ({}))
   mock.env(on, { CLAUDE_CONFIG_DIR: '/cfg', ...o.env })
   mock.clock(on, { now: 10 * DAY })
-  on('session.usage', async () => ({ value: { startedAt: 0, context: { window: 1000000, ...(o.tokens === undefined ? {} : { tokens: o.tokens }) }, rateLimits: [] } }))
-  on('fs.read', async (_$, e) => {
+  on('session.usage', () => ({ value: { startedAt: 0, context: { window: 1000000, ...(o.tokens === undefined ? {} : { tokens: o.tokens }) }, rateLimits: [] } }))
+  on('fs.read', (_$, e) => {
     if (plain(e.path) === '/cfg/makarasty/context/s1' && o.level !== undefined) return { value: o.level }
     if (plain(e.path) === '/cfg/makarasty/fleet-sessions/s1' && o.fleet !== undefined) return { value: `${o.fleet}\nmore` }
     if (plain(e.path) === '/cfg/makarasty/hold/s1.md' && o.hold !== undefined) return { value: o.hold }
@@ -44,7 +46,7 @@ function world(on: On, o: World = {}) {
     if (plain(e.path) === '/cfg/makarasty/answers.md' && o.answers !== undefined) return { value: o.answers }
     return { deny: 'ENOENT' }
   })
-  on('fs.stat', async (_$, e) => {
+  on('fs.stat', (_$, e) => {
     if (plain(e.path) === '/cfg/makarasty/hold/s1.md' && o.hold !== undefined) return { value: { ...entry, mtimeMs: 10 * DAY - (o.holdAge ?? 1000) } }
     if (plain(e.path) === '/cfg/makarasty/hold/s1/index.md' && o.holdIndex !== undefined) return { value: { ...entry, mtimeMs: 10 * DAY - (o.holdAge ?? 1000) } }
     if (plain(e.path) === '/cfg/makarasty/fleet-sessions/s1') return { value: { ...entry, mtimeMs: 10 * DAY - (o.fleetAge ?? 1000) } }
@@ -53,19 +55,19 @@ function world(on: On, o: World = {}) {
     return { deny: 'ENOENT' }
   })
   // lists: every marker path asked about; a marker is notify/<name>.json for each name in o.markers.
-  on('fs.exists', async (_$, e) => {
+  on('fs.exists', (_$, e) => {
     const p = plain(e.path)
     if (p.includes('/makarasty/notify/')) { lists.push(p); return { value: Array.isArray(o.markers) && o.markers.some(n => p.endsWith(`/notify/${n}`)) } }
     return { value: p === o.exists }
   })
-  on('fs.write', async (_$, e) => { writes[plain(e.path)] = e.text; return { value: undefined } })
+  on('fs.write', (_$, e) => { writes[plain(e.path)] = e.text; return { value: undefined } })
   on('process.run', async (_$, e) => {
     runs.push({ argv: e.argv, stdin: e.init?.stdin, timeoutMs: e.init?.timeoutMs })
     if (o.run === 'hang') return new Promise(() => {}) // never answers
     if (o.run === 'fail') return { deny: 'spawn node ENOENT' }
     return { value: { exitCode: 0, stdout: says, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
   })
-  return { writes, lists, runs, say: (s: string) => { says = s }, events: () => runs.map(r => JSON.parse(r.stdin ?? '{}').hook_event_name) }
+  return { writes, lists, runs, say: (s: string) => { says = s }, events: () => runs.map(r => parsed(r.stdin ?? '{}')['hook_event_name']) }
 }
 const prompt = (text = 'go on') => ({ prompt: text, session_id: 's1', transcript_path: '/t.jsonl' })
 
@@ -90,8 +92,8 @@ test('a prompt that asks for the handoff is recognised; one that only mentions i
 })
 
 test('the texts are the ones context.mjs printed', () => {
-  expect(reminder(724400)).toMatch(/^This chat's context is at 724k tokens\. Answer the person's message as usual;/)
-  expect(reminder(724400)).toMatch(/Do not offer or run a handoff unasked\.$/)
+  expect(reminder(724400)).toMatch(/^This chat's context is at 724k tokens\. Answer the person's message as usual;/u)
+  expect(reminder(724400)).toMatch(/Do not offer or run a handoff unasked\.$/u)
   expect(afterCompact('/x/t.jsonl')).toContain('still on disk, one JSON object per line: /x/t.jsonl.')
 })
 
@@ -137,10 +139,10 @@ test('armed: the payload reaches notify.mjs as the command hook got it, on stdin
   const w = world(on, { markers: ['s1.json'] })
   await $.classic.UserPromptSubmit({ prompt: 'go', session_id: 's1' })
   expect(w.runs).toHaveLength(1)
-  expect(w.runs[0]!.argv[0]).toBe('node')
-  expect(w.runs[0]!.argv[1]).toMatch(/[\\/]hooks[\\/]notify\.mjs$/)
-  expect(JSON.parse(w.runs[0]!.stdin!)).toMatchObject({ hook_event_name: 'UserPromptSubmit', session_id: 's1', prompt: 'go' })
-  expect(w.runs[0]!.timeoutMs).toBe(5000)
+  expect(must(w.runs[0]).argv[0]).toBe('node')
+  expect(must(w.runs[0]).argv[1]).toMatch(/[\\/]hooks[\\/]notify\.mjs$/u)
+  expect(parsed(must(must(w.runs[0]).stdin))).toMatchObject({ hook_event_name: 'UserPromptSubmit', session_id: 's1', prompt: 'go' })
+  expect(must(w.runs[0]).timeoutMs).toBe(5000)
 })
 
 test('Stop, StopFailure and the needs-you Notifications start it; other notifications do not', async ($, on) => {
@@ -187,7 +189,7 @@ test('SessionEnd runs it for /clear only', async ($, on) => {
   expect(w.runs).toEqual([])
   await $.classic.SessionEnd({ reason: 'clear', session_id: 's1' })
   expect(w.runs).toHaveLength(1)
-  expect(w.runs[0]!.timeoutMs).toBe(5000)
+  expect(must(w.runs[0]).timeoutMs).toBe(5000)
 })
 
 test('SessionEnd writes the ended marker except for /clear, which still reaches notify', async ($, on) => {
@@ -348,8 +350,8 @@ test('no reading yet (fresh, resumed or compacted window): context.mjs answers f
   w.say(`${reminder(910000)}\n`)
   const r = await $.classic.UserPromptSubmit(prompt())
   expect(r.additionalContext).toEqual([reminder(910000)])
-  expect(w.runs[0]!.argv[1]).toMatch(/[\\/]hooks[\\/]context\.mjs$/)
-  expect(JSON.parse(w.runs[0]!.stdin!)).toMatchObject({ hook_event_name: 'UserPromptSubmit', session_id: 's1', prompt: 'go on' })
+  expect(must(w.runs[0]).argv[1]).toMatch(/[\\/]hooks[\\/]context\.mjs$/u)
+  expect(parsed(must(must(w.runs[0]).stdin))).toMatchObject({ hook_event_name: 'UserPromptSubmit', session_id: 's1', prompt: 'go on' })
 })
 
 test('and when context.mjs has nothing to say, neither do the gates', async ($, on) => {
@@ -382,7 +384,7 @@ test('token economy: once on startup, clear, resume and compact; MAKARASTY_ECONO
 })
 
 test('habits: names each standing rule, under its budget', () => {
-  for (const w of [/what you did not check/, /what happened, why, what you did, what the person must do/, /urgent: the core change and one check/, /never a second/, /Commit your own files when done and push the work branch\. Ask first: a push to main or forced, merge, release, delete/, /Never ask for secrets/, /edit and commit only your own files/, /never raise --max-old-space-size/, /find the culprit before any rollback or pin/, /fix it there once, and name the other places it changed/, /English, purpose first, under 50 characters/, /starts with "Hub:"/, /git commit and git push bare, never piped into tail or head/]) expect(habits).toMatch(w)
+  for (const w of [/what you did not check/u, /what happened, why, what you did, what the person must do/u, /urgent: the core change and one check/u, /never a second/u, /Commit your own files when done and push the work branch\. Ask first: a push to main or forced, merge, release, delete/u, /Never ask for secrets/u, /edit and commit only your own files/u, /never raise --max-old-space-size/u, /find the culprit before any rollback or pin/u, /fix it there once, and name the other places it changed/u, /English, purpose first, under 50 characters/u, /starts with "Hub:"/u, /git commit and git push bare, never piped into tail or head/u]) expect(habits).toMatch(w)
 })
 
 test('MAKARASTY_ECONOMY=off and MAKARASTY_FINDINGS=off drop their texts and leave the compact note', async ($, on) => {
@@ -393,15 +395,15 @@ test('MAKARASTY_ECONOMY=off and MAKARASTY_FINDINGS=off drop their texts and leav
 })
 
 test('asking: one line names each rule the person asked for, under its budget', () => {
-  for (const w of [/stands alone/, /Number every list/,/one click or one command/, /what made it, its size, what breaks without it, and your recommendation/, /one ask \(AskUserQuestion\), the recommended option first/, /message that stands alone/, /with the outcomes as options, never only in prose/,
-    /why it beats the others here, resting on a fact you checked/, /marked a guess/, /Plain words/, /Look into it before asking/,
-    /name it in one line of the report for review/, /none on the ask-first list/, /really different outcomes or the person's taste decides/]) expect(asking).toMatch(w)
+  for (const w of [/stands alone/u, /Number every list/u,/one click or one command/u, /what made it, its size, what breaks without it, and your recommendation/u, /one ask \(AskUserQuestion\), the recommended option first/u, /message that stands alone/u, /with the outcomes as options, never only in prose/u,
+    /why it beats the others here, resting on a fact you checked/u, /marked a guess/u, /Plain words/u, /Look into it before asking/u,
+    /name it in one line of the report for review/u, /none on the ask-first list/u, /really different outcomes or the person's taste decides/u]) expect(asking).toMatch(w)
   // 11-16: the owner asked that a chat look into a question before asking, settle what logic settles (and report it), and that
   // every option say why it beats the others, with checked facts, in plain words (+~500 chars).
   // 11-17: a behaviour question gets the investigation pass and the metadata the ask-guard reads (+~400 chars) [M76].
-  expect(asking).toMatch(/investigation pass/)
-  expect(asking).toMatch(/"source": "investigated: /)
-  expect(asking).not.toMatch(/screened/) // the screen refusal was dropped 11-26 [M85]
+  expect(asking).toMatch(/investigation pass/u)
+  expect(asking).toMatch(/"source": "investigated: /u)
+  expect(asking).not.toMatch(/screened/u) // the screen refusal was dropped 11-26 [M85]
   expect(asking.length).toBeLessThan(3600)
 })
 
@@ -409,33 +411,33 @@ test('profile.md: added after the rules when present, BOM dropped, capped', asyn
   world(on, { profile: '﻿Language: Russian.\nMachine: 32 GB.' + 'x'.repeat(5000) })
   const ctx = (await $.classic.SessionStart({ source: 'startup' })).additionalContext ?? []
   expect(ctx.slice(0, 9)).toEqual([economy, habits, asking, plans, parallel, delivery, findings, claims, literal])
-  expect(ctx[9]).toMatch(/^The person's profile \(\/cfg\/makarasty\/profile\.md.*: Language: Russian\.\nMachine: 32 GB\.x+ \[cut at 2000 characters: the rest of the file is not read\]$/)
-  expect(ctx[9]!.length).toBeLessThan(PROFILE_MAX + 200)
+  expect(ctx[9]).toMatch(/^The person's profile \(\/cfg\/makarasty\/profile\.md.*: Language: Russian\.\nMachine: 32 GB\.x+ \[cut at 2000 characters: the rest of the file is not read\]$/u)
+  expect(must(ctx[9]).length).toBeLessThan(PROFILE_MAX + 200)
 })
 
 test('profile.md alone survives MAKARASTY_ECONOMY=off and _FINDINGS=off', async ($, on) => {
   world(on, { env: { MAKARASTY_ECONOMY: 'off', MAKARASTY_FINDINGS: 'off' }, profile: 'Answer in German.' })
-  expect((await $.classic.SessionStart({ source: 'startup' })).additionalContext).toEqual([expect.stringMatching(/Answer in German\.$/)])
+  expect((await $.classic.SessionStart({ source: 'startup' })).additionalContext).toEqual([expect.stringMatching(/Answer in German\.$/u)])
 })
 
 test('answers.md: its own line right after the profile, warns past 80% of its cap, cut past the cap, nothing when missing', async ($, on) => {
   world(on, { profile: 'Language: Russian.', answers: 'tests: always scoped (2026-11-12)' })
   const ctx = (await $.classic.SessionStart({ source: 'startup' })).additionalContext ?? []
-  expect(ctx[9]).toMatch(/^The person's profile/)
-  expect(ctx[10]).toMatch(/^The person's standing answers \(\/cfg\/makarasty\/answers\.md, their own words;.*never a commit, push, merge, deploy, delete, money or permission question\): tests: always scoped \(2026-11-12\)$/)
+  expect(ctx[9]).toMatch(/^The person's profile/u)
+  expect(ctx[10]).toMatch(/^The person's standing answers \(\/cfg\/makarasty\/answers\.md, their own words;.*never a commit, push, merge, deploy, delete, money or permission question\): tests: always scoped \(2026-11-12\)$/u)
 })
 
 test('answers.md and profile.md over 80% of their cap get a warning naming the file and size', async ($, on) => {
   world(on, { profile: 'p'.repeat(1700), answers: 'a'.repeat(3300) })
   const ctx = (await $.classic.SessionStart({ source: 'startup' })).additionalContext ?? []
-  expect(ctx[9]).toMatch(/\[warning: profile\.md is 1700 of 2000 characters: shorten it\]$/)
-  expect(ctx[10]).toMatch(/\[warning: answers\.md is 3300 of 4000 characters: shorten it\]$/)
+  expect(ctx[9]).toMatch(/\[warning: profile\.md is 1700 of 2000 characters: shorten it\]$/u)
+  expect(ctx[10]).toMatch(/\[warning: answers\.md is 3300 of 4000 characters: shorten it\]$/u)
 })
 
 test('answers.md over its cap is cut at 4000 characters', async ($, on) => {
   world(on, { answers: 'a'.repeat(5000) })
   const ctx = (await $.classic.SessionStart({ source: 'startup' })).additionalContext ?? []
-  expect(ctx[9]).toMatch(/a{4000} \[cut at 4000 characters: the rest of the file is not read\]$/)
+  expect(ctx[9]).toMatch(/a{4000} \[cut at 4000 characters: the rest of the file is not read\]$/u)
 })
 
 test('no answers.md adds nothing, with or without a profile', async ($, on) => {
@@ -452,36 +454,36 @@ test('findings: every subagent gets the line', async ($, on) => {
   world(on, {})
   expect((await $.classic.SubagentStart({ agent_id: 'a1', agent_type: 'Explore' })).additionalContext).toEqual([findings, claims, plans])
   // 11-17: a destination for each finding (+~150 chars) [M76].
-  for (const w of [/fixed/, /asked/, /recorded/, /handed/]) expect(findings).toMatch(w)
+  for (const w of [/fixed/u, /asked/u, /recorded/u, /handed/u]) expect(findings).toMatch(w)
   expect(findings.length).toBeLessThan(450)
-  expect(claims).toMatch(/не подтверждено/)
+  expect(claims).toMatch(/не подтверждено/u)
   expect(claims.length).toBeLessThan(400)
   // 2026-11-18: literal words, a question is no order, whose-work and recipients with a source: 0 vs 13 of 14 narrowed exports [M77].
-  for (const w of [/"all" means all/, /is not an order/, /else write не проверено/, /never from a file name/]) expect(literal).toMatch(w)
+  for (const w of [/"all" means all/u, /is not an order/u, /else write не проверено/u, /never from a file name/u]) expect(literal).toMatch(w)
   expect(literal.length).toBeLessThan(900)
 })
 
 test('plans: goal, full item list in briefs, every item walked before the report; main sessions and subagents', () => {
-  for (const w of [/opens with its goal/, /full item list/, /"done when" that covers every item/, /walk every item/, /named open with why and its next step/, /footnote/]) expect(plans).toMatch(w)
-  expect(plans).toMatch(/sent back in the same turn/)
+  for (const w of [/opens with its goal/u, /full item list/u, /"done when" that covers every item/u, /walk every item/u, /named open with why and its next step/u, /footnote/u]) expect(plans).toMatch(w)
+  expect(plans).toMatch(/sent back in the same turn/u)
   expect(plans.length).toBeLessThan(450)
 })
 
 // Main sessions only: the SubagentStart test above pins subagents to findings, claims, plans.
 test('parallel: size from the code, shape picked unasked, long parts keep one agent each', () => {
-  for (const w of [/never asking the person which/, /read the code the request touches first/, /not from the wording/, /say the shape in one line/, /in one message/,
-    /launched at once/, /same agent \(SendMessage/, /stay in order/, /background/, /re-plan the steps left/, /time costs more than tokens/,
-    /two or more pieces that need nothing from each other go to subagents/, /holds over the general advice to spawn only when in doubt/,
-    /Workers run on Sonnet/, /that orders only them: do one while the rest run/,
-    /never waits for the slowest piece/, /orders each piece's steps, not all pieces/, /Before any wait/, /own check server/, /not turns or time windows/]) expect(parallel).toMatch(w)
+  for (const w of [/never asking the person which/u, /read the code the request touches first/u, /not from the wording/u, /say the shape in one line/u, /in one message/u,
+    /launched at once/u, /same agent \(SendMessage/u, /stay in order/u, /background/u, /re-plan the steps left/u, /time costs more than tokens/u,
+    /two or more pieces that need nothing from each other go to subagents/u, /holds over the general advice to spawn only when in doubt/u,
+    /Workers run on Sonnet/u, /that orders only them: do one while the rest run/u,
+    /never waits for the slowest piece/u, /orders each piece's steps, not all pieces/u, /Before any wait/u, /own check server/u, /not turns or time windows/u]) expect(parallel).toMatch(w)
   // 1000 until 2026-11-24; the pipeline and wait lines [M89] cost about 130 tokens a session.
   expect(parallel.length).toBeLessThan(1500)
 })
 
 // 2026-11-23: answers in chat with links, a file only on ask or when it cannot fit, scope as named [M88].
 test('delivery: chat answer with links, a file only on ask, scope as named', () => {
-  for (const w of [/one-line verdict/, /small table/, /markdown link \[name\]\(path\)/, /the one they named included/, /transcript path/, /only when the person asks for one/, /cannot fit a chat answer/,
-    /says what a file looks like, not that one is made/, /advice to publish a page/, /one named file is that file/, /not a search of every folder/]) expect(delivery).toMatch(w)
+  for (const w of [/one-line verdict/u, /small table/u, /markdown link \[name\]\(path\)/u, /the one they named included/u, /transcript path/u, /only when the person asks for one/u, /cannot fit a chat answer/u,
+    /says what a file looks like, not that one is made/u, /advice to publish a page/u, /one named file is that file/u, /not a search of every folder/u]) expect(delivery).toMatch(w)
   expect(delivery.length).toBeLessThan(1100)
 })
 
