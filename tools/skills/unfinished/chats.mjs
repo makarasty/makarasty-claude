@@ -81,6 +81,16 @@ export function humanText(o) {
     return out ? { text: out, cmd } : null;
 }
 export const endsWithQuestion = (t) => /[?？][\s)"'»*_`]*$/u.test((t ?? '').trim());
+// True the first time a tool_use id is seen: a transcript can repeat a line, and one id is one call.
+function firstSight(seen, b) {
+    const id = str(b['id']);
+    if (id === undefined)
+        return true;
+    if (seen.has(id))
+        return false;
+    seen.add(id);
+    return true;
+}
 // Streams one transcript; returns the facts about its main chain, or null when it has no human prompt.
 export async function scanFile(file) {
     const s = {
@@ -88,7 +98,6 @@ export async function scanFile(file) {
         prompts: [], sig: [], partial: 0, lastText: null, edited: new Set(), commits: 0, pushes: 0, handoff: false, todos: null,
     };
     const tasks = new Map();
-    // a transcript can repeat a line; one tool_use id is one call, or `advance` would apply twice
     const seen = new Set();
     const rl = createInterface({ input: createReadStream(file, { encoding: 'utf8' }), crlfDelay: Infinity });
     for await (const line of rl) {
@@ -141,15 +150,8 @@ export async function scanFile(file) {
                     continue;
                 if (b['type'] === 'text' && typeof b['text'] === 'string' && b['text'].trim())
                     s.lastText = b['text'];
-                else if (b['type'] === 'tool_use') {
-                    const id = str(b['id']);
-                    if (id !== undefined) {
-                        if (seen.has(id))
-                            continue;
-                        seen.add(id);
-                    }
+                else if (b['type'] === 'tool_use' && firstSight(seen, b))
                     toolUse(s, tasks, b);
-                }
             }
         }
     }
