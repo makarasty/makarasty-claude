@@ -13,7 +13,7 @@ const plain = (p: string): string => p.replace(/^[A-Za-z]:/u, '').replaceAll('\\
 const Q = 'Какую базу взять для отчётов?'
 const QUESTIONS = [{ question: Q, header: 'База', multiSelect: false, options: [{ label: 'Postgres', description: 'та, что уже в проекте' }, { label: 'SQLite', description: 'файл рядом с отчётом' }] }]
 
-function world(on: On, o: { on?: boolean; session?: string; self?: string; children?: string[]; now?: number; noChannel?: boolean; watched?: boolean; env?: Record<string, string> } = {}) {
+function world(on: On, o: { on?: boolean; session?: string; self?: string; children?: string[]; now?: number; noChannel?: boolean; watched?: boolean; env?: Record<string, string>; failWrite?: (path: string) => boolean } = {}) {
   const disk = new Map<string, string>()
   if (o.on !== false) disk.set('/cfg/makarasty/inbox.on', 'x')
   if (o.watched !== false) disk.set('/cfg/makarasty/inbox/reports/on/local_aaaa', '2026-11-18T00:00:00Z') // he named it (follow); his own chats are not watched
@@ -35,7 +35,7 @@ function world(on: On, o: { on?: boolean; session?: string; self?: string; child
   ] }))
   on('fs.exists', (_$, e) => ({ value: disk.has(plain(e.path)) }))
   on('fs.read', (_$, e) => (disk.has(plain(e.path)) ? { value: must(disk.get(plain(e.path))) } : { deny: 'ENOENT' }))
-  on('fs.write', (_$, e) => { disk.set(plain(e.path), e.text); return { value: undefined } })
+  on('fs.write', (_$, e) => { if (o.failWrite?.(plain(e.path)) === true) return { deny: 'EIO' }; disk.set(plain(e.path), e.text); return { value: undefined } })
   on('fs.list', (_$, e) => {
     const dir = `${plain(e.path)}/`
     const names = [...disk.keys()].filter((k) => k.startsWith(dir) && !k.slice(dir.length).includes('/')).map((k) => k.slice(dir.length))
@@ -450,6 +450,20 @@ test('phone ask of several questions, part picked on the phone: his typing here 
   expect(told[1]).not.toContain(Q)
   expect(told.join('')).not.toContain('Позже')
   w.answerDialog({ result: { questions: two, answers: { [Q]: 'SQLite', 'Какой порт?': '5432', 'Глянь макет': 'Посмотрел' } } })
+  await call
+})
+
+// Review 2026-11-30 (F7): the "told" list was written before the prompt went on, so a failed write dropped the picks it was meant to carry.
+test('phone picks reach the chat even when the "told" list cannot be written, and it is written only after the prompt went on', async ($, on) => {
+  const w = world(on, { on: false, failWrite: (p) => p.endsWith('.told') })
+  w.disk.set('/cfg/makarasty/notify.json', TG)
+  const call = $.tool.call({ tool: 'AskUserQuestion', questions: QUESTIONS, tool_use_id: 'p8' })
+  await w.until(() => w.items().length === 1 && w.dialog.shown === 1, 'filed')
+  w.disk.set('/cfg/makarasty/telegram/partial/chatA~p8.json', JSON.stringify({ [Q]: 'SQLite' }))
+  await $.prompt.submit(promptInput({ text: 'вот', origin: { kind: 'composer' } }))
+  expect(w.contexts.filter((c) => c.startsWith('Answers from his phone')).length).toBe(1)
+  expect(w.disk.has('/cfg/makarasty/telegram/partial/chatA~p8.json.told')).toBe(false)
+  w.answerDialog({ result: { questions: QUESTIONS, answers: { [Q]: 'SQLite' } } })
   await call
 })
 

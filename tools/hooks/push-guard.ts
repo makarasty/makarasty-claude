@@ -60,10 +60,12 @@ const pushQ = (q: string): boolean => sentences(q).some((s) => (PUSH.test(s) || 
 export function deliveredYes(text: string): boolean {
   return deliveredPairs(text).some((p) => pushQ(p.question) && yes(p.answer))
 }
-// His answer on record (consent.ts Heard) says yes to this chat's push `question`. A typed one must tell the push itself
-// («да, пушь»): a bare «да» typed in the inbox chat may answer something else the inbox showed him.
+// His answer on record (consent.ts Heard) says yes to this chat's push `question`. A typed or routed one must tell the push
+// itself («да, пушь»): a bare «да» typed in the inbox chat, or written on the phone and tied to this question by a model,
+// may answer something else he was shown.
 export function heardYes(question: string, heard: Heard | undefined): boolean {
-  return !!heard && heard.pairs.some((p) => tells(p.answer) || (pushQ(question) && pushQ(p.question) && (heard.via === 'typed' ? asksPush(p.answer) : yes(p.answer))))
+  const free = heard?.via === 'typed' || heard?.via === 'routed'
+  return !!heard && heard.pairs.some((p) => tells(p.answer) || (pushQ(question) && pushQ(p.question) && (free ? asksPush(p.answer) : yes(p.answer))))
 }
 
 export function pushes(cmd: string, tool: string): boolean {

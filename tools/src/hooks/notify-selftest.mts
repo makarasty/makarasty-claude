@@ -656,7 +656,12 @@ writeFileSync(`${askDir}/902.json`, JSON.stringify({ item: 'c', at: Date.now() -
 writeFileSync(`${inboundDir}/5.json`, JSON.stringify({ id: 5, done: Date.now() - 3 * day }));
 writeFileSync(`${inboundDir}/6.json`, JSON.stringify({ id: 6, done: Date.now() - 3600e3 }));
 writeFileSync(`${inboundDir}/7.json`, JSON.stringify({ id: 7, taken: Date.now() - 3 * day }));
+const partialDir = `${tmp}/makarasty/telegram/partial`;
+mkdirSync(partialDir, { recursive: true });
+for (const f of ['old.json', 'old.json.told', 'fresh.json', 'fresh.json.told']) writeFileSync(`${partialDir}/${f}`, '{}');
+for (const f of ['old.json', 'old.json.told']) utimesSync(`${partialDir}/${f}`, new Date(Date.now() - 3 * day), new Date(Date.now() - 3 * day));
 node([n, 'ask'], { input: JSON.stringify({ ...askIn, item: 'i3' }), env: liveTg });
+if (!exists(`${partialDir}/old.json`) && !exists(`${partialDir}/old.json.told`) && exists(`${partialDir}/fresh.json`) && exists(`${partialDir}/fresh.json.told`)) ok('the picks of a dialog and their "told" list are pruned after two days, a fresh pair stays'); else bad('partial picks and their told list are pruned after two days');
 if (!exists(`${askDir}/900.json`) && !exists(`${inboundDir}/5.json`)) ok('a closed ask and an answered message older than two days are pruned'); else bad('old closed asks and answered messages are pruned');
 if (exists(`${askDir}/901.json`) && exists(`${askDir}/902.json`) && exists(`${inboundDir}/6.json`) && exists(`${inboundDir}/7.json`)) ok('a fresh closed one, an open one and an unanswered message stay'); else bad('fresh, open and unanswered files stay');
 

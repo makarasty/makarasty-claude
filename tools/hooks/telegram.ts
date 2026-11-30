@@ -11,14 +11,17 @@ import { filled, has } from './narrow.mjs'
 // (an explanation, a push), and a tap waited minutes behind it (2026-11-17). One chat leads: it holds a long poll
 // (getUpdates timeout 20), so a tap arrives within a second, and renews its lease before each one; another chat takes
 // over once the lease is 30 s old (the leader closed or crashed). Where the engine cannot hold a long request, short
-// polls every 2 s. The person's taps answer inbox items, "❔ Подробнее" writes the explanation on demand, a message he
-// writes goes to the headless inbox turn (`inbox.mjs telegram`), never into a chat; only /start and the debug /status are
-// answered here with no model. Layout under <config>/makarasty/telegram/:
+// polls every 2 s. The person's taps answer inbox items, "❔ Подробнее" writes the explanation on demand. A text he writes
+// as a Reply to an open question answers it; a plain message while questions wait goes to a small model that says which
+// question it answers (routePlain), and what no question takes goes to the headless inbox turn (`inbox.mjs telegram`),
+// never into a chat. /start and the debug /status are answered here with no model. Layout under <config>/makarasty/telegram/:
 //   polled          "<ms> <session>": the lease; the writer reads it back and polls only if it is still his
 //   offset, lastok  getUpdates offset; when a poll last worked (a gap over 23 h is told: Telegram keeps updates 24 h)
 //   seen.json       the last 300 update ids, written before an update's effects, so a second poller skips them
 //   log.json        the last 100 handled updates: when the poll returned, how long handling took (the latency record)
-//   asks/<msg>.json an open ask on the phone (notify.mjs ask writes it): item, html, short, options, reply, at
+//   asks/<msg>.json an open ask on the phone (notify.mjs ask writes it): item, html, short, options, reply, at; q + of (one of
+//                   several questions, one message each), multi + sel (ticks), later (a "Later" button), more, closed (ms)
+//   partial/<item>.json  the picks made so far on a dialog of several questions; <item>.json.told: those already told to the chat
 //   inbound/<update>.json  a message for the headless inbox, saved as Telegram sent it (`raw`: every kind, edits and
 //                   reactions included; the turn downloads the files and tells the model), taken, done (ms), until (retry after)
 //   retry-at        ms: the headless turn left messages pending (a usage limit, a failed send); run it again once past
@@ -287,9 +290,9 @@ async function handle($: D, dir: string, b: { token: string; me: string }, u: Up
       // the question stayed up after he had answered it that way). The questions it answers are answered with his words.
       if (!m.reply_to_message && !text.startsWith('/') && !/[?？]\s*$/u.test(text)) {
         const routed = await routePlain($, tg, `${dir}/makarasty/inbox`, text, now, t(L, 'hidden'))
-        // Questions of two different chats: a "да" could be either's push, so none is answered and he picks by Reply.
+        // Two different questions (two items, of one chat or of two): a "да" could be either's push, so none is answered and he picks by Reply.
         if (new Set(routed.hits.map((h) => h.a.item)).size > 1) { await send($, b, note(t(L, 'whichQuestion')), replyTo(m.message_id)).catch(() => undefined); return 'plain-ambiguous' }
-        for (const h of routed.hits) await answer($, dir, b, h.msg, h.a, h.pick, m.message_id)
+        for (const h of routed.hits) await answer($, dir, b, h.msg, h.a, h.pick, m.message_id, h.pick, 'routed')
         if (routed.hits.length && !routed.more) {
           await call($, b.token, 'setMessageReaction', { chat_id: b.me, message_id: m.message_id, reaction: [{ type: 'emoji', emoji: '👍' }] }).catch(() => undefined)
           return 'plain-answer'
@@ -373,9 +376,10 @@ function keyboardOf(a: Ask, more: boolean, L: string) { return phoneKeyboard(a.o
 
 // The tap or reply answers the item through `inbox.mjs answer`, as the inbox chat would; the message then collapses.
 // `label`: what the collapsed line shows when it is not the pick itself ("later" for the long "Later" answer).
-async function answer($: D, dir: string, b: { token: string; me: string }, msg: number, a: Ask, pick: string, replyId?: number, label = pick): Promise<void> {
+// `via`: 'routed' for a plain message a model tied to the question; only a tap or a Reply to the question's own message is 'phone'.
+async function answer($: D, dir: string, b: { token: string; me: string }, msg: number, a: Ask, pick: string, replyId?: number, label = pick, via: 'phone' | 'routed' = 'phone'): Promise<void> {
   const L = await lang($, dir)
-  // His tap or reply, on record before the answer file (consent.ts Heard): handle() checked it came from his Telegram id.
+  // His tap, reply or routed message, on record before the answer file (consent.ts Heard): handle() checked it came from his Telegram id.
   const it = await readItem($, `${dir}/makarasty/inbox/items/${a.item}.json`)
   const question = (it?.kind === 'choice' ? it.ask : it?.questions?.[0]?.question) ?? a.short
   let stdin = pick, pairs = [{ question, answer: pick }]
@@ -395,7 +399,7 @@ async function answer($: D, dir: string, b: { token: string; me: string }, msg: 
     stdin = JSON.stringify(got)
     pairs = Object.entries(got).map(([q, v]) => ({ question: q, answer: v }))
   }
-  await writeHeard($, `${dir}/makarasty/inbox`, a.item, { at: await $.clock.now(), via: 'phone', pairs }).catch(() => undefined)
+  await writeHeard($, `${dir}/makarasty/inbox`, a.item, { at: await $.clock.now(), via, pairs }).catch(() => undefined)
   const r = await $.process.run(['node', `${$.plugin.root}/skills/inbox/inbox.mjs`, 'answer', a.item], { stdin, timeoutMs: 20000, env: { CLAUDE_CONFIG_DIR: dir } }).catch(() => undefined)
   const line = `${r?.stdout ?? ''}\n${r?.stderr ?? ''}`.trim().split('\n').filter(Boolean).pop()?.replace(/^inbox: /u, '') ?? t(L, 'outFailed')
   const sent = r?.exitCode === 0 && !line.includes('NOT SENT')
