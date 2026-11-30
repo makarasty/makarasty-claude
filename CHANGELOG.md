@@ -1,5 +1,32 @@
 # Changelog
 
+## makarasty-tools 1.20.53 — 2026-11-30
+
+- **Cleanup safety review: one refusal for map rows and hand trash** (owner: nothing goes by accident). `machine.mjs`
+  now holds, for map rows, `offer` and `trash` alike: Claude Code's own data in every config dir (`projects`,
+  `sessions`, `plugins` and `makarasty` with its consent grants and trash, of CLAUDE_CONFIG_DIR, `~/.claude` and any
+  `~/.claude*`, and the folders above them; a live chat's transcript folder was offered before); any path with a
+  `.git` segment or a `.git` in a parent (a 2.17 GB `.git` folder and its pack files were offered); the own trash under
+  a different config dir (the 41.84 GB stamp was offered). `trash <path>` now runs the same refusal from a plain
+  terminal too. `walk.ps1` runs under `-ExecutionPolicy Bypass` (process scope) and a failed Windows walker falls back
+  to the node walker and says so; default `--timeout` 180 s. `confirm.mjs`: a bare «да» on a one-item list no longer
+  picks a byName item (a map row, a game, a program); only its own number does. Map tests 19 pass / 1 skip.
+
+## makarasty-tools 1.20.52 — 2026-11-30
+
+- **Telegram turn: security review, nine defects fixed.** The headless turn keeps the user's settings so his deny
+  rules and the guard hooks apply (real runs: a deny rule refused `echo deploy-prod`; git-guard refused
+  `git checkout -- f.txt` and the file stayed), his CLAUDE.md files stay out (`CLAUDE_CODE_DISABLE_CLAUDE_MDS`,
+  `CLAUDE_CODE_DISABLE_AUTO_MEMORY`), and no poller starts inside it; first call ~14.6k tokens (~10k with no settings,
+  ~19.6k with CLAUDE.md). Every data field a message carries (link text, poll, venue, contact, audio tags, transcript)
+  is one line, so a forwarded text can never start a line of his own words; the rotation memory is one quoted line.
+  The produced answer is saved before sending, so a failed send never re-runs the model (no second file or job), and a
+  retry is told it is one. A message is marked seen only after it is saved. A limit is read only from a failed run
+  (exit code, `is_error`, 429), never from the reply text; messages waiting 48 h on limits are dropped with one note.
+  Downloads and transcripts are kept between tries; media 100 s and the model 330 s have separate budgets inside the
+  hook's 400 s; the poller's retry time stays set until the run ends. Forwards are logged as forwarded data. One lock
+  freshness rule for the poller and the turn, with an atomic takeover. tg-selftest 50, hook tests 640.
+
 ## makarasty-tools 1.20.51 — 2026-11-30
 
 - **prune, hold and proof import their siblings typed** (strict-TypeScript port). lib/confirm, lib/live, lib/msys and
