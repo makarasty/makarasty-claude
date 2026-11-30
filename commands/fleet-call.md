@@ -85,7 +85,7 @@ The script task rewrites it with what the facts changed.
 - **script**, one, `after:` every facts task, `budget: 45`, the design model `docs/MODELS.md` names.
   The facts directory, `call/CALL.md`, the template at `templates/call-script.html` in this plugin, the
   section list and the register from `docs/CALL.md`, the two output paths, and
-  `node <plugin>/scripts/fleet-call.mjs check .fleet/<run-id> --stale <days>` before `finish`. Say in
+  `node ${CLAUDE_PLUGIN_ROOT}/scripts/fleet-call.mjs check .fleet/<run-id> --stale <days>` before `finish`. Say in
   the task that every question carries `data-facts`, that every number in a spoken line is a word, and
   that the traps section is written from the guesses and from the findings the facts tasks filed.
 
@@ -109,7 +109,7 @@ Invoke `/makarasty:fleet-wait <run-id> <count>` yourself. When the run lands, `/
 as usual: a call run's findings are the claims the facts refuted, and the backlog is where the operator
 sees what the last letter or the last call got wrong.
 
-Then run the gate yourself, `node <plugin>/scripts/fleet-call.mjs check .fleet/<run-id> --stale <days>`,
+Then run the gate yourself, `node ${CLAUDE_PLUGIN_ROOT}/scripts/fleet-call.mjs check .fleet/<run-id> --stale <days>`,
 and put the page in front of the operator: `SendUserFile` with `display: render` on
 `.fleet/<run-id>/call/script.html`. Publish it with the `Artifact` tool only when Q6 said so; the page
 carries the project's numbers and identifiers, and that decision stays the operator's.

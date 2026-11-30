@@ -10,7 +10,7 @@ are the one part of this plugin that generalises past browser testing.
 
 | Lane | The scarce thing | How many at once | Task declares |
 |---|---|---|---|
-| **pane** | one Browser pane per session | one per worker, strictly serial, and at most as many workers as the display holds | `needs: pane` |
+| **pane** | one Browser pane per session | one per worker, strictly serial; in one chat the lane is 1, with separate chats it starts at `pane_workers_default` (2) and is bound by memory, not by the display [M33] | `needs: pane` |
 | **verify** | the machine's RAM and cores | one across the whole fleet | `needs: verify` |
 | **repo** | nothing scarce, files are read only | as many as the machine holds, sized from the queue | `needs: repo` |
 

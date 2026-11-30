@@ -3,7 +3,7 @@
 A run finds well. Across seventeen runs on one application, 7 findings of 2,851 carried neither a
 `file:line` nor a single number, so the evidence contract holds where it was put. Those runs also show that
 nothing between the backlog and the product exercises judgement, and three failures follow. This page is
-the stage that answers them, and `scripts/fleet-gate.mjs` is all of it.
+the stage that answers them, and `scripts/fleet-gate.mjs` is its tool (`dispatch` and `finish` call its `prove` and `check` for you).
 
 Everything here is a refusal wired to an executed command or a string match, deliberately. A published
 campaign over 31 days had ten dedicated reviewers unanimously endorse a padding oracle that did not exist,
@@ -16,7 +16,7 @@ The three failures, and what refuses each:
 |---|---|
 | A fix landed on the strength of its own argument | `prove` / `check` — a reproduction that failed before and passes after, over a tree that moved |
 | One cause was patched once per surface, three times | `cluster` — the shared seam becomes one task and the rest wait behind it |
-| A change broke a consumer nobody in the run could see | `fleet-contract.mjs` — the edit is blocked until a question or a recorded decision names it |
+| A change broke a consumer nobody in the run could see | `fleet-contract.mjs` — the first edit that drops a promised name is refused once per name and session, and the refusal asks for a question or a recorded decision before the edit is made again |
 
 ## Where it sits
 
@@ -25,7 +25,7 @@ p="<plugin>"   # the plugin root: the command that sent you here named it
 f=$p/scripts/fleet.sh; g=$p/scripts/fleet-gate.mjs
 
 sh  "$f" merge    .fleet/<run-id>                 # findings -> backlog.jsonl
-sh  "$f" fixqueue .fleet/<run-id>                 # backlog -> one task per finding
+sh  "$f" fixqueue .fleet/<run-id>                 # backlog -> one task per blocker and major finding
 node "$g" cluster .fleet/<run-id> --queue .fleet/fix-<run-id>   # and the roots in front of them
 ```
 
@@ -45,14 +45,15 @@ here costs the outage the whole mechanism exists to prevent.
 that one endpoint is internal, that a config key was deprecated last year, that a generated client
 re-exports half of `api.ts`. Cut those lines and commit the file.
 
-It will miss a route built by concatenation and a key read through a variable. The script marks that
-ceiling, and the fix is the same: add the line by hand.
+It will miss a route built by concatenation and a key read through a variable (the script's source says so; the
+generated file does not), and the fix is the same: add the line by hand.
 
-Regenerate after a release, or whenever a run starts asking about names that no longer exist.
+Regenerate after a release, or whenever a run starts asking about names that no longer exist. It rewrites the
+whole file, so keep a copy of your hand edits and put them back.
 
 ## The hook
 
-`hooks/fleet-contract.mjs` runs before `Edit`, `Write`, `MultiEdit` and `NotebookEdit` in a fleet chat
+`hooks/fleet-contract.mjs` runs before `Edit`, `Write` and `MultiEdit` in a fleet chat (a `NotebookEdit` is held by a pause but never checked against the surface)
 (`hooks/gate.ts` calls it, so a chat outside a fleet runs no process for it [M40]). It compares the two
 sides of the edit and fires when a surface token occurs **fewer times** in the text coming in than in the
 text going out. Matching respects the token's end, so `/api/server/status` renamed to
@@ -61,8 +62,9 @@ token on neither side is an edit that never touched it.
 
 It is timid on the same principle as `fleet-guard.mjs`: no fleet under the working directory, no chip
 registered for this session, or no `contract-surface.txt` and it exits 0 without a word. It raises a given
-name once per session, ever, and records that it did, because workers learn to route around a hook that
-repeats itself.
+name once per chat session, and once per subagent, and records that it did, because workers learn to route around a hook that
+repeats itself. So the refusal is a prompt, not a lock: the repeated edit goes through, and the question or decision
+is what puts the change in front of the operator.
 
 When it fires there are two ways past, both one command, and the edit goes through on either:
 
@@ -89,7 +91,7 @@ Two ceilings, both measured against a 436-finding backlog:
   wide, because they all touched a 5,000-line command file. Gating fifty-one tasks behind one worker
   serialises the run and returns nothing the file-cluster split does not already give. Those are listed as
   hotspots and gate nothing.
-- **A token more than 15% of the blocker and major findings mentions (at least three) is the project's vocabulary.** Minor and polish findings are not clustered. With no such cut, `forEach`
+- **A token that at least 15% of the blocker and major findings mention (rounded up, never fewer than three) is the project's vocabulary.** Minor and polish findings are not clustered. With no such cut, `forEach`
   and `playerData` came out as candidate causes.
 
 Identifiers are read from the mechanism and the observation, never from the evidence: reading the whole
@@ -97,12 +99,12 @@ finding catches the subsystem's vocabulary, which every finding in that subsyste
 is explained by. File paths cited at two depths — `Timer.java` and `.../arc/util/Timer.java` — are one
 file, and the longest spelling is the one printed.
 
-What lands in the queue is one `kind: root` task per surviving candidate, and `after: task-root-NNN` on
+What lands in the queue is one `kind: root` task per surviving candidate that has at least two tasks in the queue (a candidate with one is only listed in `clusters.md`), and `after: task-root-NNN` on
 each member that has no `after:` of its own. That field is the queue's own ordering mechanism and `fleet.sh next` already enforces it, so
 such a member cannot be claimed until the root has a done marker; a member that already names a predecessor keeps its own order.
 
 **The root task is the one place exclusive file ownership does not apply.** Every task it gates is held
-while it runs, so nothing is editing beside it. Exclusive file ownership everywhere else is why a shared seam went unfixed through three
+while it runs, so none of those is editing beside it. Exclusive file ownership everywhere else is why a shared seam went unfixed through three
 runs while three separate documents recorded that it should be fixed once.
 
 **Refuting is a complete result.** A root that finds the shared name to be a coincidence writes that down
