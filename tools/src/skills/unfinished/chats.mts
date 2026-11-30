@@ -172,9 +172,23 @@ function bigLine(s: ScanState, tasks: Tasks, line: string): void {
 // The desktop app keeps a chat's plan in update_plan calls: `items` replaces the list, `done` and `start` (1-based) mark
 // steps, `advance` completes the running step and starts the next pending one. wrap_up that asks nothing (no `ask`,
 // no `actions`) closes the plan: models set `items` at the start and end the turn without advancing every step. A wrap_up
-// with an ask keeps the steps open. Both are handled in toolUse.
+// with an ask keeps the steps open, and so does one whose recap says work is left. A TodoWrite list is not touched.
+const planLists = new WeakSet<Todo[]>()
+const LEFT = /не\s+(?:сделан|доделан|проверен|готов|закончен|заверш)|остал(?:ось|ся|ись)|остаётся|остаются|позже|not\s+(?:done|verified|finished|checked)|\b(?:remaining|left|todo|open|still)\b/iu
+
+function wrapUp(s: ScanState, i: Obj): void {
+  if (!s.todos || !planLists.has(s.todos)) return
+  if ((str(i['ask']) ?? '').trim() !== '' || (Array.isArray(i['actions']) && i['actions'].length > 0)) return
+  if (LEFT.test(str(i['recap']) ?? '')) return
+  for (const t of s.todos) t.status = 'completed'
+}
+
 function updatePlan(s: ScanState, i: Obj): void {
-  if (Array.isArray(i['items'])) { s.todos = i['items'].filter(isObj).map((t) => ({ content: str(t['content']), status: str(t['status']) ?? 'pending' })); return }
+  if (Array.isArray(i['items'])) {
+    s.todos = i['items'].filter(isObj).map((t) => ({ content: str(t['content']), status: str(t['status']) ?? 'pending' }))
+    planLists.add(s.todos)
+    return
+  }
   const todos = s.todos ?? []
   const at = (n: unknown): Todo | undefined => typeof n === 'number' ? todos[n - 1] : undefined
   if (i['advance'] === true) {
@@ -198,7 +212,7 @@ function toolUse(s: ScanState, tasks: Tasks, b: Obj): void {
     if (/\bgit\s+(?:-C\s+\S+\s+)?push\b/u.test(c)) s.pushes++
   } else if (name === 'TodoWrite' && Array.isArray(i['todos'])) s.todos = i['todos'].filter(isObj).map((t) => ({ content: str(t['content']), subject: str(t['subject']), activeForm: str(t['activeForm']), status: str(t['status']) }))
   else if (name === 'mcp__ccd_turn__update_plan') updatePlan(s, i)
-  else if (name === 'mcp__ccd_turn__wrap_up') { if (s.todos && !orElse(str(i['ask']), '') && !(Array.isArray(i['actions']) && i['actions'].length)) for (const t of s.todos) t.status = 'completed' }
+  else if (name === 'mcp__ccd_turn__wrap_up') wrapUp(s, i)
   else if (name === 'TaskCreate') tasks.set(String(tasks.size + 1), { content: str(i['subject']) ?? str(i['title']) ?? '', status: 'pending' })
   else if (name === 'TaskUpdate') { const t = tasks.get(String(i['taskId'])); const st = str(i['status']); if (t && st !== undefined) t.status = st }
   else if (name === 'Skill' && (str(i['skill']) ?? '').includes('handoff')) s.handoff = true
@@ -468,6 +482,10 @@ async function selftest(): Promise<void> {
     plan('plan-wrap', [[P, four], [W, { recap: 'r' }]])
     plan('plan-wrap-open', [[P, four], [P, { advance: true }], [W, { recap: 'r', ask: 'q' }]])
     plan('plan-wrap-actions', [[P, four], [W, { recap: 'r', ask: '', actions: [{ label: 'go' }] }]])
+    plan('plan-wrap-left', [[P, four], [W, { recap: 'done 1 of 4, the rest is not done' }]])
+    plan('plan-wrap-left-ru', [[P, four], [W, { recap: 'Сделан один шаг, остальное не доделано' }]])
+    plan('plan-wrap-blank', [[P, four], [W, { recap: 'r', ask: '  \n' }]])
+    plan('plan-wrap-todowrite', [['TodoWrite', { todos: [{ content: 't1', status: 'completed' }, { content: 't2', status: 'pending' }] }], [W, { recap: 'r' }]])
     plan('plan-dup', [[P, four], [P, { advance: true }]], true)
     const rp = await collect({ cwd, days: 1e5, cfg, self: 'me' })
     const open = (id: string): string[] | undefined => rp.chats.find((x) => x.id === id)?.openTodos
@@ -477,8 +495,12 @@ async function selftest(): Promise<void> {
     assert.deepEqual(open('plan-wrap'), [], 'wrap_up without an ask closes a plan whose steps were never advanced')
     assert.deepEqual(open('plan-wrap-open'), ['b', 'c', 'd'], 'wrap_up with an ask leaves the steps open')
     assert.deepEqual(open('plan-wrap-actions'), ['a', 'b', 'c', 'd'], 'wrap_up with actions leaves the steps open')
+    assert.deepEqual(open('plan-wrap-left'), ['a', 'b', 'c', 'd'], 'a recap that says work is left keeps the steps open')
+    assert.deepEqual(open('plan-wrap-left-ru'), ['a', 'b', 'c', 'd'], 'same in Russian')
+    assert.deepEqual(open('plan-wrap-blank'), [], 'a whitespace-only ask is no ask')
+    assert.deepEqual(open('plan-wrap-todowrite'), ['t2'], 'wrap_up does not close TodoWrite todos')
     assert.deepEqual(open('plan-dup'), ['b', 'c', 'd'], 'a repeated tool_use id applies once')
-    for (const n of ['plan-adv', 'plan-done', 'plan-repl', 'plan-wrap', 'plan-wrap-open', 'plan-wrap-actions', 'plan-dup']) rmSync(join(dir, n + '.jsonl'))
+    for (const n of ['plan-adv', 'plan-done', 'plan-repl', 'plan-wrap', 'plan-wrap-open', 'plan-wrap-actions', 'plan-wrap-left', 'plan-wrap-left-ru', 'plan-wrap-blank', 'plan-wrap-todowrite', 'plan-dup']) rmSync(join(dir, n + '.jsonl'))
     const r = await collect({ cwd, days: 1e5, cfg, self: 'me' })
     assert.equal(r.chats.length, 2, 'clone pair is one, sidechain-only and self are gone')
     assert.equal(r.skipped, 1, 'sidechain-only counted as skipped')
