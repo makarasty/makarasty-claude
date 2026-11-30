@@ -199,7 +199,7 @@ if (has('git')) {
   git(w, 'update-index', '--no-assume-unchanged', 'conf'); git(w, 'checkout', '-q', 'conf');
   if (has('cmd')) {
     const holder = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 20000)'], { cwd: w, stdio: 'ignore' });
-    const gone = new Promise<void>((done) => { holder.on('close', () => done()); });
+    const gone = new Promise<void>((done) => { holder.on('close', () =>{  done(); }); });
     sleep(1);
     r = fleet(['clean', '.fleet/r1', '--remove'], { cwd: m });
     holder.kill(); await gone;

@@ -8,7 +8,7 @@ import { skillStatsText } from './skill-router.ts'
 export type Route = { to?: 'sonnet' | 'haiku'; why: string }
 
 export type SpawnFacts = {
-  model?: string
+  model?: string | undefined
   parentModel: string
   subagentType: string
   description: string
@@ -44,7 +44,7 @@ export const register: Register = on => {
   let writes = Promise.resolve()
   // A user's own general-purpose.md also reports provider "engine"; only the offer says where it came from.
   const ownNames = new Set<string>()
-  on('agent.offer', ($, e, next) => {
+  on('agent.offer', (_$, e, next) => {
     if (e.source !== 'built-in') ownNames.add(e.agent)
     return next(e)
   })
@@ -69,7 +69,7 @@ export const register: Register = on => {
       await $.store.set('stats', s)
     }).catch(() => {})
     return next(r.to ? { ...e, model: r.to } : e)
-  }).catch(($, e, next) => next(e))
+  }).catch((_$, e, next) => next(e))
 
   on('session.start', async ($, e, next) => {
     await startInboxTimer($).catch(() => undefined) // first: a failed register must not leave the inbox without its wake

@@ -8,7 +8,7 @@ import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:
 import { dirname, join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { spawnSync } from 'node:child_process';
-let passed = 0, failed = 0;
+let failed = 0, passed = 0;
 function check(name, got, want, tol = 1e-6) {
     const ok = typeof got === 'number' && typeof want === 'number' ? Math.abs(got - want) <= tol : JSON.stringify(got) === JSON.stringify(want);
     if (ok)
@@ -223,12 +223,12 @@ if (rp)
 writeFileSync(join(prun, '05.notes.md'), `stopped (paused ${at('12:00:10')}): a\nstopped (paused ${at('13:00:00')}): b\n`);
 rp = runP();
 if (rp)
-    check('ambiguous notes: no pause, an outage', [rp.time.buckets_min['paused'], rp.time.buckets_min['outages >45m'] > 590], [0, true]);
+    check('ambiguous notes: no pause, an outage', [rp.time.buckets_min['paused'], (rp.time.buckets_min['outages >45m'] ?? 0) > 590], [0, true]);
 // ---- a relaunched run: `coordinator` names only the last coordinator. Two earlier ones are found by their
 // `<run> --take-over` text, one in the project folder, one in a worktree's folder (with a subagent); a chat
 // that only mentions the run is not a coordinator (a quote in text is not a call, nor is a call for another run).
 const K1 = 'f1111111-0000-4000-8000-000000000011', K2 = 'f2222222-0000-4000-8000-000000000012';
-const K3 = 'f3333333-0000-4000-8000-000000000013', DECOY = 'f4444444-0000-4000-8000-000000000014';
+const DECOY = 'f4444444-0000-4000-8000-000000000014', K3 = 'f3333333-0000-4000-8000-000000000013';
 const rrun = join(root, '.fleet', 'rel');
 mkdirSync(join(rrun, 'chips'), { recursive: true });
 writeFileSync(join(rrun, 'chips', P), '05\n'); // a worker with a transcript, so there is something to analyze
@@ -286,7 +286,7 @@ const nr = spawnSync(process.execPath, [script, nrun], { encoding: 'utf8', env }
 check('a coordinator file naming no session is noted', nr.stdout.includes('note: the coordinator file names "not-a-session"'), true);
 // ---- a fork of a coordinator repeats its records (same uuids and message ids), take-over call included; a chat
 // quoting the command is no coordinator either. One source, one fork, one quoter: one coordinator session, counted once.
-const SRC = 'a9999999-0000-4000-8000-000000000019', FRK = 'b9999999-0000-4000-8000-000000000020', QUO = 'c9999999-0000-4000-8000-000000000021';
+const FRK = 'b9999999-0000-4000-8000-000000000020', QUO = 'c9999999-0000-4000-8000-000000000021', SRC = 'a9999999-0000-4000-8000-000000000019';
 const frun = join(root, '.fleet', 'fork');
 mkdirSync(join(frun, 'chips'), { recursive: true });
 writeFileSync(join(frun, 'chips', P), '05\n');

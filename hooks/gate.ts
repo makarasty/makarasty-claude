@@ -101,14 +101,14 @@ export const register: Register = on => {
       tool_name: tool, tool_input: input, ...(agentId ? { agent_id: agentId } : {}),
     }, edit ? 5000 : 6000)
     return ran?.exitCode === 2 ? { deny: ran.stderr.trim() || 'refused by the fleet' } : next(e)
-  }).catch(($, e, next) => next(e))
+  }).catch((_$, e, next) => next(e))
 
   on('classic.Stop', async ($, e, next) => {
     const done = await next(e)
     if (!(await inFleet($, e.session_id))) return done
     const ran = await hook($, 'fleet-guard.mjs', e, 5000)
     return ran?.exitCode === 2 ? { ...done, block: ran.stderr.trim() || 'refused by the fleet' } : done
-  }).catch(($, e, next) => next(e))
+  }).catch((_$, e, next) => next(e))
 
   // A worker spawned from a dispatch prompt keeps the full report in the run and answers the coordinator in a few lines.
   on('classic.SubagentStop', async ($, e, next) => {
@@ -122,5 +122,5 @@ export const register: Register = on => {
     if (chars <= 400 && lines <= 3) return done
     const [, run, id, kind] = m
     return { ...done, block: `Your reply is ${chars} chars / ${lines} lines. Write the full report to ${run}/reports/${id}${kind === 'review' ? '.review' : ''}.md (review: ${id}.review.md), then ${handback ? 'call SubagentHandback again with' : 'reply with'} at most 3 lines and 400 characters ending in ${kind === 'review' ? 'PASS or DEFECTS: <count>' : 'DONE, DONE_WITH_CONCERNS: <line> or BLOCKED: <line>'}.` }
-  }).catch(($, e, next) => next(e))
+  }).catch((_$, e, next) => next(e))
 }

@@ -63,14 +63,14 @@ export function setup(name) {
     const loadstub = `${base}/fleet-load-stub.mjs`;
     writeFileSync(loadstub, "if (process.argv.includes('--clear')) process.exit(0);\n"
         + 'console.log(JSON.stringify({ when: new Date().toISOString(), totalGB: 64, freeGB: 60, tight: false, sessions: 0, panes: 0, groups: {} }));\n');
-    process.env.LC_ALL = 'C';
-    process.env.CLAUDE_CONFIG_DIR = cfg;
-    process.env.FLEET_LOAD = loadstub;
-    delete process.env.CLAUDE_CODE_SESSION_ID;
+    process.env['LC_ALL'] = 'C';
+    process.env['CLAUDE_CONFIG_DIR'] = cfg;
+    process.env['FLEET_LOAD'] = loadstub;
+    delete process.env['CLAUDE_CODE_SESSION_ID'];
     process.chdir(run);
     process.on('exit', () => {
         process.chdir(tmpdir()); // Windows will not remove the directory a process stands in
-        if (process.env.FLEET_SELFTEST_KEEP)
+        if (process.env['FLEET_SELFTEST_KEEP'])
             console.log(`run directory kept: ${base}`);
         else
             rmSync(base, { recursive: true, force: true });
@@ -133,7 +133,7 @@ export function execAsync(cmd, args, o = {}) {
 }
 // The shell every fleet.sh call and sh -c snippet runs under. FLEET_SELFTEST_SH=dash checks the strict
 // POSIX claim, as `dash scripts/fleet-selftest.sh` did; the default is the sh a worker gets.
-export const SHELL = process.env.FLEET_SELFTEST_SH || 'sh';
+export const SHELL = process.env['FLEET_SELFTEST_SH'] || 'sh';
 // fleet.sh through sh, exactly as a worker calls it: the sh entry is the contract under test, so a case
 // the sh version ran as `sh "$fleet" ...` never calls fleet.mjs directly.
 export const fleet = (args, o = {}) => exec(SHELL, [FLEET_SH, ...args], o);
@@ -163,7 +163,7 @@ export function hp(hookPath, cwd, session, tool, input, agentId = '', o = {}) {
         tool_input: input.startsWith('{') ? JSON.parse(input) : { command: input },
     };
     if (agentId)
-        p.agent_id = agentId;
+        p['agent_id'] = agentId;
     return hook(hookPath, p, o);
 }
 // ---- checks ----------------------------------------------------------------------------------------------

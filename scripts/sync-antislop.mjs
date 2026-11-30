@@ -158,7 +158,7 @@ async function apply(tag, rulesArg) {
     if (!TAG_RE.test(tag))
         fail(`"${tag}" is not a release tag like v3.2.21`);
     const old = readUp();
-    const expected = rulesArg !== undefined ? Number(rulesArg) : old?.rules.count ?? DEFAULT_RULES;
+    const expected = rulesArg === undefined ? old?.rules.count ?? DEFAULT_RULES : Number(rulesArg);
     if (!Number.isInteger(expected) || expected < 1)
         fail(`--rules wants a count, got "${rulesArg}"`);
     // What GitHub says the tag points at; an annotated tag is followed to its commit.
@@ -201,7 +201,7 @@ async function apply(tag, rulesArg) {
             files[name] = `${header}${p.text}\n`;
         }
         files['LICENSE-antislop'] = lf(readFileSync(join(src, 'LICENSE'), 'utf8'));
-        if (!/Permission is hereby granted/.test(files['LICENSE-antislop']) || !/Copyright/.test(files['LICENSE-antislop']))
+        if (!files['LICENSE-antislop'].includes('Permission is hereby granted') || !files['LICENSE-antislop'].includes('Copyright'))
             fail('LICENSE is not the MIT text the copy needs');
         const from = { 'LICENSE-antislop': 'LICENSE' };
         for (const [name, p] of Object.entries(pieces))

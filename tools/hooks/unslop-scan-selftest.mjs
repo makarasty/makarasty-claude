@@ -17,7 +17,7 @@ const run = (args, input = '') => {
     const r = spawnSync(process.execPath, [scanner, ...args], { input, encoding: 'utf8' });
     return { code: r.status, out: r.stdout + r.stderr };
 };
-const hitsOf = (text) => run(['-'], text).out.split('\n').filter(l => /^\d+:\d+ /.test(l)).map(l => l.split(' ')[1]);
+const hitsOf = (text) => run(['-'], text).out.split('\n').filter(l => /^\d+:\d+ /.test(l)).map(l => l.split(' ')[1] ?? '');
 // the fact lock reads files, so the pair goes through a temp dir
 function lock(orig, next) {
     const d = mkdtempSync(join(tmpdir(), 'unslop-scan-'));

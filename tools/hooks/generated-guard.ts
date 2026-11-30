@@ -43,7 +43,7 @@ export const register: Register = on => {
     let deny: string | null = null
     try {
       const i = e as Record<string, unknown>
-      const path = str(i.file_path) || str(i.notebook_path)
+      const path = str(i['file_path']) || str(i['notebook_path'])
       if (/\.m?js$/i.test(path)) {
         const cwd = await $.session.cwd()
         const manifest = await $.fs.read(`${cwd}/src/build.sha256`).catch(() => null)
@@ -53,5 +53,5 @@ export const register: Register = on => {
       // A bug in this guard (not a refusal) lets the write through rather than blocking every edit.
     }
     return deny ? { deny } : next(e)
-  }).catch(($, e, next) => next(e))
+  }).catch((_$, e, next) => next(e))
 }

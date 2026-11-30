@@ -1,6 +1,6 @@
 import { expect, mock, test } from 'claude-code/testing'
 import type { On } from 'claude-code'
-import { PROFILE_MAX, afterCompact, asking, claims, asksForHandoff, delivery, economy, findings, habits, levelFor, literal, parallel, plans, register, reminder, standingRelaunch } from './gates.ts'
+import { PROFILE_MAX, afterCompact, asking, claims, asksForHandoff, delivery, economy, findings, habits, levelFor, literal, parallel, plans, reminder, standingRelaunch } from './gates.ts'
 
 const entry = { kind: 'file' as const, size: 1, mtimeMs: 0, isLink: false }
 const DAY = 86400000
@@ -28,7 +28,7 @@ type World = {
 function world(on: On, o: World = {}) {
   const writes: Record<string, string> = {}
   const lists: string[] = []
-  const runs: { argv: readonly string[]; stdin?: string; timeoutMs?: number }[] = []
+  const runs: { argv: readonly string[]; stdin?: string | undefined; timeoutMs?: number | undefined }[] = []
   let says = ''
   // The engine's own end of each classic chain: no settings hook, nothing to say.
   for (const ev of ['Stop', 'StopFailure', 'Notification', 'UserPromptSubmit', 'SessionStart', 'SessionEnd', 'SubagentStart'] as const) on(`classic.${ev}`, async () => ({}))

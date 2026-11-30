@@ -1,0 +1,551 @@
+// Type-aware lint (oxlint + tsgolint) for every TypeScript tree of the plugin: src/, tools/src/, tools/hooks/,
+// hooks/. Run it with `npm run lint --prefix src`. The fleet selftest runs it too.
+// The categories and the rules named after them are those of the owner's strictest project (correctness,
+// suspicious and pedantic as errors; no-explicit-any, no-non-null-assertion, consistent-type-imports,
+// switch-exhaustiveness-check, no-floating-promises). What is off or only a warning, and why, is written beside it.
+{
+  "plugins": [
+    "typescript",
+    "oxc",
+    "import"
+  ],
+  "categories": {
+    "correctness": "error",
+    "suspicious": "error",
+    "pedantic": "error"
+  },
+  // Rules, then overrides. A rule that is off here is on for the ported skills (see the first override).
+  "rules": {
+    // Off in the owner's strictest project too: `readonly` on every object parameter, and the two max-lines caps
+    // (300 per file, 50 per function), do not fit long sequential scripts and selftest parts.
+    "typescript/prefer-readonly-parameter-types": "off",
+    "eslint/max-lines": "off",
+    "eslint/max-lines-per-function": "off",
+    // The same finding as typescript/require-await, reported twice.
+    "eslint/require-await": "off",
+    // Style or structure counters whose fix would rewrite hundreds of lines (1600 regexes would gain the `u`
+    // flag, which changes what `-` or `[^]` mean), or that the codebase uses on purpose (long strings split over
+    // lines, `_` names). Off for the code written so far, ON for tools/src/skills/** (the ported
+    // skills): the first override.
+    "eslint/require-unicode-regexp": "off",
+    "eslint/no-inline-comments": "off",
+    "eslint/sort-vars": "off",
+    "eslint/max-depth": "off",
+    "eslint/no-negated-condition": "off",
+    "eslint/no-useless-concat": "off",
+    "eslint/no-underscore-dangle": "off",
+    // tools/hooks/index.ts is the one file that imports every guard.
+    "import/max-dependencies": "off",
+    // These two read `||` and truthiness as bugs; this code uses them for "empty string or missing" in
+    // 800+ places, and each rewrite changes what '' and 0 do. Per file, when a file is ported.
+    "typescript/strict-boolean-expressions": "off",
+    "typescript/prefer-nullish-coalescing": "off",
+    // `x == null` stays allowed (null and undefined at once); any other `==` is an error.
+    "eslint/eqeqeq": [
+      "error",
+      "always",
+      {
+        "null": "ignore"
+      }
+    ],
+    "typescript/no-explicit-any": "error",
+    "typescript/no-non-null-assertion": "error",
+    "typescript/consistent-type-imports": "error",
+    "typescript/switch-exhaustiveness-check": "error",
+    "typescript/no-floating-promises": [
+      "error",
+      {
+        "allowForKnownSafeCalls": [
+          {
+            "from": "package",
+            "package": "node:test",
+            "name": [
+              "test",
+              "describe",
+              "it"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "ignorePatterns": [
+    "node_modules",
+    "**/*.mjs",
+    "**/*.js"
+  ],
+  // Per-file baseline of what is still a WARNING: the rule is an error everywhere else, so a new file, or a rule a
+  // file does not have yet, fails the lint. Each entry below is one rule and the files that still break it; a file
+  // leaves the list when it is fixed, and a ported skill is never on it. Counts: `npm run lint --prefix src`.
+  "overrides": [
+    {
+      "files": [
+        "tools/src/skills/**/*.mts"
+      ],
+      "rules": {
+        "eslint/require-unicode-regexp": "error",
+        "eslint/no-inline-comments": "error",
+        "eslint/sort-vars": "error",
+        "eslint/max-depth": "error",
+        "eslint/no-negated-condition": "error",
+        "eslint/no-useless-concat": "error",
+        "eslint/no-underscore-dangle": "error",
+        "eslint/require-await": "error",
+        "typescript/strict-boolean-expressions": "error",
+        "typescript/prefer-nullish-coalescing": "error"
+      }
+    },
+    {
+      "files": [
+        "hooks/gate.ts",
+        "src/hooks/fleet-contract.mts",
+        "src/scripts/fleet-analyze-test.mts",
+        "src/scripts/fleet-analyze.mts",
+        "src/scripts/fleet-gate.mts",
+        "src/scripts/fleet-load.mts",
+        "src/scripts/fleet-retro.mts",
+        "src/scripts/fleet/lib.mts",
+        "src/scripts/fleet/ops.mts",
+        "src/scripts/fleet/pane.mts",
+        "src/scripts/fleet/pause.mts",
+        "src/scripts/fleet/planner.mts",
+        "src/scripts/fleet/queue.mts",
+        "src/scripts/selftest/lib.mts",
+        "src/scripts/sync-antislop.mts",
+        "tools/hooks/ask-guard.test.ts",
+        "tools/hooks/ask-guard.ts",
+        "tools/hooks/budget-guard.test.ts",
+        "tools/hooks/consent.test.ts",
+        "tools/hooks/consent.ts",
+        "tools/hooks/delete-guard.test.ts",
+        "tools/hooks/delete-guard.ts",
+        "tools/hooks/detach.test.ts",
+        "tools/hooks/detach.ts",
+        "tools/hooks/git-guard.test.ts",
+        "tools/hooks/git-guard.ts",
+        "tools/hooks/inbox-concept.test.ts",
+        "tools/hooks/inbox-prose.test.ts",
+        "tools/hooks/inbox-reports.test.ts",
+        "tools/hooks/inbox.test.ts",
+        "tools/hooks/inbox.ts",
+        "tools/hooks/kill-guard.test.ts",
+        "tools/hooks/kill-guard.ts",
+        "tools/hooks/pace.test.ts",
+        "tools/hooks/pace.ts",
+        "tools/hooks/pane-guard.test.ts",
+        "tools/hooks/pane-guard.ts",
+        "tools/hooks/push-guard.test.ts",
+        "tools/hooks/push-guard.ts",
+        "tools/hooks/read-before-edit.test.ts",
+        "tools/hooks/read-before-edit.ts",
+        "tools/hooks/reads.test.ts",
+        "tools/hooks/review-loop.ts",
+        "tools/hooks/router.test.ts",
+        "tools/hooks/router.ts",
+        "tools/hooks/routes.test.ts",
+        "tools/hooks/routes.ts",
+        "tools/hooks/secret-guard.ts",
+        "tools/hooks/skill-router.test.ts",
+        "tools/hooks/skill-router.ts",
+        "tools/hooks/snapshot.test.ts",
+        "tools/hooks/snapshot.ts",
+        "tools/hooks/telegram.test.ts",
+        "tools/hooks/telegram.ts",
+        "tools/hooks/verify-guard.test.ts",
+        "tools/hooks/verify-guard.ts",
+        "tools/src/hooks/antislop-selftest.mts",
+        "tools/src/hooks/antislop.mts",
+        "tools/src/hooks/notify-selftest.mts",
+        "tools/src/hooks/notify.mts",
+        "tools/src/hooks/unslop-scan.mts"
+      ],
+      "rules": {
+        "typescript/no-unsafe-type-assertion": "warn"
+      }
+    },
+    {
+      "files": [
+        "hooks/gate.test.ts",
+        "hooks/gate.ts",
+        "src/hooks/fleet-memory.mts",
+        "src/scripts/fleet-analyze-test.mts",
+        "src/scripts/fleet-analyze.mts",
+        "src/scripts/fleet-gate.mts",
+        "src/scripts/fleet-load.mts",
+        "src/scripts/fleet-merge.mts",
+        "src/scripts/sync-antislop.mts",
+        "tools/hooks/ask-guard.test.ts",
+        "tools/hooks/ask-guard.ts",
+        "tools/hooks/budget-guard.test.ts",
+        "tools/hooks/budget-guard.ts",
+        "tools/hooks/consent.ts",
+        "tools/hooks/delete-guard.ts",
+        "tools/hooks/detach.ts",
+        "tools/hooks/gates.test.ts",
+        "tools/hooks/gates.ts",
+        "tools/hooks/generated-guard.ts",
+        "tools/hooks/git-guard.test.ts",
+        "tools/hooks/git-guard.ts",
+        "tools/hooks/inbox-concept.test.ts",
+        "tools/hooks/inbox-prose.test.ts",
+        "tools/hooks/inbox-reports.test.ts",
+        "tools/hooks/inbox.test.ts",
+        "tools/hooks/inbox.ts",
+        "tools/hooks/kill-guard.test.ts",
+        "tools/hooks/kill-guard.ts",
+        "tools/hooks/loop-guard.ts",
+        "tools/hooks/modes.test.ts",
+        "tools/hooks/pace.ts",
+        "tools/hooks/pane-guard.ts",
+        "tools/hooks/push-guard.ts",
+        "tools/hooks/reads.ts",
+        "tools/hooks/review-loop.test.ts",
+        "tools/hooks/review-loop.ts",
+        "tools/hooks/router.test.ts",
+        "tools/hooks/routes.ts",
+        "tools/hooks/search-guard.test.ts",
+        "tools/hooks/search-guard.ts",
+        "tools/hooks/secret-guard.test.ts",
+        "tools/hooks/skill-router.test.ts",
+        "tools/hooks/skill-router.ts",
+        "tools/hooks/snapshot.test.ts",
+        "tools/hooks/strings.test.ts",
+        "tools/hooks/telegram.test.ts",
+        "tools/hooks/telegram.ts",
+        "tools/hooks/verify-guard.ts",
+        "tools/src/hooks/antislop-selftest.mts",
+        "tools/src/hooks/notify-selftest.mts",
+        "tools/src/hooks/notify.mts",
+        "tools/src/hooks/unslop-scan.mts"
+      ],
+      "rules": {
+        "typescript/no-non-null-assertion": "warn"
+      }
+    },
+    {
+      "files": [
+        "src/scripts/fleet-analyze.mts",
+        "src/scripts/fleet-gate.mts",
+        "src/scripts/fleet-load.mts",
+        "src/scripts/fleet-merge.mts",
+        "src/scripts/fleet/lib.mts",
+        "src/scripts/fleet/ops.mts",
+        "src/scripts/fleet/waitwatch.mts",
+        "src/scripts/selftest/a-queue.test.mts",
+        "src/scripts/selftest/b-hooks-pane-landing.test.mts",
+        "src/scripts/selftest/d-finish-throttle-pause.test.mts",
+        "src/scripts/selftest/e-pause-hooks-relaunch.test.mts",
+        "src/scripts/selftest/g1-port-defects.test.mts",
+        "tools/hooks/budget-guard.test.ts",
+        "tools/hooks/budget-guard.ts",
+        "tools/hooks/delete-guard.test.ts",
+        "tools/hooks/delete-guard.ts",
+        "tools/hooks/gates.ts",
+        "tools/hooks/git-guard.test.ts",
+        "tools/hooks/inbox.ts",
+        "tools/hooks/kill-guard.test.ts",
+        "tools/hooks/telegram.test.ts",
+        "tools/src/hooks/notify-selftest.mts"
+      ],
+      "rules": {
+        "eslint/no-shadow": "warn"
+      }
+    },
+    {
+      "files": [
+        "src/hooks/fleet-memory.mts",
+        "src/hooks/run-dir.mts",
+        "src/probes/design-probe.ts",
+        "src/scripts/fleet-gate.mts",
+        "src/scripts/fleet-merge.mts",
+        "src/scripts/fleet/ops.mts",
+        "src/scripts/selftest/g2-port-defects-parity.test.mts",
+        "tools/hooks/consent.ts",
+        "tools/hooks/detach.ts",
+        "tools/hooks/gates.ts",
+        "tools/hooks/inbox.ts",
+        "tools/hooks/loop-guard.ts",
+        "tools/hooks/modes.ts",
+        "tools/hooks/pace.test.ts",
+        "tools/hooks/read-before-edit.test.ts",
+        "tools/hooks/routes.ts",
+        "tools/hooks/skill-router.test.ts",
+        "tools/hooks/skill-router.ts",
+        "tools/hooks/telegram.ts",
+        "tools/src/hooks/notify-selftest.mts",
+        "tools/src/hooks/notify.mts"
+      ],
+      "rules": {
+        "typescript/no-unnecessary-type-conversion": "warn"
+      }
+    },
+    {
+      "files": [
+        "hooks/gate.ts",
+        "src/hooks/run-dir.mts",
+        "src/scripts/fleet-analyze.mts",
+        "src/scripts/fleet-merge.mts",
+        "src/scripts/fleet-retro.mts",
+        "tools/hooks/delete-guard.ts",
+        "tools/hooks/detach.ts",
+        "tools/hooks/git-guard.ts",
+        "tools/hooks/inbox.ts",
+        "tools/hooks/kill-guard.ts",
+        "tools/hooks/pace.ts",
+        "tools/hooks/pane-guard.ts",
+        "tools/hooks/push-guard.ts",
+        "tools/hooks/review-loop.ts",
+        "tools/hooks/routes.ts",
+        "tools/hooks/skill-router.ts",
+        "tools/hooks/snapshot.ts",
+        "tools/hooks/verify-guard.ts",
+        "tools/src/hooks/notify-selftest.mts",
+        "tools/src/hooks/notify.mts"
+      ],
+      "rules": {
+        "typescript/no-base-to-string": "warn"
+      }
+    },
+    {
+      "files": [
+        "hooks/gate.test.ts",
+        "src/hooks/fleet-contract.mts",
+        "src/hooks/fleet-guard.mts",
+        "src/hooks/fleet-memory.mts",
+        "src/hooks/run-dir.mts",
+        "src/scripts/fleet-gate.mts",
+        "src/scripts/fleet-load.mts",
+        "src/scripts/fleet-merge.mts",
+        "src/scripts/fleet-retro.mts",
+        "tools/hooks/ask-guard.ts",
+        "tools/hooks/inbox-reports.test.ts",
+        "tools/hooks/inbox.test.ts",
+        "tools/hooks/telegram.test.ts",
+        "tools/hooks/telegram.ts",
+        "tools/src/hooks/antislop-selftest.mts",
+        "tools/src/hooks/context.mts",
+        "tools/src/hooks/notify-selftest.mts",
+        "tools/src/hooks/notify.mts"
+      ],
+      "rules": {
+        "typescript/no-unsafe-assignment": "warn"
+      }
+    },
+    {
+      "files": [
+        "tools/hooks/ask-guard.test.ts",
+        "tools/hooks/consent.test.ts",
+        "tools/hooks/delete-guard.test.ts",
+        "tools/hooks/gates.test.ts",
+        "tools/hooks/git-guard.test.ts",
+        "tools/hooks/kill-guard.test.ts",
+        "tools/hooks/modes.test.ts",
+        "tools/hooks/push-guard.test.ts",
+        "tools/hooks/router.test.ts",
+        "tools/hooks/routes.test.ts",
+        "tools/hooks/skill-router.test.ts",
+        "tools/hooks/snapshot.test.ts",
+        "tools/hooks/telegram.test.ts",
+        "tools/hooks/verify-guard.test.ts",
+        "tools/src/hooks/antislop-selftest.mts",
+        "tools/src/hooks/notify-selftest.mts"
+      ],
+      "rules": {
+        "typescript/require-await": "warn"
+      }
+    },
+    {
+      "files": [
+        "hooks/gate.test.ts",
+        "src/hooks/run-dir.mts",
+        "src/scripts/fleet-load.mts",
+        "src/scripts/fleet-retro.mts",
+        "tools/hooks/ask-guard.ts",
+        "tools/hooks/gates.test.ts",
+        "tools/hooks/inbox-concept.test.ts",
+        "tools/hooks/inbox-prose.test.ts",
+        "tools/hooks/inbox-reports.test.ts",
+        "tools/hooks/inbox.test.ts",
+        "tools/hooks/telegram.test.ts",
+        "tools/src/hooks/antislop-selftest.mts",
+        "tools/src/hooks/context.mts",
+        "tools/src/hooks/notify-selftest.mts",
+        "tools/src/hooks/notify.mts"
+      ],
+      "rules": {
+        "typescript/no-unsafe-member-access": "warn"
+      }
+    },
+    {
+      "files": [
+        "src/scripts/fleet-analyze.mts",
+        "src/scripts/fleet-gate.mts",
+        "tools/hooks/git-guard.ts",
+        "tools/hooks/inbox-concept.test.ts",
+        "tools/hooks/inbox-prose.test.ts",
+        "tools/hooks/inbox-reports.test.ts",
+        "tools/hooks/inbox.test.ts",
+        "tools/hooks/skill-router.test.ts",
+        "tools/hooks/telegram.test.ts",
+        "tools/src/hooks/notify-selftest.mts",
+        "tools/src/hooks/notify.mts"
+      ],
+      "rules": {
+        "typescript/strict-void-return": "warn"
+      }
+    },
+    {
+      "files": [
+        "hooks/gate.ts",
+        "src/scripts/fleet-load.mts",
+        "src/scripts/fleet-merge.mts",
+        "tools/hooks/gates.test.ts",
+        "tools/hooks/inbox-concept.test.ts",
+        "tools/hooks/inbox-prose.test.ts",
+        "tools/hooks/inbox-reports.test.ts",
+        "tools/hooks/inbox.test.ts",
+        "tools/hooks/telegram.test.ts",
+        "tools/src/hooks/context.mts",
+        "tools/src/hooks/notify.mts"
+      ],
+      "rules": {
+        "typescript/no-unsafe-return": "warn"
+      }
+    },
+    {
+      "files": [
+        "tools/hooks/inbox-concept.test.ts",
+        "tools/hooks/inbox-prose.test.ts",
+        "tools/hooks/inbox-reports.test.ts",
+        "tools/hooks/inbox.test.ts",
+        "tools/hooks/skill-router.test.ts",
+        "tools/hooks/telegram.test.ts",
+        "tools/src/hooks/notify-selftest.mts",
+        "tools/src/hooks/notify.mts"
+      ],
+      "rules": {
+        "eslint/no-promise-executor-return": "warn"
+      }
+    },
+    {
+      "files": [
+        "src/scripts/fleet-analyze.mts",
+        "src/scripts/fleet-load.mts",
+        "src/scripts/fleet/planner.mts",
+        "tools/hooks/budget-guard.ts",
+        "tools/hooks/delete-guard.ts",
+        "tools/hooks/git-guard.ts",
+        "tools/hooks/inbox.test.ts"
+      ],
+      "rules": {
+        "eslint/no-loop-func": "warn"
+      }
+    },
+    {
+      "files": [
+        "src/scripts/fleet-gate.mts",
+        "src/scripts/fleet-load.mts",
+        "src/scripts/fleet-retro.mts",
+        "tools/hooks/ask-guard.ts",
+        "tools/hooks/inbox-reports.test.ts",
+        "tools/hooks/inbox.test.ts",
+        "tools/src/hooks/context.mts"
+      ],
+      "rules": {
+        "typescript/no-unsafe-argument": "warn"
+      }
+    },
+    {
+      "files": [
+        "src/scripts/fleet-load.mts",
+        "tools/hooks/git-guard.ts",
+        "tools/hooks/kill-guard.ts",
+        "tools/hooks/push-guard.ts"
+      ],
+      "rules": {
+        "eslint/no-control-regex": "warn"
+      }
+    },
+    {
+      "files": [
+        "src/scripts/fleet-retro.mts",
+        "tools/hooks/ask-guard.ts",
+        "tools/src/hooks/antislop-selftest.mts",
+        "tools/src/hooks/notify-selftest.mts"
+      ],
+      "rules": {
+        "typescript/no-unsafe-call": "warn"
+      }
+    },
+    {
+      "files": [
+        "src/scripts/fleet/pause.mts",
+        "tools/hooks/git-guard.ts",
+        "tools/hooks/inbox.ts"
+      ],
+      "rules": {
+        "eslint/no-unmodified-loop-condition": "warn"
+      }
+    },
+    {
+      "files": [
+        "tools/hooks/delete-guard.test.ts",
+        "tools/hooks/delete-guard.ts",
+        "tools/hooks/git-guard.ts"
+      ],
+      "rules": {
+        "typescript/no-misused-spread": "warn"
+      }
+    },
+    {
+      "files": [
+        "tools/hooks/delete-guard.ts",
+        "tools/hooks/pane-guard.ts"
+      ],
+      "rules": {
+        "typescript/return-await": "warn"
+      }
+    },
+    {
+      "files": [
+        "tools/hooks/telegram.test.ts",
+        "tools/src/hooks/notify.mts"
+      ],
+      "rules": {
+        "typescript/no-unnecessary-type-parameters": "warn"
+      }
+    },
+    {
+      "files": [
+        "src/probes/design-probe.ts"
+      ],
+      "rules": {
+        "eslint/no-unused-vars": "warn"
+      }
+    },
+    {
+      "files": [
+        "tools/hooks/telegram.test.ts"
+      ],
+      "rules": {
+        "typescript/no-explicit-any": "warn"
+      }
+    },
+    {
+      "files": [
+        "tools/hooks/inbox.ts"
+      ],
+      "rules": {
+        "eslint/no-misleading-character-class": "warn"
+      }
+    },
+    {
+      "files": [
+        "tools/src/hooks/notify-selftest.mts"
+      ],
+      "rules": {
+        "typescript/restrict-template-expressions": "warn"
+      }
+    }
+  ]
+}

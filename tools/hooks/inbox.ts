@@ -283,7 +283,7 @@ export const register: Register = (on) => {
     if ('err' in d) throw d.err
     return d.r
     } finally { waited.delete(item.id) }
-  }).catch(($, e, next) => next(e))
+  }).catch((_$, e, next) => next(e))
 
   on('tool.call', { tool: 'mcp__ccd_turn__wrap_up' }, async ($, e, next) => {
     const r = await next(e)
@@ -300,7 +300,7 @@ export const register: Register = (on) => {
       if (phone) startPhone($)
     }
     return r
-  }).catch(($, e, next) => next(e))
+  }).catch((_$, e, next) => next(e))
 
   on('tool.call', { tool: 'mcp__ccd_session__start_session' }, async ($, e, next) => {
     const r = await next(e)
@@ -322,7 +322,7 @@ export const register: Register = (on) => {
     if (a) startTimer($)
     if (a && !(await silent($, a))) await newItem($, a, input.tool_use_id, { kind: 'card', title: input.title, brief: input.prompt, background: input.background, taskId }).catch(() => undefined)
     return r
-  }).catch(($, e, next) => next(e))
+  }).catch((_$, e, next) => next(e))
 
   on('turn.start', async ($, e, next) => {
     noteTurnStart(deliveredYes(e.text) && (await deliveredHeard($, e.text).catch(() => false))) // push-guard's turn word
@@ -332,7 +332,7 @@ export const register: Register = (on) => {
     const me = await inboxSelf($).catch(() => undefined)
     if (me) await $.fs.write(`${me.root}/turn`, `busy ${await $.clock.now()}`).catch(() => undefined) // the watchdog reads it
     return next(e)
-  }).catch(($, e, next) => next(e))
+  }).catch((_$, e, next) => next(e))
 
   // A turn that ends with a question in prose only: it becomes a box item, unless the turn already asked formally.
   // A working turn of a chat switched on for reports, with no question left: one finish report.
@@ -375,7 +375,7 @@ export const register: Register = (on) => {
       await finishReport($, a, e, recap, started || e.reason === 'error' || waitsOnPerson(e.answer ?? ''), started).catch(() => undefined)
     }
     return r
-  }).catch(($, e, next) => next(e))
+  }).catch((_$, e, next) => next(e))
 
   // The person answered here, or a card was started by a click: close those items so the inbox stops showing them.
   on('prompt.submit', async ($, e, next) => {
@@ -423,7 +423,7 @@ export const register: Register = (on) => {
       return next({ ...e, context: [...(e.context ?? []), STARTED_BRIEF] })
     }
     return next(phone ? { ...e, context: [...(e.context ?? []), phone] } : e)
-  }).catch(($, e, next) => next(e))
+  }).catch((_$, e, next) => next(e))
 
   // The inbox writes into another chat only on the person's command (owner, 2026-11-13: a finished chat asked him for X, the
   // inbox sent it a message, the chat redid its work and burned tokens). A send from the inbox chat goes only in a turn he
@@ -440,7 +440,7 @@ export const register: Register = (on) => {
       if (await startedName($, me.root, to)) return next(e)
       if (!(await heardNow($, me.root))) return { deny: 'This chat is the inbox: it writes into another chat only on the person\'s own command, and he has not given one in this turn (a report, a wake or a session event is not his command). Show him what that chat said and stop; if a send would help, ask him in one AskUserQuestion with the exact text, and send only on his yes.' }
       return next(e)
-    }).catch(($, e, next) => next(e))
+    }).catch((_$, e, next) => next(e))
   }
 
   // The inbox chat answers an item with `inbox.mjs answer <id>` in a turn the person typed: what he typed is the answer on
@@ -457,7 +457,7 @@ export const register: Register = (on) => {
       }
     }
     return next(e)
-  }).catch(($, e, next) => next(e))
+  }).catch((_$, e, next) => next(e))
 
 }
 
@@ -473,7 +473,7 @@ let openDialog: { since: number; refresh: () => void } | undefined
 async function inboxAsk($: D, e: { questions: readonly { question: string }[] }, next: (e: never) => Promise<unknown>, ids: string[]): Promise<never> {
   const dir = await claudeDir($)
   if (!ids.length || !dir) return next(e as never) as never
-  const refreshed = new Promise<true>(async (r) => { openDialog = { since: await $.clock.now(), refresh: () => r(true) } })
+  const refreshed = new Promise<true>((r) => { void $.clock.now().then((since) => { openDialog = { since, refresh: () => { r(true) } } }) })
   try { return await inboxDialog($, e, next, ids, dir, refreshed) } finally { openDialog = undefined }
 }
 async function inboxDialog($: D, e: { questions: readonly { question: string }[] }, next: (e: never) => Promise<unknown>, ids: string[], dir: string, refreshed: Promise<true>): Promise<never> {
@@ -839,7 +839,7 @@ async function wake($: D, me: { dir: string; root: string; session: string }): P
     // Its dialog has waited long enough: the new items join it in one ask, in this same turn (no prompt to queue).
     if (!fresh.length || !openDialog) return
     for (const it of fresh) await $.fs.write(`${me.root}/announced/${it.id}`, '')
-    return openDialog.refresh()
+     openDialog.refresh(); return;
   }
   // Finish reports never wake one by one: they go with an item's wake, or as one batch once due (core.mjs dueReports).
   const reports = await waitingReports($, me)

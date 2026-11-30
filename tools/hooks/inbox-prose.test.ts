@@ -76,7 +76,7 @@ test('a session start or plugin reload starts the inbox chat timer, so a new ite
   w.disk.set('/cfg/makarasty/inbox/items/chatB~t1.json', JSON.stringify({ id: 'chatB~t1', kind: 'choice', at: 1, session: 'chatB', cwd: 'C:/work/app', chat: 'c', ask: 'Запушить?' }))
   on('session.start', (_$, e) => ({ cwd: e.cwd }))
   on('command.register', () => ({ value: undefined }) as never)
-  await $.session.start({ cwd: 'C:/work/app', surface: null, isInteractive: true } as never)
+  await $.session.start({ cwd: 'C:/work/app', surface: null, isInteractive: true })
   await clock.advance(15000)
   for (let i = 0; i < 100 && !woke.length; i++) await new Promise((r) => setTimeout(r, 5))
   expect(woke[0]).toContain('- app · c: Запушить?')

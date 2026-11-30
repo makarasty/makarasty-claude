@@ -96,7 +96,7 @@ test('no edit, or a status recap with no claim, passes', async ($, on) => {
 
 // 11-18: research replies. The must-catch case is c46c3894's first report (LifeLines, 11-17), trimmed: nine of its
 // claims were wrong, among them "такого хука нет" (verify-guard existed) and "105 из 195 коммитов" (32 of 106).
-const C46 = `Готово. Отчёт: \`C:\Users\mky\Desktop\Тренды ИИ-разработки и мой флоу.html\`
+const C46 = `Готово. Отчёт: \`C:UsersmkyDesktopТренды ИИ-разработки и мой флоу.html\`
 **Что сделал:** 3 агента собрали сетап и тренды (со ссылками). Fable и Opus ответили на один и тот же промпт и совпали в 10 пунктах из 13.
 1. **«Готово» без проверки.** Правило уже есть в CLAUDE.md, а «перепроверь» всё равно было в 120+ чатах. Тут нужен Stop-хук: «готово» не проходит без запущенной проверки. Такого хука нет, я смотрел \`routes.ts\`.
 2. **Инбокс съедает тулкит.** 105 из 195 коммитов с 15.10, релизы 1–2 в час. Стоит поставить его на паузу и попробовать встроенный \`claude agents\`.

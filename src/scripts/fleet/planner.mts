@@ -5,7 +5,7 @@ import { spawnSync } from 'node:child_process';
 import { basename, dirname, posix, resolve } from 'node:path';
 import { isatty } from 'node:tty';
 import type { Command, Ctx } from './lib.mjs';
-import { need, out, err, isDir, isFile, read, names, field, NEEDS, operatorOwed, now, slashes, configDir, cal, calint, loadScript, laneGaps, recordFleetSession, mtimeMs, nativePath, sub, HERE, afterIds, frontmatter, yamlValue, idList, taskKind } from './lib.mjs';
+import { need, out, err, isDir, isFile, read, names, field, NEEDS, operatorOwed, now, slashes, configDir, cal, calint, loadScript, laneGaps, recordFleetSession, mtimeMs, nativePath, sub, HERE, afterIds, frontmatter, yamlValue, taskKind } from './lib.mjs';
 
 // ---- shared pieces ---------------------------------------------------------------------------------------
 
@@ -37,14 +37,14 @@ function absdir(d: string): string { return isDir(d) ? slashes(resolve(d)) : d; 
 
 // `beside <rel> <pkg> <path in the plugin>`: a file beside fleet.sh, else under the copy the host says it
 // installed, else the newest cached copy.
-function beside(c: Ctx, rel: string, pkg: string, inPkg: string): string {
+function beside(_c: Ctx, rel: string, pkg: string, inPkg: string): string {
   const here = `${HERE}/${rel}`;   // where fleet.mjs is, however fleet.sh was spelled
   if (existsSync(here)) return here;
   let root = '';
   try {
     const rec = JSON.parse(readFileSync(`${configDir()}/plugins/installed_plugins.json`, 'utf8')) as
-      { plugins: Record<string, Array<{ installPath: string }>> };
-    root = rec.plugins[`${pkg}@makarasty`][0].installPath.split('\\').join('/');
+      { plugins: Record<string, Array<{ installPath: string }> | undefined> };
+    root = rec.plugins[`${pkg}@makarasty`]?.[0]?.installPath.split('\\').join('/') ?? '';
   } catch { root = ''; }
   if (root && existsSync(`${root}/${inPkg}`)) return `${root}/${inPkg}`;
   // `ls -t ~/.claude/plugins/cache/*/<pkg>/*/<path> | head -1`
@@ -152,7 +152,7 @@ function file(c: Ctx, args: string[]): number {
     if (existsSync(p)) { err(`REFUSED: ${id} already exists (${p}); a re-filed task takes a new id\n`); return 2; }
   }
   mkdirSync(`${run}/tasks/ready`, { recursive: true });
-  if (src === '-' && (process.env.FLEET_STDIN_TTY === '1' || isatty(0))) { err(`REFUSED: ${id} NOT filed: nothing on stdin; pipe the task file in, or name its path\n`); return 2; }
+  if (src === '-' && (process.env['FLEET_STDIN_TTY'] === '1' || isatty(0))) { err(`REFUSED: ${id} NOT filed: nothing on stdin; pipe the task file in, or name its path\n`); return 2; }
   const tmp = `${run}/tasks/.filing-${id}-${process.pid}`;
   if (src === '-') {
     writeFileSync(tmp, stdin());
@@ -176,9 +176,7 @@ function file(c: Ctx, args: string[]): number {
     const lines = text.split('\n');
     if ((lines[0] ?? '').split('\r').join('') !== '---') {
       why = 'it does not start with a --- frontmatter line';
-    } else if (!lines.slice(1).some((l) => l.startsWith('---'))) {
-      why = 'its frontmatter has no closing --- line';
-    } else {
+    } else if (lines.slice(1).some((l) => l.startsWith('---'))) {
       // One spelling for the keys the queue acts on. `next` reads `After:` or `kind : fix` too now, but a key
       // written another way is a typo the planner should see at filing, not a rule that silently holds or not.
       // First, so a `Needs:` line is named as miscased rather than as missing.
@@ -235,6 +233,8 @@ function file(c: Ctx, args: string[]): number {
           if (same && same !== d) { why = `its after: names '${d}', and the task is filed as '${same}': write it that way`; break; }
         }
       }
+    } else {
+      why = 'its frontmatter has no closing --- line';
     }
   }
   if (why) { rmSync(tmp, { force: true }); err(`REFUSED: ${id} NOT filed: ${why}\n`); return 2; }
@@ -243,7 +243,7 @@ function file(c: Ctx, args: string[]): number {
   // second rename replaced the first task without a word.
   try { linkSync(tmp, dest); } catch (e) {
     const code = (e as NodeJS.ErrnoException).code;
-    try { if (code !== 'EEXIST') copyFileSync(tmp, dest, constants.COPYFILE_EXCL); else throw e; } catch {
+    try { if (code === 'EEXIST') {throw e;} else {copyFileSync(tmp, dest, constants.COPYFILE_EXCL);} } catch {
       rmSync(tmp, { force: true });
       err(`REFUSED: ${id} already exists (${dest}); a re-filed task takes a new id\n`);
       return 2;
@@ -437,7 +437,7 @@ function stranded(c: Ctx, args: string[]): number {
   const heads = ` ${git(['-C', g, 'for-each-ref', '--format=%(refname:lstrip=2)', 'refs/heads']).out.split('\n').join(' ')}`;
   const unm = ` ${git(['-C', g, 'for-each-ref', '--no-merged', ib, '--format=%(refname:lstrip=2)', 'refs/heads']).out.split('\n').join(' ')}`;
   const headList = heads.split(/[ \t\n]+/).filter(Boolean);
-  let n = 0, gone = 0;
+  let gone = 0, n = 0;
   let subj: string | undefined;
   for (const id of names(`${run}/tasks/done`)) {
     const m = `${run}/tasks/done/${id}`;
@@ -540,7 +540,7 @@ function width(c: Ctx): number {
 function chips(c: Ctx, args: string[]): number {
   const run = c.run;
   const range = args[0] ?? '';
-  let lane = '', wmodel = '', weffort = '', agents = false;
+  let agents = false, lane = '', weffort = '', wmodel = '';
   const rest = args.slice(1);
   while (rest.length) {
     const a = rest.shift() ?? '';
@@ -613,7 +613,7 @@ function chips(c: Ctx, args: string[]): number {
   if (wmodel) mkdirSync(`${run}/want`, { recursive: true });
   // The session that asks for chips is the coordinator. `status` and the watch read its transcript for its
   // context size, which is the one number that says when the run needs a fresh coordinator.
-  const sid = process.env.CLAUDE_CODE_SESSION_ID || '';
+  const sid = process.env['CLAUDE_CODE_SESSION_ID'] || '';
   if (sid) {
     writeFileSync(`${run}/coordinator`, `${sid}\n`);
     recordFleetSession(c.absrun, sid);
@@ -632,7 +632,7 @@ function chips(c: Ctx, args: string[]): number {
   }
   for (; i <= end; i++) {
     const nn = nnOf(i);
-    let seepane = '', prompt: string, what: string;
+    let prompt: string, seepane = '', what: string;
     rmSync(`${run}/slots/${nn}`, { force: true }); // a chat worker now, which the coordinator never acks for
     // What this worker should run on; `whoami` checks it. A re-offer without --model keeps the wish a
     // respawn would otherwise lose; `none` drops it.

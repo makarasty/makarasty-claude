@@ -19,7 +19,7 @@ const run = (args: string[], input = ''): { code: number | null; out: string } =
   const r = spawnSync(process.execPath, [scanner, ...args], { input, encoding: 'utf8' });
   return { code: r.status, out: r.stdout + r.stderr };
 };
-const hitsOf = (text: string): string[] => run(['-'], text).out.split('\n').filter(l => /^\d+:\d+ /.test(l)).map(l => l.split(' ')[1]);
+const hitsOf = (text: string): string[] => run(['-'], text).out.split('\n').filter(l => /^\d+:\d+ /.test(l)).map(l => l.split(' ')[1] ?? '');
 // the fact lock reads files, so the pair goes through a temp dir
 function lock(orig: string, next: string): { code: number | null; out: string } {
   const d = mkdtempSync(join(tmpdir(), 'unslop-scan-'));
@@ -132,7 +132,7 @@ test('3: a sign is part of the number; dB is a unit', () => {
 });
 
 test('4: more negation words count', () => {
-  for (const [a, b] of [['Nobody knows.', 'Somebody knows.'], ['Nothing works.', 'Something works.'], ['Нельзя так.', 'Можно так.'], ['Ничего не сломано.', 'Всё сломано.'], ['Ніхто не знає.', 'Знає.'], ['Neither fast nor cheap.', 'Fast and cheap.']])
+  for (const [a, b] of [['Nobody knows.', 'Somebody knows.'], ['Nothing works.', 'Something works.'], ['Нельзя так.', 'Можно так.'], ['Ничего не сломано.', 'Всё сломано.'], ['Ніхто не знає.', 'Знає.'], ['Neither fast nor cheap.', 'Fast and cheap.']] as const)
     assert.match(lock(a, b).out, /LOST negation/, a);
 });
 

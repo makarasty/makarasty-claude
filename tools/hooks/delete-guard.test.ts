@@ -144,13 +144,13 @@ test('a refusal names what is lost, and the fix is in the denial', async () => {
   expect(check('rm -rf /etc/x', 'Bash', NIX)).toBeNull()
   expect(check('rm -rf "$TMPDIR"', 'Bash', NIX)).toContain('temp folder')
   expect(check('find / -delete', 'Bash', NIX)).toContain('whole drive')
-  const d = await denial('rm -rf ..', 'Bash', WIN)
+  const d = denial('rm -rf ..', 'Bash', WIN)
   expect(d).toContain('delete-guard')
   expect(d).toContain('Name the folder you mean, inside this project')
   expect(d).toContain('with `!`')
   expect(d).toContain('MAKARASTY_DELETE_GUARD=off')
-  expect(await denial('rm -rf dist', 'Bash', WIN)).toBeNull()
-  expect(await denial('git status', 'Bash', WIN)).toBeNull()
+  expect(denial('rm -rf dist', 'Bash', WIN)).toBeNull()
+  expect(denial('git status', 'Bash', WIN)).toBeNull()
 })
 
 // Red team: Bash unlinks links (rm, find), PowerShell and cmd follow them; a link that stays in the project is fine for rm.
@@ -347,8 +347,8 @@ test('a folder outside the project runs, unless it is the project, holds it, or 
 const matcher = (register: (on: never, options: never) => unknown): RegExp => { let m!: RegExp; register((((_e: string, o: { tool: RegExp }) => { m = o.tool; return { catch: () => {} } }) as never), {} as never); return m }
 test('Monitor is a shell: its command is read like Bash', async () => {
   expect(matcher(register).test('Monitor')).toBe(true)
-  expect(await denial('rm -rf ..', 'Monitor', WIN)).toContain('delete-guard')
-  expect(await denial('rm -rf dist', 'Monitor', WIN)).toBeNull()
+  expect(denial('rm -rf ..', 'Monitor', WIN)).toContain('delete-guard')
+  expect(denial('rm -rf dist', 'Monitor', WIN)).toBeNull()
 })
 
 // Review round 3: Git Bash's cmd //c, cmd /k, and Windows PowerShell's positional command.
@@ -409,8 +409,8 @@ test('the messages of the audit rows say what to write instead', () => {
 })
 
 test('rimraf, del-cli and trash reach the refusal through denial(), not only check()', async () => {
-  for (const c of ['npx rimraf .', 'rimraf ..', 'trash .', 'pnpm dlx rimraf .', 'del-cli ..']) expect([c, await denial(c, 'Bash', NIX)]).toEqual([c, expect.stringContaining('delete-guard')])
-  for (const c of ['npx rimraf dist', 'trash dist']) expect(await denial(c, 'Bash', NIX)).toBeNull()
+  for (const c of ['npx rimraf .', 'rimraf ..', 'trash .', 'pnpm dlx rimraf .', 'del-cli ..']) expect([c, denial(c, 'Bash', NIX)]).toEqual([c, expect.stringContaining('delete-guard')])
+  for (const c of ['npx rimraf dist', 'trash dist']) expect(denial(c, 'Bash', NIX)).toBeNull()
 })
 
 test('hook: rimraf is not filtered out early, and the terminal tool is read as Bash or PowerShell', async ($, on) => {

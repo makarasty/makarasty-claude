@@ -32,11 +32,11 @@ export const hash = (s: string): string => {
 
 // What the call is, whatever its spelling: shell text with whitespace collapsed, a file edit by path and content.
 export function callOf(e: Record<string, unknown>): Call {
-  const tool = String(e.tool)
+  const tool = String(e['tool'])
   const str = (v: unknown): string => (typeof v === 'string' ? v : '')
-  if (tool === 'Bash' || tool === 'PowerShell' || (tool === 'Monitor' && typeof e.command === 'string')) return { tool, input: str(e.command).replace(/\s+/g, ' ').trim() }
-  if (tool === 'Edit') return { tool, input: `${str(e.file_path)} ${hash(str(e.old_string) + '\0' + str(e.new_string))}` }
-  if (tool === 'Write') return { tool, input: `${str(e.file_path)} ${hash(str(e.content))}` }
+  if (tool === 'Bash' || tool === 'PowerShell' || (tool === 'Monitor' && typeof e['command'] === 'string')) return { tool, input: str(e['command']).replace(/\s+/g, ' ').trim() }
+  if (tool === 'Edit') return { tool, input: `${str(e['file_path'])} ${hash(str(e['old_string']) + '\0' + str(e['new_string']))}` }
+  if (tool === 'Write') return { tool, input: `${str(e['file_path'])} ${hash(str(e['content']))}` }
   const { tool_use_id: _a, agentId: _b, tool: _c, ...rest } = e
   return { tool, input: hash(JSON.stringify(rest) ?? '') }
 }
@@ -98,7 +98,7 @@ export const register: Register = on => {
     const ran = await next(e)
     if (IGNORED.test(String(e.tool)) || (await $.env.get('MAKARASTY_LOOP_GUARD')) === 'off') return ran
     const id = `${await $.session.id()}|${e.agentId ?? ''}`
-    const call = callOf(e as unknown as Record<string, unknown>), at = await $.clock.now()
+    const call = callOf(e), at = await $.clock.now()
     if (ran.deny !== undefined) {
       // A refusal by a guard is a failing outcome, its text the output. It carries no context: the note rides on the text.
       const note = observe(stateFor(id), call, { isError: true, text: ran.deny }, at)
@@ -106,5 +106,5 @@ export const register: Register = on => {
     }
     const note = observe(stateFor(id), call, { isError: ran.isError === true, text: ran.text ?? '' }, at)
     return note ? { ...ran, context: [...(ran.context ?? []), note] } : ran
-  }).catch(($, e, next) => next(e))
+  }).catch((_$, e, next) => next(e))
 }

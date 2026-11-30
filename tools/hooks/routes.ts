@@ -56,10 +56,10 @@ export function claimsDone(text: string): boolean { return DONE.test(text) }
 const ITEM = /^[ \t]*(?:\d+[.)]|[-*•]|\([a-z0-9]\))[ \t]+(\S.*)$/gm
 // A list line is not a task when it is a question (the questions are what gets answered), a quote, or only a path: a bare
 // path, "Folder <path>", "label: <path>", several paths. A path followed by an action ("src/a.ts: fix X") is a task.
-const PATHY = /[\/]|^[.~]|\.\w{1,5}$/
+const PATHY = /[/]|^[.~]|\.\w{1,5}$/
 const notTask = (line: string): boolean => {
   if (/\?\s*$/.test(line) || /^[*_`]*["«>]/.test(line)) return true
-  const label = line.match(/^([^:\/]{0,30}):\s*(.*)$/)
+  const label = line.match(/^([^:/]{0,30}):\s*(.*)$/)
   const rest = (label ? label[2]! : line).replace(/^[*_`"'«(]*(?:folders?|files?|paths?|dir|url|папка|файл|путь)(?![a-zа-яё])/i, '')
   const tokens = rest.split(/\s+/).map((t) => t.replace(/^[*_`"'«»()[\],;:.]+|[*_`"'«»()[\],;:]+$/g, '')).filter(Boolean)
   return tokens.length > 0 && tokens.every((t) => PATHY.test(t))
@@ -117,24 +117,24 @@ export async function stopBlock($: { env: { get(k: string): Promise<string | und
 export const register: Register = (on) => {
   turn = { asked: false, recorded: false, recap: '' }
 
-  on('tool.call', { tool: 'AskUserQuestion' }, async ($, e, next) => {
+  on('tool.call', { tool: 'AskUserQuestion' }, async (_$, e, next) => {
     const r = await next(e)
     if (!('deny' in (r as object))) turn.asked = true
     return r
-  }).catch(($, e, next) => next(e))
+  }).catch((_$, e, next) => next(e))
 
-  on('tool.call', { tool: /^(Write|Edit|MultiEdit)$/ }, async ($, e, next) => {
+  on('tool.call', { tool: /^(Write|Edit|MultiEdit)$/ }, async (_$, e, next) => {
     const r = await next(e)
     if (!('deny' in (r as object)) && /findings/i.test(String((e as unknown as { file_path?: unknown }).file_path ?? ''))) turn.recorded = true
     return r
-  }).catch(($, e, next) => next(e))
+  }).catch((_$, e, next) => next(e))
 
-  on('tool.call', { tool: 'mcp__ccd_turn__wrap_up' }, async ($, e, next) => {
+  on('tool.call', { tool: 'mcp__ccd_turn__wrap_up' }, async (_$, e, next) => {
     const i = e as unknown as { recap?: unknown; ask?: unknown }
     const r = await next(e)
     if (!('deny' in (r as object))) { turn.recap = String(i.recap ?? ''); if (String(i.ask ?? '').trim()) turn.asked = true }
     return r
-  }).catch(($, e, next) => next(e))
+  }).catch((_$, e, next) => next(e))
 
   // A subagent brief, or a session brief (start_session's prompt and background). A fleet agent works from its task file,
   // which carries its own done criteria (docs/PROTOCOL.md).
@@ -147,7 +147,7 @@ ${String(i.background ?? '')}`
       if (briefLicensesAsk(prompt)) return { deny: LICENSE }
     }
     return next(e)
-  }).catch(($, e, next) => next(e))
+  }).catch((_$, e, next) => next(e))
 
   on('classic.SubagentStop', async ($, e, next) => {
     const out = await next(e)

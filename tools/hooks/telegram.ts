@@ -28,8 +28,8 @@ type Update = { update_id: number; message?: Msg; callback_query?: { id: string;
 export type Inbound = { id: number; text: string; message_id: number; at: number; about?: { item: string; short: string; answered?: boolean }; taken?: number; done?: number }
 
 // The "Later" answer in every language: a pick that is one of these is no answer of his (inbox.ts phonePicks reads it too).
-export const LATER: string[] = Object.values(STRINGS).map((s) => s.laterAnswer)
-const LEASE_MS = 30000, LONG_S = 20, SHORT_MS = 2000, HUNG_MS = 60000, ALIVE_MS = 60000
+export const LATER: string[] = Object.values(STRINGS).map((s) => s['laterAnswer'] ?? '')
+const ALIVE_MS = 60000, HUNG_MS = 60000, LEASE_MS = 30000, LONG_S = 20, SHORT_MS = 2000
 const API = 'https://api.telegram.org'
 
 async function configDir($: D): Promise<string | undefined> {
@@ -65,8 +65,8 @@ async function call<T = unknown>($: D, token: string, method: string, body: Reco
     try { o = JSON.parse(r.text) } catch { /* not JSON */ }
     if (o.ok) return o.result
     if (r.status === 429 && i === 0) { await $.clock.sleep(Math.min(5, o.parameters?.retry_after ?? 1) * 1000); continue }
-    if (r.status === 400 && /parse entities/i.test(o.description ?? '') && body.parse_mode && i === 0) {
-      body = { ...body, parse_mode: undefined, text: typeof body.text === 'string' ? body.text.replace(/<[^>]+>/g, '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&') : body.text }
+    if (r.status === 400 && /parse entities/i.test(o.description ?? '') && body['parse_mode'] && i === 0) {
+      body = { ...body, parse_mode: undefined, text: typeof body['text'] === 'string' ? body['text'].replace(/<[^>]+>/g, '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&') : body['text'] }
       continue
     }
     throw Object.assign(new Error(`${r.status} ${o.description ?? ''}`.trim()), { status: r.status })
@@ -312,8 +312,8 @@ async function answer($: D, dir: string, b: { token: string; me: string }, msg: 
   await writeHeard($, `${dir}/makarasty/inbox`, a.item, { at: await $.clock.now(), via: 'phone', pairs }).catch(() => undefined)
   const r = await $.process.run(['node', `${$.plugin.root}/skills/inbox/inbox.mjs`, 'answer', a.item], { stdin, timeoutMs: 20000, env: { CLAUDE_CONFIG_DIR: dir } }).catch(() => undefined)
   const line = `${r?.stdout ?? ''}\n${r?.stderr ?? ''}`.trim().split('\n').filter(Boolean).pop()?.replace(/^inbox: /, '') ?? t(L, 'outFailed')
-  const sent = r?.exitCode === 0 && !/NOT SENT/.test(line)
-  const outcome = sent ? label : /already answered/.test(line) ? t(L, 'outAlready', { pick: label }) : t(L, 'outNotSent', { pick: label, why: line.replace(/^answered \S+, NOT SENT to the chat: /, '') })
+  const sent = r?.exitCode === 0 && !line.includes('NOT SENT')
+  const outcome = sent ? label : line.includes('already answered') ? t(L, 'outAlready', { pick: label }) : t(L, 'outNotSent', { pick: label, why: line.replace(/^answered \S+, NOT SENT to the chat: /, '') })
   await call($, b.token, 'editMessageText', { chat_id: b.me, message_id: msg, text: collapsed(a.short, outcome), parse_mode: 'HTML' }).catch(() => undefined)
   if (replyId && !sent) await send($, b, esc(outcome), replyTo(replyId)).catch(() => undefined)
   await close($, `${dir}/makarasty/telegram/asks/${msg}.json`, a)
@@ -343,7 +343,7 @@ async function sweep($: D, dir: string, b: { token: string; me: string }, now: n
     if (!/^\d+\.json$/.test(f.name)) continue
     const a = await openAsk($, `${tg}/asks/${f.name}`)
     if (!a) continue
-    const why = (await $.fs.exists(`${root}/answers/${a.item}.json`)) ? t(L, 'outAnsweredPc') : !(await $.fs.exists(`${root}/items/${a.item}.json`)) ? t(L, 'outClosed') : now - a.at > STALE_MS ? t(L, 'outStale') : ''
+    const why = (await $.fs.exists(`${root}/answers/${a.item}.json`)) ? t(L, 'outAnsweredPc') : (await $.fs.exists(`${root}/items/${a.item}.json`)) ? now - a.at > STALE_MS ? t(L, 'outStale') : '' : t(L, 'outClosed')
     if (!why) continue
     await call($, b.token, 'editMessageText', { chat_id: b.me, message_id: Number(f.name.slice(0, -5)), text: collapsed(a.short, why), parse_mode: 'HTML' }).catch(() => undefined)
     await close($, `${tg}/asks/${f.name}`, a)

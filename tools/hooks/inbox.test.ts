@@ -41,7 +41,7 @@ function world(on: On, o: { on?: boolean; session?: string; self?: string; child
   // The CLI, played on the same disk: `wait` answers once an answer file is there, `done` creates one only if none is.
   on('process.run', async (_$, e) => {
     const [, script, cmd, id] = e.argv
-    cli.push(e.argv.slice(2) as string[])
+    cli.push(e.argv.slice(2))
     expect(script).toMatch(/skills\/inbox\/inbox\.mjs$|hooks\/notify\.mjs$/)
     const ans = `/cfg/makarasty/inbox/answers/${id}.json`
     const ok = (stdout = '') => ({ value: { exitCode: 0, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } })
@@ -67,8 +67,8 @@ function world(on: On, o: { on?: boolean; session?: string; self?: string; child
     return { result: 'Shown in the next-step box.' }
   })
   const contexts: string[] = [] // what the hook added to a prompt the person typed
-  on('prompt.submit', (_$, e) => { submitted.push(e.text); contexts.push(...((e as { context?: string[] }).context ?? [])); return { text: e.text } })
-  on('model.complete', () => ({ value: { isAnswered: true as const, text: 'Чат делает выгрузку и спрашивает, какую базу взять.', usage: { input_tokens: 1, output_tokens: 1, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 } } }) as never)
+  on('prompt.submit', (_$, e) => { submitted.push(e.text); contexts.push(...((e as { context?: readonly string[] }).context ?? [])); return { text: e.text } })
+  on('model.complete', () => ({ value: { isAnswered: true as const, text: 'Чат делает выгрузку и спрашивает, какую базу взять.', usage: { input_tokens: 1, output_tokens: 1, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 } } }))
   const items = () => [...disk.keys()].filter((k) => k.startsWith('/cfg/makarasty/inbox/items/')).map((k) => JSON.parse(disk.get(k)!))
   // The inbox chat's `inbox.mjs answer`: the first answer file wins.
   const inboxAnswers = (id: string, body: object) => { disk.set(`/cfg/makarasty/inbox/answers/${id}.json`, JSON.stringify({ id, at: 1, by: 'inbox', ...body })); wake?.() }
@@ -163,7 +163,7 @@ test('after 2 minutes an open item gets a plain explanation and one push', async
 // per message and was interrupted by it (2026-11-18).
 test('a Telegram message waiting: the inbox chat gets no prompt for it and leaves it untaken', async ($, on) => {
   const w = world(on, { self: 'chatA' })
-  on('http.fetch', () => ({ value: { status: 200, ok: true, headers: {}, text: JSON.stringify({ ok: true, result: [] }) } }) as never)
+  on('http.fetch', () => ({ value: { status: 200, ok: true, headers: {}, text: JSON.stringify({ ok: true, result: [] }) } }))
   const TG = '/cfg/makarasty/telegram'
   w.disk.set(`${TG}/inbound/7.json`, JSON.stringify({ id: 7, text: 'сколько вопросов ждёт?', message_id: 55, at: 1_000_000 }))
   await $.prompt.submit({ text: 'hi' } as never) // starts the timer
@@ -359,7 +359,7 @@ test('the queue: a dialog open 10 min when a new item comes in is closed to be a
   const put = (id: string) => w.disk.set(`/cfg/makarasty/inbox/items/${id}.json`, JSON.stringify({ id, kind: 'ask', at: 1_000_000, session: id.split('~')[0], cwd: 'C:/work/x', chat: 'c', questions: QUESTIONS }))
   put('chatB~t1')
   await $.prompt.submit({ text: 'hi' } as never) // the timer
-  await $.turn.start({ text: 'x', turnId: 'q' } as never)
+  await $.turn.start({ text: 'x', turnId: 'q' })
   w.disk.set('/cfg/makarasty/inbox/announced/chatB~t1', '')
   const QX = [{ ...QUESTIONS[0]!, question: `x · c: ${Q}` }] // each inbox question starts with its source
   const call = $.tool.call({ tool: 'AskUserQuestion', questions: QX, metadata: { source: 'inbox:chatB~t1' }, tool_use_id: 'q1' })
@@ -697,7 +697,7 @@ async function boxAnsweredFromInbox($: Engine, on: On, heardOf?: object, phone =
   w.inboxAnswers(id, { choice: 'Да, пушь' })
   await w.clock.advance(15000)
   await w.until(() => w.submitted.length === 1, 'delivered')
-  await $.turn.start({ text: FRAMED(w.submitted[0]!), turnId: 't-delivered' } as never)
+  await $.turn.start({ text: FRAMED(w.submitted[0]!), turnId: 't-delivered' })
   return w
 }
 const masterPush = { tool: 'Bash', command: 'git push origin master' } as never
@@ -727,7 +727,7 @@ test('a record of another chat\'s item does not answer this chat', async ($, on)
   const w = await boxAnsweredFromInbox($, on)
   w.disk.set(HEARD_A('chatB~toolu_w'), JSON.stringify({ at: 1_000_000, via: 'dialog', pairs: [{ question: PUSH_Q, answer: 'Да, пушь' }] }))
   w.disk.set('/cfg/makarasty/inbox/items/chatB~toolu_w.json', JSON.stringify({ ...w.items()[0], id: 'chatB~toolu_w', session: 'chatB' }))
-  await $.turn.start({ text: FRAMED(w.submitted[0]!), turnId: 't2' } as never)
+  await $.turn.start({ text: FRAMED(w.submitted[0]!), turnId: 't2' })
   expect(await $.tool.call(masterPush)).toEqual({ deny: PUSH_MESSAGE })
 })
 
@@ -735,9 +735,9 @@ test('a push word of the last turn does not carry into a turn whose prompt push-
   world(on)
   on('turn.start', (_$, e) => ({ turnId: e.turnId }))
   await $.prompt.submit({ text: 'закоммить и запушь', origin: { kind: 'composer' } } as never)
-  await $.turn.start({ text: 'закоммить и запушь', turnId: 't1' } as never)
+  await $.turn.start({ text: 'закоммить и запушь', turnId: 't1' })
   expect(await $.tool.call(masterPush)).not.toEqual({ deny: PUSH_MESSAGE })
-  await $.turn.start({ text: FRAMED('Inbox: 1 new item'), turnId: 't2' } as never) // a plugin prompt: no prompt.submit seen
+  await $.turn.start({ text: FRAMED('Inbox: 1 new item'), turnId: 't2' }) // a plugin prompt: no prompt.submit seen
   expect(await $.tool.call(masterPush)).toEqual({ deny: PUSH_MESSAGE })
 })
 
@@ -761,7 +761,7 @@ test('the inbox chat records his dialog pick for the item it asked, source tag o
   const w = world(on, { session: 'inboxS', self: 'inboxS' })
   const item = { id: 'chatB~toolu_9', kind: 'choice', at: 1_000_000, session: 'chatB', cwd: 'C:\\work\\makarasty-claude', chat: 'Видео-скилл (chatB)', ask: PUSH_Q, actions: ['Да, пушь', 'Нет'] }
   w.disk.set('/cfg/makarasty/inbox/items/chatB~toolu_9.json', JSON.stringify(item))
-  const q = `${sourceTag(item as never)}: ${PUSH_Q}`
+  const q = `${sourceTag(item)}: ${PUSH_Q}`
   const qs = [{ question: q, header: 'Пуш', multiSelect: false, options: [{ label: 'Да, пушь', description: '' }, { label: 'Нет', description: '' }] }]
   const call = $.tool.call({ tool: 'AskUserQuestion', questions: qs, metadata: { source: 'inbox:chatB~toolu_9' }, tool_use_id: 'toolu_i1' })
   await w.until(() => w.dialog.shown === 1, 'shown')

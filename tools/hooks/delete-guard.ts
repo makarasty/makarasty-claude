@@ -59,7 +59,7 @@ const psStart = (w: string[], from = 0): number[] => {
     if (/^-(no\w*|sta|mta|l(ogin)?)$/i.test(w[k]!)) continue
     if (/^-(ex\w*|ep|w\w*|i(f|nputformat)|o(f|utputformat)|v(e\w*)?|conf\w*|settingsfile|psconsolefile|custompipename)$/i.test(w[k]!)) k++
     // An unknown option: its next word is its value or the command. Both are read; a guard that checks more is safe.
-    else if (w[k + 1] !== undefined && !w[k + 1]!.startsWith('-')) out.push(k + 1), k++
+    else if (w[k + 1] !== undefined && !w[k + 1]!.startsWith('-')) { out.push(k + 1); k++ }
   }
   return out
 }
@@ -171,12 +171,12 @@ function scanCode(code: string, out: Cmd[], depth: number): void {
   if (depth > 4) { if (DELETISH.test(code)) out.push(mk('deep', [code], false)); return }
   const rec = /recursive\s*[:=]\s*(?:true|True|1)\b/.test(code)
   for (const [re, kind] of DELETE_CALLS) for (const m of code.matchAll(re)) {
-    const { vals } = literals(code, m.index! + m[0].length)
+    const { vals } = literals(code, m.index + m[0].length)
     if (!vals.length) continue
     // shelljs: rm('-rf', path) takes rm's own flags.
     out.push(mk('rm', vals[0]!.startsWith('-') ? vals : [...((kind === 'opt' ? rec : kind) ? ['-r'] : []), '--', vals[0]!], false))
   }
-  for (const m of code.matchAll(SHELL_CALLS)) { const line = shellLine(code, m.index! + m[0].length); if (line) nest(line, false, out, depth + 1) }
+  for (const m of code.matchAll(SHELL_CALLS)) { const line = shellLine(code, m.index + m[0].length); if (line) nest(line, false, out, depth + 1) }
   for (const m of code.matchAll(/(?<![\w$])(?:Bun\.)?\$`([^`]*)`/g)) nest(m[1]!, false, out, depth + 1) // Bun shell, zx
 }
 // PowerShell's own .NET call: [IO.Directory]::Delete(path, $true) is Remove-Item -Recurse.
@@ -261,7 +261,7 @@ function lex(src: string, ps: boolean, out: Cmd[], depth = 0): void {
   if (depth > 4) { if (DELETISH.test(src)) out.push(mk('deep', [src], ps)); return }
   src = src.replace(ps ? /`\r?\n/g : /\\\r?\n/g, ' ')
   if (ps) src = src.replace(/<#[\s\S]*?#>/g, ' ') // PowerShell block comments
-  src = heredocs(src, (body) => nest(body, false, out, depth + 1), (body) => scanCode(body, out, depth + 1)).replace(/@'[\s\S]*?'@|@"[\s\S]*?"@/g, ' ')
+  src = heredocs(src, (body) =>{  nest(body, false, out, depth + 1); }, (body) =>{  scanCode(body, out, depth + 1); }).replace(/@'[\s\S]*?'@|@"[\s\S]*?"@/g, ' ')
   if (ps) for (const m of src.matchAll(NET_DELETE)) out.push(mk('rm', [m[1]!.toLowerCase() === 'directory' && m[4] ? '-r' : '-f', '--', m[2] ?? m[3]!], true))
   const esc = ps ? '`' : '\\'
   let words: string[] = [], cur = '', has = false
@@ -367,7 +367,7 @@ function command(w: string[], ps: boolean, out: Cmd[], depth: number): void {
   if (SHELL.test(head)) {
     const inner = WINSH.test(head)
     const fs = /(^|[\\/])(pwsh|powershell)(\.exe)?$/i.test(head) ? psStart(rest) : [((k) => k < 0 ? -1 : k + 1)(rest.findIndex((y) => SHELL_CMD.test(y)))]
-    for (const f of fs) if (f >= 0 && rest[f] !== undefined) nest(inner ? rest.slice(f).join(' ') : rest[f]!, inner, out, depth + 1)
+    for (const f of fs) if (f >= 0 && rest[f] !== undefined) nest(inner ? rest.slice(f).join(' ') : rest[f], inner, out, depth + 1)
     const e = rest.findIndex((y) => ENCODED.test(y))
     if (e >= 0 && rest[e + 1] !== undefined) nest(decode(rest[e + 1]!), true, out, depth + 1)
   } else if (/^(eval|iex|invoke-expression)$/.test(b)) lex(rest.join(' '), ps, out, depth + 1)
@@ -410,7 +410,7 @@ const PWD_P = /^\$pwd(?:\.(?:path|providerpath))?(?=$|[\\/])/i
 
 // A variable holds a list: one value from an assignment, each item of a literal `for` list.
 // `outside`: the folders a recursive delete may take outside the project, temp and home, for the hook to check on disk.
-type Ctx = { env: Env; win: boolean; ps: boolean; cur: string | undefined; vars: Map<string, string[]>; outside?: string[] }
+type Ctx = { env: Env; win: boolean; ps: boolean; cur: string | undefined; vars: Map<string, string[]>; outside?: string[] | undefined }
 
 // The path as the shell will see it, one string per value its variables can take, as far as the line says: assigned
 // variables, $PWD, $(mktemp), the project root, home and temp.
@@ -681,5 +681,5 @@ export const register: Register = on => {
       // A bug in this guard (not a refusal) lets the call run rather than blocking every shell call.
     }
     return deny ? { deny } : next(e)
-  }).catch(($, e, next) => next(e))
+  }).catch((_$, e, next) => next(e))
 }

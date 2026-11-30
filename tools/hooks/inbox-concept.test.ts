@@ -238,7 +238,7 @@ test('a reload mid-turn (no turn seen by this copy) does not queue a wake behind
   w.disk.set(`${R}/items/chatB~q.json`, JSON.stringify({ id: 'chatB~q', kind: 'choice', at: 100 * H - 60e3, session: 'chatB', cwd: 'C:/work/x', chat: 'x', ask: 'Ок?', actions: [] }))
   on('session.start', (_$, e) => ({ cwd: e.cwd }))
   on('command.register', () => ({ value: undefined }) as never)
-  await $.session.start({ cwd: 'C:/work/app', surface: null, isInteractive: true } as never) // the reloaded copy's timer
+  await $.session.start({ cwd: 'C:/work/app', surface: null, isInteractive: true }) // the reloaded copy's timer
   await w.clock.advance(15000)
   await new Promise((r) => setTimeout(r, 50))
   expect(w.submitted.filter((s) => s.startsWith('Inbox:'))).toEqual([])
@@ -289,7 +289,7 @@ test('a wake whose submit failed is sent again on the next tick', async ($, on) 
   w.disk.set(`${R}/items/chatB~f1.json`, JSON.stringify({ id: 'chatB~f1', kind: 'choice', at: 100 * H - 60e3, session: 'chatB', cwd: 'C:/work/x', chat: 'x', ask: 'Ок?', actions: [] }))
   on('session.start', (_$, e) => ({ cwd: e.cwd }))
   on('command.register', () => ({ value: undefined }) as never)
-  await $.session.start({ cwd: 'C:/work/app', surface: null, isInteractive: true } as never)
+  await $.session.start({ cwd: 'C:/work/app', surface: null, isInteractive: true })
   await w.clock.advance(15000)
   await new Promise((r) => setTimeout(r, 50))
   expect(w.submitted.filter((s) => s.startsWith('Inbox:'))).toEqual([])
@@ -313,7 +313,7 @@ test('3. after a crash mid-turn his word counts 30 min, not 3 h; the wake is sil
   expect((await $.tool.call({ tool: 'SendMessage', to: 'chat-x', message: 'x' } as never)).deny).toBeTruthy()
   w.disk.set(`${R}/turn`, `busy ${100 * H - 40 * 60e3}`)
   w.disk.set(`${R}/items/chatB~c1.json`, JSON.stringify({ id: 'chatB~c1', kind: 'choice', at: 100 * H - 60e3, session: 'chatB', cwd: 'C:/work/x', chat: 'x', ask: 'Ок?', actions: [] }))
-  await $.session.start({ cwd: 'C:/work/app', surface: null, isInteractive: true } as never)
+  await $.session.start({ cwd: 'C:/work/app', surface: null, isInteractive: true })
   await w.clock.advance(15000)
   await w.until(() => w.submitted.some((s) => s.startsWith('Inbox: 1 new item')), 'woken after a 40 min old busy mark')
 })
@@ -324,7 +324,7 @@ test('1. the wake names each chat by its app title, not the brief it started wit
   w.disk.set(`${R}/items/chatB~n1.json`, JSON.stringify({ id: 'chatB~n1', kind: 'choice', at: 100 * H - 60e3, session: 'chatB', cwd: 'C:/work/x', chat: 'Background (from the session that started this one) (chatB)', ask: 'Ок?', actions: [] }))
   on('session.start', (_$, e) => ({ cwd: e.cwd }))
   on('command.register', () => ({ value: undefined }) as never)
-  await $.session.start({ cwd: 'C:/work/app', surface: null, isInteractive: true } as never)
+  await $.session.start({ cwd: 'C:/work/app', surface: null, isInteractive: true })
   await w.clock.advance(15000)
   await w.until(() => w.submitted.some((s) => s.startsWith('Inbox: 1 new item')), 'woken')
   const wakeText = w.submitted.find((s) => s.startsWith('Inbox: 1 new item'))!
@@ -338,7 +338,7 @@ test('1. the explanation written after the model\'s wait keeps a chat name `list
   w.disk.set(`${R}/items/chatA~x1.json`, box('chatA~x1', 100 * H - 3 * 60e3))
   on('model.complete', () => {
     w.disk.set(`${R}/items/chatA~x1.json`, box('chatA~x1', 100 * H - 3 * 60e3, { chat: 'Выгрузка отчётов (chatA)' })) // `list` renamed it during the wait
-    return { value: { isAnswered: true as const, text: 'Чат спрашивает, пушить ли.', usage: { input_tokens: 1, output_tokens: 1, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 } } } as never
+    return { value: { isAnswered: true as const, text: 'Чат спрашивает, пушить ли.', usage: { input_tokens: 1, output_tokens: 1, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 } } }
   })
   await $.prompt.submit({ text: 'tick start', origin: { kind: 'plugin' } } as never)
   await w.clock.advance(15000)

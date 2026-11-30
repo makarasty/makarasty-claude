@@ -35,14 +35,14 @@ function fmValue(text, key) {
 function absdir(d) { return isDir(d) ? slashes(resolve(d)) : d; }
 // `beside <rel> <pkg> <path in the plugin>`: a file beside fleet.sh, else under the copy the host says it
 // installed, else the newest cached copy.
-function beside(c, rel, pkg, inPkg) {
+function beside(_c, rel, pkg, inPkg) {
     const here = `${HERE}/${rel}`; // where fleet.mjs is, however fleet.sh was spelled
     if (existsSync(here))
         return here;
     let root = '';
     try {
         const rec = JSON.parse(readFileSync(`${configDir()}/plugins/installed_plugins.json`, 'utf8'));
-        root = rec.plugins[`${pkg}@makarasty`][0].installPath.split('\\').join('/');
+        root = rec.plugins[`${pkg}@makarasty`]?.[0]?.installPath.split('\\').join('/') ?? '';
     }
     catch {
         root = '';
@@ -172,7 +172,7 @@ function file(c, args) {
         }
     }
     mkdirSync(`${run}/tasks/ready`, { recursive: true });
-    if (src === '-' && (process.env.FLEET_STDIN_TTY === '1' || isatty(0))) {
+    if (src === '-' && (process.env['FLEET_STDIN_TTY'] === '1' || isatty(0))) {
         err(`REFUSED: ${id} NOT filed: nothing on stdin; pipe the task file in, or name its path\n`);
         return 2;
     }
@@ -213,10 +213,7 @@ function file(c, args) {
         if ((lines[0] ?? '').split('\r').join('') !== '---') {
             why = 'it does not start with a --- frontmatter line';
         }
-        else if (!lines.slice(1).some((l) => l.startsWith('---'))) {
-            why = 'its frontmatter has no closing --- line';
-        }
-        else {
+        else if (lines.slice(1).some((l) => l.startsWith('---'))) {
             // One spelling for the keys the queue acts on. `next` reads `After:` or `kind : fix` too now, but a key
             // written another way is a typo the planner should see at filing, not a rule that silently holds or not.
             // First, so a `Needs:` line is named as miscased rather than as missing.
@@ -283,6 +280,9 @@ function file(c, args) {
                 }
             }
         }
+        else {
+            why = 'its frontmatter has no closing --- line';
+        }
     }
     if (why) {
         rmSync(tmp, { force: true });
@@ -298,10 +298,12 @@ function file(c, args) {
     catch (e) {
         const code = e.code;
         try {
-            if (code !== 'EEXIST')
-                copyFileSync(tmp, dest, constants.COPYFILE_EXCL);
-            else
+            if (code === 'EEXIST') {
                 throw e;
+            }
+            else {
+                copyFileSync(tmp, dest, constants.COPYFILE_EXCL);
+            }
         }
         catch {
             rmSync(tmp, { force: true });
@@ -557,7 +559,7 @@ function stranded(c, args) {
     const heads = ` ${git(['-C', g, 'for-each-ref', '--format=%(refname:lstrip=2)', 'refs/heads']).out.split('\n').join(' ')}`;
     const unm = ` ${git(['-C', g, 'for-each-ref', '--no-merged', ib, '--format=%(refname:lstrip=2)', 'refs/heads']).out.split('\n').join(' ')}`;
     const headList = heads.split(/[ \t\n]+/).filter(Boolean);
-    let n = 0, gone = 0;
+    let gone = 0, n = 0;
     let subj;
     for (const id of names(`${run}/tasks/done`)) {
         const m = `${run}/tasks/done/${id}`;
@@ -687,7 +689,7 @@ function width(c) {
 function chips(c, args) {
     const run = c.run;
     const range = args[0] ?? '';
-    let lane = '', wmodel = '', weffort = '', agents = false;
+    let agents = false, lane = '', weffort = '', wmodel = '';
     const rest = args.slice(1);
     while (rest.length) {
         const a = rest.shift() ?? '';
@@ -805,7 +807,7 @@ function chips(c, args) {
         mkdirSync(`${run}/want`, { recursive: true });
     // The session that asks for chips is the coordinator. `status` and the watch read its transcript for its
     // context size, which is the one number that says when the run needs a fresh coordinator.
-    const sid = process.env.CLAUDE_CODE_SESSION_ID || '';
+    const sid = process.env['CLAUDE_CODE_SESSION_ID'] || '';
     if (sid) {
         writeFileSync(`${run}/coordinator`, `${sid}\n`);
         recordFleetSession(c.absrun, sid);
@@ -824,7 +826,7 @@ function chips(c, args) {
     }
     for (; i <= end; i++) {
         const nn = nnOf(i);
-        let seepane = '', prompt, what;
+        let prompt, seepane = '', what;
         rmSync(`${run}/slots/${nn}`, { force: true }); // a chat worker now, which the coordinator never acks for
         // What this worker should run on; `whoami` checks it. A re-offer without --model keeps the wish a
         // respawn would otherwise lose; `none` drops it.

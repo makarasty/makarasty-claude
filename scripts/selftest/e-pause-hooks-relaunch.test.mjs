@@ -9,7 +9,7 @@ const pr = t.tmp('fleet-pause');
 const pc = `${pr}/config`; // the global paused/ marker lives under the config directory: never the real one
 const R = `${pr}/.fleet/r1`;
 mk(`${R}/tasks/ready`, pc);
-process.env.CLAUDE_CONFIG_DIR = pc;
+process.env['CLAUDE_CONFIG_DIR'] = pc;
 for (const id of ['t-a', 't-b'])
     write(`${R}/tasks/ready/${id}.md`, `---\ntask-id: ${id}\nneeds: repo\nbudget: 10\n---\nwork\n`);
 write(`${R}/tasks/ready/t-c.md`, '---\ntask-id: t-c\nneeds: repo\nafter: t-a\nbudget: 10\n---\nwork\n');
@@ -94,7 +94,7 @@ o = hp(MEM, 'sess-w3', 'Agent', '{"prompt":"x"}');
 check('and a new subagent', '2 RUN PAUSED', o);
 // an unacked worker has the grace
 touch(`${R}/PAUSED`);
-const agePause = (s) => touch(`${R}/PAUSED`, ago(s));
+const agePause = (s) => { touch(`${R}/PAUSED`, ago(s)); };
 o = hp(CON, 'sess-w4', 'NotebookEdit', '{"notebook_path":"/x/a.ipynb","new_source":"x"}');
 check('a notebook edit by an unacked worker is the first call and gets the notice', '2 RUN PAUSED by the operator. This call did not run', o);
 rm(`${R}/chips/sess-w4.pause-notice`);
@@ -320,7 +320,7 @@ for (const no of ['a tool result', 'hook output', 'task-notification', 'my words
 check("the coordinator chip prompt names it beside STATE.md", `AND ${Rw}/operator-words.md in full`, r.out);
 fleet(['relaunch', R, '--wait', '0']);
 truthy('a rerun rewrites the same file', read(OW) === ow, read(OW));
-rm(`${R}/coordinator`, `${OW}`, `${pc}/makarasty/fleet-sessions/sess-co0`, `${pc}/makarasty/fleet-sessions/sess-w3`);
+rm(`${R}/coordinator`, OW, `${pc}/makarasty/fleet-sessions/sess-co0`, `${pc}/makarasty/fleet-sessions/sess-w3`);
 code('a wait that is not minutes is refused', 2, fleet(['relaunch', R, '--wait', 'x']).code);
 code('and so is a chip that was never offered', 2, fleet(['relaunch', R, '--wait', '0', '09']).code);
 r = fleet(['relaunch', R, '1', '--wait', '1']);
@@ -463,7 +463,9 @@ write(`${cx}/chips/sess-w5`, '05');
 touch(`${cx}/chips/sess-old`, OLD);
 write(`${cx}/chips/sess-w4.warned-t-x`, '04 x');
 write(`${cx}/chips/04.model`, 'm');
-const tr = (s, cache) => write(`${pc}/projects/p/${s}.jsonl`, `{"type":"assistant","message":{"usage":{"input_tokens":5,"cache_read_input_tokens":${cache}}}}\n`);
+const tr = (s, cache) => {
+    write(`${pc}/projects/p/${s}.jsonl`, `{"type":"assistant","message":{"usage":{"input_tokens":5,"cache_read_input_tokens":${cache}}}}\n`);
+};
 tr('sess-co', CK * 1000);
 tr('sess-w4', WK * 1000);
 tr('sess-old', 990000);
@@ -496,7 +498,7 @@ const cal = read(`${ROOT}/calibration.json`);
 check('the context marks are in calibration.json: coordinator, step and worker', '"coordinator_handoff_k": 700,\n  "coordinator_handoff_step_k": 100,\n  "worker_relaunch_k": 700,', cal);
 check("with the operator's provenance", '"worker_relaunch_k": "operator, 2026-10-06', cal);
 check('and the 150 s a worker may take to answer a pause', '"pause_still_working_seconds": 150', cal);
-process.env.CLAUDE_CONFIG_DIR = t.cfg;
+process.env['CLAUDE_CONFIG_DIR'] = t.cfg;
 rm(pr);
 // ---- brief workers are registered too ---------------------------------------------------------------------
 const bw = t.tmp('fleet-bw');
@@ -532,12 +534,16 @@ check('and stops counting it once it is done', '0 worker(s) hold claims', r.out)
     starts('the coordinator itself is no worker to the guard', '0 ', oh(MEM, 'sess-coord', 'npx vitest run', '', tightEnv));
     // A kill-after wrapper in command position does not hide the runner behind it.
     starts('plain npm test is gated', '2 ', oh(MEM, 'sess-coord', 'npm test', 'agw0', tightEnv));
-    ['timeout 600 npm test', 'timeout 600 npx vitest run', 'timeout 600 npx tsc --noEmit', 'timeout -k 10 600 npm test'].forEach((c, k) => starts(`${c} is gated like plain npm test`, '2 ', oh(MEM, 'sess-coord', c, `agw${k + 1}`, tightEnv)));
+    ['timeout 600 npm test', 'timeout 600 npx vitest run', 'timeout 600 npx tsc --noEmit', 'timeout -k 10 600 npm test'].forEach((c, k) => {
+        starts(`${c} is gated like plain npm test`, '2 ', oh(MEM, 'sess-coord', c, `agw${k + 1}`, tightEnv));
+    });
     starts('a scoped run behind timeout passes', '0 ', oh(MEM, 'sess-coord', 'timeout 600 npx vitest run src/a.test.ts', 'agw9', tightEnv));
     // A wrapper's own flags are not the runner's scope, and a shell `-c` body or a PowerShell block is a command position.
     ['time -p npm test', 'time -p npx vitest run', 'timeout --signal KILL 600 npm test', 'timeout -s KILL -k 5 600 npm test', 'env -u FOO npm test',
         'bash -c "npm test"', "timeout 600 sh -c 'npm test'", 'cmd /c npm test', 'pwsh -c "npm test"', 'Measure-Command { npx vitest run }', 'Start-Job { npm test }',
-        'bash -lc "npm test"', 'pwsh -Command "npm test"', 'pwsh -NoProfile -Command "npm test"', 'cmd /d /c npm test', '/bin/bash -c "git status; npm test"'].forEach((c, k) => starts(`${c} is gated like plain npm test`, '2 ', oh(MEM, 'sess-coord', c, `agx${k}`, tightEnv)));
+        'bash -lc "npm test"', 'pwsh -Command "npm test"', 'pwsh -NoProfile -Command "npm test"', 'cmd /d /c npm test', '/bin/bash -c "git status; npm test"'].forEach((c, k) => {
+        starts(`${c} is gated like plain npm test`, '2 ', oh(MEM, 'sess-coord', c, `agx${k}`, tightEnv));
+    });
     // A flag ending in c is no shell, and quoted text naming a runner runs none. An allowed call writes no
     // once-marker: the guard warns once, so a false refusal would leave the real full run after it unwarned.
     ['rg -c "npm test" docs/', 'grep -ic "vitest" package.json', "grep -c 'npx jest' README.md", 'ls -c npm test',
@@ -548,7 +554,9 @@ check('and stops counting it once it is done', '0 worker(s) hold claims', r.out)
         truthy(`and it writes no once-marker: ${c}`, !exists(`${OR}/chips/sess-coord.agz${k}.memory-warned`), names(`${OR}/chips`).join(' '));
     });
     starts('so a real full run after them is still warned', '2 ', oh(MEM, 'sess-coord', 'npm test', 'agz0', tightEnv));
-    ['bash -c "npx vitest run src/a.test.ts"', 'time -p npx vitest run src/a.test.ts', 'Measure-Command { npx vitest run src/a.test.ts }', 'cmd /c npx tsc -p packages/a/tsconfig.json'].forEach((c, k) => starts(`scoped: ${c} passes`, '0 ', oh(MEM, 'sess-coord', c, `agy${k}`, tightEnv)));
+    ['bash -c "npx vitest run src/a.test.ts"', 'time -p npx vitest run src/a.test.ts', 'Measure-Command { npx vitest run src/a.test.ts }', 'cmd /c npx tsc -p packages/a/tsconfig.json'].forEach((c, k) => {
+        starts(`scoped: ${c} passes`, '0 ', oh(MEM, 'sess-coord', c, `agy${k}`, tightEnv));
+    });
     // The coordinator claims verify as `chip 01` (its slot); the subagent doing it calls in as agent-<id>, new each spawn.
     write(`${op}/busy.mjs`, "console.log(JSON.stringify({ when: new Date().toISOString(), totalGB: 31, freeGB: 12, tight: false, sessions: 2, panes: 0, groups: { 'toolchain: typecheck': { n: 1, maxMB: 900 } } }));\n");
     const busyEnv = { FLEET_LOAD: `${op}/busy.mjs` };

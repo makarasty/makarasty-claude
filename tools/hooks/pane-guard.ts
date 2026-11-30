@@ -44,11 +44,11 @@ export const register: Register = on => {
       // The mark is a convenience: a failed clock or session read leaves the call's result as it is.
     }
     return ran
-  }).catch(($, e, next) => next(e))
+  }).catch((_$, e, next) => next(e))
 
   on('tool.call', { tool: 'mcp__ccd_view__show_pane' }, async ($, e, next) => {
     const ran = await next(e)
     if (ran.deny === undefined && !ran.isError) marks.delete(await $.session.id().catch(() => ''))
     return ran
-  }).catch(($, e, next) => next(e))
+  }).catch((_$, e, next) => next(e))
 }

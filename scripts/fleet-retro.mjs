@@ -21,7 +21,7 @@ import os from 'node:os';
 const args = process.argv.slice(2);
 // Not a flag, and not the value after one: `--dir <path> r1` named the path as the run.
 const run = args.find((a, i) => !a.startsWith('--') && !['--dir', '--run-dir'].includes(args[i - 1] ?? ''));
-const flag = (n, d = null) => { const i = args.indexOf(n); return i === -1 ? d : args[i + 1]; };
+const flag = (n, d = null) => { const i = args.indexOf(n); return i === -1 ? d : (args[i + 1] ?? null); };
 if (!run) {
     console.error('usage: node fleet-retro.mjs <run-id> [--dir <transcripts>] [--json] [--run-dir <.fleet/run>]');
     process.exit(2);
@@ -30,12 +30,12 @@ if (!run) {
 // flattened to a dash. Fall back to a search when that rule changes rather than telling the operator the
 // directory does not exist.
 // The config dir the host uses, as fleet-analyze and fleet-load read it.
-const projects = path.join(process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude'), 'projects');
+const projects = path.join(process.env['CLAUDE_CONFIG_DIR'] || path.join(os.homedir(), '.claude'), 'projects');
 const slug = process.cwd().replace(/[\\/:_]/g, '-');
 let guess = path.join(projects, slug);
 if (!fs.existsSync(guess) && fs.existsSync(projects)) {
-    const want = path.basename(process.cwd()).replace(/[_\-]/g, '').toLowerCase();
-    const hit = fs.readdirSync(projects).find((d) => d.replace(/[_\-]/g, '').toLowerCase().endsWith(want));
+    const want = path.basename(process.cwd()).replace(/[_-]/g, '').toLowerCase();
+    const hit = fs.readdirSync(projects).find((d) => d.replace(/[_-]/g, '').toLowerCase().endsWith(want));
     if (hit)
         guess = path.join(projects, hit);
 }
@@ -56,7 +56,7 @@ if (runDirHere) {
     for (const f of fs.readdirSync(runDir)) {
         const m = f.match(/^([\w-]+)\.(done|blocked)$/);
         if (m)
-            doneAt[m[1]] = fs.statSync(path.join(runDir, f)).mtimeMs;
+            doneAt[m[1] ?? ''] = fs.statSync(path.join(runDir, f)).mtimeMs;
     }
     try {
         const c = path.join(runDir, 'chips');
@@ -109,15 +109,15 @@ for (const name of fs.readdirSync(dir).filter((f) => f.endsWith('.jsonl'))) {
     let sawBrowser = false;
     const stamps = objs.filter((o) => o.timestamp).map((o) => Date.parse(o.timestamp));
     const t0 = Math.min(...stamps), t1 = Math.max(...stamps);
-    let turns = 0, out = 0, cacheRead = 0, clocks = 0, helper = 0, handClaims = 0, asks = 0;
-    let firstGate = null, firstAsk = null;
+    let asks = 0, cacheRead = 0, clocks = 0, handClaims = 0, helper = 0, out = 0, turns = 0;
+    let firstAsk = null, firstGate = null;
     // The three costs M24-M26 named, which this tool could see all along and was not reading: the context
     // each turn carries, whether file work went through the shell or the file tools, and the calls that
     // failed for a reason that was not the command's fault.
-    let ctxTotal = 0, shellCalls = 0, fileCalls = 0, shellReads = 0, editRefusals = 0, limitFails = 0;
+    let ctxTotal = 0, editRefusals = 0, fileCalls = 0, limitFails = 0, shellCalls = 0, shellReads = 0;
     // Peak context and compactions: a worker whose context reached the ceiling was summarised and restarted
     // by the harness, and the two hundred turns before that were the most expensive in the run [M30].
-    let ctxMax = 0, compactions = 0;
+    let compactions = 0, ctxMax = 0;
     const use = new Map();
     const spans = [];
     const turnTimes = [];
@@ -127,7 +127,7 @@ for (const name of fs.readdirSync(dir).filter((f) => f.endsWith('.jsonl'))) {
             // An async agent returns immediately and reports its real completion as a notification, so the span
             // that matters is tool_use to notification, not tool_use to tool_result.
             const txt = JSON.stringify(o.message || o);
-            if (/being continued from a previous conversation/.test(txt))
+            if (txt.includes('being continued from a previous conversation'))
                 compactions++;
             const n = txt.match(/<tool-use-id>(toolu_[A-Za-z0-9]+)<\/tool-use-id>/);
             if (n && use.has(n[1]) && use.get(n[1]).name === 'Agent')
@@ -183,7 +183,7 @@ for (const name of fs.readdirSync(dir).filter((f) => f.endsWith('.jsonl'))) {
             if (['Read', 'Grep', 'Glob', 'Edit', 'Write'].includes(c.name))
                 fileCalls++;
             const input = JSON.stringify(c.input || {});
-            if (/requestAnimationFrame/.test(input) && firstGate === null)
+            if (input.includes('requestAnimationFrame') && firstGate === null)
                 firstGate = t;
             if (c.name === 'AskUserQuestion') {
                 asks++;
@@ -191,7 +191,7 @@ for (const name of fs.readdirSync(dir).filter((f) => f.endsWith('.jsonl'))) {
                     firstAsk = t;
             }
             const cmd = String(c.input?.command || '');
-            if (/budget-elapsed/.test(cmd))
+            if (cmd.includes('budget-elapsed'))
                 clocks++;
             if (/(fleet\.sh|"\$f"|\$f)\s+(next|find|finish|drained|beat|clock|summary)/.test(cmd))
                 helper++;
@@ -208,15 +208,16 @@ for (const name of fs.readdirSync(dir).filter((f) => f.endsWith('.jsonl'))) {
     spans.sort((a, b) => a[0] - b[0]);
     const merged = [];
     for (const s of spans) {
-        if (merged.length && s[0] <= merged[merged.length - 1][1])
-            merged[merged.length - 1][1] = Math.max(merged[merged.length - 1][1], s[1]);
+        const last = merged[merged.length - 1];
+        if (last && s[0] <= last[1])
+            last[1] = Math.max(last[1], s[1]);
         else
             merged.push([...s]);
     }
     const driven = merged.reduce((a, [x, y]) => a + (y - x), 0) / 60000;
     let idle = 0;
     for (let i = 1; i < turnTimes.length; i++) {
-        const g = (turnTimes[i] - turnTimes[i - 1]) / 60000;
+        const g = ((turnTimes[i] ?? Number.NaN) - (turnTimes[i - 1] ?? Number.NaN)) / 60000;
         if (g >= 3)
             idle += g;
     }
@@ -246,7 +247,7 @@ if (!rows.length) {
 }
 rows.sort((a, b) => (a.chip < b.chip ? -1 : 1));
 if (args.includes('--json')) {
-    console.log(JSON.stringify(rows.map(({ spans, ...r }) => r), null, 1));
+    console.log(JSON.stringify(rows.map(({ spans: _spans, ...r }) => r), null, 1));
     process.exit(0);
 }
 const col = (s, w) => String(s ?? '-').padStart(w);
@@ -286,8 +287,8 @@ if (sum('limitFails'))
 // panes the next run should open, and it cannot be guessed from the task list.
 const paneRows = rows.filter((r) => r.lane === 'pane' && r.spans.length);
 if (paneRows.length) {
-    const lo = Math.min(...paneRows.map((r) => r.spans[0][0]));
-    const hi = Math.max(...paneRows.map((r) => r.spans[r.spans.length - 1][1]));
+    const lo = Math.min(...paneRows.map((r) => r.spans[0]?.[0] ?? Number.NaN));
+    const hi = Math.max(...paneRows.map((r) => r.spans[r.spans.length - 1]?.[1] ?? Number.NaN));
     const hist = {};
     let n = 0;
     for (let t = lo; t <= hi; t += 60000) {
@@ -301,8 +302,8 @@ if (paneRows.length) {
     const drivenTotal = sum('paneDrivenMin');
     console.log('');
     console.log(`panes: ${rows.filter((r) => r.lane === 'pane').length} opened, ${drivenTotal} minutes driven over a ${Math.round((hi - lo) / 60000)} minute span`);
-    for (const k of Object.keys(hist).sort((a, b) => a - b)) {
-        console.log(`  ${k} pane(s) driven at once: ${hist[k]} min (${Math.round(100 * hist[k] / n)}%)`);
+    for (const k of Object.keys(hist).map(Number).sort((a, b) => a - b)) {
+        console.log(`  ${k} pane(s) driven at once: ${hist[k]} min (${Math.round(100 * (hist[k] ?? Number.NaN) / n)}%)`);
     }
     console.log(`  that is ${(drivenTotal / ((hi - lo) / 60000)).toFixed(2)} panes' worth of demand; open that many next time, plus one`);
 }

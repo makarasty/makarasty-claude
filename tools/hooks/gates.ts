@@ -82,8 +82,8 @@ export function standingRelaunch(answers: string): string | undefined {
   const line = answers.split(/\r?\n/).filter((l) => RELAUNCH_LINE.test(l)).at(-1)
   if (!line) return undefined
   const quote = [...line.matchAll(/[«"“]([^»"”]*)[»"”]/g)].at(-1)?.[1]
-  const yes = quote !== undefined ? YES_W.test(quote) && !/(?<![a-zа-яё])(но|but|только если|only if)(?![a-zа-яё])/i.test(quote) // «да, но спроси сначала» is no standing yes
-    : /(?<![a-zа-яё])(да|yes|always|всегда|without asking|без вопроса|без спроса)(?![a-zа-яё])/i.test(line) && !/(?<![a-zа-яё])(не|нет|никогда|don['’]?t|do not|never|only if|только если|спрашивай|ask)(?![a-zа-яё])/i.test(line)
+  const yes = quote === undefined ? /(?<![a-zа-яё])(да|yes|always|всегда|without asking|без вопроса|без спроса)(?![a-zа-яё])/i.test(line) && !/(?<![a-zа-яё])(не|нет|никогда|don['’]?t|do not|never|only if|только если|спрашивай|ask)(?![a-zа-яё])/i.test(line) // «да, но спроси сначала» is no standing yes
+    : YES_W.test(quote) && !/(?<![a-zа-яё])(но|but|только если|only if)(?![a-zа-яё])/i.test(quote)
   return yes ? line.trim() : undefined
 }
 

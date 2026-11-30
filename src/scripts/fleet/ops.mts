@@ -4,7 +4,7 @@ import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, ren
 import { spawnSync } from 'node:child_process';
 import { posix, resolve } from 'node:path';
 import type { Command, Ctx } from './lib.mjs';
-import { need, out, err, isDir, isFile, read, firstLine, names, field, BUDGET, operatorOwed, now, calint, live, indent, mtimeMs, slashes, configDir, lf, cksum, shellPath, HERE, lockToRelease, afterIds, budgetOf, refiledAs, walksOf, openAsks } from './lib.mjs';
+import { need, out, err, isDir, isFile, read, firstLine, names, field, operatorOwed, now, calint, live, indent, mtimeMs, slashes, configDir, lf, cksum, shellPath, HERE, lockToRelease, afterIds, budgetOf, refiledAs, walksOf, openAsks } from './lib.mjs';
 
 // ---- shared pieces ---------------------------------------------------------------------------------------
 
@@ -42,7 +42,7 @@ function stampSuffix(): string {
 
 // Where this plugin is, from the inside: beside fleet.sh, else under the copy the host says it installed,
 // else the newest cache snapshot (only for a checkout that was never installed).
-function beside(c: Ctx, rel: string, pkg: string, sub: string): string {
+function beside(_c: Ctx, rel: string, pkg: string, sub: string): string {
   const here = `${HERE}/${rel}`;   // where fleet.mjs is, however fleet.sh was spelled
   if (existsSync(here)) return here;
   try {
@@ -200,7 +200,7 @@ function recover(c: Ctx, a: string[]): number {
   const nowsec = nowSec();
   // The host lets an operator move its configuration directory: honour its variable, and the plugin's own
   // as the override. Spelled as the shell spells it, since it is printed.
-  const proj = process.env.CLAUDE_PROJECTS_DIR || `${configDir()}/projects`;
+  const proj = process.env['CLAUDE_PROJECTS_DIR'] || `${configDir()}/projects`;
   // Printed as the shell spelled it: Git Bash hands node $HOME and the like converted (/c/Users/x -> C:\Users\x).
   const projShown = process.platform === 'win32' && /^[A-Za-z]:/.test(proj) ? shellPath(proj) : proj;
   // Search rather than reconstruct the slug: one run can span worktrees.
@@ -390,7 +390,7 @@ function recover(c: Ctx, a: string[]): number {
 
 // Leftover test runs and typechecks (fleet-load.mjs --leftovers says what counts); `--kill` ends only those.
 function procs(c: Ctx, a: string[]): number {
-  const fl = process.env.FLEET_LOAD || '';
+  const fl = process.env['FLEET_LOAD'] || '';
   let l = fl && existsSync(fl) ? fl : beside(c, 'fleet-load.mjs', 'makarasty', 'scripts/fleet-load.mjs');
   if (!l) { err('procs needs node and fleet-load.mjs\n'); return 2; }
   l = resolve(l);

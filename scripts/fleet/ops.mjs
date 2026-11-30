@@ -34,7 +34,7 @@ function stampSuffix() {
 // POSIX `cksum`: CRC-32 (0x04C11DB7, MSB first) over the bytes and then the length.
 // Where this plugin is, from the inside: beside fleet.sh, else under the copy the host says it installed,
 // else the newest cache snapshot (only for a checkout that was never installed).
-function beside(c, rel, pkg, sub) {
+function beside(_c, rel, pkg, sub) {
     const here = `${HERE}/${rel}`; // where fleet.mjs is, however fleet.sh was spelled
     if (existsSync(here))
         return here;
@@ -219,7 +219,7 @@ function recover(c, a) {
     const nowsec = nowSec();
     // The host lets an operator move its configuration directory: honour its variable, and the plugin's own
     // as the override. Spelled as the shell spells it, since it is printed.
-    const proj = process.env.CLAUDE_PROJECTS_DIR || `${configDir()}/projects`;
+    const proj = process.env['CLAUDE_PROJECTS_DIR'] || `${configDir()}/projects`;
     // Printed as the shell spelled it: Git Bash hands node $HOME and the like converted (/c/Users/x -> C:\Users\x).
     const projShown = process.platform === 'win32' && /^[A-Za-z]:/.test(proj) ? shellPath(proj) : proj;
     // Search rather than reconstruct the slug: one run can span worktrees.
@@ -430,7 +430,7 @@ function recover(c, a) {
 // ---- procs -----------------------------------------------------------------------------------------------
 // Leftover test runs and typechecks (fleet-load.mjs --leftovers says what counts); `--kill` ends only those.
 function procs(c, a) {
-    const fl = process.env.FLEET_LOAD || '';
+    const fl = process.env['FLEET_LOAD'] || '';
     let l = fl && existsSync(fl) ? fl : beside(c, 'fleet-load.mjs', 'makarasty', 'scripts/fleet-load.mjs');
     if (!l) {
         err('procs needs node and fleet-load.mjs\n');

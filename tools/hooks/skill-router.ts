@@ -20,7 +20,7 @@ export function frontmatter(text: string): { description?: string; manual: boole
   const d = /^description:[ \t]*(.*)$/m.exec(m[1]!)?.[1]?.trim()
   // A block scalar (`>-`, `|`) is not read: no skill here writes one, and its first line alone would mislead.
   const description = !d || /^[>|]/.test(d) ? undefined : /^["'].*["']$/.test(d) ? d.slice(1, -1).replace(/\\"/g, '"') : d
-  return { description, manual: /^disable-model-invocation:\s*true\s*$/m.test(m[1]!) }
+  return { ...(description === undefined ? {} : { description }), manual: /^disable-model-invocation:\s*true\s*$/m.test(m[1]!) }
 }
 
 // The newest of the version folders the plugin cache keeps side by side (a folder's mtime reads 0 here).
@@ -241,12 +241,12 @@ export const register: Register = (on) => {
     if (s === undefined || s === 'late') { if (t.settled && ++t.after >= FIRST_CALLS) t.done = true; return next(e) }
     t.done = true
     return s ? { deny: hintFor(s, false) } : next(e)
-  }).catch(($, e, next) => next(e))
+  }).catch((_$, e, next) => next(e))
 
   // Read, never changed: a later listing may carry only new skills, so only the first one may say "no fleet".
-  on('prompt.attachment', { type: 'skill_listing' }, async ($, e, next) => {
+  on('prompt.attachment', { type: 'skill_listing' }, async (_$, e, next) => {
     const r = await next(e)
     if (!e.agentId) fleetListed = sawListing(String(r.text ?? e.text ?? ''), fleetListed === undefined) ?? fleetListed
     return r
-  }).catch(($, e, next) => next(e))
+  }).catch((_$, e, next) => next(e))
 }

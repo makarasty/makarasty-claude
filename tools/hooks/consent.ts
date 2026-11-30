@@ -43,7 +43,7 @@ export async function readHeard($: D, root: string, id: string): Promise<Heard |
   return h && Array.isArray(h.pairs) ? h : undefined
 }
 /** The inbox's answer to item `id`, if the inbox gave one, and his act on record for it. */
-export async function inboxAnswer($: D, id: string): Promise<{ byInbox: boolean; heard?: Heard }> {
+export async function inboxAnswer($: D, id: string): Promise<{ byInbox: boolean; heard?: Heard | undefined }> {
   const dir = await configDir($)
   const root = `${dir}/makarasty/inbox`
   const ans = dir ? await readJSON<{ by?: string; standing?: boolean }>($, `${root}/answers/${fileId(id)}.json`) : undefined
@@ -55,7 +55,7 @@ const FRAME = /^\s*The ([\w-]+) plugin sent a message:\s*/
 const FRAME_TAIL = /\s*This is how Claude Code surfaces a prompt a plugin submits[\s\S]*$/
 
 /** The text a plugin submitted, without the app's frame around it, and which plugin the frame names. */
-export function unframe(text: string): { plugin?: string; text: string } {
+export function unframe(text: string): { plugin?: string | undefined; text: string } {
   const m = FRAME.exec(text)
   return m ? { plugin: m[1], text: text.slice(m[0].length).replace(FRAME_TAIL, '') } : { text }
 }

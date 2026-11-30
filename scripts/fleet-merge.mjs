@@ -16,11 +16,12 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
-const [, , cmd, runDir] = process.argv;
-if (!cmd || !runDir) {
+const [, , cmd, runDirArg] = process.argv;
+if (!cmd || !runDirArg) {
     console.error('usage: fleet-merge.mjs merge|render|fixqueue <run-dir>');
     process.exit(2);
 }
+const runDir = runDirArg;
 const runId = path.basename(path.resolve(runDir));
 const SEV = ['blocker', 'major', 'minor', 'polish'];
 // The three files this script writes into the run directory. They are output, and a second merge that read
@@ -106,9 +107,11 @@ if (cmd === 'merge') {
         // whose evidence is longest, which is a proxy for how much of it was written down.
         g.sort((a, b) => SEV.indexOf(a.severity) - SEV.indexOf(b.severity) ||
             (a.skip_reason ? 1 : 0) - (b.skip_reason ? 1 : 0) ||
-            (b.confirmation === 'confirmed') - (a.confirmation === 'confirmed') ||
+            Number(b.confirmation === 'confirmed') - Number(a.confirmation === 'confirmed') ||
             String(b.evidence || '').length - String(a.evidence || '').length);
         const head = g[0];
+        if (!head)
+            continue;
         const entry = {
             id: head.id,
             severity: head.severity,
@@ -157,7 +160,7 @@ if (cmd === 'merge') {
         console.error('         written. Fix the line, or delete it deliberately, and run merge again.');
         process.exit(1);
     }
-    const w = (f, rows) => fs.writeFileSync(path.join(runDir, f), rows.map((r) => JSON.stringify(r)).join('\n') + (rows.length ? '\n' : ''));
+    const w = (f, rows) => { fs.writeFileSync(path.join(runDir, f), rows.map((r) => JSON.stringify(r)).join('\n') + (rows.length ? '\n' : '')); };
     w('backlog.jsonl', merged);
     w('skipped.jsonl', skipped);
     w('unreached.jsonl', unreached);
@@ -223,7 +226,7 @@ if (cmd === 'render') {
         `- **Confirmed:** ${merged.filter((m) => m.confirmation === 'confirmed').length}`, ''];
     for (const sev of SEV) {
         const g = merged.filter((m) => m.severity === sev);
-        out.push(`## ${sev[0].toUpperCase() + sev.slice(1)} (${g.length})`, '');
+        out.push(`## ${sev.charAt(0).toUpperCase() + sev.slice(1)} (${g.length})`, '');
         if (!g.length) {
             out.push('None.', '');
             continue;
@@ -266,7 +269,7 @@ if (cmd === 'fixqueue') {
     // Twins: entries whose evidence names the same file are one seam, so they carry each other's ids. Read
     // only here, so a merge run from a copy of this file (the selftest's sabotaged ones) never needs it.
     const { FILE_RE } = await import('../hooks/run-dir.mjs');
-    const fileOf = (m) => [...String(m.evidence || '').matchAll(FILE_RE)].map((x) => x[1].split('\\').join('/'));
+    const fileOf = (m) => [...String(m.evidence || '').matchAll(FILE_RE)].map((x) => (x[1] ?? '').split('\\').join('/'));
     const byFile = new Map();
     for (const m of take)
         for (const f of fileOf(m))
@@ -283,7 +286,7 @@ if (cmd === 'fixqueue') {
     const shellRepro = (r) => {
         const s = String(r || '').trim();
         return !/[\r\n\\]/.test(s) && !/^\d+[.)]\s/.test(s) && !PANE.test(s) && !/\s#/.test(s)
-            && !/^[a-z_$][\w$]*(\.[\w$]+)+\s*[([]/.test(s) && /^([A-Z_][A-Z0-9_]*=\S*\s+)*[a-z.\/\[~$]/.test(s) ? s : '';
+            && !/^[a-z_$][\w$]*(\.[\w$]+)+\s*[([]/.test(s) && /^([A-Z_][A-Z0-9_]*=\S*\s+)*[a-z./[~$]/.test(s) ? s : '';
     };
     take.forEach((m, i) => {
         const twins = [...new Set(fileOf(m).flatMap((f) => byFile.get(f) || []))].filter((id) => id !== m.id);

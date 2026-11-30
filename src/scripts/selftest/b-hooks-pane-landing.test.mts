@@ -238,8 +238,8 @@ if (exists(cl)) {
   write(`${ldir}/call/CALL.md`, '# Call\n- Read: ru\n- Speak: en\n');
   write(`${ldir}/call/facts/02-northwind.md`, '## F02-1 · Northwind refuses a third of the second rate checks\n- how known: measured\n- evidence: select count(*) over 2026-07-24..08-12\n- when: 2020-01-01\n\n## F02-2 · the retry helps\n- how known: guess\n- evidence: nobody checked\n- when: 2026-08-20\n');
   // page <data-facts> <spoken line>
-  const page = (facts: string, said: string): void => write(`${ldir}/call/script.html`,
-    `<article class="q" data-facts="${facts}"><div class="say"><span class="lbl">Say</span><p>${said}</p></div></article>\n<table><tr><td class="say-cell">about eight hundred</td></tr></table>\n`);
+  const page = (facts: string, said: string): void =>{  write(`${ldir}/call/script.html`,
+    `<article class="q" data-facts="${facts}"><div class="say"><span class="lbl">Say</span><p>${said}</p></div></article>\n<table><tr><td class="say-cell">about eight hundred</td></tr></table>\n`); };
   const callCheck = (...extra: string[]) => node([cl, 'check', ldir, ...extra]);
   page('F02-1', 'About one Northwind check in three comes back with error forty three.');
   r = callCheck();

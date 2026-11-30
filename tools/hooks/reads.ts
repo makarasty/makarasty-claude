@@ -23,5 +23,5 @@ export const register: Register = on => {
   on('prompt.compose', async ($, e, next) => {
     const composed = await next(e)
     return { ...composed, sections: withReads(composed.sections, e.tools, (await $.env.get('MAKARASTY_READS')) === 'off') }
-  }).catch(($, e, next) => next(e))
+  }).catch((_$, e, next) => next(e))
 }

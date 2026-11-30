@@ -34,7 +34,7 @@ export const OTHER_CHAT =
   'Not asked: a step in another chat is not a dialog, since the person cannot click a link while one is open. End the ' +
   'turn instead with one line on what to do there and the chat link [title](#local_<id>) with its account; their ' +
   '"done" comes as the next message.'
-const IN_CHAT = /(в|во|из)\s+(том\s+|другом\s+|соседнем\s+)?чат[еау]?\s*[«"'“(\[]|(in|from)\s+(the\s+|that\s+|another\s+)?chat\s*[«"'“(\[]|карточк[уиае]\s+(в|во)\s+(чат|другом)|the card in/i
+const IN_CHAT = /(в|во|из)\s+(том\s+|другом\s+|соседнем\s+)?чат[еау]?\s*[«"'“([]|(in|from)\s+(the\s+|that\s+|another\s+)?chat\s*[«"'“([]|карточк[уиае]\s+(в|во)\s+(чат|другом)|the card in/i
 export function sendsToChat(questions: readonly Q[]): boolean {
   if (!Array.isArray(questions)) return false
   return questions.some((q) => IN_CHAT.test(str(q?.question)))
@@ -124,8 +124,8 @@ export function behaviour(questions: readonly Q[]): boolean {
 }
 export function investigated(meta: unknown): boolean {
   const m = meta && typeof meta === 'object' ? (meta as Record<string, unknown>) : {}
-  const src = /^\s*investigated\s*:([\s\S]*)$/i.exec(str(m.source))
-  const t = [str(m.investigated), src ? src[1]! : ''].sort((a, b) => b.length - a.length)[0]!
+  const src = /^\s*investigated\s*:([\s\S]*)$/i.exec(str(m['source']))
+  const t = [str(m['investigated']), src ? src[1]! : ''].sort((a, b) => b.length - a.length)[0]!
   return t.trim().length >= 80 && /(caller|вызыва|вызов|кто зов|callers|menu|меню)/i.test(t) && /(git|histor|истори|коммит|commit)/i.test(t) && /(usage|count|посчит|prod|прод|used|использ)/i.test(t)
 }
 
@@ -310,7 +310,7 @@ export async function askStop($: { env: { get(k: string): Promise<string | undef
 }
 const askTexts = (qs: readonly Q[]): string[] => [...qs.map((q) => str(q?.question)), qs.map((q) => [str(q?.question), ...(Array.isArray(q?.options) ? q.options : []).map((o) => `${str(o?.label)} ${str(o?.description)}`)].join('\n')).join('\n')]
 // Everything after next(e): a throw there must not run the dialog twice, so nothing here may throw.
-async function record($: Session, r: { deny?: string; isError?: boolean }, id: unknown, refused: () => string[], shown: () => string[], said = ''): Promise<void> {
+async function record($: Session, r: { deny?: string | undefined; isError?: boolean | undefined }, id: unknown, refused: () => string[], shown: () => string[], said = ''): Promise<void> {
   try {
     if (r.deny === undefined) { if (!r.isError) notePassed(ledgerNow, shown(), said); return }
     const [turn, session] = await where($)
@@ -339,24 +339,24 @@ export const ledger: Register = (on) => {
 export const register: Register = (on) => {
   on('tool.call', { tool: 'AskUserQuestion' }, async ($, e, next) => {
     if (e.tool !== 'AskUserQuestion' || (await $.env.get('MAKARASTY_ASK_GUARD')) === 'off') return next(e)
-    if (pointsAbove(e.questions as readonly Q[])) return { deny: ELSEWHERE }
-    if (sendsToChat(e.questions as readonly Q[])) return { deny: OTHER_CHAT }
-    if (holdsCommand(e.questions as readonly Q[])) return { deny: COMMAND }
-    if (asksSelf(e.questions as readonly Q[])) return { deny: SELF }
+    if (pointsAbove(e.questions)) return { deny: ELSEWHERE }
+    if (sendsToChat(e.questions)) return { deny: OTHER_CHAT }
+    if (holdsCommand(e.questions)) return { deny: COMMAND }
+    if (asksSelf(e.questions)) return { deny: SELF }
     const meta = (e as { metadata?: unknown }).metadata
-    if ((await $.env.get('MAKARASTY_SCREEN')) !== 'off' && !continueQuestions(e.questions as readonly Q[]).length && !/^inbox(:|$)/.test(str((meta as { source?: unknown } | undefined)?.source))) {
-      if (defers(e.questions as readonly Q[])) return { deny: DEFERRED }
-      if (behaviour(e.questions as readonly Q[]) && !investigated(meta)) return { deny: BEHAVIOUR }
+    if ((await $.env.get('MAKARASTY_SCREEN')) !== 'off' && !continueQuestions(e.questions).length && !/^inbox(:|$)/.test(str((meta as { source?: unknown } | undefined)?.source))) {
+      if (defers(e.questions)) return { deny: DEFERRED }
+      if (behaviour(e.questions) && !investigated(meta)) return { deny: BEHAVIOUR }
     }
-    const n = continueQuestions(e.questions as readonly Q[])
+    const n = continueQuestions(e.questions)
     if (!n.length) return next(e)
     if (n.length === e.questions.length) return { deny: MESSAGE }
     return { deny: `${MESSAGE} Ask the other questions again without question ${n.join(', ')}.` }
-  }).catch(($, e, next) => next(e))
+  }).catch((_$, e, next) => next(e))
 
   on('tool.call', { tool: 'mcp__ccd_turn__wrap_up' }, async ($, e, next) => {
     const i = e as unknown as { recap?: unknown; ask?: unknown; actions?: { label?: unknown; action?: unknown }[] }
     if ((await $.env.get('MAKARASTY_ASK_GUARD')) === 'off' || !continueBox(str(i.ask), Array.isArray(i.actions) ? i.actions : [], str(i.recap))) return next(e)
     return { deny: BOX }
-  }).catch(($, e, next) => next(e))
+  }).catch((_$, e, next) => next(e))
 }

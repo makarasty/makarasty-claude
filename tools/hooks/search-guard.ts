@@ -51,11 +51,11 @@ export const register: Register = on => {
       if ((await $.env.get('MAKARASTY_SEARCH_GUARD')) !== 'off') {
         const i = e as Record<string, unknown>
         const home = str(await $.env.get('USERPROFILE')) || str(await $.env.get('HOME'))
-        deny = check({ tool: e.tool, pattern: str(i.pattern), path: str(i.path), glob: str(i.glob), type: str(i.type) }, await $.session.cwd(), home)
+        deny = check({ tool: e.tool, pattern: str(i['pattern']), path: str(i['path']), glob: str(i['glob']), type: str(i['type']) }, await $.session.cwd(), home)
       }
     } catch {
       // A bug in this guard, not a refusal: the search runs.
     }
     return deny ? { deny } : next(e)
-  }).catch(($, e, next) => next(e))
+  }).catch((_$, e, next) => next(e))
 }

@@ -61,7 +61,7 @@ function heredocs(cmd: string, nested: [string, string][]): string {
       }
       if (j >= lines.length || budget <= 0) continue
       const before = line.slice(Math.max(0, m.index - 80), m.index), rest = line.slice(m.index + m[0].length, m.index + m[0].length + 200)
-      const code = /(?:^|[\s;&|(])(?:ba|z|da|k)?sh(?:[ \t]+-[\w-]+)*[ \t]*$/.test(before) || /^[^;&|]*\|\s*(?:\S*[\/])?(?:ba|z|da|k)?sh(?:\s+-[\w-]+)*\s*(?:$|[;&|])/.test(rest)
+      const code = /(?:^|[\s;&|(])(?:ba|z|da|k)?sh(?:[ \t]+-[\w-]+)*[ \t]*$/.test(before) || /^[^;&|]*\|\s*(?:\S*[/])?(?:ba|z|da|k)?sh(?:\s+-[\w-]+)*\s*(?:$|[;&|])/.test(rest)
       if (code) nested.push([lines.slice(p, j).join('\n'), 'Bash'])
       p = j + 1
     }
@@ -98,7 +98,7 @@ function psStart(args: string[]): number[] {
     if (/^-(no\w*|sta|mta|l(ogin)?)$/i.test(a)) continue
     if (/^-(ex\w*|ep|w\w*|i(f|nputformat)|o(f|utputformat)|v(e\w*)?|conf\w*|settingsfile|psconsolefile|custompipename)$/i.test(a)) k++
     // An unknown option: its next word is its value or the command. Both are read; a guard that checks more is safe.
-    else if (args[k + 1] !== undefined && !args[k + 1]!.startsWith('-')) out.push(k + 1), k++
+    else if (args[k + 1] !== undefined && !args[k + 1]!.startsWith('-')) { out.push(k + 1); k++ }
   }
   return out
 }
@@ -128,7 +128,7 @@ export function check(cmd: string, tool = 'Bash', depth = 0): string | null {
     return { head: base(w[at] ?? ''), args: w.slice(at + 1) }
   }
   // Each variable's LAST assignment decides: `$p = Start-Process ... -PassThru` (PowerShell) and `pid=$!` (Bash) make it ours, any later one (`$p = Get-Process node`, `pid=$(pgrep node)`) takes that back.
-  const assigns = [...text.matchAll(/\$(\w+)\s*=\s*([^;\n]*)/g), ...text.matchAll(/(?:^|[\s;&|(])(\w+)=([^\s;&|]*)/g)].sort((a, b) => a.index! - b.index!)
+  const assigns = [...text.matchAll(/\$(\w+)\s*=\s*([^;\n]*)/g), ...text.matchAll(/(?:^|[\s;&|(])(\w+)=([^\s;&|]*)/g)].sort((a, b) => a.index - b.index)
   const last = new Map(assigns.map((m) => [m[1]!.toLowerCase(), m[2]!.trim()]))
   const started = new Set([...last].filter(([, v]) => v === '$!' || /^(start-process|saps|start)\b[^|]*-passthru\b/i.test(v)).map(([k]) => k))
   // A Bash variable holding what a name lookup found.
@@ -191,5 +191,5 @@ export const register: Register = on => {
       // A bug in this guard (not a refusal) lets the call run rather than blocking every shell call.
     }
     return deny ? { deny } : next(e)
-  }).catch(($, e, next) => next(e))
+  }).catch((_$, e, next) => next(e))
 }

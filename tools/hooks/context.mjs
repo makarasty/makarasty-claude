@@ -21,8 +21,8 @@
 import { openSync, readSync, fstatSync, closeSync, readFileSync, writeFileSync, mkdirSync, rmSync, statSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { homedir } from 'node:os';
-const at = Number(process.env.MAKARASTY_HANDOFF_AT ?? 700000);
-const step = Number(process.env.MAKARASTY_HANDOFF_STEP ?? 150000) || 150000;
+const at = Number(process.env['MAKARASTY_HANDOFF_AT'] ?? 700000);
+const step = Number(process.env['MAKARASTY_HANDOFF_STEP'] ?? 150000) || 150000;
 // The last assistant usage, or the size a /compact left when its boundary comes later (a /compact fires
 // no UserPromptSubmit, so the next prompt is the first to see it). Read backwards in 2 MB chunks, since
 // screenshots and big tool results can fill one, up to 16 MB. null when that holds neither: an unknown
@@ -51,12 +51,13 @@ function lastContext(path) {
             carry = cut < 0 ? Buffer.alloc(0) : all.subarray(0, cut);
             const lines = all.subarray(cut + 1).toString('utf8').split('\n');
             for (let i = lines.length - 1; i >= 0; i--) {
-                const boundary = lines[i].includes('"compact_boundary"');
-                if (!boundary && !lines[i].includes('"usage"'))
+                const line = lines[i] ?? '';
+                const boundary = line.includes('"compact_boundary"');
+                if (!boundary && !line.includes('"usage"'))
                     continue;
                 let d;
                 try {
-                    d = JSON.parse(lines[i]);
+                    d = JSON.parse(line);
                 }
                 catch {
                     continue;
@@ -104,7 +105,7 @@ try {
         new RegExp(`^(сделай|давай|do|make)\\s.{0,40}${word}`, 'i').test(p) ||
         new RegExp(`^(\\S+\\s+)?${word}(\\s+\\S+)?[.!?]*$`, 'i').test(p))
         process.exit(0);
-    const base = join(process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude'), 'makarasty');
+    const base = join(process.env['CLAUDE_CONFIG_DIR'] || join(homedir(), '.claude'), 'makarasty');
     const sid = String(ev.session_id).replace(/[^\w.-]/g, '_');
     // A fleet coordinator or worker (makarasty's fleet.sh records it here): the run's own marks watch its
     // context and the coordinator asks the operator once. This reminder there only produced handoff offers,
@@ -114,7 +115,7 @@ try {
     const rec = join(base, 'fleet-sessions', sid);
     let fleetRun = null;
     try {
-        fleetRun = readFileSync(rec, 'utf8').split('\n')[0].trim();
+        fleetRun = readFileSync(rec, 'utf8').split('\n')[0]?.trim() ?? null;
     }
     catch { }
     if (fleetRun !== null) {

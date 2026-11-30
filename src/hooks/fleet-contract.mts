@@ -41,7 +41,7 @@ try {
 const tool = payload.tool_name || '';
 if (!/^(Edit|Write|MultiEdit|NotebookEdit)$/.test(tool)) bail();
 
-const session = payload.session_id || process.env.CLAUDE_CODE_SESSION_ID || '';
+const session = payload.session_id || process.env['CLAUDE_CODE_SESSION_ID'] || '';
 if (!session) bail();
 
 // A pause first: it is one readdir when nothing is paused, and an edit is exactly what a paused worker must
@@ -70,8 +70,7 @@ try {
   surface = fs.readFileSync(path.join(fleetDir, 'contract-surface.txt'), 'utf8')
     .split(/\r?\n/) // the file is committed, and a checkout with autocrlf hands it back with CRLF
     .filter((l) => l && !l.startsWith('#'))
-    .map((l) => { const [kind, token] = l.split('\t'); return { kind, token }; })
-    .filter((s) => s.token);
+    .flatMap((l): Surface[] => { const [kind = '', token] = l.split('\t'); return token ? [{ kind, token }] : []; });
 } catch { bail(); }
 if (!surface.length) bail();
 
@@ -100,8 +99,8 @@ if (tool === 'Write') {
 } else {
   const edits = tool === 'Edit' ? [input] : input.edits || [];
   const after = edits.reduce(apply, base);
-  if (after !== null) sides.push([base, after]);
-  else for (const e of edits) sides.push([e.old_string || '', e.new_string || '']);
+  if (after === null) {for (const e of edits) sides.push([e.old_string || '', e.new_string || '']);}
+  else {sides.push([base, after]);}
 }
 
 // Every kind needs its end guarded, not only identifiers. A plain substring count says `/api/server/status`

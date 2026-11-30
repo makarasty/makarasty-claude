@@ -483,7 +483,7 @@ test('Windows trailing dots and spaces in GIT_INDEX_FILE still name the repo ind
 
 test('PowerShell: any later segment that names GIT_INDEX_FILE without a scratch value ends the exemption', () => {
   const pre = "$env:GIT_INDEX_FILE='x'; git add -A; "
-  expect([pre + 'Remove-Item Env:\GIT_INDEX_FILE; git add -A', pre + "Remove-Item -Path 'Env:\GIT_INDEX_FILE'; git add -A", pre + "[Environment]::SetEnvironmentVariable('GIT_INDEX_FILE', $null); git add -A",
+  expect([pre + 'Remove-Item Env:GIT_INDEX_FILE; git add -A', pre + "Remove-Item -Path 'Env:GIT_INDEX_FILE'; git add -A", pre + "[Environment]::SetEnvironmentVariable('GIT_INDEX_FILE', $null); git add -A",
     pre + "$env:GIT_INDEX_FILE='.git/index'; git add -A", pre + "Set-Item -Path Env:GIT_INDEX_FILE -Value ''; git add -A"].filter((c) => !check(c, 'PowerShell', MAIN))).toEqual([])
   expect(check(pre + "$env:GIT_INDEX_FILE='y'; git add -A", 'PowerShell', MAIN)).toBeNull()
 })
@@ -534,7 +534,7 @@ test('a heredoc scan over 160 KB of openers stays fast and still cuts a real her
 })
 
 test('add -A with a pathspec file is scoped; a bare git init never makes a tree private, only the temp dir does', () => {
-  const W = { cwd: 'C:/Users/dev/proj', tmp: ['C:\Users\dev\AppData\Local\Temp'] }
+  const W = { cwd: 'C:/Users/dev/proj', tmp: ['C:UsersdevAppDataLocalTemp'] }
   expect(['git add -A --pathspec-from-file=$L', 'git add -A -- docs frontend/src server/src shared', 'cd /tmp/scratch && git init && git add -A', 'git init -q /tmp/z && cd /tmp/z && git add -A'].filter((c) => check(c, 'Bash', W))).toEqual([])
   expect(['git add -A', 'git init -q && git add -A', 'cd $S && git init -q && git add -A', 'cd .. && git init && git add -A', 'cd C:/x/other && git init && git add -A', '(cd x && git init) && git add -A',
     'git -C .. init && cd .. && git add -A', 'cd ..; git init -q; git commit -am wip', 'git add -A -- .', 'git add -A src .'].filter((c) => !check(c, 'Bash', W))).toEqual([])

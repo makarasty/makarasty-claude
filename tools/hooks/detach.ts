@@ -28,7 +28,7 @@ export const register: Register = (on) => {
     const d = await $.tool.call({ tool: DETACH, session_id: id } as never).catch((err: unknown): ToolCallResult => ({ deny: String(err) }))
     const line = d.deny || d.isError ? REFUSED(id, d.deny ?? String(d.text ?? '')) : DETACHED(id)
     return { ...r, context: [...(r.context ?? []), line] }
-  }).catch(($, e, next) => next(e))
+  }).catch((_$, e, next) => next(e))
 
   // prompt.submit, not turn.start: the note can also arrive inside a running turn.
   on('prompt.submit', { text: /The user started your suggested background task/ }, async ($, e, next) => {
@@ -40,5 +40,5 @@ export const register: Register = (on) => {
     try { rows = JSON.parse(String(list?.text ?? list?.result ?? '[]')) as Row[] } catch { rows = [] }
     for (const row of rows) if (row.sessionId && row.startedBy === me && titles.includes(row.title ?? '')) await $.tool.call({ tool: DETACH, session_id: row.sessionId } as never).catch(() => undefined)
     return next(e)
-  }).catch(($, e, next) => next(e))
+  }).catch((_$, e, next) => next(e))
 }

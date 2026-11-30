@@ -27,14 +27,14 @@ const commands = { ...queue, ...watch, ...planner, ...pause, ...ops, ...pane, ..
 // fleet.sh switched Git Bash's argument conversion off for its exec of node; what node runs (git, hooks,
 // `sh fleet.sh <other>`) gets the setting the caller had.
 function restoreArgConversion() {
-    const prev = process.env.FLEET_ARG_CONV_PREV;
+    const prev = process.env['FLEET_ARG_CONV_PREV'];
     if (prev === undefined)
         return;
     if (prev === '__unset__')
-        delete process.env.MSYS2_ARG_CONV_EXCL;
+        delete process.env['MSYS2_ARG_CONV_EXCL'];
     else
-        process.env.MSYS2_ARG_CONV_EXCL = prev;
-    delete process.env.FLEET_ARG_CONV_PREV;
+        process.env['MSYS2_ARG_CONV_EXCL'] = prev;
+    delete process.env['FLEET_ARG_CONV_PREV'];
 }
 // Commands whose first argument is the caller's own chip.
 const CHIP_CMDS = ['whoami', 'find', 'beat', 'finish', 'clock', 'ask', 'pane-ask', 'worktree', 'next', 'drained', 'dispatch', 'coded', 'rearm'];
@@ -65,12 +65,12 @@ function main(argv) {
         registerChip(c, rest[0]);
     }
     // Own keys only: `toString` or `__proto__` would otherwise resolve through the prototype.
-    const run_ = Object.hasOwn(commands, cmd) ? commands[cmd] : undefined;
-    if (!run_) {
+    const handler = Object.hasOwn(commands, cmd) ? commands[cmd] : undefined;
+    if (!handler) {
         err(`unknown command: ${cmd}\n`);
         return 2;
     }
-    const rc = run_(c, rest);
+    const rc = handler(c, rest);
     return pipeClosed() ? 141 : rc;
 }
 process.exit(main(process.argv.slice(2)));
