@@ -299,7 +299,8 @@ function parseAnswer(answer, n, pool = Array.from({ length: n }, (_, i) => i + 1
         if (!yes) {
             return bad;
         }
-        return n === 1 ? { nums: [1] } : { err: "a bare 'да' is not a selection: ask which numbers" };
+        // a games, programs and personal files item (byName) is never picked by a bare yes: it is out of the "все" pool
+        return n === 1 && pool.includes(1) ? { nums: [1] } : { err: "a bare 'да' is not a selection: ask which numbers" };
     }
     const off = nums.find((x) => x < 1 || x > n);
     if (off !== undefined) {
@@ -587,6 +588,24 @@ function selftest() {
         r = select('x', o());
         assert.equal(r.code, 0);
         assert.match(r.out, /GRANTED: a$/u, 'one item, one yes');
+        // a list of one byName item (a game, a program, a map row): a bare yes picks nothing, its own number does
+        t += 10e3;
+        makePlan('x', [{ ...item(0), byName: true }], o());
+        ask('Да', t + 1e3);
+        t += 2e3;
+        r = select('x', o());
+        assert.equal(r.code, 2, 'a bare yes never picks a byName item');
+        assert.match(r.out, /not a selection/u);
+        t += 10e3;
+        makePlan('x', [{ ...item(0), byName: true }], o());
+        ask('1', t + 1e3);
+        t += 2e3;
+        assert.match(select('x', o()).out, /GRANTED: a$/u, 'its own number picks it');
+        t += 10e3;
+        makePlan('x', [item(0)], o());
+        ask('Да', t + 1e3);
+        t += 2e3;
+        assert.equal(select('x', o()).code, 0);
         withSid(() => {
             check('x', ['a'], o());
         });

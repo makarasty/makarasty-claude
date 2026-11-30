@@ -83,7 +83,7 @@ files named; folders under `<repo>/.claude/worktrees/` that git does not list; a
 session's scratch folder.
 
 **Call 3, Bash, two commands in the background at once** (disk questions): `node "${CLAUDE_SKILL_DIR}/machine.mjs" map --json <scratch>/map.json`
-(20-60 s a drive, read only, every local drive; `--drives C,D`, `--depth 4`, `--min 1GB`; a drive that passes 60 s is
+(15-45 s a drive, read only, every local drive; `--drives C,D`, `--depth 4`, `--min 1GB`; a drive that passes 180 s (`--timeout`) is
 reported as TIMED OUT, not retried) and `node "${CLAUDE_SKILL_DIR}/machine.mjs" scan --map <scratch>/map.json`
 (about 2 minutes, up to 3 with `--json`; read only; a 10-minute timeout; wait for it before the report). The map prints the
 folders of 1 GB and more that have no big folder inside (their sizes add up to the walked total; a `rest` row is a
@@ -91,7 +91,7 @@ folder's own files and small folders), the top 30 files, the folders it could no
 size and `$MFT` with the drive's used space, so a gap is visible. A row a catalog rule already names says
 `[catalog rule: <id>]`. `scan --map` waits up to 2 minutes for the map file and adds its rows that no catalog item lists
 as `owner` items: picked by their own number only ("все" never covers them), always to the local trash or the Recycle
-Bin, never deleted for good; a system file (`pagefile.sys`, `C:\Windows`), a top folder, a git checkout and anything a
+Bin, never deleted for good; a system file (`pagefile.sys`, `C:\Windows`), a top folder, a git checkout or anything inside it (`.git` folders too), Claude Code's own data (chat transcripts, sessions, plugins, this skill's state and trash, in every config folder) and anything a
 live chat or program holds is listed as held. Without a map the list is the catalog only, and says so. A timeout or empty output is reported as it is,
 not retried. A non-zero exit prints why: the process list could not be read, PowerShell is in Constrained
 Language Mode, another apply holds the lock, or a rules file is malformed (its path and rule are named).

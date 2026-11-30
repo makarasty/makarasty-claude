@@ -18,6 +18,8 @@ import { asList, asRec, num, parse, str, strList } from '../lib/json.mjs';
 import { GB, MB, WIN, day, gb, hash, norm, state } from './paths.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
+/** Seconds a drive may take before its walker is stopped and the drive reported as timed out (a whole C: took 44 s under load). */
+export const DEFAULT_TIMEOUT_SEC = 180;
 /** A folder smaller than this is not kept in the tree. */
 export const KEEP_MIN = 256 * MB;
 /** A listed folder bigger than this is opened one level further than --depth. */
@@ -97,6 +99,8 @@ export interface DriveMap {
     /** what stopped this drive: the time limit or the walker's own failure; no rows then (or a lower bound, when partial) */
     error?: string;
     partial?: boolean;
+    /** said beside the drive's line: the walker that ran instead of the default one, and why */
+    note?: string;
 }
 export interface MapOpts {
     drives: string[];
@@ -109,6 +113,8 @@ export interface MapOpts {
     engine: 'auto' | 'cs' | 'node';
     /** which catalog rule, if any, already covers this path */
     cover?: (path: string) => string | undefined;
+    /** the Windows walker; a test puts a failing one here */
+    csWalker?: typeof walkCs;
 }
 export interface MapReport {
     at: number;
@@ -163,7 +169,7 @@ export function walkCs(root: string, o: { keepMin: number; fileMin: number; time
     const dir = mkdtempSync(join(tmpdir(), 'cleanup-map-'));
     const out = join(dir, 'walk.json');
     try {
-        const r = spawnSync('powershell', ['-NoProfile', '-NonInteractive', '-File', join(HERE, 'walk.ps1'), '-Root', root, '-Out', out,
+        const r = spawnSync('powershell', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', join(HERE, 'walk.ps1'), '-Root', root, '-Out', out,
             '-KeepMB', String(Math.floor(o.keepMin / MB)), '-FileMB', String(Math.floor(o.fileMin / MB))], { encoding: 'utf8', timeout: o.timeoutSec * 1000, maxBuffer: 16 << 20, windowsHide: true });
         if (r.error !== undefined) {
             const timedOut = 'code' in r.error && r.error.code === 'ETIMEDOUT';
@@ -404,8 +410,14 @@ export async function runMap(o: MapOpts): Promise<MapReport> {
         const args = { keepMin, fileMin: o.min, timeoutSec: o.timeoutSec };
         let walked: WalkResult | { error: string };
         const useCs = o.engine === 'cs' || (o.engine === 'auto' && WIN);
+        let note: string | undefined;
         if (useCs) {
-            walked = walkCs(drive, args);
+            walked = (o.csWalker ?? walkCs)(drive, args);
+            // a walker that could not run (policy, no PowerShell, compile failure) is not a reason to show no rows; a timeout is, since the node walker is slower
+            if ('error' in walked && o.engine === 'auto' && !walked.error.startsWith('TIMED OUT')) {
+                note = `the Windows walker failed (${walked.error}); this is the Node walker, which reads sizes without sparse or compressed files accounted`;
+                walked = await walkNode(drive, args);
+            }
         } else {
             walked = await walkNode(drive, args);
         }
@@ -413,7 +425,11 @@ export async function runMap(o: MapOpts): Promise<MapReport> {
             drives.push({ root: drive, engine: useCs ? 'cs' : 'node', wallSec: 0, peakMB: 0, entries: 0, links: 0, denied: 0, deniedPaths: [], alloc: 0, driveTotal: 0, driveFree: 0, gap: null, rows: [], files: [], error: walked.error });
             continue;
         }
-        drives.push(driveOf(walked, { depth: o.depth, min: o.min, cover: o.cover }));
+        const d = driveOf(walked, { depth: o.depth, min: o.min, cover: o.cover });
+        if (note !== undefined) {
+            d.note = note;
+        }
+        drives.push(d);
     }
     return { at: Date.now(), params: { depth: o.depth, min: o.min, engine: o.engine }, drives };
 }
@@ -469,6 +485,9 @@ export function format(rep: MapReport): string[] {
         }
         const used = d.driveTotal > 0 ? `; used ${gb(d.driveTotal - d.driveFree)} of ${gb(d.driveTotal)} (${Math.round(100 - (100 * d.driveFree) / d.driveTotal)}% full)` : '';
         L.push(`map ${d.root}: ${count(d.entries)} entries in ${d.wallSec.toFixed(1)} s (${d.engine} walker, ${d.peakMB} MB)${used}; ${d.links} links skipped${d.partial === true ? '; TIME LIMIT HIT: sizes are lower bounds' : ''}`);
+        if (d.note !== undefined) {
+            L.push(`NOTE: ${d.note}`);
+        }
         const w = Math.max(...[...d.rows, ...d.files].map((r) => r.id.length), 4);
         L.push(`folders from ${gb(rep.params.min)} (disjoint: they add up to the walked size)`, `  ${'size'.padStart(9)}  ${'newest'.padEnd(10)}  ${'files'.padStart(8)}  ${'id'.padEnd(w)}  path`, ...d.rows.map((r) => rowLine(r, w)));
         if (d.files.length > 0) {
