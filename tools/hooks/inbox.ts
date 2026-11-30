@@ -38,7 +38,7 @@ async function active($: D): Promise<{ dir: string; root: string; session: strin
   if (!dir || !(await $.fs.exists(`${dir}/makarasty/inbox.on`))) return undefined
   const root = `${dir}/makarasty/inbox`, session = await $.session.id()
   const self = await $.fs.read(`${root}/self`).catch(() => '')
-  return String(self).trim() === session ? undefined : { dir, root, session }
+  return self.trim() === session ? undefined : { dir, root, session }
 }
 
 // A question the person leaves unanswered goes to his Telegram in ANY chat (owner, 2026-11-18: «Если я долго не отвечаю на
@@ -47,7 +47,7 @@ async function active($: D): Promise<{ dir: string; root: string; session: strin
 // muted or a hold chat. MAKARASTY_PHONE_ASK: minutes before the push (default 5), `off` turns it off.
 export const PHONE_ASK_MIN = 5
 async function phoneAfterMs($: D): Promise<number | undefined> {
-  const v = String((await $.env.get('MAKARASTY_PHONE_ASK')) ?? '').trim()
+  const v = ((await $.env.get('MAKARASTY_PHONE_ASK')) ?? '').trim()
   if (/^(off|0|no|false)$/i.test(v)) return undefined
   return (Number(v) > 0 ? Number(v) : PHONE_ASK_MIN) * 60000
 }
@@ -56,7 +56,7 @@ async function phoneOnly($: D): Promise<{ dir: string; root: string; session: st
   const dir = await claudeDir($)
   if (!dir || !(await bot($, dir).catch(() => undefined))) return undefined
   const root = `${dir}/makarasty/inbox`, session = await $.session.id()
-  if (String(await $.fs.read(`${root}/self`).catch(() => '')).trim() === session) return undefined
+  if ((await $.fs.read(`${root}/self`).catch(() => '')).trim() === session) return undefined
   const a = { dir, root, session }
   const full = await active($).catch(() => undefined)
   if (full && (await enrolled($, full).catch(() => false))) return undefined // the inbox path asks it, and pushes it itself
@@ -70,7 +70,7 @@ async function inboxSelf($: D): Promise<{ dir: string; root: string; session: st
   if (!dir || !(await $.fs.exists(`${dir}/makarasty/inbox.on`))) return undefined
   const root = `${dir}/makarasty/inbox`, session = await $.session.id()
   const self = await $.fs.read(`${root}/self`).catch(() => '')
-  return String(self).trim() === session ? { dir, root, session } : undefined
+  return self.trim() === session ? { dir, root, session } : undefined
 }
 
 // Function declarations, not arrows: router.ts imports this file, and the engine follows `$` past an import only into
@@ -83,7 +83,7 @@ function cli($: D, dir: string, args: string[], timeoutMs = 20000) {
 // undefined. Narrow on purpose: "Continue questions: ... answered yes", or "Continue: yes"; a line with a negation is no rule.
 async function continueRule($: D, dir: string): Promise<string | undefined> {
   for (const f of ['profile.md', 'answers.md']) {
-    const text = String(await $.fs.read(`${dir}/makarasty/${f}`).catch(() => ''))
+    const text = (await $.fs.read(`${dir}/makarasty/${f}`).catch(() => ''))
     // Sentence by sentence (a profile line often holds several): the rule and the negation are judged in the same sentence.
     for (const raw of text.split(/[.;!?\n]+/)) {
       const l = raw.replace(/^[\s\-*•>]+/, '').trim()
@@ -251,7 +251,7 @@ export const register: Register = (on) => {
     const auto = got.auto
     if (auto && standing && rule) {
       // Read-and-rewrite (no append in $.fs); two chats auto-answering within milliseconds can lose a line.
-      const old = String(await $.fs.read(`${a.root}/auto.jsonl`).catch(() => ''))
+      const old = (await $.fs.read(`${a.root}/auto.jsonl`).catch(() => ''))
       const lines = Object.entries(standing).map(([question, label]) => JSON.stringify({ at: auto.at, id: item.id, chat: item.chat, question, label, rule }))
       await $.fs.write(`${a.root}/auto.jsonl`, `${old}${old && !old.endsWith('\n') ? '\n' : ''}${lines.join('\n')}\n`).catch(() => undefined)
       await $.fs.write(`${a.root}/delivered/${item.id}`, String(await $.clock.now())).catch(() => undefined) // returned here, not to be delivered again
@@ -288,7 +288,7 @@ export const register: Register = (on) => {
   on('tool.call', { tool: 'mcp__ccd_turn__wrap_up' }, async ($, e, next) => {
     const r = await next(e)
     const input = e as unknown as { ask?: string; recap?: string; actions?: { label?: string; action?: string }[]; tool_use_id?: string; agentId?: string }
-    if (!r.isError && !r.deny && !input.agentId) wrapRecap = String(input.recap ?? '').trim()
+    if (!r.isError && !r.deny && !input.agentId) wrapRecap = (input.recap ?? '').trim()
     if (!input.ask?.trim() || r.isError || r.deny) return r
     const full = await active($)
     if (full) startTimer($)
@@ -543,7 +543,7 @@ async function sourceDeny($: D, me: { root: string }, questions: readonly { ques
 // He spoke in this turn: a file, so a plugin reload mid-turn keeps it (written on his prompt or dialog answer, cleared at the turn's end).
 async function hear($: D, root: string): Promise<void> { heard = true; await $.fs.write(`${root}/heard`, String(await $.clock.now())).catch(() => undefined) }
 async function heardNow($: D, root: string): Promise<boolean> {
-  const at = Number(String(await $.fs.read(`${root}/heard`).catch(() => '')).trim()) || 0
+  const at = Number((await $.fs.read(`${root}/heard`).catch(() => '')).trim()) || 0
   return heard || (at > 0 && (await $.clock.now()) - at < CRASH_MS) // the file outlives a reload; a turn that died before its end leaves it
 }
 // A muted chat, named by its app id, session id, or its title (SendMessage takes a name; mute keeps the title in its file).
@@ -554,7 +554,7 @@ async function mutedTarget($: D, root: string, to: string): Promise<boolean> {
   const t = to.trim().toLowerCase()
   if (t.length < 4) return false
   for (const f of await $.fs.list(`${root}/muted`).catch(() => [])) {
-    const title = String(await $.fs.read(`${root}/muted/${f.name}`).catch(() => '')).trim().toLowerCase()
+    const title = (await $.fs.read(`${root}/muted/${f.name}`).catch(() => '')).trim().toLowerCase()
     if (title.length >= 4 && !/^\d{4}-\d\d-\d\d/.test(title) && title === t) return true
   }
   return false
@@ -624,7 +624,7 @@ async function deliveredHeard($: D, text: string): Promise<boolean> {
 
 // He wrote in this chat after the question (said.jsonl, what the hook keeps of his typing).
 async function typedAfter($: D, a: { root: string; session: string }, at: number): Promise<boolean> {
-  for (const l of String(await $.fs.read(`${a.root}/said.jsonl`).catch(() => '')).split(/\r?\n/)) {
+  for (const l of (await $.fs.read(`${a.root}/said.jsonl`).catch(() => '')).split(/\r?\n/)) {
     try { const s = JSON.parse(l) as { at: number; session: string }; if (s.session === a.session && s.at > at) return true } catch { /* torn line */ }
   }
   return false
@@ -664,7 +664,7 @@ async function holding($: D, a: { dir: string; session: string }): Promise<boole
   for (const f of [`${a.dir}/makarasty/hold/${a.session}/index.md`, `${a.dir}/makarasty/hold/${a.session}.md`]) {
     const t = await $.fs.read(f).catch(() => '')
     if (!t) continue
-    if (!/^\s*collecting\b/.test(String(t))) return false
+    if (!/^\s*collecting\b/.test(t)) return false
     const m = await $.fs.stat(f).then((s) => s.mtimeMs, () => undefined) // as gates.ts: a list untouched for a day is stale
     return m === undefined || (await $.clock.now()) - m < 86400000
   }
@@ -677,7 +677,7 @@ async function holding($: D, a: { dir: string; session: string }): Promise<boole
 // notification, a fleet coordinator, from waking more than once in 10 min.
 async function startedBy($: D, a: { root: string; session: string }): Promise<boolean> {
   for (const id of [a.session, await $.env.get('CLAUDE_CODE_HOST_SESSION_ID')]) {
-    if (id && String(await $.fs.read(`${a.root}/reports/on/${safe(id)}`).catch(() => '')).startsWith('started')) return true
+    if (id && (await $.fs.read(`${a.root}/reports/on/${safe(id)}`).catch(() => '')).startsWith('started')) return true
   }
   return false
 }
@@ -823,7 +823,7 @@ async function wake($: D, me: { dir: string; root: string; session: string }): P
   const now = await $.clock.now()
   if (inTurn && !(openDialog && now - openDialog.since >= REFRESH_MS)) return // built when it is sent, from what is still open then
   // A reload mid-turn loses inTurn: the turn file says busy (as the watchdog reads it), so no prompt is queued behind it.
-  const t = /^busy (\d+)/.exec(String(await $.fs.read(`${me.root}/turn`).catch(() => '')).trim())
+  const t = /^busy (\d+)/.exec((await $.fs.read(`${me.root}/turn`).catch(() => '')).trim())
   if (!inTurn && t && now - Number(t[1]) < CRASH_MS) return
   const fresh: Item[] = []
   for (const f of await $.fs.list(`${me.root}/items`).catch(() => [])) {
@@ -875,7 +875,7 @@ async function capture($: D, raw: string, via?: 'telegram'): Promise<void> {
   if (!a) return
   const now = await $.clock.now()
   // Read-and-rewrite (no append in $.fs); two chats typing within milliseconds can lose a line.
-  const old = String(await $.fs.read(`${a.root}/said.jsonl`).catch(() => '')).split(/\r?\n/).filter((l) => {
+  const old = (await $.fs.read(`${a.root}/said.jsonl`).catch(() => '')).split(/\r?\n/).filter((l) => {
     try { return now - (JSON.parse(l) as { at: number }).at < SAID_KEEP_MS } catch { return false }
   })
   old.push(JSON.stringify({ at: now, session: a.session, text: text.slice(0, 4000), ...(via ? { via } : {}) }))
@@ -928,7 +928,7 @@ async function markTurn($: D, state: 'busy' | 'idle'): Promise<{ dir: string; ro
 async function chatBusy($: D, a: { root: string; session: string }): Promise<boolean> {
   if (inTurn) return true
   const now = await $.clock.now()
-  const m = /^(busy|idle) (\d+)/.exec(String(await $.fs.read(`${a.root}/turns/${safe(a.session)}`).catch(() => '')).trim())
+  const m = /^(busy|idle) (\d+)/.exec((await $.fs.read(`${a.root}/turns/${safe(a.session)}`).catch(() => '')).trim())
   if (m) return m[1] === 'busy' && now - Number(m[2]) < BUSY_MAX_MS
   firstSeen ??= now
   return !turnCompleted && now - firstSeen < UNKNOWN_BUSY_MS
@@ -953,7 +953,7 @@ async function deliverAnswers($: D, a: { dir: string; root: string; session: str
     if (await chatBusy($, a)) return // before the transcript scan below: a busy chat would rescan every tick for nothing
     if (it.kind === 'ask' && it.found !== 'scan') {
       // A dead dialog only if the chat never got the answer: older waiter paths wrote no delivered/<id>, so look for the dialog's tool_result.
-      if ((await $.clock.now()) - (Number(ans.at) || 0) > 86400000) continue
+      if ((await $.clock.now()) - (ans.at || 0) > 86400000) continue
       if (/^\d+$/.test(id.slice(id.indexOf('~') + 1))) continue // a time-based id (the dialog had no tool use id) cannot be looked up: uncertain, skip
       const seen = await $.process.run(['node', '-e', TOOL_RESULT_SEEN, a.dir, a.session, id.slice(id.indexOf('~') + 1)], { timeoutMs: 60000 }).catch(() => undefined)
       if (seen?.exitCode === 0) await $.fs.write(`${a.root}/delivered/${id}`, String(await $.clock.now())).catch(() => undefined)
@@ -991,7 +991,7 @@ export async function tick($: D): Promise<void> {
     // No notify channel: no attempt and no failure record. Asked only when an item is due, and an answer is kept 10 min,
     // since with no channel an open item stays due on every 15 s tick.
     if (channel === undefined) {
-      if (now - chan.at >= 600000) chan = { at: now, yes: !/^channels: none/m.test(String((await cli($, a.dir, ['channels']).catch(() => undefined))?.stdout ?? '')) }
+      if (now - chan.at >= 600000) chan = { at: now, yes: !/^channels: none/m.test(((await cli($, a.dir, ['channels']).catch(() => undefined))?.stdout ?? '')) }
       channel = chan.yes
     }
     if (channel) await cli($, a.dir, ['push', it.id]).catch(() => undefined)

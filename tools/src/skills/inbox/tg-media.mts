@@ -3,7 +3,7 @@
 // cannot be had is recorded with the reason, and the model is told.
 //   telegram/media/<message id>/<file>        the downloads
 //   telegram/voice.json                       {"exe": "...OxiYapper.exe", "model": "...ggml-....bin", "lang": "ru"} when it is not found by itself
-// Test seams: NOTIFY_TELEGRAM_API (a localhost Bot API, as notify.mts), OXIYAPPER_EXE, OXIYAPPER_MODEL, FFMPEG.
+// Test seams: NOTIFY_TELEGRAM_API (a localhost Bot API, as notify.mts), TG_VOICE_EXE, TG_VOICE_MODEL, FFMPEG.
 import { spawn } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -124,12 +124,12 @@ function modelIn(dir: string): string | undefined {
     return pick === undefined ? undefined : join(dir, pick)
   } catch { return undefined }
 }
-/** The owner's speech recognition: OXIYAPPER_EXE / voice.json, else where the installer puts it; undefined when absent. */
+/** The owner's speech recognition: TG_VOICE_EXE / voice.json, else where the installer puts it; undefined when absent. */
 export function voiceOf(): Voice | undefined {
   const own = readJson(join(tgDir(), 'voice.json'))
   const local = process.env['LOCALAPPDATA'] ?? ''
-  const exe = process.env['OXIYAPPER_EXE'] ?? (isObj(own) ? str(own['exe']) : undefined) ?? [join(local, 'Programs', 'OxiYapper', 'OxiYapper.exe'), join(local, 'OxiYapper', 'OxiYapper.exe'), join(process.env['ProgramFiles'] ?? '', 'OxiYapper', 'OxiYapper.exe')].find((p) => existsSync(p))
-  const model = process.env['OXIYAPPER_MODEL'] ?? (isObj(own) ? str(own['model']) : undefined) ?? modelIn(join(local, 'OxiYapper', 'data', 'models'))
+  const exe = process.env['TG_VOICE_EXE'] ?? (isObj(own) ? str(own['exe']) : undefined) ?? [join(local, 'Programs', 'OxiYapper', 'OxiYapper.exe'), join(local, 'OxiYapper', 'OxiYapper.exe'), join(process.env['ProgramFiles'] ?? '', 'OxiYapper', 'OxiYapper.exe')].find((p) => existsSync(p))
+  const model = process.env['TG_VOICE_MODEL'] ?? (isObj(own) ? str(own['model']) : undefined) ?? modelIn(join(local, 'OxiYapper', 'data', 'models'))
   if (exe === undefined || model === undefined || !existsSync(exe) || !existsSync(model)) return undefined
   return { exe, model, lang: (isObj(own) ? str(own['lang']) : undefined) ?? 'ru' }
 }

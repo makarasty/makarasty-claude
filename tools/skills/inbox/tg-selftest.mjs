@@ -82,7 +82,7 @@ writeFileSync(join(tmp, 'model.bin'), 'x')
 mkdirSync(join(cfg, 'makarasty'), { recursive: true })
 writeFileSync(join(cfg, 'makarasty', 'notify.json'), JSON.stringify({ telegram: { token: TOKEN, chat_id: '42' } }))
 writeFileSync(join(cfg, 'makarasty', 'profile.md'), 'Language: Russian')
-const baseEnv = { ...process.env, CLAUDE_CONFIG_DIR: cfg, INBOX_CLAUDE: join(tmp, 'fake-claude.mjs'), INBOX_PROFILES_DIR: join(tmp, 'none'), INBOX_TG_NO_RELAUNCH: '1', NOTIFY_TELEGRAM_API: api, FFMPEG: join(tmp, 'fake-ffmpeg.mjs'), OXIYAPPER_EXE: join(tmp, 'fake-oxi.mjs'), OXIYAPPER_MODEL: join(tmp, 'model.bin'), ANTHROPIC_API_KEY: 'fake-key-must-not-reach-claude', LOCALAPPDATA: join(tmp, 'local') }
+const baseEnv = { ...process.env, CLAUDE_CONFIG_DIR: cfg, INBOX_CLAUDE: join(tmp, 'fake-claude.mjs'), INBOX_PROFILES_DIR: join(tmp, 'none'), INBOX_TG_NO_RELAUNCH: '1', NOTIFY_TELEGRAM_API: api, FFMPEG: join(tmp, 'fake-ffmpeg.mjs'), TG_VOICE_EXE: join(tmp, 'fake-oxi.mjs'), TG_VOICE_MODEL: join(tmp, 'model.bin'), ANTHROPIC_API_KEY: 'fake-key-must-not-reach-claude', LOCALAPPDATA: join(tmp, 'local') }
 delete baseEnv.CLAUDE_CODE_OAUTH_TOKEN
 
 const run = (args, input = '', extra = {}) => new Promise((resolve) => {
@@ -142,7 +142,7 @@ try {
   check('a voice note: ffmpeg, the speech recognition, its text is his words', last().prompt.includes('> привет мир, запусти сборку') && rec(v).done > 0, o.stderr + last()?.prompt)
   reset()
   put({ message_id: 122, voice: { file_id: 'v2', file_unique_id: 'uv2', duration: 3 } })
-  o = await run(['telegram'], '', { OXIYAPPER_EXE: join(tmp, 'absent.mjs') })
+  o = await run(['telegram'], '', { TG_VOICE_EXE: join(tmp, 'absent.mjs') })
   check('no speech recognition: the file is kept, "not transcribed", the turn still runs', last().prompt.includes('not transcribed') && existsSync(join(tg, 'media', '122', 'voice-uv2.ogg')) && sent.length === 1, last()?.prompt)
 
   reset()

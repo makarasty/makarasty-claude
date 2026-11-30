@@ -28,7 +28,7 @@ type Voice = {
     model: string;
     lang: string;
 };
-/** The owner's speech recognition: OXIYAPPER_EXE / voice.json, else where the installer puts it; undefined when absent. */
+/** The owner's speech recognition: TG_VOICE_EXE / voice.json, else where the installer puts it; undefined when absent. */
 export declare function voiceOf(): Voice | undefined;
 /** Text of an audio file, or the reason there is none. Never throws. */
 export declare function transcribe(path: string): Promise<{
