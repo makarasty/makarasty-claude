@@ -32,6 +32,10 @@ export declare function running(r: {
     app?: string | undefined;
 }, procs: readonly PProc[]): string[];
 export declare function evaluate(rules: readonly Rule[], ctx: Ctx): Summary;
+export declare function configDirs(): string[];
+/** Why a path found by size or by hand is not offered or moved, or null: Windows and Claude's own data, a top folder, a hold of a
+ * live chat or program, a git checkout. One rule for the list (map, offer) and for the act (apply, trash). */
+export declare function refusal(p: string, ctx: Pick<Ctx, 'sessions' | 'procs'>): string | null;
 /** Map rows as items: tier owner, picked by their own number only, always recoverable (the local trash or the Recycle Bin), never
  * a delete for good. The holds and the top-folder refusal are looked at here, when the item is made: at scan for the list, at apply for the act. */
 export declare function mapItems(rows: readonly MapRow[], ctx: Ctx, o: {

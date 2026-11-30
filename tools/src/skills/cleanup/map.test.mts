@@ -10,9 +10,9 @@ import { fileURLToPath } from 'node:url';
 import { asList, asRec, parse } from '../lib/json.mjs';
 import { makePlan, select } from '../lib/confirm.mjs';
 import { GB, MB, WIN } from './paths.mjs';
-import { driveOf, listing, rootOf, runMap, walkCs, walkNode } from './map.mjs';
+import { DEFAULT_TIMEOUT_SEC, driveOf, format, listing, rootOf, runMap, walkCs, walkNode } from './map.mjs';
 import type { MapNode, WalkResult } from './map.mjs';
-import { handId, mapItems, planOf } from './machine.mjs';
+import { handId, mapItems, planOf, refusal, trashPaths } from './machine.mjs';
 import type { Ctx } from './types.mjs';
 
 const MACHINE = join(dirname(fileURLToPath(import.meta.url)), 'machine.mjs');
@@ -212,7 +212,7 @@ describe('map rows in the plan', () => {
         const held = mapItems(own, ctx0(), { measureParts: false });
         assert.match(held[0]?.blockers[0] ?? '', /git checkout/u);
         const top = listing({ root: home, engine: 'node', wallSec: 0, peakMB: 0, entries: 0, files: 0, dirs: 0, links: 0, denied: 0, deniedPaths: [], logical: 0, alloc: 0, driveTotal: 0, driveFree: 0, mft: 0, bigFiles: [], nodes: [{ path: home, bytes: 2 * MB, alloc: 2 * MB, files: 1, newest: 1, kids: [] }] }, { depth: 4, min: MB });
-        assert.match(mapItems(top, ctx0(), { measureParts: false })[0]?.blockers[0] ?? '', /top folder/u);
+        assert.match(mapItems(top, ctx0(), { measureParts: false })[0]?.blockers[0] ?? '', /top folder|own data/u);
     });
 });
 const handLikeId = (p: string): string => `map:wrong-${p.length}`;
@@ -280,5 +280,124 @@ describe('trash needs the person\'s numbers', () => {
         const back = run(['restore', stamp ?? '']);
         assert.equal(back.code, 0, back.out);
         assert.ok(existsSync(f), 'restore puts it back');
+    });
+});
+
+describe('what is never offered or moved', () => {
+    const none = { sessions: [], procs: [] };
+    const touch = (f: string): string => {
+        put(f, 1024);
+        return f;
+    };
+    it('holds every config dir\'s chats, plugins and makarasty state, and the folders above them', () => {
+        const other = join(home, '.claude-other');
+        const probes = [
+            join(config, 'projects', 'C--Users-x-proj'),
+            join(config, 'projects'),
+            config,
+            join(config, 'makarasty', 'confirm'),
+            join(config, 'makarasty', 'trash', 'cleanup', '20261101T000000Z'),
+            join(config, 'plugins', 'cache'),
+            // another config dir than the current one: its trash and transcripts too
+            join(other, 'makarasty', 'trash', 'cleanup', '20261101T000000Z', 'C', 'f.bin'),
+            join(other, 'projects', 'p', 's.jsonl'),
+            // the default ~/.claude, whatever CLAUDE_CONFIG_DIR says
+            join(home, '.claude', 'projects', 'p'),
+            join(home, '.claude', 'makarasty', 'trash')
+        ];
+        for (const p of probes) {
+            mkdirSync(p, { recursive: true });
+            assert.match(refusal(p, none) ?? '', /own data/u, `held as Claude's data: ${p}`);
+        }
+        assert.equal(refusal(touch(join(tmp, 'free', 'a.bin')), none), null, 'a path outside them is not held');
+    });
+    it('holds a .git folder, a file inside it, anything inside a checkout, and a worktree', () => {
+        const repo = join(tmp, 'g', 'repo');
+        touch(join(repo, '.git', 'objects', 'pack', 'pack-1.pack'));
+        touch(join(repo, 'src', 'big.bin'));
+        const wt = join(tmp, 'g', 'wt');
+        touch(join(wt, '.git'));
+        touch(join(wt, 'x.bin'));
+        for (const p of [join(repo, '.git'), join(repo, '.git', 'objects', 'pack', 'pack-1.pack'), join(repo, 'src'), join(repo, 'src', 'big.bin'), repo, join(wt, 'x.bin'), join(wt, '.git')]) {
+            assert.match(refusal(p, none) ?? '', /git checkout|\.git|prune/u, `held: ${p}`);
+        }
+        assert.equal(refusal(touch(join(tmp, 'g', 'plain', 'a.bin')), none), null);
+    });
+    it('is the same rule for trash by hand: Windows, Claude\'s data and a .git file are kept', () => {
+        const fakeWin = join(tmp, 'fakewin');
+        const prevRoot = process.env['SystemRoot'];
+        process.env['SystemRoot'] = fakeWin;
+        try {
+            const w = touch(join(fakeWin, 'WinSxS', 'x.bin'));
+            const c = touch(join(config, 'makarasty', 'confirm', 'S1.cleanup.json'));
+            const g = touch(join(tmp, 'g2', 'repo', '.git', 'config'));
+            const rows = trashPaths([w, c, g], ctx0(), '20261201T000001Z');
+            assert.equal(rows.length, 3);
+            for (const r of rows) {
+                assert.ok(r.why !== undefined && r.done === undefined, `kept: ${r.path} (${r.why})`);
+                assert.ok(existsSync(r.path), 'the file stays');
+            }
+            assert.match(rows[0]?.why ?? '', /Windows/u);
+            assert.match(rows[1]?.why ?? '', /own data/u);
+        } finally {
+            if (prevRoot === undefined) {
+                delete process.env['SystemRoot'];
+            } else {
+                process.env['SystemRoot'] = prevRoot;
+            }
+        }
+    });
+    it('the trash command from a terminal with no session id (no consent check) still keeps them', () => {
+        const c = touch(join(config, 'makarasty', 'confirm', 'T1.cleanup.json'));
+        const e: Record<string, string | undefined> = { ...process.env, USERPROFILE: home, HOME: home, CLAUDE_CONFIG_DIR: config };
+        delete e['CLAUDE_CODE_SESSION_ID'];
+        delete e['CLAUDECODE'];
+        delete e['CLAUDE_CODE_ENTRYPOINT'];
+        const r = spawnSync(process.execPath, [MACHINE, 'trash', c], { encoding: 'utf8', env: e, timeout: 120e3 });
+        assert.equal(r.status, 1, `${r.stdout}${r.stderr}`);
+        assert.match(r.stdout, /kept .*own data/u);
+        assert.ok(existsSync(c));
+    });
+});
+
+describe('the Windows walker is not a single point of failure', () => {
+    it('a walker that cannot run falls back to the node walker and says so; a timeout does not fall back', async () => {
+        const { root } = tree('fallback-tree');
+        const failing = (): { error: string } => ({ error: 'the walker failed (powershell exit 1): execution policy' });
+        const rep = await runMap({ drives: [root], depth: 4, min: MB, timeoutSec: 60, engine: 'auto', csWalker: failing });
+        const d = rep.drives[0];
+        assert.ok(d !== undefined && d.error === undefined, 'rows came back');
+        assert.equal(d.engine, 'node');
+        assert.match(d.note ?? '', /Windows walker failed.*execution policy.*Node walker/u);
+        assert.ok(d.rows.length > 0);
+        assert.match(format(rep).join('\n'), /NOTE: the Windows walker failed/u);
+        const timed = await runMap({ drives: [root], depth: 4, min: MB, timeoutSec: 60, engine: 'auto', csWalker: () => ({ error: 'TIMED OUT after 60 s' }) });
+        assert.match(timed.drives[0]?.error ?? '', /TIMED OUT/u);
+        const forced = await runMap({ drives: [root], depth: 4, min: MB, timeoutSec: 60, engine: 'cs', csWalker: failing });
+        assert.match(forced.drives[0]?.error ?? '', /execution policy/u, 'an explicit --engine cs does not fall back');
+    });
+    it('runs walk.ps1 under a Restricted execution policy', (t) => {
+        if (!WIN) {
+            t.skip('Windows only');
+            return;
+        }
+        const { root } = tree('policy-tree');
+        const prevPolicy = process.env['PSExecutionPolicyPreference'];
+        process.env['PSExecutionPolicyPreference'] = 'Restricted';
+        try {
+            const w = walkCs(root, keys);
+            assert.ok(!('error' in w), `walker ran under Restricted: ${'error' in w ? w.error : ''}`);
+        } finally {
+            if (prevPolicy === undefined) {
+                delete process.env['PSExecutionPolicyPreference'];
+            } else {
+                process.env['PSExecutionPolicyPreference'] = prevPolicy;
+            }
+        }
+    });
+    it('gives a drive 180 seconds by default', () => {
+        assert.equal(DEFAULT_TIMEOUT_SEC, 180);
+        const src = readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'machine.mjs'), 'utf8');
+        assert.ok(src.includes('DEFAULT_TIMEOUT_SEC'), 'machine.mjs uses it for --timeout');
     });
 });

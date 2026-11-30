@@ -1,3 +1,5 @@
+/** Seconds a drive may take before its walker is stopped and the drive reported as timed out (a whole C: took 44 s under load). */
+export declare const DEFAULT_TIMEOUT_SEC = 180;
 /** A folder smaller than this is not kept in the tree. */
 export declare const KEEP_MIN: number;
 /** A listed folder bigger than this is opened one level further than --depth. */
@@ -76,6 +78,8 @@ export interface DriveMap {
     /** what stopped this drive: the time limit or the walker's own failure; no rows then (or a lower bound, when partial) */
     error?: string;
     partial?: boolean;
+    /** said beside the drive's line: the walker that ran instead of the default one, and why */
+    note?: string;
 }
 export interface MapOpts {
     drives: string[];
@@ -88,6 +92,8 @@ export interface MapOpts {
     engine: 'auto' | 'cs' | 'node';
     /** which catalog rule, if any, already covers this path */
     cover?: (path: string) => string | undefined;
+    /** the Windows walker; a test puts a failing one here */
+    csWalker?: typeof walkCs;
 }
 export interface MapReport {
     at: number;

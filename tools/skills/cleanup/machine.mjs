@@ -9,7 +9,7 @@ import { check, makePlan } from '../lib/confirm.mjs';
 import { chats } from '../lib/live.mjs';
 import { LIMITS as RESIDENT_LIMITS, scan as scanResidents } from './residents.mjs';
 import { DAY, HOUR, KNOWN, MB, VOLS, WIN, ago, canon, day, expand, forbidden, forms, gb, glob, hash, inside, ls, lst, measure, norm, read, state, wipe } from './paths.mjs';
-import { format, loadRows, mapFile, parseSize, rowId, runMap, saveMap } from './map.mjs';
+import { DEFAULT_TIMEOUT_SEC, format, loadRows, mapFile, parseSize, rowId, runMap, saveMap } from './map.mjs';
 import { METHODS, TIERS } from './types.mjs';
 export { canon, expand, forbidden, measure, wipe } from './paths.mjs';
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -737,14 +737,60 @@ export function evaluate(rules, ctx) {
 }
 // ---- the map's rows as items ---------------------------------------------------------------------------------------
 // Windows' own files and folders: the map shows them (they take space) but nothing here offers them.
+// Every folder that can be a Claude config dir on this machine: CLAUDE_CONFIG_DIR, ~/.claude and any other ~/.claude* folder.
+export function configDirs() {
+    const out = new Set();
+    const env = process.env['CLAUDE_CONFIG_DIR'] ?? '';
+    if (env !== '') {
+        out.add(resolve(env));
+    }
+    out.add(join(homedir(), '.claude'));
+    for (const n of ls(homedir())) {
+        if (/^\.claude/iu.test(n) && lst(join(homedir(), n))?.isDirectory() === true) {
+            out.add(join(homedir(), n));
+        }
+    }
+    return [...out];
+}
+// What Claude Code and this skill keep in a config dir: chat transcripts (resume, memory and confirm's answer reading need them), the
+// session files, the installed plugins, and makarasty's state with the consent grants and the trash restore reads (trash older than
+// 30 days is offered by its own catalog item). The folder holding any of them is held too.
+function ownDataReason(p) {
+    for (const cfg of configDirs()) {
+        for (const sub of ['projects', 'sessions', 'plugins', 'makarasty']) {
+            const d = join(cfg, sub);
+            if (inside(p, d) || inside(d, p)) {
+                return `Claude Code's own data (${sub} of ${cfg}): chats, plugins and this skill's state and trash are never offered here`;
+            }
+        }
+    }
+    return null;
+}
+// Inside a git checkout, or one of its .git folders: that is /makarasty-tools:prune's, not a size row.
+function gitReason(p) {
+    if (p.split(/[\\/]/u).includes('.git')) {
+        return 'part of a git checkout (a .git folder): use /makarasty-tools:prune';
+    }
+    for (let d = dirname(p); dirname(d) !== d; d = dirname(d)) {
+        if (lst(join(d, '.git')) !== null) {
+            return `inside the git checkout ${d}: use /makarasty-tools:prune`;
+        }
+    }
+    return holdsGit(p) ? REPO : null;
+}
+/** Why a path found by size or by hand is not offered or moved, or null: Windows and Claude's own data, a top folder, a hold of a
+ * live chat or program, a git checkout. One rule for the list (map, offer) and for the act (apply, trash). */
+export function refusal(p, ctx) {
+    return systemReason(p) ?? (forbidden(p) ? 'a top folder: never acted on' : (holdOf(p, ctx) ?? gitReason(p)));
+}
 function systemReason(p) {
     const sys = process.env['SystemRoot'] ?? '';
     if (sys !== '' && inside(p, sys)) {
         return 'part of Windows: never offered';
     }
-    // the plugin's own state: consent grants, the log, and the trash that restore reads (old trash is offered by its own rule)
-    if (inside(p, state())) {
-        return 'the cleanup skill\'s own state and trash: never offered here';
+    const own = ownDataReason(p);
+    if (own !== null) {
+        return own;
     }
     const name = basename(p).toLowerCase();
     if (dirname(p) === p.slice(0, 3) || dirname(p) === p.slice(0, 2)) {
@@ -766,7 +812,7 @@ export function mapItems(rows, ctx, o) {
         if (row.id !== rowId(path, row.kind)) {
             return [];
         }
-        const why = systemReason(path) ?? (forbidden(path) ? 'a top folder: never acted on' : (holdOf(path, ctx) ?? (holdsGit(path) ? REPO : null)));
+        const why = refusal(path, ctx);
         const m = o.measureParts ? measure(path, ctx.now) : { bytes: row.alloc, newest: row.newest, files: row.files, links: 0, denied: 0, partial: false, maxPath: path.length };
         return [{
                 id: row.id, rule: 'map', title: path, tier: 'owner', method: 'recycle', paths: [path], parts: [{ path, ...m, held: why }], bytes: o.measureParts ? m.bytes : row.alloc, newest: row.newest,
@@ -886,7 +932,8 @@ export function trashPaths(paths, ctx, stamp) {
     return paths.map((p, n) => {
         const path = resolve(p);
         const part = lst(path) === null ? null : { path, ...measure(path) };
-        const why = part === null ? 'not found' : forbidden(path) ? 'a top folder: never acted on' : (holdOf(path, ctx) ?? (holdsGit(path) ? REPO : null));
+        // judged by its real long form, like a row of the map
+        const why = part === null ? 'not found' : refusal(canon(path) ?? path, ctx);
         if (why !== null || part === null) {
             return { path, why: why ?? 'not found' };
         }
@@ -1416,7 +1463,7 @@ async function main(argv) {
         const depth = Number(opt('--depth') ?? 4);
         const minArg = opt('--min') ?? '1GB';
         const min = parseSize(minArg);
-        const timeoutSec = Number(opt('--timeout') ?? 60);
+        const timeoutSec = Number(opt('--timeout') ?? DEFAULT_TIMEOUT_SEC);
         const engineArg = opt('--engine') ?? 'auto';
         const plan = flag('--plan');
         const engine = engineArg === 'cs' || engineArg === 'node' ? engineArg : 'auto';
@@ -1465,7 +1512,7 @@ async function main(argv) {
             const path = resolve(p);
             const real = canon(path) ?? path;
             const m = measure(real, ctx.now);
-            const why = lst(real) === null ? 'not found' : systemReason(real) ?? (forbidden(real) ? 'a top folder: never acted on' : (holdOf(real, ctx) ?? (holdsGit(real) ? REPO : null)));
+            const why = lst(real) === null ? 'not found' : refusal(real, ctx);
             return { id: handId(path), rule: 'hand', title: real, tier: 'owner', method: 'recycle', paths: [real], parts: [], bytes: m.bytes, newest: m.newest, held: [], blockers: why === null ? [] : [why], evidence: [], keepRepos: true, recover: true };
         });
         planOf(items, 'cleanup-hand');
