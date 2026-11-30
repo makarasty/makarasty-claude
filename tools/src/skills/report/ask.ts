@@ -183,7 +183,9 @@ type Scope = HTMLElement | 'page';
       bar.append(ac);
     }
     bar.append(nb);
-    (D.querySelector('body > main') ?? B).prepend(bar);
+    // A page with its own toolbar marks it [data-ak-bar] and the bar joins it; on bare body it would sit outside the page's theme.
+    const slot = D.querySelector('[data-ak-bar]');
+    if (slot === null) (D.querySelector('body > main') ?? B).prepend(bar); else slot.append(bar);
   }
   D.querySelectorAll<HTMLElement>('.ak-proof li:not(.ak-un)').forEach((li) => {
     if (/не доказано|не проверено|не подтверждено|not proven|not checked|unverified/iu.test(li.textContent)) {

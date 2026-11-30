@@ -10,6 +10,9 @@
 :is(html.light,body:has(>.light),body:has(>.ll-mockup:not(.dark))) :is(.ak-chatbar,.ak-sum,.ak-chat,.ak-q,.ak-dock,.ak-manual,.ak-proof,.ak-none){color-scheme:light}
 .ak-chatbar{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center;font-size:1rem;color:var(--ak-muted);margin:0 0 1rem}
 .ak-chatbar b,.ak-chat-h b{color:var(--ak-fg);font-weight:650}
+/* In the page's own toolbar ([data-ak-bar]) the bar is one more item, split off by a rule; on bare body it brings its scheme's surface, never the white canvas. */
+[data-ak-bar]>.ak-chatbar{margin:0;padding-left:1rem;border-left:1px solid var(--ak-line);font-family:inherit}
+body>.ak-chatbar{margin:0;padding:.6rem 1.5rem;background:var(--ak-card);border-bottom:1px solid var(--ak-line)}
 .ak-name{font:inherit;font-size:.95rem;color:var(--ak-muted);background:none;border:1px solid var(--ak-line);border-radius:var(--ak-r);padding:.1rem .6rem;cursor:pointer}
 .ak-name:hover{color:var(--ak-fg)}
 .ak-asks{margin:1.5rem calc(50% - min(33rem,50vw - 1rem)) 2rem;display:grid;gap:1.5rem}
