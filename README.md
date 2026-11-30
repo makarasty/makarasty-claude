@@ -239,7 +239,7 @@ count; open ones with what would settle each; what no attacker looked at.
 
 **`/makarasty-tools:finish [--no-push] [--no-redteam]`** — "доведи до идеала и запушь". Review until a
 round finds nothing (the review loop's eight-round cap), red team, fix what holds, run the narrow tests, commit under
-your name and push, touching only this chat's files. Nothing is committed after a failing test. **Shape:**
+your name and push the work branch (the default branch is asked once), then wait for the push's CI, touching only this chat's files. Nothing is committed after a failing test. **Shape:**
 one block with the review rounds, red-team findings, the test command and result, the commit hash and where
 it was pushed, then what was not run.
 
@@ -408,7 +408,7 @@ screenshot per candidate), `fleet-naive-user` (a first-time user with no code ac
 |---|---|
 | `commit` | This chat's files, your name, short message, no AI trailer |
 | `ship` | Separate commits, merges, conflicts, push, optional tag with notes |
-| `finish` | Review to zero, red team, narrow tests, commit and push |
+| `finish` | Review to zero, red team, narrow tests, commit and push the work branch, wait for CI |
 | `review` | Bugs with the input that breaks them; `--loop` fixes to zero |
 | `redteam` | Cheap attackers, a strong judge, evidence only; `--fix` |
 | `handoff` | Hands this chat to a fresh one as a card, or takes over another chat |

@@ -1,8 +1,7 @@
 ---
-description: "Checks a repo's docs against its code and reports where they disagree: wrong numbers and limits, modes that do not exist, 'nobody reads X' claims, each with both lines quoted. check docs drift, are the docs true / проверь доки на расхождения, сверь документацию с кодом. Not fixing docs (ask after), not bugs in a diff (review)."
+description: "Checks a set of docs, or the whole repo's, against the code and reports where they disagree: wrong numbers, limits, modes that do not exist, 'nobody reads X' claims, both lines quoted. check docs drift / проверь доки на расхождения, сверь документацию с кодом. Not one claim (grep it), not fixing docs, not diff bugs (review)."
 argument-hint: [folder or doc files, default the whole repo]
-allowed-tools: Bash(git rev-parse:*), Bash(git check-ignore:*), Read, Grep, Glob, Agent, Write
-disallowed-tools: Edit, MultiEdit, NotebookEdit
+allowed-tools: Bash(git rev-parse:*), Read, Grep, Glob, Agent
 ---
 
 Docs go stale one true sentence at a time, and no test reads a sentence like "three rounds at most" or
@@ -16,15 +15,15 @@ subagent tokens and several minutes. It changes nothing unless the person asks a
 skill texts, and the header comments that tell a reader how a part behaves. Note `git rev-parse --short
 HEAD` now; the report is tied to it, because other chats commit while this runs.
 
-Open the report file first: `docdrift-<hash>.md` in the chat's scratchpad folder when the session names one, else in a
-folder that exists and that `git check-ignore` confirms is ignored (for example `.fleet/`); never an untracked file in
-the checkout. With neither, keep the report in chat only. Put the hash and the scope in its first lines and name its
+Open the report file first: `docdrift-<hash>.md` in the chat's scratchpad folder when the session names one; never a file in the
+checked-out repo. With no scratchpad, keep the report in chat only. Put the hash and the scope in its first lines and name its
 path in your first chat line. A run that is cut off, by a budget or by the person, still leaves everything read so far.
-The skill edits no doc (`disallowed-tools` above), and its one Write is this file.
+The skill edits no doc unless the person asks (section 4); the readers are read-only; its only other file is this report.
 
 Size the run before it starts, and say it in one line before any reader is spawned: the planned groups and the cost
-estimate. Measured on this repo: one group of one doc $0.27, two docs $1.20, four groups $1.71; an earlier whole-repo
-run without the reader cap spent $4. At most 5 groups per run, each a few documents (about 100 KB) that describe the same part
+estimate. Measured on this repo with `doc-reader`: one doc $0.27 (a run capped at $0.8), two docs in two groups $1.20, the whole
+repo in four groups $1.71. A whole-repo run with general-purpose readers and no cap spent $4 and returned nothing.
+The real cap on a reader is its `maxTurns` of 40 (its 25 items are a request, not a limit). At most 5 groups per run, each a few documents (about 100 KB) that describe the same part
 of the code. With no argument, take the docs most likely stale first (README, the protocol and command texts)
 and name in the report which were left for a later run.
 

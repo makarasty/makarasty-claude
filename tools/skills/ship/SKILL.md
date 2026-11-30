@@ -1,7 +1,7 @@
 ---
 description: "Ships the working tree: separate commits under your name, merges named branches and fixes conflicts, pushes, optionally tags a release; also a bare push or fix the tests and push. commit and push, merge branches / закоммить и запушь, стяни все ветки, залей. No push asked: commit."
 argument-hint: [branch ... | all] [mine] [tag [<name>]] [notes]
-allowed-tools: Bash(git:*), Bash(gh:*), Bash(timeout:*), Bash(grep:*), Bash(awk:*), Monitor, Read, Grep, Glob, Edit, Agent, ToolSearch, mcp__ccd_session_mgmt__list_sessions, mcp__ccd_session_mgmt__list_events
+allowed-tools: Bash(git:*), Bash(gh:*), Bash(grep:*), Bash(awk:*), Monitor, Read, Grep, Glob, Edit, Agent, ToolSearch, mcp__ccd_session_mgmt__list_sessions, mcp__ccd_session_mgmt__list_events
 ---
 
 Ship does three things: commits the user's work as separate commits under their own name, merges the
@@ -168,11 +168,14 @@ Done when `git status -sb` shows neither `ahead` nor `behind`, and the CI runs o
 
 **CI after the push.** A push that reached the remote is not done until its CI said so.
 
+- No CI at all: `git ls-files .github/workflows` prints nothing and `gh workflow list` is empty. Say "no CI configured for
+  this repo" at once and finish; do not poll.
 - Not checkable: `gh` missing, `gh auth status` failing, or a remote that is not on GitHub. Say "CI not checked:
   <reason>" and finish; that is not a failure of this step.
 - Find the runs of the pushed commit, not the branch's latest: `gh run list --commit <sha> --json
   databaseId,name,status,conclusion`. Right after a push the list is often empty, so poll it every 10 s for up to
-  60 s inside one command (`timeout 75 sh -c '...'`), not one model turn per look. Still empty: "no CI run appeared
+  60 s in one Bash call (Git Bash), not one model turn per look:
+  `for i in 1 2 3 4 5 6; do o=$(gh run list --commit <sha> --json databaseId,name,status,conclusion); [ "$o" != "[]" ] && { echo "$o"; break; }; sleep 10; done`. Still empty: "no CI run appeared
   for this commit (CI not visible or not configured)"; that is never "green".
 - Wait for every run of that commit, not one: `gh run watch <id> --exit-status` for each, started together with
   `run_in_background` (or Monitor), each under a kill-after of about twice the workflow's typical duration (from
