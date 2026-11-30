@@ -1,5 +1,11 @@
 # Changelog
 
+## makarasty-tools 1.20.51 — 2026-11-30
+
+- **prune, hold and proof import their siblings typed** (strict-TypeScript port). lib/confirm, lib/live, lib/msys and
+  report are imported statically and checked by the compiler instead of loaded by path with runtime guards; proof keeps
+  unfinished/chats lazy, now typed. No behaviour change: prune, proof selftests done, hold 120 passed, 638 hook tests.
+
 ## makarasty-tools 1.20.50 — 2026-11-30
 
 - **Disk cleanup finds what takes the space, and says why NOT to delete it** (owner, 2026-11-30: the catalog script
