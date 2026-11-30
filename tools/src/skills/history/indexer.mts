@@ -25,7 +25,7 @@ export interface UpdateResult {
 }
 
 const SLICE = 32 << 20
-const LOCK_STALE_MS = 3 * 60e3
+const LOCK_STALE_MS = 15 * 60e3
 
 const lockPath = (): string => join(historyDir(), 'index.lock')
 
@@ -34,6 +34,15 @@ function pidAlive(pid: number): boolean {
 }
 
 const readLock = (p: string): unknown => { try { return parseJson(readFileSync(p, 'utf8')) } catch { return undefined } }
+
+/** True while a live indexer holds the lock (a dead or very old one does not count). */
+export function lockHeld(): boolean {
+  const cur = readLock(lockPath())
+  if (!isObj(cur)) return false
+  const pid = num(cur['pid'])
+  const at = num(cur['at'])
+  return at !== undefined && Date.now() - at <= LOCK_STALE_MS && (pid === undefined || pidAlive(pid))
+}
 
 /** One indexer at a time: a second chat finds the lock and searches the index as it is. */
 export function takeLock(): (() => void) | undefined {
@@ -105,6 +114,11 @@ export function update(store: Store, adapters: Adapter[], opts: UpdateOpts): Upd
     for (const a of use) store.setMeta(`skipped_${a.agent}`, JSON.stringify(a.skipped()))
     store.setMeta('updated_ms', String(Date.now()))
     store.setMeta('window_since_ms', String(opts.sinceMs))
+    // The oldest start of any complete all-agent pass: the span a search can trust without updating first.
+    if (res.filesPending === 0 && (opts.agents === undefined || opts.agents.length === 0)) {
+      const was = store.getMeta('covered_since_ms')
+      store.setMeta('covered_since_ms', String(was === undefined ? opts.sinceMs : Math.min(Number(was), opts.sinceMs)))
+    }
     return res
   } finally { unlock(); res.ms = Date.now() - t0 }
 }

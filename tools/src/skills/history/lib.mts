@@ -2,33 +2,51 @@
 import { spawn } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { allAdapters } from './adapters/index.mts'
-import { update, type UpdateResult } from './indexer.mts'
+import { lockHeld, update, type UpdateResult } from './indexer.mts'
 import { Store } from './store.mts'
 import { envFlag, num, stamp } from './util.mts'
 
 export const DEFAULT_BUDGET_MS = 3000
+/** An index older than this, or one that never covered the asked window, is brought up to date before answering. */
+export const STALE_MS = 10 * 60e3
+/** Within this age the index is current enough that no update is started at all. */
+const FRESH_MS = 30e3
 
 export interface Fresh { store: Store; res?: UpdateResult; note: string }
 
 /**
- * Opens the index after an incremental update that stops at `budgetMs`. Past the budget the index is used as it is,
- * `note` says how much of the window is not read yet, and a detached update carries on for the next caller.
+ * Opens the index for a read. A recent index that covers `sinceMs` answers at once and a detached update refreshes
+ * it for the next caller (one at a time, the lock decides). Only a missing, old (over STALE_MS) or too narrow index
+ * is updated first, inside `budgetMs`. `note` says when the answer came from an index that is behind.
  */
 export function openFresh(sinceMs: number, budgetMs = DEFAULT_BUDGET_MS, agents: string[] = []): Fresh {
   const store = new Store()
   if (envFlag('HISTORY_NO_UPDATE')) return { store, note: '' }
-  const res = update(store, allAdapters(), { sinceMs, budgetMs, agents })
+  const now = Date.now()
   const at = num(Number(store.getMeta('updated_ms'))) ?? 0
-  const when = at ? stamp(at) : 'never'
-  if (res.locked) return { store, res, note: `index: another chat is updating it right now, searched as of ${when}` }
+  const coveredRaw = store.getMeta('covered_since_ms')
+  const covered = coveredRaw === undefined ? undefined : Number(coveredRaw)
+  const age = now - at
+  if (at > 0 && age <= STALE_MS && covered !== undefined && covered <= sinceMs) {
+    if (age > FRESH_MS) startBackgroundUpdate(sinceMs)
+    const min = Math.round(age / 60e3)
+    return { store, note: min >= 1 ? `индекс отстаёт на ${min} мин (обновляется в фоне)` : '' }
+  }
+  const res = update(store, allAdapters(), { sinceMs, budgetMs, agents })
+  const when = stamp(num(Number(store.getMeta('updated_ms'))) ?? 0)
+  if (res.locked) {
+    const min = at > 0 ? Math.round(age / 60e3) : undefined
+    return { store, res, note: min === undefined ? 'индекс ещё строится другим чатом, результатов пока может не быть' : `индекс отстаёт на ${min} мин (его сейчас обновляет другой чат, проверено на ${stamp(at)})` }
+  }
   if (res.filesPending > 0) {
-    if (!envFlag('HISTORY_NO_BG')) startBackgroundUpdate(sinceMs)
-    return { store, res, note: `index: ${res.filesPending} of ${res.filesSeen} files in the window not read yet (newest were read first), a background update is finishing them; results may miss older text` }
+    startBackgroundUpdate(sinceMs)
+    return { store, res, note: `индекс неполный: ${res.filesPending} из ${res.filesSeen} файлов окна ещё не прочитано (сначала читаются новые), дочитывается в фоне; на ${when}` }
   }
   return { store, res, note: '' }
 }
 
 function startBackgroundUpdate(sinceMs: number): void {
+  if (envFlag('HISTORY_NO_BG') || lockHeld()) return
   const script = fileURLToPath(new URL('./history.mjs', import.meta.url))
   const since = sinceMs === 0 ? 'all' : `${Math.max(1, Math.ceil((Date.now() - sinceMs) / 864e5))}d`
   try { spawn(process.execPath, [script, 'update', '--since', since, '--quiet'], { detached: true, stdio: 'ignore', windowsHide: true }).unref() } catch {

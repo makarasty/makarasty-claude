@@ -163,8 +163,21 @@ check('CLI session --grep also reads subagent messages', c4.stdout.includes('ass
 check('CLI session --grep truncates each message', c3.status === 0 && /^\[\d{4}-.* user\] .{1,40}$/um.test(c3.stdout) && c3.stdout.includes('with "wombat"'), c3.stdout + c3.stderr);
 check('CLI bad --since is a usage error', cli(['search', 'x', '--since', 'soon']).status === 2);
 check('CLI stats names both agents', /claude: .*\n.*codex: /us.test(cli(['stats']).stdout));
-const slow = spawnSync(process.execPath, [join(import.meta.dirname, 'history.mjs'), 'search', 'ibex'], { encoding: 'utf8' });
-check('CLI search after the files changed brings the index up to date by itself', slow.stdout.includes('ibex'), slow.stdout);
+// Speed: a recent index answers at once and does not update first; an old one is updated before answering.
+const fresh = join(proj, '66666666-6666-4666-8666-666666666666.jsonl');
+writeFileSync(fresh, user('f1', 'brand new text about a lemur', Date.now() - 1000));
+const ageIndex = (ms) => { const st = new Store(); st.setMeta('updated_ms', String(Date.now() - ms)); st.close(); };
+ageIndex(5_000);
+const quick = cli(['search', 'lemur']);
+check('a recent index answers at once, without reading the new file', quick.status === 0 && quick.stdout.startsWith('0 chats'), quick.stdout);
+ageIndex(120_000);
+const behind = cli(['search', 'lemur']);
+check('an index two minutes behind answers from itself and says how far behind', !behind.stdout.includes('[lemur]') && behind.stdout.includes('индекс отстаёт на 2 мин'), behind.stdout);
+ageIndex(11 * 60_000);
+const slow = cli(['search', 'lemur']);
+check('an index over ten minutes old is updated before answering', slow.stdout.includes('[lemur]') && !slow.stdout.includes('отстаёт'), slow.stdout);
+const wide = cli(['search', 'marmot', '--since', 'all']);
+check('a window the index never covered is updated before answering', wide.status === 0, wide.stdout + wide.stderr);
 rmSync(tmp, { recursive: true, force: true });
 console.log(`${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { historyDir } from './store.mjs';
 import { num, parseJson, isObj } from './util.mjs';
 const SLICE = 32 << 20;
-const LOCK_STALE_MS = 3 * 60e3;
+const LOCK_STALE_MS = 15 * 60e3;
 const lockPath = () => join(historyDir(), 'index.lock');
 function pidAlive(pid) {
     try {
@@ -22,6 +22,15 @@ const readLock = (p) => { try {
 catch {
     return undefined;
 } };
+/** True while a live indexer holds the lock (a dead or very old one does not count). */
+export function lockHeld() {
+    const cur = readLock(lockPath());
+    if (!isObj(cur))
+        return false;
+    const pid = num(cur['pid']);
+    const at = num(cur['at']);
+    return at !== undefined && Date.now() - at <= LOCK_STALE_MS && (pid === undefined || pidAlive(pid));
+}
 /** One indexer at a time: a second chat finds the lock and searches the index as it is. */
 export function takeLock() {
     const p = lockPath();
@@ -124,6 +133,11 @@ export function update(store, adapters, opts) {
             store.setMeta(`skipped_${a.agent}`, JSON.stringify(a.skipped()));
         store.setMeta('updated_ms', String(Date.now()));
         store.setMeta('window_since_ms', String(opts.sinceMs));
+        // The oldest start of any complete all-agent pass: the span a search can trust without updating first.
+        if (res.filesPending === 0 && (opts.agents === undefined || opts.agents.length === 0)) {
+            const was = store.getMeta('covered_since_ms');
+            store.setMeta('covered_since_ms', String(was === undefined ? opts.sinceMs : Math.min(Number(was), opts.sinceMs)));
+        }
         return res;
     }
     finally {
