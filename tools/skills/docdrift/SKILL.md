@@ -14,7 +14,9 @@ subagent tokens and several minutes. It changes nothing unless the person asks a
 skill texts, and the header comments that tell a reader how a part behaves. Note `git rev-parse --short
 HEAD` now; the report is tied to it, because other chats commit while this runs.
 
-Split the docs into 3 to 6 groups, each a set of documents that describe the same part of the code (for
+Size the run before it starts: two docs and the code they name cost about $1.20 in readers; the whole repo in four groups
+spent a $4 cap without a report. With no argument, start with the docs most likely stale (README, the protocol and
+command texts) and say which ones were left for a later run. Split the docs into 2 to 5 groups, each a set of documents that describe the same part of the code (for
 example: the top-level README and instructions; one subsystem's docs and the code it names; skills and
 hooks). A group's code is what its documents name: a path, a command, a flag, a constant.
 
@@ -30,7 +32,8 @@ claim is read as a stranger reads it. Brief:
   the code has that a document says the opposite of. A document that merely omits something is not a drift.
 - Each item quotes both sides: `doc path:line "<the sentence>"` and `code path:line "<the line>"`, and says in
   one sentence how a reader acting on the doc goes wrong. An item without both quotes is dropped.
-- Read-only, no commands that run the project's whole suite or typecheck.
+- Read-only, no commands that run the project's whole suite or typecheck. Stop at 25 items and return what is
+  found: a reader that runs out of budget returns nothing.
 
 ## 3. Check and sort
 

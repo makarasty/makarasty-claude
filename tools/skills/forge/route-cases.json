@@ -267,4 +267,15 @@
 {"id":"walk-ru-4","text":"тултипы где-то обрезаются краем окна, найди все такие места в приложении","gold":"makarasty-tools:walk","lang":"ru","style":"goal"},
 {"id":"walk-neg-1","text":"walk me through how the auth flow works in this code","gold":"none","lang":"en","style":"terse"},
 {"id":"walk-neg-2","text":"find UI bugs in this branch diff before I merge","gold":"makarasty-tools:review","lang":"en","style":"terse"},
-{"id":"walk-neg-3","text":"пусть новичок пройдёт оформление заказа и скажет, где запутался","gold":"makarasty-tools:blindtest","lang":"ru","style":"goal"}]
+{"id":"walk-neg-3","text":"пусть новичок пройдёт оформление заказа и скажет, где запутался","gold":"makarasty-tools:blindtest","lang":"ru","style":"goal"},
+{"id":"docdrift-en-1","text":"check docs drift before the release","gold":"makarasty-tools:docdrift","lang":"en","style":"terse"},
+{"id":"docdrift-en-2","text":"are the docs still true? compare the documentation with what the code does","gold":"makarasty-tools:docdrift","lang":"en","style":"goal"},
+{"id":"docdrift-en-3","text":"Could you go through the README and docs folder and tell me which claims no longer match the code?","gold":"makarasty-tools:docdrift","lang":"en","style":"polite"},
+{"id":"docdrift-en-4","text":"I think the README is out of date, find every place where it disagrees with the source","gold":"makarasty-tools:docdrift","lang":"en","style":"goal"},
+{"id":"docdrift-ru-1","text":"проверь доки на расхождения","gold":"makarasty-tools:docdrift","lang":"ru","style":"terse"},
+{"id":"docdrift-ru-2","text":"сверь документацию с кодом","gold":"makarasty-tools:docdrift","lang":"ru","style":"terse"},
+{"id":"docdrift-ru-3","text":"перед релизом проверь, не устарел ли README и docs, где написано не то, что делает код","gold":"makarasty-tools:docdrift","lang":"ru","style":"goal"},
+{"id":"docdrift-ru-4","text":"а документация вообще соответствует коду? найди, где врёт","gold":"makarasty-tools:docdrift","lang":"ru","style":"casual"},
+{"id":"docdrift-neg-1","text":"fix the typos in the README","gold":"none","lang":"en","style":"near-miss"},
+{"id":"docdrift-neg-2","text":"review this diff for bugs before I merge","gold":"makarasty-tools:review","lang":"en","style":"near-miss"},
+{"id":"docdrift-neg-3","text":"допиши в README раздел про новый флаг --quick","gold":"none","lang":"ru","style":"near-miss"}]
