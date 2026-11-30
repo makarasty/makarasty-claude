@@ -224,7 +224,8 @@ function projectFiles(cfg: string, cwd: string, sinceMs: number): { p: string; m
   return out
 }
 
-const git = (dir: string, a: string[]) => spawnSync('git', ['-C', dir, ...a], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })
+// GIT_OPTIONAL_LOCKS=0: a read-only git status otherwise takes index.lock and can fail while another chat works in the same checkout.
+const git = (dir: string, a: string[]) => spawnSync('git', ['-C', dir, ...a], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' } })
 
 interface Dirty { p: string; dir: boolean }
 // Uncommitted paths of one toplevel as a list of {p, dir}, or null when status fails.

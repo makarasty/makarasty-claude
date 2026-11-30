@@ -192,8 +192,8 @@ function releaseLock() {
     }
 }
 const left = (ms) => Math.max(1000, Math.min(ms, HARD_END - Date.now()));
-const git = (repo, args, timeout = 60000) => execFileSync('git', ['-C', repo, ...args], { encoding: 'utf8', timeout: left(timeout), maxBuffer: 256 << 20, stdio: ['ignore', 'pipe', 'pipe'] });
-const gitBuffer = (repo, args, timeout = 60000) => execFileSync('git', ['-C', repo, ...args], { encoding: 'buffer', timeout: left(timeout), maxBuffer: 256 << 20, stdio: ['ignore', 'pipe', 'pipe'] });
+const git = (repo, args, timeout = 60000) => execFileSync('git', ['-C', repo, ...args], { encoding: 'utf8', timeout: left(timeout), maxBuffer: 256 << 20, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' } });
+const gitBuffer = (repo, args, timeout = 60000) => execFileSync('git', ['-C', repo, ...args], { encoding: 'buffer', timeout: left(timeout), maxBuffer: 256 << 20, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' } });
 // Soft end for loops that can stop with a partial result: 85% of the hard limit, the rest is for writing it out.
 const softEnd = () => (HARD_END === Infinity ? Infinity : START + (HARD_END - START) * 0.85);
 const isPrice = (v) => isPlain(v) && ['in', 'out', 'cr', 'w5m', 'w1h'].every((k) => typeof v[k] === 'number');

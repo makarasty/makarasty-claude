@@ -356,7 +356,7 @@ function onRemote(it: Item): string | undefined {
   const shas = ask.match(/\b[0-9a-f]{7,40}\b/gu)
   if (!/push|пуш/iu.test(ask) || shas === null || it.cwd === '' || !existsSync(it.cwd)) return undefined
   const git = (a: string[]): string[] | undefined => {
-    try { return execFileSync('git', ['-C', it.cwd, ...a], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true, timeout: 10e3 }).split(/\r?\n/u).filter((b) => b !== '' && !b.endsWith('/HEAD')) } catch { return undefined }
+    try { return execFileSync('git', ['-C', it.cwd, ...a], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true, timeout: 10e3, env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' } }).split(/\r?\n/u).filter((b) => b !== '' && !b.endsWith('/HEAD')) } catch { return undefined }
   }
   const remote = git(['branch', '-r', '--format=%(refname:short)']) ?? []
   const words = ask.split(/[\s«»"'`(),?:;]+/u)

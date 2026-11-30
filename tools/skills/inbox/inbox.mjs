@@ -386,7 +386,7 @@ function onRemote(it) {
         return undefined;
     const git = (a) => {
         try {
-            return execFileSync('git', ['-C', it.cwd, ...a], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true, timeout: 10e3 }).split(/\r?\n/u).filter((b) => b !== '' && !b.endsWith('/HEAD'));
+            return execFileSync('git', ['-C', it.cwd, ...a], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true, timeout: 10e3, env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' } }).split(/\r?\n/u).filter((b) => b !== '' && !b.endsWith('/HEAD'));
         }
         catch {
             return undefined;
