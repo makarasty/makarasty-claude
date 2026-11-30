@@ -3,7 +3,7 @@ import type { Engine } from 'claude-code/testing'
 import type { On } from 'claude-code'
 import { BEHAVIOUR, BOX, COMMAND, DEFERRED, ELSEWHERE, MESSAGE, NOT_DROPPED, NO_COST, OTHER_CHAT, SELF, UNSEEN, actedAtStop, asksSelf, behaviour, continueBox, continueQuestions, costless, defers, freeAnswers, freshLedger, holdsCommand, investigated, leftAtStop, noCost, noteActed, noteFree, notePassed, noteRefusal, onlyContinue, openReminder, pointsAbove, reminder, sendsToChat, stakedOne, unseenTerms } from './ask-guard.ts'
 import { asking } from './gates.ts'
-import { must } from './narrow.mjs'
+import { must } from './narrow.mts'
 
 const q = (question: string, ...labels: string[]) => ({ question, header: 'h', multiSelect: false, options: labels.map((label) => ({ label, description: '' })) })
 
@@ -88,7 +88,7 @@ test('a step in another chat is never a dialog', async ($, on) => {
 
 test('a command in a question or an option is refused; a short title or a bare tool name passes', async ($, on) => {
   const passed = world(on)
-  for (const t of ['Запусти `cd C:\\work\\app && bun run dev`. Запустил?', 'Run npm run build -- --prod and tell me. Done?', 'Выполни git push --force origin main. Готово?', 'Запусти node scripts/fleet.mjs check. Что вышло?'])
+  for (const t of ['Запусти `cd C:\\work\\app && bun run dev`. Запустил?', 'Run npm run build -- --prod and tell me. Done?', 'Выполни git push --force origin main. Готово?', 'Запусти node scripts/fleet.mts check. Что вышло?'])
     expect(await $.tool.call({ tool: 'AskUserQuestion', questions: [q(t, 'Запустил', 'Не сейчас')] })).toEqual({ deny: COMMAND })
   expect(holdsCommand([{ question: 'Запустил?', options: [{ label: 'Да', description: 'cd C:\\work; bun run dev' }] }])).toBe(true)
   for (const t of ['Запустил? Что вышло?', 'Пушим в git?', 'Коммитим 3 файла (git, без пуша)?', 'Какой пакетный менеджер: npm или bun?'])
@@ -460,7 +460,7 @@ test('hook: a refused dialog the chat never asks again comes back at the Stop; a
   expect((await stopNow($, 'Жду.', true)).block).toBeUndefined()
   expect((await stopNow($)).block).toBeUndefined()
   const base = [q('Какую базу взять для отчётов флита, Postgres или SQLite?', 'Postgres', 'SQLite')]
-  expect(await ask($, [q('Какую базу взять для отчётов флита, Postgres или SQLite? Замер: node scripts/bench.mjs --db', 'Postgres', 'SQLite')])).toEqual({ deny: COMMAND })
+  expect(await ask($, [q('Какую базу взять для отчётов флита, Postgres или SQLite? Замер: node scripts/bench.mts --db', 'Postgres', 'SQLite')])).toEqual({ deny: COMMAND })
   await ask($, base)
   expect(await ask($, [q('Продолжать?', 'Да', 'Нет')])).toEqual({ deny: MESSAGE })
   expect(await $.tool.call({ tool: 'mcp__ccd_turn__wrap_up', recap: 'r', ask: 'Продолжить?', actions: [{ label: 'Да' }, { label: 'Нет' }] })).toEqual({ deny: BOX })

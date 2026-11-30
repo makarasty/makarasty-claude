@@ -346,11 +346,11 @@ never your retelling, since workers that got a retelling fixed another object or
 `<hold dir>/img/NN-after.png` in its `owns:` and ends with a step: the worker saves the after-shot there with the
 proof skill, which is the only way a pane picture reaches a file (the pane's own screenshot cannot be saved):
 its own receiver dir per task, since tasks in parallel would share one `.port` and a `stop` would kill another's receiver:
-`node "<tools plugin>/skills/proof/proof.mjs" serve "<hold dir>/img/.shots-NN"` in the background, then run the output of
-`proof.mjs snippet "<hold dir>/img/.shots-NN" NN-after ['selector']` in the pane's `javascript_tool`, move
-`.shots-NN/NN-after.png` to `<hold dir>/img/NN-after.png`, run `proof.mjs stop "<hold dir>/img/.shots-NN"` and remove that dir.
+`node "<tools plugin>/skills/proof/proof.mts" serve "<hold dir>/img/.shots-NN"` in the background, then run the output of
+`proof.mts snippet "<hold dir>/img/.shots-NN" NN-after ['selector']` in the pane's `javascript_tool`, move
+`.shots-NN/NN-after.png` to `<hold dir>/img/NN-after.png`, run `proof.mts stop "<hold dir>/img/.shots-NN"` and remove that dir.
 The worker does not judge it; `fleet-collect` has a separate `fleet-design-eye` agent do that. Before the first claim or chip run
-`node "<tools plugin>/skills/hold/hold.mjs" --dir "<hold dir>" cover "<run dir>"`: while it exits 1 the run does not
+`node "<tools plugin>/skills/hold/hold.mts" --dir "<hold dir>" cover "<run dir>"`: while it exits 1 the run does not
 start; file a task for each item it lists, or ask the person to drop it. Fix tasks that a review files have no
 `hold:` line and need none.
 

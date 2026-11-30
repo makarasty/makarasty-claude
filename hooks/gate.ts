@@ -3,7 +3,7 @@ import type { EngineInterface, Register } from 'claude-code'
 // The fleet's hooks, run only in a chat a fleet registered. A command hook is a process per tool call, and
 // every chat with the plugin installed paid it: bash plus node, 0.1-0.2 s idle, about 1 s on a box a fleet
 // was loading [M40]. Here the question "is this chat in a fleet?" is one file check inside the engine, and
-// only a fleet chat reaches the same .mjs hooks with the same stdin and exit-code contract as before.
+// only a fleet chat reaches the same .mts hooks with the same stdin and exit-code contract as before.
 
 // The command hooks' two matchers in one literal, so the engine filters before the module runs.
 // `a || b` on strings, where an empty string counts as missing.
@@ -38,9 +38,10 @@ async function inFleet($: EngineInterface, sid: string): Promise<boolean> {
 }
 
 // A hook that cannot run is not a reason to block work: the command hooks this replaces failed open too.
+// The compile cache: node strips the .mts types again on every start without one (notify.mts 63 ms, 177 on a loaded box, against 47 ms) [M97].
 async function hook($: EngineInterface, file: string, payload: object, timeoutMs: number): Promise<Ran | null> {
   try {
-    return await $.process.run(['node', `${$.plugin.root}/hooks/${file}`], { stdin: JSON.stringify(payload), timeoutMs })
+    return await $.process.run(['node', `${$.plugin.root}/hooks/${file}`], { stdin: JSON.stringify(payload), timeoutMs, env: { NODE_COMPILE_CACHE: `${$.plugin.root}/.cache/node-compile` } })
   } catch { return null }
 }
 
@@ -103,7 +104,7 @@ export const register: Register = on => {
     const { tool: _t, tool_use_id: _id, agentId: _a, consent: _c, ...input }: Record<string, unknown> = e
     const { tool, agentId } = e
     const edit = EDITS.test(tool)
-    const ran = await hook($, edit ? 'fleet-contract.mjs' : 'fleet-memory.mjs', {
+    const ran = await hook($, edit ? 'fleet-contract.mts' : 'fleet-memory.mts', {
       hook_event_name: 'PreToolUse', session_id: sid, cwd: await $.session.cwd(),
       tool_name: tool, tool_input: input, ...(agentId !== undefined && agentId !== '' ? { agent_id: agentId } : {}),
     }, edit ? 5000 : 6000)
@@ -113,7 +114,7 @@ export const register: Register = on => {
   on('classic.Stop', async ($, e, next) => {
     const done = await next(e)
     if (!(await inFleet($, e.session_id))) return done
-    const ran = await hook($, 'fleet-guard.mjs', e, 5000)
+    const ran = await hook($, 'fleet-guard.mts', e, 5000)
     return ran?.exitCode === 2 ? { ...done, block: ran.stderr.trim() || 'refused by the fleet' } : done
   }).catch((_$, e, next) => next(e))
 

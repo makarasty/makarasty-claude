@@ -1,5 +1,5 @@
 import type { Register } from 'claude-code'
-import { must, asText, field, fieldsOf } from './narrow.mjs'
+import { must, asText, field, fieldsOf } from './narrow.mts'
 
 // "Done" with no check behind it: the person's most repeated correction («ты уверен?», «перепроверь», «я не верю, что
 // ты всё починил»: about 47 of 181 complaints 2026-06..11 [M73], docs/COMPLAINTS.md C01). The end-of-turn box is

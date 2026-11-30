@@ -1,8 +1,8 @@
 import { expect, test } from 'claude-code/testing'
-import { phoneAsk, phoneAsks, type Item } from '../skills/inbox/core.mjs'
-import { collapsed, phoneKeyboard, rich } from '../skills/notify/render.mjs'
-import { STRINGS, langOf, t } from '../skills/notify/strings.mjs'
-import { must } from './narrow.mjs'
+import { phoneAsk, phoneAsks, type Item } from '../skills/inbox/core.mts'
+import { collapsed, phoneKeyboard, rich } from '../skills/notify/render.mts'
+import { STRINGS, langOf, t } from '../skills/notify/strings.mts'
+import { must } from './narrow.mts'
 
 // The one table of what the person reads on a phone channel, and the profile line that picks its language.
 test('langOf: Russian only when the profile names it on its Language line', () => {

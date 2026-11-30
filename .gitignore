@@ -5,4 +5,4 @@ tools/tsconfig.json
 .claude-plugin/types/
 /tsconfig.json
 .fleet/
-tools/hooks/*.d.mts
+.cache/

@@ -1,11 +1,11 @@
 {
   "private": true,
-  "description": "Build-time only: the TypeScript compiler and Node's types for src/. Nothing here ships to a plugin user; the compiled .mjs files do.",
+  "description": "Dev-time only: the TypeScript compiler, the linter and Node's types. Node runs the plugins' .mts files as they are; the build compiles only the five browser scripts (.ts beside their .js).",
   "scripts": {
-    "build": "tsc -p . && tsc -p ../tools/src && tsc -p ../tools/src/skills/walk && tsc -p ../tools/src/skills/tsconfig.page.json && tsc -p probes && node ../scripts/fleet-manifest.mjs write",
-    "typecheck": "node ../scripts/fleet-check.mjs types",
-    "lint": "node ../scripts/fleet-check.mjs lint",
-    "check": "node ../scripts/fleet-check.mjs"
+    "build": "tsc -p tsconfig.page.json && tsc -p tsconfig.probes.json && node ../scripts/fleet-manifest.mts write",
+    "typecheck": "node ../scripts/fleet-check.mts types",
+    "lint": "node ../scripts/fleet-check.mts lint",
+    "check": "node ../scripts/fleet-check.mts"
   },
   "devDependencies": {
     "@types/node": "26.6.4",

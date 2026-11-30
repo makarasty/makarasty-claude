@@ -44,7 +44,7 @@ commit as me / закоммить, сделай коммит`), then `Not for ..
 Words anyone would say, not one person's phrases or typos: those raised the real-phrase score and lowered the
 small-model router's, and a skill shipped to others must trigger for them. Shorter (about 110) lost 7 points,
 names only lost 32 [M80]. In this repo the makarasty-tools skill router reads the descriptions for every prompt,
-so a description is also its index. Check new text with `node "${CLAUDE_SKILL_DIR}/route.mjs"` (section 6).
+so a description is also its index. Check new text with `node "${CLAUDE_SKILL_DIR}/route.mts"` (section 6).
 
 ## 4. Write the body
 
@@ -94,12 +94,12 @@ Windows hook traps, for anyone writing a hook or a background process (the perso
 ## 6. Prove it changes behaviour
 
 - `claude plugin validate --strict <dir>`: manifest, paths, names.
-- **A/B and ablation**: `node "${CLAUDE_SKILL_DIR}/ab.mjs" <cases.json>` runs each prompt in each arm in an
+- **A/B and ablation**: `node "${CLAUDE_SKILL_DIR}/ab.mts" <cases.json>` runs each prompt in each arm in an
   empty folder with no user plugins (arm A) and with the tool or with one line removed (arm B), and scores
   the reply with regexes. Usage is in the script's header. 2-3 runs per prompt on the model that will use
   the tool; a line whose removal changes nothing is a line to delete. Include prompts that must not
   trigger it.
-- **Triggering**: `node "${CLAUDE_SKILL_DIR}/route.mjs" <arms.json> <cases.json>` runs each request headless and
+- **Triggering**: `node "${CLAUDE_SKILL_DIR}/route.mts" <arms.json> <cases.json>` runs each request headless and
   reads which skill the model called first; `route-cases.json` beside it holds 259 phrases, near-miss negatives and
   regression cases for this repo's skills. Usage is in the script's header; about $0.07 a run on Sonnet.
 - `claude plugin eval` for graded cases with tool-call checks. On native Windows only cases that grant no
@@ -113,9 +113,9 @@ Windows hook traps, for anyone writing a hook or a background process (the perso
 
 Run `/makarasty-tools:redteam` on the tool: false triggers and missed ones, token cost, destructive paths,
 Windows, two chats running it at once. Then bump the version, add the changelog entry and run
-`node "${CLAUDE_SKILL_DIR}/release.mjs"`. Installed from this checkout's marketplace, the plugins load in place from
+`node "${CLAUDE_SKILL_DIR}/release.mts"`. Installed from this checkout's marketplace, the plugins load in place from
 the repo folder: an edit is live in every chat started after it (uncommitted ones too) and in a running chat once
-`/reload-plugins` is typed in it, so release.mjs copies nothing and only reports. A copied install (another machine,
+`/reload-plugins` is typed in it, so release.mts copies nothing and only reports. A copied install (another machine,
 the GitHub marketplace) is updated by it, or by `claude plugin marketplace update <market>` and
 `claude plugin update <plugin>@<market>`.
 
@@ -123,7 +123,7 @@ the GitHub marketplace) is updated by it, or by `claude plugin marketplace updat
 
 Re-run the A/B cases without the tool. A rule the bare model now follows is absorbed: delete it.
 The owner's rules have one registry, `rules/registry.json` (where each rule is written, how it is enforced, the
-complaint it answers); `node "${CLAUDE_SKILL_DIR}/rules.mjs"` checks each is in force in the installed copy and
+complaint it answers); `node "${CLAUDE_SKILL_DIR}/rules.mts"` checks each is in force in the installed copy and
 counts his complaints per week, `--evals` re-runs every A/B with a blind judge and marks each rule pays, absorbed,
 none, hurts or regressed. A new rule gets its registry entry, and an eval when text alone is meant to hold it.
 
@@ -134,4 +134,4 @@ person's words and not on a neighbour's, each rule was either measured or marked
 red-team findings are fixed or answered.
 
 Status: this file's own rules come from Anthropic's skill and prompting guides and from the owner's
-chats; the description routing was measured with `ab.mjs` [M50], the body rules were not.
+chats; the description routing was measured with `ab.mts` [M50], the body rules were not.

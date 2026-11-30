@@ -1,4 +1,4 @@
-// Size map of one drive or folder for `machine.mjs map`, loaded by walk.ps1 with Add-Type. Read only: it lists and sums, it
+// Size map of one drive or folder for `machine.mts map`, loaded by walk.ps1 with Add-Type. Read only: it lists and sums, it
 // never opens a file for writing, and it never follows a link (a junction, a symlink or any other reparse point is counted
 // and skipped), so nothing is counted twice and no walk leaves the tree it was given.
 //
@@ -8,7 +8,7 @@
 // Sizes are bytes ON DISK: the length of a file, except a sparse, compressed or offline one, whose allocated size comes from
 // GetCompressedFileSizeW (a call per such file only). A modified time in the future counts as now.
 // Output (UTF-8 JSON, one object): totals, the denied folders, every folder holding at least keepMin bytes with its
-// children of that size (the tree machine.mjs cuts its listing from), and the biggest files.
+// children of that size (the tree machine.mts cuts its listing from), and the biggest files.
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;

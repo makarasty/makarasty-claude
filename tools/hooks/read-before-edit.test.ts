@@ -1,7 +1,7 @@
 import { expect, mock, test } from 'claude-code/testing'
 import type { On } from 'claude-code'
 import { MAX_BYTES, NOTE } from './read-before-edit.ts'
-import { field, isList, asText } from './narrow.mjs'
+import { field, isList, asText } from './narrow.mts'
 
 const NOT_READ = 'File has not been read yet. Read it first before writing to it.'
 const MODIFIED = 'File has been modified since read, either by the user or by a linter. Read it again before attempting to write it.'

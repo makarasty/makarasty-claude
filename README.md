@@ -58,21 +58,23 @@ a project without it, a request for a fleet skill gets one line from makarasty-t
   Claude Code does.
 - A POSIX shell. On Windows that is Git Bash, which Claude Code already needs. The self-test passes under
   `bash` and `dash`.
-- Node.js 20.11 or newer. `scripts/fleet.sh` is a short shim; its commands run in compiled JavaScript that
-  ships with the plugin. Nothing is installed or built on your machine.
+- Node.js 22.18 or newer. `scripts/fleet.sh` is a short shim; its commands are TypeScript (`.mts`) that node runs
+  as it is, by stripping the types. Nothing is installed or built on your machine. Setting `NODE_COMPILE_CACHE` to a
+  folder for every `node` Claude Code starts (the `env` block of its `settings.json`) makes each start of a plugin
+  script about as fast as compiled JavaScript; the shim and the hooks set it for their own starts.
 - Nothing else is required. `fleet-init` offers `rg`, `sg`, `jq` and similar tools.
 
 ### Check that it works on your machine
 
 ```bash
-node scripts/fleet-selftest.mjs
+node scripts/fleet-selftest.mts
 ```
 
 Run it from a checkout, or from the plugin's `installPath` in `~/.claude/plugins/installed_plugins.json`.
 It runs the whole protocol (claims, lanes, the schema gate, clocks, markers, the landing check) in
 temporary directories, with no sessions, no browser and no tokens. It takes about 75 seconds on a
 16-thread Windows machine and ends with `N passed, 0 failed`. One part only:
-`node --test scripts/selftest/<part>.test.mjs`. `--jobs N` sets how many parts run at once (3 by default).
+`node --test scripts/selftest/<part>.test.mts`. `--jobs N` sets how many parts run at once (3 by default).
 
 ## Five minutes with each main command
 
@@ -210,11 +212,11 @@ each bug you dictate verbatim, one file per item. On the codeword it asks once a
 fixes them grouped by shared cause, here or as a fleet. **Real** (the list script, run by the skill):
 
 ```
-$ node tools/skills/hold/hold.mjs --sid demo-sid init абрикос
+$ node tools/skills/hold/hold.mts --sid demo-sid init абрикос
 .../makarasty/hold/demo-sid
-$ printf 'where: /settings\n---\nкнопка Сохранить не реагирует на второй клик\n' | node tools/skills/hold/hold.mjs --sid demo-sid add
+$ printf 'where: /settings\n---\nкнопка Сохранить не реагирует на второй клик\n' | node tools/skills/hold/hold.mts --sid demo-sid add
 01 chars=44 img=0/0 where=/settings
-$ node tools/skills/hold/hold.mjs --sid demo-sid check          # exit 1 until every item is final
+$ node tools/skills/hold/hold.mts --sid demo-sid check          # exit 1 until every item is final
 01 open: кнопка Сохранить не реагирует на второй клик
 02 open: the date picker opens off screen on 1366x768
 index.md still reads "collecting абрикос": run release
@@ -265,7 +267,7 @@ branches and clean stale worktrees into an undoable trash inside the repo's git 
 touches a remote and never follows a junction. Nothing is deleted until you empty the trash. **Real:**
 
 ```
-$ node tools/skills/prune/prune.mjs scan
+$ node tools/skills/prune/prune.mts scan
 ...\demo  default master
   1. ask    b:fix/old-login  in master, but made or moved in the last 24 h: maybe new work
      keep   b:feat/wip       unique work: 1 commit not in master, last "wip", on no remote
@@ -277,15 +279,15 @@ message when this chat, another chat or a fleet run finishes, and with the inbox
 button per option that answers the chat from the phone. Say "настрой уведомления": the chat runs setup, which
 opens BotFather, puts a bot name on the clipboard, picks the token up from the clipboard when you tap it, and
 binds your chat when you press Start in the new bot. Four taps, nothing typed, and the token never passes
-through a chat (it lands in `~/.claude/makarasty/notify.json`). By hand: `node <makarasty-tools installPath>/hooks/notify.mjs setup`.
+through a chat (it lands in `~/.claude/makarasty/notify.json`). By hand: `node <makarasty-tools installPath>/hooks/notify.mts setup`.
 
 **Real**, before setup:
 
 ```
-$ node tools/hooks/notify.mjs --arm --session demo-sid "tests on the billing branch"
+$ node tools/hooks/notify.mts --arm --session demo-sid "tests on the billing branch"
 notify: armed - "tests on the billing branch"
-channels: none yet. Run "notify.mjs setup" (a chat can run it in the background); the marker waits, and a finish that happens before that is delivered when Telegram is connected.
-$ node tools/hooks/notify.mjs --status --session demo-sid
+channels: none yet. Run "notify.mts setup" (a chat can run it in the background); the marker waits, and a finish that happens before that is delivered when Telegram is connected.
+$ node tools/hooks/notify.mts --status --session demo-sid
 notify: armed (tests on the billing branch, since 2026-11-11T21:32:50.101Z)
 ```
 
@@ -469,7 +471,7 @@ command running never runs again [M03]. So a worker claims and starts in the sam
 reports silence as well as progress ([`docs/PROTOCOL.md`](docs/PROTOCOL.md)).
 
 **The gate between a finding and a fix.** A `fix` task is refused by `finish` unless a reproduction ran
-through `fleet-gate.mjs prove`, failing before the change and passing after [M09]. A cause several
+through `fleet-gate.mts prove`, failing before the change and passing after [M09]. A cause several
 findings share is ruled on once. An edit that drops a name something outside the repo reads (a route, a
 config key) is blocked until a question or a recorded decision names it ([`docs/GATE.md`](docs/GATE.md)).
 
@@ -578,7 +580,7 @@ Under semver, 1.x will not break:
   person, `PAUSED` paused, `FINISHED` landed.
 
 Everything else is calibration: prose rules, agent briefs, the numbers in `calibration.json` and in this
-README. [`scripts/fleet-selftest.mjs`](scripts/fleet-selftest.mjs) and [`scripts/selftest/`](scripts/selftest/)
+README. [`scripts/fleet-selftest.mts`](scripts/fleet-selftest.mts) and [`scripts/selftest/`](scripts/selftest/)
 are the contract in executable form.
 
 ## Known limits
@@ -588,7 +590,7 @@ are the contract in executable form.
 - **The pane states in [M33] were driven by hand, once, on Windows.** macOS and Linux may stop a pane for
   other reasons.
 - **The heavy-page figure (2,061 MB) came from a synthetic page of 150,000 DOM nodes** [M34]. Measure your
-  own app with `node scripts/fleet-load.mjs`, once with it open and once without.
+  own app with `node scripts/fleet-load.mts`, once with it open and once without.
 - **The contract surface is a regular expression over text.** It misses a route built by concatenation
   and a config key read through a variable. Edit `.fleet/contract-surface.txt` by hand and commit it.
 - **The design probe was checked in one browser on one fixture** [M29]. It cannot see an overlapping
@@ -619,12 +621,12 @@ clone made before that needs a fresh checkout.
 
 **A path or a word that starts with `/` arrives as `C:/Program Files/Git/...`.** Git Bash rewrites every argument
 that starts with a slash before a program sees it, quoted or not, and also inside a `node -e` script.
-`fleet.sh` switches that off for its own commands, and the hold, notify, proof and `fleet-gate.mjs prove`
+`fleet.sh` switches that off for its own commands, and the hold, notify, proof and `fleet-gate.mts prove`
 scripts undo it for text arguments. Your own scripts need `MSYS_NO_PATHCONV=1` with a Windows-form or relative
 script path (with `/c/...` as the script path node then looks for `C:c...`).
 
-**Every `fleet.sh` command exits 2 with "fleet.sh needs Node.js 20.11 or newer".** Node is not on the
-shell's `PATH`. The shim refuses rather than guess, because a dead fleet that reads healthy is worse than
+**Every `fleet.sh` command exits 2 with "fleet.sh needs Node.js 22.18 or newer".** Node is not on the
+shell's `PATH`, or it is older than 22.18 and cannot run TypeScript. The shim refuses rather than guess, because a dead fleet that reads healthy is worse than
 a refusal.
 
 **A worker holds a claim and nothing moves.** `sh scripts/fleet.sh sweep <run-dir>` lists quiet claims;
@@ -633,23 +635,25 @@ goes wrong".
 
 ## Changing the code
 
-The scripts and hooks are TypeScript under `src/` and `tools/src/`, compiled to the `.mjs` beside them;
-the `.mjs` files are committed and are what runs. `src/probes/*.ts` compiles to `scripts/*.js`. Edit the
-`.mts` or `.ts`, never the generated file (the `generated` guard refuses it). `npm run check --prefix src`
-type-checks every tree under the full strict set and runs the typed lint:
+The scripts and hooks are TypeScript, and node runs the `.mts` files as they are: there is no build for them.
+Only the five scripts a browser page runs are compiled, each `.ts` to the `.js` beside it: `scripts/design-probe.ts`,
+`scripts/visual-probe.ts`, `tools/skills/report/ask.ts` and the two in `tools/skills/video/example/`. Edit the `.ts`,
+never that `.js` (the `generated` guard refuses it). `src/` holds the compiler, the linter and the tsconfigs.
+`npm run check --prefix src` type-checks every tree under the full strict set and runs the typed lint:
 
 ```bash
 npm install --prefix src
+npm run check --prefix src
 npm run build --prefix src
-node scripts/fleet-manifest.mjs check
+node scripts/fleet-manifest.mts check
 ```
 
-The first line is once. The build compiles all three trees and rewrites `src/build.sha256`; commit the
-source, the output and that file together. The last line prints `BUILD CURRENT` or `STALE`.
+The first line is once. The build is needed only after a browser `.ts` changed: it compiles the five and rewrites
+`src/build.sha256`; commit the `.ts`, the `.js` and that file together. The last line prints `BUILD CURRENT` or `STALE`.
 
 Hook tests (`*.test.ts`) run with `claude plugin test tools` (tools) and `claude plugin test .` (fleet).
 The second also picks up `tools/**/*.test.ts` under the wrong hooks module, so read only its `hooks/`
-results. Skill scripts have their own self-tests, for example `node tools/hooks/notify-selftest.mjs`.
+results. Skill scripts have their own self-tests, for example `node tools/hooks/notify-selftest.mts`.
 
 A change reaches users only with a version bump in the plugin's `plugin.json` and a `CHANGELOG.md` entry.
 

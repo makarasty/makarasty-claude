@@ -1,7 +1,7 @@
 import { expect, mock, test } from 'claude-code/testing'
 import type { On } from 'claude-code'
 import { HINT, OFF_HINT, type SkillStats, skillStatsText, statsOf, frontmatter, hintFor, newest, pick, plainAction, sawListing, system, worth } from './skill-router.ts'
-import { must, asText, field, fieldsOf } from './narrow.mjs'
+import { must, asText, field, fieldsOf } from './narrow.mts'
 import { promptInput } from './test-events.ts'
 declare const setTimeout: (f: (v?: unknown) => void, ms: number) => unknown // the test runtime has it
 const SKILLS = [{ name: 'makarasty-tools:commit', description: 'Commits this chat as you.' }, { name: 'makarasty:fleet-wait', description: 'Waits for a fleet.' }]

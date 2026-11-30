@@ -1,5 +1,5 @@
 import type { Register } from 'claude-code'
-import { must, asText, field } from './narrow.mjs'
+import { must, asText, field } from './narrow.mts'
 import { failClosed, flat, head as joined, inQuoteAt, isWrapper, splitIfs, stripMarks, wrapperName } from './shell-words.ts'
 
 // Refuses killing a process BY NAME: `taskkill /IM`, `Stop-Process -Name`, `Get-Process x | Stop-Process`, `pkill`,

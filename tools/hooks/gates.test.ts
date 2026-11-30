@@ -1,7 +1,7 @@
 import { expect, mock, test } from 'claude-code/testing'
 import type { On } from 'claude-code'
 import { PROFILE_MAX, afterCompact, asking, claims, asksForHandoff, delivery, economy, findings, habits, levelFor, literal, parallel, plans, reminder, standingRelaunch } from './gates.ts'
-import { must } from './narrow.mjs'
+import { must } from './narrow.mts'
 import { parsed } from './test-events.ts'
 
 const entry = { kind: 'file' as const, size: 1, mtimeMs: 0, isLink: false }
@@ -87,11 +87,11 @@ test('a prompt that asks for the handoff is recognised; one that only mentions i
   for (const p of ['/handoff', '/makarasty-tools:handoff now', 'do a handoff', 'сделай хенд-офф', 'handoff', 'handoff!',
     'хэндофф', 'Сделай хэндофф', 'хендоф', 'хэндоф', 'hand off', 'do a hand off', 'сделай хэнд-офф'])
     expect(asksForHandoff(p)).toBe(true)
-  for (const p of ['fix the handoff reminder text in context.mjs', 'why does the handoff hook fire twice'])
+  for (const p of ['fix the handoff reminder text in context.mts', 'why does the handoff hook fire twice'])
     expect(asksForHandoff(p)).toBe(false)
 })
 
-test('the texts are the ones context.mjs printed', () => {
+test('the texts are the ones context.mts printed', () => {
   expect(reminder(724400)).toMatch(/^This chat's context is at 724k tokens\. Answer the person's message as usual;/u)
   expect(reminder(724400)).toMatch(/Do not offer or run a handoff unasked\.$/u)
   expect(afterCompact('/x/t.jsonl')).toContain('still on disk, one JSON object per line: /x/t.jsonl.')
@@ -135,23 +135,23 @@ test('no notify folder at all is not armed and not an error', async ($, on) => {
   expect(w.runs).toEqual([])
 })
 
-test('armed: the payload reaches notify.mjs as the command hook got it, on stdin', async ($, on) => {
+test('armed: the payload reaches notify.mts as the command hook got it, on stdin', async ($, on) => {
   const w = world(on, { markers: ['s1.json'] })
   await $.classic.UserPromptSubmit({ prompt: 'go', session_id: 's1' })
   expect(w.runs).toHaveLength(1)
   expect(must(w.runs[0]).argv[0]).toBe('node')
-  expect(must(w.runs[0]).argv[1]).toMatch(/[\\/]hooks[\\/]notify\.mjs$/u)
+  expect(must(w.runs[0]).argv[1]).toMatch(/[\\/]hooks[\\/]notify\.mts$/u)
   expect(parsed(must(must(w.runs[0]).stdin))).toMatchObject({ hook_event_name: 'UserPromptSubmit', session_id: 's1', prompt: 'go' })
   expect(must(w.runs[0]).timeoutMs).toBe(5000)
 })
 
-test("armed: the chat's account uuid rides with the payload so notify.mjs can name the account; with none, the payload is as it came", async ($, on) => {
+test("armed: the chat's account uuid rides with the payload so notify.mts can name the account; with none, the payload is as it came", async ($, on) => {
   const w = world(on, { markers: ['s1.json'], env: { CLAUDE_CODE_ACCOUNT_UUID: 'acc-uuid' } })
   await $.classic.UserPromptSubmit({ prompt: 'go', session_id: 's1' })
   expect(parsed(must(must(w.runs[0]).stdin))).toMatchObject({ session_id: 's1', prompt: 'go', account_uuid: 'acc-uuid' })
 })
 
-test('armed, no account in the chat env: the payload goes to notify.mjs without an account', async ($, on) => {
+test('armed, no account in the chat env: the payload goes to notify.mts without an account', async ($, on) => {
   const w = world(on, { markers: ['s1.json'] })
   await $.classic.UserPromptSubmit({ prompt: 'go', session_id: 's1' })
   expect(JSON.stringify(parsed(must(must(w.runs[0]).stdin)))).not.toContain('account_uuid')
@@ -170,20 +170,20 @@ test('Stop, StopFailure and the needs-you Notifications start it; other notifica
   expect(w.runs.every(r => r.timeoutMs === 20000)).toBe(true)
 })
 
-test('a Stop does not wait for notify.mjs', async ($, on) => {
+test('a Stop does not wait for notify.mts', async ($, on) => {
   const w = world(on, { markers: ['s1.json'], run: 'hang' })
   await $.classic.Stop({ stop_hook_active: false, session_id: 's1' })
   expect(w.runs).toHaveLength(1)
 })
 
-test('a notify.mjs that cannot run does not fail the turn', async ($, on) => {
+test('a notify.mts that cannot run does not fail the turn', async ($, on) => {
   const w = world(on, { markers: ['s1.json'], run: 'fail' })
   await $.classic.StopFailure({ error: 'rate_limit', session_id: 's1' })
   await $.classic.UserPromptSubmit({ prompt: 'hi', session_id: 's1' })
   expect(w.runs).toHaveLength(2)
 })
 
-test("SessionStart resume hands notify.mjs's note to the chat; other sources and unarmed say nothing", async ($, on) => {
+test("SessionStart resume hands notify.mts's note to the chat; other sources and unarmed say nothing", async ($, on) => {
   const w = world(on, { markers: ['s1.json'] })
   w.say('A phone notification is armed for this chat.\n')
   const r = await $.classic.SessionStart({ source: 'resume', session_id: 's1' })
@@ -357,21 +357,21 @@ test('a hold list untouched for a day does not exempt', async ($, on) => {
   expect(w.writes['/cfg/makarasty/context/s1']).toBe('700000')
 })
 
-test('no reading yet (fresh, resumed or compacted window): context.mjs answers from the transcript', async ($, on) => {
+test('no reading yet (fresh, resumed or compacted window): context.mts answers from the transcript', async ($, on) => {
   const w = world(on, {})
   w.say(`${reminder(910000)}\n`)
   const r = await $.classic.UserPromptSubmit(prompt())
   expect(r.additionalContext).toEqual([reminder(910000)])
-  expect(must(w.runs[0]).argv[1]).toMatch(/[\\/]hooks[\\/]context\.mjs$/u)
+  expect(must(w.runs[0]).argv[1]).toMatch(/[\\/]hooks[\\/]context\.mts$/u)
   expect(parsed(must(must(w.runs[0]).stdin))).toMatchObject({ hook_event_name: 'UserPromptSubmit', session_id: 's1', prompt: 'go on' })
 })
 
-test('and when context.mjs has nothing to say, neither do the gates', async ($, on) => {
+test('and when context.mts has nothing to say, neither do the gates', async ($, on) => {
   world(on, {})
   expect((await $.classic.UserPromptSubmit(prompt())).additionalContext).toBeUndefined()
 })
 
-test('missing ids or transcript: silent, like context.mjs', async ($, on) => {
+test('missing ids or transcript: silent, like context.mts', async ($, on) => {
   const w = world(on, { tokens: 800000 })
   expect((await $.classic.UserPromptSubmit({ prompt: 'x', session_id: '', transcript_path: '' })).additionalContext).toBeUndefined()
   expect(w.writes).toEqual({})

@@ -1,5 +1,5 @@
 import { expect, test } from 'claude-code/testing'
-import { asText, field, isList, must } from './narrow.mjs'
+import { asText, field, isList, must } from './narrow.mts'
 import { telegramTick } from './telegram.ts'
 import { heardYes } from './push-guard.ts'
 import { readHeard } from './consent.ts'
@@ -74,7 +74,7 @@ function world(o: { config?: string | null; profile?: string | null; steal?: boo
     },
     process: {
       run: (argv: string[], init?: { stdin?: string }) => {
-        expect(argv[1]).toMatch(/skills\/inbox\/inbox\.mjs$/u)
+        expect(argv[1]).toMatch(/skills\/inbox\/inbox\.mts$/u)
         runs.push({ argv: argv.slice(2), stdin: init?.stdin })
         log.push(`run:${argv[2]}`)
         return done({ exitCode: 0, stdout: `inbox: answered ${argv[3]}\n`, stderr: '', isStdoutTruncated: false, isStderrTruncated: false })

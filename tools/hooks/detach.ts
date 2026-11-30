@@ -1,5 +1,5 @@
 import type { EngineInterface, Register, ToolCallResult } from 'claude-code'
-import { asText, field, isList, fieldsOf } from './narrow.mjs'
+import { asText, field, isList, fieldsOf } from './narrow.mts'
 
 // A started session stays linked: every turn it ends wakes the chat that started it, which re-reads its whole context
 // to relay a line. 197 such wakes in 14 days, 78% with no work, about 477K context each; the starters had started up to

@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 import { KINDS, check, fields, find, type Env } from './secret-guard.ts'
-import { must } from './narrow.mjs'
+import { must } from './narrow.mts'
 
 // Every token is built from fragments at run time, with a random-looking body that holds none of the fake markers,
 // so this file would pass the guard when written: the test below runs the guard over its own text.

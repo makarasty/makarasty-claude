@@ -1,7 +1,7 @@
 import { expect, mock, test } from 'claude-code/testing'
 import type { On } from 'claude-code'
 import { NEW_FILE, PLAN, WAIT, isNewSourcePath } from './pace.ts'
-import { field, isList } from './narrow.mjs'
+import { field, isList } from './narrow.mts'
 
 // The app beneath the hooks: a wakeup is scheduled, or refused.
 function app(on: On, o: { refuse?: boolean; env?: Record<string, string> } = {}) {

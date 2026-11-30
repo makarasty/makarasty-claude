@@ -51,7 +51,7 @@ answer is not down: only curl's "connection refused" counts.
 sh "${CLAUDE_PLUGIN_ROOT}/scripts/fleet.sh" wait-watch RUNID N
 ```
 
-It is `src/scripts/fleet/waitwatch.mts`. It prints one line per event and nothing between them: every
+It is `scripts/fleet/waitwatch.mts`. It prints one line per event and nothing between them: every
 marker named in this file, `NEEDS OPERATOR` (a worker's `.waiting`), `QUESTION FOR PLANNER`, `ALL <n> OF <n> WORKERS LANDED, BUT THE RUN IS PAUSED`, `watch expired: re-arm it`, `watch superseded`, `run landed`, `run complete: <c> of
 <n>`, `coordinator chat gone`, `NO RUN DIR` and the `WATCH:` notice. It takes the run id (or the run directory) and
 the expected worker count; an optional third argument is `quiet` in seconds, else `quiet_interval_seconds` from

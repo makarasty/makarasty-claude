@@ -19,12 +19,13 @@
     "verbatimModuleSyntax": true,
     "noUncheckedSideEffectImports": true,
     "isolatedModules": true,
-    "rewriteRelativeImportExtensions": true,
+    "noEmit": true,
+    "allowImportingTsExtensions": true,
     "types": ["node"],
-    "rootDir": ".",
-    "outDir": "..",
+    "typeRoots": ["./node_modules/@types"],
+    "rootDir": "..",
     "newLine": "lf"
   },
-  "include": ["hooks/*.mts", "scripts/*.mts", "scripts/fleet/*.mts", "scripts/selftest/*.mts"],
+  "include": ["../hooks/*.mts", "../scripts/*.mts", "../scripts/fleet/*.mts", "../scripts/selftest/*.mts"],
   "exclude": ["node_modules"]
 }

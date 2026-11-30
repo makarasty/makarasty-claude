@@ -1,5 +1,5 @@
 import type { Register } from 'claude-code'
-import { must, field, fieldsOf, isList, isRecord } from './narrow.mjs'
+import { must, field, fieldsOf, isList, isRecord } from './narrow.mts'
 
 // Refuses a question that only asks whether to go on with work the person already asked for ("Продолжать?",
 // "Довести до конца?", "Continue with the remaining tasks?"). People answer it yes, and an open ask blocks the chat's

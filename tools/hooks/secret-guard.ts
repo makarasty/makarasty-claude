@@ -1,5 +1,5 @@
 import type { Register } from 'claude-code'
-import { filled, fieldsOf, isList, isRecord } from './narrow.mjs'
+import { filled, fieldsOf, isList, isRecord } from './narrow.mts'
 
 // Refuses a Write/Edit/MultiEdit/NotebookEdit that puts a live-looking secret (API key, bot token, webhook URL,
 // private key) into a file inside the project. A file in the project is committed, pasted into chats and read by

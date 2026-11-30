@@ -1,5 +1,5 @@
 import type { Register } from 'claude-code'
-import { must, asText, field, fieldsOf } from './narrow.mjs'
+import { must, asText, field, fieldsOf } from './narrow.mts'
 
 // Where a finding goes, and where a brief item goes. A line that names a defect or a skipped check and stops there
 // ("я её не трогал", "не проверял") under a "всё закрыто" recap is the drop the person found most: the TaskNotesStream

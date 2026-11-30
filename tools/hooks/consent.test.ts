@@ -2,7 +2,7 @@ import { expect, mock, test } from 'claude-code/testing'
 import type { On } from 'claude-code'
 import { deliveredPairs, unframe } from './consent.ts'
 import { MESSAGE } from './push-guard.ts'
-import { deliveryText } from '../skills/inbox/core.mjs'
+import { deliveryText } from '../skills/inbox/core.mts'
 import { noReason, promptInput } from './test-events.ts'
 
 // Every guard that waits for the person's word reads his inbox and phone answers through consent.ts, and these cases feed

@@ -1,5 +1,5 @@
 import type { Register } from 'claude-code'
-import { must, filled, asText, field } from './narrow.mjs'
+import { must, filled, asText, field } from './narrow.mts'
 import { commandIndex, failClosed, flat as spelled, head as joined, isWrapper, splitIfs } from './shell-words.ts'
 
 // Refuses recursive deletes that reach past a named folder inside the project: `rm -rf ..`, `Remove-Item -Recurse *`,

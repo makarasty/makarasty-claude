@@ -1,6 +1,6 @@
 # Disk scouts: what takes the space, and why it should or should not go
 
-Read by `/makarasty-tools:cleanup` call 4. The input is the size map (`machine.mjs map --json <file>`): every folder of
+Read by `/makarasty-tools:cleanup` call 4. The input is the size map (`machine.mts map --json <file>`): every folder of
 the drive walked, rows of 1 GB and more, sizes on disk. The scouts do not measure; they say what each big place is and
 whether anything depends on it, so the operator decides with the reasons in front of him and nothing is deleted by accident.
 
@@ -33,12 +33,12 @@ Rules every scout gets:
 
 Per item, in the operator's language: size (the map's), what it is, why keep, why it could go, and how it comes back (local trash with
 `restore`, or the Recycle Bin). `keep` rows are listed too, last, with their reason, so he sees what stays and why. The operator picks by number
-through `confirm.mjs select cleanup`. No judge by default: a second model re-deriving the same facts costs more than it adds; the operator is the judge.
+through `confirm.mts select cleanup`. No judge by default: a second model re-deriving the same facts costs more than it adds; the operator is the judge.
 
 ## 3. Promote (only on `deep`, or when asked)
 
 A place the operator confirmed as junk that will come back (a cache, an app's old versions, a tool's leftovers) becomes a rule in
 `~/.claude/makarasty/cleanup-rules.json`, in the shape of `rules.json` beside this file: the narrowest path or pattern, its tier, its method, the
 `running` apps that write there, a `minAgeHours` when it can be in use, and a `lose` line that says what the operator loses in his words. A one-off
-gets no rule. Then run `node "${CLAUDE_SKILL_DIR}/machine.mjs" scan` again: done when every new rule finds its place and nothing the operator chose to keep appears.
+gets no rule. Then run `node "${CLAUDE_SKILL_DIR}/machine.mts" scan` again: done when every new rule finds its place and nothing the operator chose to keep appears.
 Keep reasons go, one line per place, to `~/.claude/makarasty/cleanup-keep.md`; hand that file to the next scouts so they do not propose those places again.

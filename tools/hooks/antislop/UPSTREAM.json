@@ -9,37 +9,37 @@
   },
   "files": {
     "gate-hard.md": {
-      "sha256": "d7d170ba0e6338d59cbdaf280674e81236ed2d1d08fbbf3a094a184366ad4055",
+      "sha256": "b83b8798ab08146646517983c58ea8532b49f65cd52bd7aeb9355a568c51bad7",
       "bytes": 3238,
       "from": "skills/antislop/SKILL.md (Design Read, Delivery Gate Block 1)"
     },
     "rules.md": {
-      "sha256": "1dd935c0b1bb31c8450dfdad7e7220b782f3b8229d7c9c5ee2264d2e6bee5722",
+      "sha256": "b872bf25689eb9691723f95af9a5d8bea228944ddb39de96cae2a0570a4acec5",
       "bytes": 19325,
       "from": "skills/antislop/SKILL.md (Part 2)"
     },
     "gate.md": {
-      "sha256": "a45b8c61be6eff6241e88d31133f8010c08163ff2565f2a305839950936d2a33",
+      "sha256": "821e8feed9d0d8345ab7f489a6d0f1f4c1cc678f32c8474a226947c67cd921a5",
       "bytes": 13316,
       "from": "skills/antislop/SKILL.md (Core Principle to Craftsmanship Standard, Part 3 to the end)"
     },
     "ui.md": {
-      "sha256": "648e85875f65883d31adf1d1da1e8af52151338e5d6fef48d21a674b3b231788",
+      "sha256": "3c2f4cc29e2aa219fc20973b5056607356bb273dfae5219f4ae14219421f3007",
       "bytes": 26731,
       "from": "skills/antislop-ui/SKILL.md"
     },
     "layoutmobile.md": {
-      "sha256": "75c59b9da482be2c222d9c4f19a65601395055eb31787711e5706289250b7993",
+      "sha256": "a2c06687456d9a5ae2388e1e38f294efb5ce8dfc37a283ec48e7fc3f2ab5b7c5",
       "bytes": 16237,
       "from": "skills/antislop-layoutmobile/SKILL.md"
     },
     "human.md": {
-      "sha256": "162d7e638ae584e19ff8be93f30d128d18a2c9d80cdb52e506f083316ac02cca",
+      "sha256": "77000fcdcf54954eaa52224dcafa4b84feb3c3977a95402b945e5f9c329ba0c7",
       "bytes": 10382,
       "from": "skills/antislop-human/SKILL.md"
     },
     "rule-index.md": {
-      "sha256": "202cb0ba3c2bad2106940adcb306b3501d25ce01e3cb4acbafac5d9d9b8365e1",
+      "sha256": "0466f7cbd9215035979373a4963c01528466d4db372430aafebdd848cf8df9ac",
       "bytes": 4624,
       "from": "skills/antislop/SKILL.md (Part 2 headings)"
     },

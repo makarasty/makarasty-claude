@@ -1,5 +1,5 @@
 import type { Register } from 'claude-code'
-import { must, asText, field } from './narrow.mjs'
+import { must, asText, field } from './narrow.mts'
 
 // A chat that runs its own "fresh reviewer, score, fix, repeat" loop never loads the review skill, so its stopping
 // rules never reach it: the Pulse chats of 11-19/20 spawned 57 hand-briefed reviewers with "Bar: 9+/10 with NO

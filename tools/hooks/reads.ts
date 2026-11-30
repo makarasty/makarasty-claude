@@ -1,5 +1,5 @@
 import type { Register } from 'claude-code'
-import { must } from './narrow.mjs'
+import { must } from './narrow.mts'
 
 // Agents read files through the shell when a dedicated tool would answer in a twentieth of the time: on the
 // operator's machine 84 K of 115 K shell calls in four weeks were grep, sed, cat, ls and the like, each one

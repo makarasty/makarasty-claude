@@ -2,7 +2,7 @@ import { expect, mock, test } from 'claude-code/testing'
 import type { On } from 'claude-code'
 import { MESSAGE, TTL_MS, waits } from './pane-guard.ts'
 import { mcpCall } from './test-events.ts'
-import { field } from './narrow.mjs'
+import { field } from './narrow.mts'
 
 const TOOL = 'mcp__Claude_Browser__javascript_tool'
 const HIDDEN = 'Error: javascript_tool timed out after 45s. The Browser pane is currently hidden. The script was sent to the page.'

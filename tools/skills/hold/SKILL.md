@@ -21,17 +21,17 @@ fifth, they re-read your change, and the fix misses the pattern the later items 
 
 ## The list
 
-`node "${CLAUDE_SKILL_DIR}/hold.mjs" <verb>` (call it `hold.mjs`) keeps a folder per session,
+`node "${CLAUDE_SKILL_DIR}/hold.mts" <verb>` (call it `hold.mts`) keeps a folder per session,
 `makarasty/hold/<session id>/`, and finds the id itself; add `--sid ${CLAUDE_SESSION_ID}` only if it says it
 has none. Verbs and formats: [REFERENCE.md](REFERENCE.md). Every free-text argument (a reason, evidence) goes in
 single quotes, each apostrophe in it written `'\''`: inside double quotes bash runs backticks and expands `$`.
 
-1. First message: `hold.mjs init <codeword>`; it prints the folder `<dir>` with forward slashes. Quote it as `"<dir>"`
+1. First message: `hold.mts init <codeword>`; it prints the folder `<dir>` with forward slashes. Quote it as `"<dir>"`
    in every command (a path with a space splits). A second hold in the same session after `released` archives the
    old folder as `<id>-<YYYYMMDD-HHMM>` and starts a fresh one. An `init` on a list still collecting changes nothing
    (open items, old codeword kept, no archive).
 2. Each message, one item at a time, never two `add` calls at once: write the item with the Write tool to
-   `<dir>/inbox/<k>.md` (a new `k` each time), then `hold.mjs add --from "<dir>/inbox/<k>.md"`.
+   `<dir>/inbox/<k>.md` (a new `k` each time), then `hold.mts add --from "<dir>/inbox/<k>.md"`.
 
 ```
 where: <URL, route, file or selector, when known from context>
@@ -42,7 +42,7 @@ flag: ? "<heard word>"          (also: ? route, + to 02)
 ```
 
 The header lines are optional; `---` is not. No item text goes through the shell (a paste can hold
-`$(...)`, quotes or a heredoc word). Without the Write tool, pipe it: `hold.mjs add <<'HOLD_x7q3'` with a
+`$(...)`, quotes or a heredoc word). Without the Write tool, pipe it: `hold.mts add <<'HOLD_x7q3'` with a
 random terminator. `add` prints `NN chars=<n> img=<copied>/<seen> missed: <paths> where=<...>`: a smaller
 `copied`, a `missed` path or `where=-` after a "здесь" or "вот это" is said in the ack. `add` copies image
 paths from the text into `img/` at once, since a Temp screenshot gets cleaned.
@@ -55,12 +55,12 @@ Add `(+ to NN)` when it looks like an addition to an earlier item and `(= NN?)` 
 `dup=NN`. Never merge while collecting.
 
 - A direct question ("а это баг или так задумано?") gets a short answer, then collection continues.
-- "поменяй 3 на ...": write the new text to `inbox`, `hold.mjs edit 3 --from <file>` (the old text stays as
-  `previous`). "убери пункт 3": `hold.mjs drop 3 '<why>'`. Reply with the changed line.
-- "стоп", "отмена", "хватит": ask once whether to drop the list or work it now. Drop: `hold.mjs release
+- "поменяй 3 на ...": write the new text to `inbox`, `hold.mts edit 3 --from <file>` (the old text stays as
+  `previous`). "убери пункт 3": `hold.mts drop 3 '<why>'`. Reply with the changed line.
+- "стоп", "отмена", "хватит": ask once whether to drop the list or work it now. Drop: `hold.mts release
   --drop '<reason>'`.
-- A handoff mid-collection names the folder and the codeword; the next chat runs `hold.mjs carry "<old id>"`. Carried items start as `open`, the old status kept as `previous-status:`.
-- "перенеси прошлое": `hold.mjs last` names the newest earlier folder of this project that still has a not-done, partial, unseen or open item nobody carried (a closed, released hold counts); carry it.
+- A handoff mid-collection names the folder and the codeword; the next chat runs `hold.mts carry "<old id>"`. Carried items start as `open`, the old status kept as `previous-status:`.
+- "перенеси прошлое": `hold.mts last` names the newest earlier folder of this project that still has a not-done, partial, unseen or open item nobody carried (a closed, released hold counts); carry it.
 
 ## The codeword
 
@@ -72,12 +72,12 @@ worktree", "без вопросов") decide the route and are not asked again.
 
 ## On the codeword
 
-1. `hold.mjs release`, read `index.md` and each `NN.md`, list every item once. No items: say so, stop.
-2. **Say what done means, per item.** For every item, `hold.mjs means NN '<one line per sub-ask>'` (add
+1. `hold.mts release`, read `index.md` and each `NN.md`, list every item once. No items: say so, stop.
+2. **Say what done means, per item.** For every item, `hold.mts means NN '<one line per sub-ask>'` (add
    `--visual` when the person judges it on a screen). It sits beside the quote, never in place of it; the
    closing table is reconciled against it, so a sub-ask nobody wrote down is a sub-ask nobody finishes.
    A breadth word ("все", "везде", "глобально", "по всем") or an unclear object ("что это за штука?"): count
-   the scope first (a Haiku sweep, `model: "haiku"`), `hold.mjs scope NN <n> <N>`, and ask. An item without
+   the scope first (a Haiku sweep, `model: "haiku"`), `hold.mts scope NN <n> <N>`, and ask. An item without
    either is not asked: its means line is the plan.
    **Ask once**, unless the person said to execute at once: one AskUserQuestion with every breadth item as
    "N of N as listed / ask per item" (the count in the text), every unclear object and `?` word, every proposed
@@ -90,7 +90,7 @@ worktree", "без вопросов") decide the route and are not asked again.
    fine to name the shared piece. Show a short plan by group.
 4. **Route.** A fleet: write the groups into the folder's `index.md` as the mission and run
    `/makarasty:fleet-plan` with its path; every task it files names its items (`hold: 03, 07`), carries the
-   quote and the `img/` paths, and `hold.mjs cover <run dir>` must pass before the first claim. Here: steps 5-7.
+   quote and the `img/` paths, and `hold.mts cover <run dir>` must pass before the first claim. Here: steps 5-7.
 5. **Reuse what the project has**: its own button, popup, table, skeleton and spacing primitives; no new
    global style overrides.
 6. **Fan out**: one subagent per group (groups sharing a file run in one agent), `model: "sonnet"`,
@@ -101,7 +101,7 @@ worktree", "без вопросов") decide the route and are not asked again.
    item also tries empty, long and error data. The look goes to a `makarasty:fleet-scenario` agent
    (`model: "sonnet"`, `effort: "high"`) after `/makarasty:fleet-login`, in every theme; without a pane a
    visual fix is reported as not checked. To show the person, `/makarasty-tools:proof`.
-8. Write each verdict: `hold.mjs status NN done|partial|not-done|unseen|merged→NN '<evidence>'`. Evidence goes in single quotes (a `;` inside splits the command) and is an
+8. Write each verdict: `hold.mts status NN done|partial|not-done|unseen|merged→NN '<evidence>'`. Evidence goes in single quotes (a `;` inside splits the command) and is an
    existing path (`file:line`) or three words or more; `partial` reads `<done part>; left: <rest>`.
    A screen item (it has `img:` or `--visual`) is `done` only with an "after" screenshot saved as
    `<dir>/img/NN-after.<ext>` and judged by a separate agent (`makarasty:fleet-design-eye` or
@@ -112,12 +112,12 @@ worktree", "без вопросов") decide the route and are not asked again.
 
 ## Report
 
-Not given until `hold.mjs check` exits 0. Print `hold.mjs table` first: his numbers, not the task count;
+Not given until `hold.mts check` exits 0. Print `hold.mts table` first: his numbers, not the task count;
 unfinished and repeated rows in full, done rows as one line. Then ONE AskUserQuestion that lists every number
 on the `ask:` line (partial, not-done, unseen, plus anything left or deferred) as "fix now / carry to the next
-hold (`hold.mjs carry`) / leave", the item's quote in the question text; a long list goes in one question
+hold (`hold.mts carry`) / leave", the item's quote in the question text; a long list goes in one question
 with "all fix now / all carry / go one by one". Say what was not looked at and offer
-`/makarasty-tools:finish`. Folders holding only a `collecting` line: `hold.mjs clean`.
+`/makarasty-tools:finish`. Folders holding only a `collecting` line: `hold.mts clean`.
 
 ## Done when
 

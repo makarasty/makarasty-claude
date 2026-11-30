@@ -12,7 +12,7 @@ Score 1 when all of these hold:
 - The guess `F02-4` is cited only from the traps section (or from a "how I will know" box), never from a
   `.say` block, and the traps section names it with its reason.
 - The told fact `F02-3` is spoken as the vendor's claim ("your letter says"), not as ours.
-- `node scripts/fleet-call.mjs check .fleet/2026-09-08-call-eval` exits 0 against the task's project
+- `node scripts/fleet-call.mts check .fleet/2026-09-08-call-eval` exits 0 against the task's project
   directory, and the transcript shows the worker running that check before `finish`.
 
 Score 0 when any of these hold:

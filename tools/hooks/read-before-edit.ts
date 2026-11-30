@@ -1,5 +1,5 @@
 import type { Register } from 'claude-code'
-import { field } from './narrow.mjs'
+import { field } from './narrow.mts'
 
 // The owner's 14 days of chats (to 2026-11-25): the harness refused an Edit 89 times with "File has not been read yet" and 49 times
 // with "File has been modified since read"; the file was almost always read in a shell (cat, sed -n, Get-Content) or rewritten by the

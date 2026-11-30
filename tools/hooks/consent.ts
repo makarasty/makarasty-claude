@@ -2,7 +2,7 @@
 //
 // His answer can come from five places: the dialog in the chat, a box button there (it arrives as his next prompt), a
 // prompt he types there, the inbox chat, and his phone (Telegram). The last two reach the asking chat as a prompt this
-// plugin submits (core.mjs deliveryText) or, for a dialog still open, as the dialog's own result. The app shows a
+// plugin submits (core.mts deliveryText) or, for a dialog still open, as the dialog's own result. The app shows a
 // plugin's prompt framed: "The makarasty-tools plugin sent a message:\n<text>\n\nThis is how Claude Code surfaces…".
 // Each guard used to parse that prompt itself, anchored at its first word, and the frame hid every phone and inbox yes
 // (2026-11-17: "Да, пушь" from the phone, push-guard refused, the chat asked again). So the parsing lives here, and a
@@ -14,11 +14,11 @@
 // after the 1.19.56 frame fix). So a delivered answer counts as his word only beside the record below, which hook code
 // writes at the moment he acts, before the answer file exists: his pick in the inbox chat's own dialog, his tap or
 // reply on the phone (the bot checks his Telegram id), or his typed prompt in the inbox chat in the turn that answered
-// the item. A model writes the answer file (`inbox.mjs answer`) and can write any prose, but never this record.
+// the item. A model writes the answer file (`inbox.mts answer`) and can write any prose, but never this record.
 
 import type { EngineInterface } from 'claude-code'
-import { safe } from '../skills/inbox/core.mjs'
-import { filled, isRecord, isList, fieldsOf } from './narrow.mjs'
+import { safe } from '../skills/inbox/core.mts'
+import { filled, isRecord, isList, fieldsOf } from './narrow.mts'
 
 export type Pair = { question: string; answer: string; via?: Heard['via'] | undefined }
 // 'phone': his tap, or his Reply to the question's own message. 'routed': a plain phone message a small model tied to the
@@ -71,7 +71,7 @@ export function unframe(text: string): { plugin?: string | undefined; text: stri
   return m ? { plugin: m[1], text: text.slice(m[0].length).replace(FRAME_TAIL, '') } : { text }
 }
 
-// A JSON string literal: core.mjs deliveryText writes question and answer with JSON.stringify, so a quote inside either
+// A JSON string literal: core.mts deliveryText writes question and answer with JSON.stringify, so a quote inside either
 // cannot end it early. Older answers wrote them raw; those still read, unless the text holds a quote.
 const STR = '"(?:[^"\\\\]|\\\\.)*"'
 const lit = (s: string): string => { try { const v: unknown = JSON.parse(s); return typeof v === 'string' ? v : s.slice(1, -1) } catch { return s.slice(1, -1) } }

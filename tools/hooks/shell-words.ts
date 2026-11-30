@@ -1,4 +1,4 @@
-import { must } from './narrow.mjs'
+import { must } from './narrow.mts'
 
 // What the shell guards (git, delete, kill, system) share when they read the first word of a command: which words only
 // run another command, and how a word the shell joins from pieces reads (`g\it`, `r^d`, `rm${IFS}-rf`). One list, so a

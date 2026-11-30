@@ -105,9 +105,9 @@ instrument for retargeting the pane lane's remaining queue.
 
 The machine cap is free physical memory less `operator_reserve_gb` (default 2), at most
 `repo_worker_ceiling` (default 12), both in `calibration.json`; `width` prints the terms it used
-(`scripts/fleet/planner.mjs`). It reads neither `cores` nor `FLEET.md`, and where the memory census
+(`scripts/fleet/planner.mts`). It reads neither `cores` nor `FLEET.md`, and where the memory census
 gives no figure it falls back to 6 and says so. Measure the machine rather than reasoning about it:
-`node scripts/fleet-load.mjs` prints the census by class:
+`node scripts/fleet-load.mts` prints the census by class:
 
 | what | measured on one desktop, 31.2 GB [M21] | how it was measured |
 |---|---|---|

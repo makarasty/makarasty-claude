@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 import { note, observe, scoringBrief } from './review-loop.ts'
-import { must } from './narrow.mjs'
+import { must } from './narrow.mts'
 
 const SKILL = 'C:/plugins/makarasty-tools/skills/review/SKILL.md'
 // The opening and bar lines of a real hand-run reviewer brief (Pulse, 2026-11-20, review 27).

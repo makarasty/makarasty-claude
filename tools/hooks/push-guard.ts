@@ -4,8 +4,8 @@ import { PLUGIN_FRAME, ownWords } from './own-words.ts'
 import { flat, stripMarks } from './shell-words.ts'
 import { isTelegramPrompt, telegramWords } from './telegram.ts'
 import { deliveredPairs, inboxAnswer, type Heard } from './consent.ts'
-import { itemId } from '../skills/inbox/core.mjs'
-import { must, asText, field, isRecord, fieldsOf } from './narrow.mjs'
+import { itemId } from '../skills/inbox/core.mts'
+import { must, asText, field, isRecord, fieldsOf } from './narrow.mts'
 
 // A push leaves this machine: it runs only on the person's own word in this turn (2026-11-12, asked "block git push
 // without my word in the turn?": «Да, хук»; three pushes nobody asked for on 11-10; docs/COMPLAINTS.md C13). His word:
@@ -333,7 +333,7 @@ export const register: Register = (on) => {
 
   on('tool.call', { tool: 'AskUserQuestion' }, async ($, e, next) => {
     const r = await next(e)
-    // Only the result the dialog (or the inbox, core.mjs toResult) returns: the input's answers are the model's own text.
+    // Only the result the dialog (or the inbox, core.mts toResult) returns: the input's answers are the model's own text.
     if ('deny' in r) return r
     const given = field(field(r, 'result'), 'answers')
     const answers = isRecord(given) ? given : {}

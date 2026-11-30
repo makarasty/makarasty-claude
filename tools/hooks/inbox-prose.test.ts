@@ -1,6 +1,6 @@
 import { expect, mock, test } from 'claude-code/testing'
 import type { On } from 'claude-code'
-import { must } from './narrow.mjs'
+import { must } from './narrow.mts'
 declare const setTimeout: (f: (v?: unknown) => void, ms: number) => unknown // the test runtime has it
 import { proseQuestion } from './inbox.ts'
 import { turnInput, itemOf } from './test-events.ts'

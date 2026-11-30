@@ -1,9 +1,9 @@
 import { expect, mock, test } from 'claude-code/testing'
 import type { Engine } from 'claude-code/testing'
 import type { On, ToolCallResult } from 'claude-code'
-import { render, sourceTag } from '../skills/inbox/core.mjs'
+import { render, sourceTag } from '../skills/inbox/core.mts'
 import { MESSAGE as PUSH_MESSAGE } from './push-guard.ts'
-import { asText, must } from './narrow.mjs'
+import { asText, must } from './narrow.mts'
 import { noReason, promptInput, answersOf, parsed, itemOf } from './test-events.ts'
 
 // The world beneath the inbox hook: one disk shared by chat A and the inbox (the CLI's answer and done are played on it),
@@ -45,7 +45,7 @@ function world(on: On, o: { on?: boolean; session?: string; self?: string; child
   on('process.run', async (_$, e) => {
     const [, script, cmd, id] = e.argv
     cli.push(e.argv.slice(2))
-    expect(script).toMatch(/skills\/inbox\/inbox\.mjs$|hooks\/notify\.mjs$/u)
+    expect(script).toMatch(/skills\/inbox\/inbox\.mts$|hooks\/notify\.mts$/u)
     const ans = `/cfg/makarasty/inbox/answers/${id}.json`
     const ok = (stdout = '') => ({ value: { exitCode: 0, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } })
     if (cmd === 'wait') {
@@ -73,7 +73,7 @@ function world(on: On, o: { on?: boolean; session?: string; self?: string; child
   on('prompt.submit', (_$, e) => { submitted.push(e.text); contexts.push(...((e as { context?: readonly string[] }).context ?? [])); return o.dropPrompt?.() === true ? { drop: 'refused' } : { text: e.text } })
   on('model.complete', () => ({ value: { isAnswered: true as const, text: 'Чат делает выгрузку и спрашивает, какую базу взять.', usage: { input_tokens: 1, output_tokens: 1, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 } } }))
   const items = () => [...disk.keys()].filter((k) => k.startsWith('/cfg/makarasty/inbox/items/')).map((k) => itemOf(must(disk.get(k))))
-  // The inbox chat's `inbox.mjs answer`: the first answer file wins.
+  // The inbox chat's `inbox.mts answer`: the first answer file wins.
   const inboxAnswers = (id: string, body: object) => { disk.set(`/cfg/makarasty/inbox/answers/${id}.json`, JSON.stringify({ id, at: 1, by: 'inbox', ...body })); wake?.() }
   const until = async (f: () => boolean, what = '') => { for (let i = 0; i < 200 && !f(); i++) await new Promise((r) => { setTimeout(r, 5) }); expect([what, f(), JSON.stringify(cli), JSON.stringify(dialog)]).toEqual([what, true, JSON.stringify(cli), JSON.stringify(dialog)]) }
   return { dialog, clock, disk, submitted, contexts, cli, items, inboxAnswers, until, answerDialog: (v: ToolCallResult) => answerDialog?.(v) }
@@ -94,7 +94,7 @@ test('a question from chat A shows up in the inbox, and the inbox answer comes b
   expect(shown).toContain('- SQLite: файл рядом с отчётом')
   expect(shown).toContain('в проекте уже есть Postgres')
   expect(render(item, item.at, 'acc1')).toContain('Open the chat: [Сделай выгрузку отчётов за месяц (chatA)](#local_aaaa)')
-  expect(render(item, item.at, 'acc2')).toContain('Chat on another account: open it with `inbox.mjs open chatA~toolu_1`')
+  expect(render(item, item.at, 'acc2')).toContain('Chat on another account: open it with `inbox.mts open chatA~toolu_1`')
   await w.until(() => w.cli.some((c) => c[0] === 'wait'), 'wait')
   w.inboxAnswers(item.id, { answers: { [Q]: 'SQLite' } })
   await w.until(() => w.cli.some((c) => c[0] === 'wait-returned'), 'returned')
@@ -398,7 +398,7 @@ test('phone ask, inbox off: the dialog goes to Telegram after 5 min (not before)
   expect(pushes(w)[0]).toEqual(['push', 'chatA~p1'])
   await w.clock.advance(1000)
   await w.until(() => polled(w) !== undefined, 'poll started for his tap')
-  w.inboxAnswers('chatA~p1', { answers: { [Q]: 'SQLite' } }) // his tap: telegram.ts runs `inbox.mjs answer`
+  w.inboxAnswers('chatA~p1', { answers: { [Q]: 'SQLite' } }) // his tap: telegram.ts runs `inbox.mts answer`
   const r = await call
   expect(answersOf(r.result)).toEqual({ [Q]: 'SQLite' })
   await w.clock.advance(15000) // the loop sees nothing open and stops
@@ -850,7 +850,7 @@ test('the inbox chat records his dialog pick for the item it asked, source tag o
 test('the inbox chat records what he typed when its turn answers an item; a turn he did not type records nothing', async ($, on) => {
   const w = world(on, { session: 'inboxS', self: 'inboxS' })
   w.disk.set('/cfg/makarasty/inbox/items/chatB~toolu_9.json', JSON.stringify({ id: 'chatB~toolu_9', kind: 'choice', at: 1_000_000, session: 'chatB', cwd: 'C:/w/x', chat: 'c', ask: PUSH_Q, actions: ['Да'] }))
-  const answer = { tool: 'Bash' as const, command: 'node "C:/p/skills/inbox/inbox.mjs" answer chatB~toolu_9 "Да, пушь"' }
+  const answer = { tool: 'Bash' as const, command: 'node "C:/p/skills/inbox/inbox.mts" answer chatB~toolu_9 "Да, пушь"' }
   await $.tool.call(answer)
   expect(w.disk.has(HEARD_A('chatB~toolu_9'))).toBe(false)
   await $.prompt.submit(promptInput({ text: 'да, пушь в мастер', origin: { kind: 'composer' } }))

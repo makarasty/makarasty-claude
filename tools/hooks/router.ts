@@ -1,7 +1,7 @@
 import type { Register } from 'claude-code'
 import { startInboxTimer } from './inbox.ts'
 import { skillStatsText } from './skill-router.ts'
-import { isRecord, isList } from './narrow.mjs'
+import { isRecord, isList } from './narrow.mts'
 
 // Picks a cheaper model for a subagent only where the caller says it is safe.
 // Untagged work keeps the parent's model: on three replayed ports Sonnet tied twice

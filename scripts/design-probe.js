@@ -24,7 +24,7 @@
  *
  * Complements visual-probe.js, which owns collisions, clipping, escaping and offscreen text. Run both.
  */
-// Source: src/probes/design-probe.ts, compiled to scripts/design-probe.js by `npm run build --prefix src`.
+// Source: scripts/design-probe.ts, compiled to scripts/design-probe.js by `npm run build --prefix src`.
 (() => {
     const MAX = 12; // per category, so one bad page cannot flood a worker's context
     const TOL_ALIGN = 1.5; // px; below this is subpixel rounding

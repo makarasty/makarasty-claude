@@ -1,7 +1,7 @@
 "use strict";
-// The answer runtime of every page a chat hands the owner (report.mjs pages, LifeLines mockup choice pages).
+// The answer runtime of every page a chat hands the owner (report.mts pages, LifeLines mockup choice pages).
 // It runs in the browser, inlined into the page, so it is a plain script: no imports, no exports. The build
-// (tools/src/skills/tsconfig.page.json) compiles this file to ask.js beside report.mjs, which reads and inlines that.
+// (src/tsconfig.page.json) compiles this file to ask.js beside report.mts, which reads and inlines that.
 // Markup: .ak-chat[data-chat] blocks hold .ak-q[data-q] questions; a question holds .ak-opt[data-v] options, or carries
 // data-options="A|B|C" and gets plain ones. A question outside every .ak-chat belongs to body[data-chat], and its notes and
 // copy button go to [data-ak-end] or the end of the page. Picks, comments, marked spots and notes autosave per page; the
@@ -148,7 +148,7 @@
         }, 2000));
     };
     const has = (s) => s !== undefined && s !== '';
-    // A hand-written page (a mockup) gets the chat bar from body[data-chat] and its unproven lines marked, as report.mjs does at build.
+    // A hand-written page (a mockup) gets the chat bar from body[data-chat] and its unproven lines marked, as report.mts does at build.
     const bodyChat = B.dataset['chat'];
     if (has(bodyChat) && D.querySelector('.ak-chatbar') === null) {
         const bar = el('div', 'ak-chatbar');

@@ -218,7 +218,7 @@ to the JSONL yourself: the gate is the only place the schema is enforced, and a 
 `blocker|major|minor|polish`; a `mechanism_status` outside `established|hypothesis|unknown`; an `evidence`
 string under twelve characters; the retired `what` field; an `unreached` line with no `reason`; and a
 finding carrying `rects` whose two rectangles do not intersect or whose `conditions` states no number. It
-stamps `when` and `chip` for you. It needs Node.js: without it `fleet.sh` exits 2 with "fleet.sh needs Node.js 20.11 or newer", and there is no
+stamps `when` and `chip` for you. It needs Node.js: without it `fleet.sh` exits 2 with "fleet.sh needs Node.js 22.18 or newer", and there is no
 unvalidated fallback, so a finding is never appended by hand. Findings accumulate in one `<chip>.jsonl` across every task you take.
 
 **Never end a turn holding a claim you have not begun, and never end one while you still owe the disk
@@ -364,7 +364,7 @@ line in your notes is read by nobody until the run is collected.
 reproduction was not run through the gate, so run it - before you change anything, and again after:
 
 ```bash
-g="${CLAUDE_PLUGIN_ROOT}/scripts/fleet-gate.mjs"
+g="${CLAUDE_PLUGIN_ROOT}/scripts/fleet-gate.mts"
 w="$(sed -n 's/^path //p' "$r/worktrees/<chip>")"   # your worktree: the tree you change
 (cd "$w" && node "$g" prove "$r" <task-id> before -- '<the task's reproduction, word for word>')
 # ... make the change in "$w" ...
@@ -398,7 +398,7 @@ fix for a defect that is gone.
 
 **If an edit is refused because it drops a name from the contract surface**, something outside this
 repository may be reading it. Do one of the two things the hook names - file the `ask/`, or record the
-decision with `fleet-gate.mjs decide` - and make the edit again; editing the name some other way around the
+decision with `fleet-gate.mts decide` - and make the edit again; editing the name some other way around the
 refusal is the failure it exists to catch. `docs/GATE.md` has the reasoning.
 
 **Your worktree is registered at your first claim**, so the run can clean it up and no sweep guesses which

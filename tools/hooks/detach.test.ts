@@ -2,7 +2,7 @@ import { expect, mock, test } from 'claude-code/testing'
 import type { On } from 'claude-code'
 import { DETACHED, clickedTitles, startedId } from './detach.ts'
 import { promptInput } from './test-events.ts'
-import { asText, fieldsOf } from './narrow.mjs'
+import { asText, fieldsOf } from './narrow.mts'
 
 const KID = 'local_15eb08aa-4923-4bb3-9fc0-16d8a0dc2339'
 const STARTED = `Started session "Probe" (session_id: ${KID}, name: detach-probe). It runs on its own; you get a note here when its turn ends.`

@@ -14,7 +14,7 @@
  * Every entry carries a `selector` you can pass back to `document.querySelector` and a `rect`, so a
  * finding built from it is reproducible by someone who was never here.
  */
-// Source: src/probes/visual-probe.ts, compiled to scripts/visual-probe.js by `npm run build --prefix src`.
+// Source: scripts/visual-probe.ts, compiled to scripts/visual-probe.js by `npm run build --prefix src`.
 (() => {
     const MAX = 12; // per category, so one bad page cannot flood a worker's context
     const MIN_OVERLAP_PX = 12; // below this, antialiasing and 1px borders dominate

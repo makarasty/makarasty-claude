@@ -17,7 +17,7 @@ a re-read must overlap lines already read - so a figure can sit a little below t
 m=$(dirname "$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)")   # the main checkout, from any worktree
 run=".fleet/<run-id>"; [ -d "$run" ] || run="$m/.fleet/<run-id>"
 # only when no run id was given: run=$(dirname "$(ls -td .fleet/*/offered | head -1)")
-node "${CLAUDE_PLUGIN_ROOT}/scripts/fleet-analyze.mjs" "$run"
+node "${CLAUDE_PLUGIN_ROOT}/scripts/fleet-analyze.mts" "$run"
 ```
 
 It finds the transcripts itself (`~/.claude/projects/<slug of the project>`, then every project folder).
@@ -42,7 +42,7 @@ A live run is fine: tasks still claimed are counted as open, nothing is written.
 - **One tool call** and **read-only turns after another** are the M36 habit: most of a worker's time is
   turns, and a turn costs about the same whatever it does. Batching reads is the lever.
 - **Re-reads** count a read only when its lines overlap lines that chat already read; paging is not a re-read.
-- **Cost** is a list-price estimate per model (rates from the PRICES table in `src/scripts/fleet-analyze.mts`, cache
+- **Cost** is a list-price estimate per model (rates from the PRICES table in `scripts/fleet-analyze.mts`, cache
   writes at 1.25x and 2x of input), what the tokens would cost on the API, not what a subscription bills. Subagent
   transcripts keep only the stream-start output count, so their output is estimated from what they wrote,
   a lower bound. The coordinator is its whole session, planning included.

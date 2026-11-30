@@ -10,7 +10,7 @@ read it. The long tell list is `${CLAUDE_PLUGIN_ROOT}/hooks/unslop-catalog.md`, 
 ## `on`, `off`, `status`: only when the argument is exactly that one word
 
 ```bash
-node "${CLAUDE_PLUGIN_ROOT}/hooks/unslop.mjs" --enable    # or --disable, or --status
+node "${CLAUDE_PLUGIN_ROOT}/hooks/unslop.mts" --enable    # or --disable, or --status
 ```
 
 The switch is a file in the Claude config dir, so it holds for every session and project under that dir,
@@ -34,11 +34,11 @@ of the README, not the toggle.
 2. Pasted text or the last reply: save the original first, so the scanner can read it. Run
    `cat > "${TMPDIR:-/tmp}/unslop-${CLAUDE_CODE_SESSION_ID:-x}-orig.md" <<'UNSLOP_EOF'`, the text, then `UNSLOP_EOF` on its own line (the session id keeps two chats apart). Save the
    rewrite to `unslop-<id>-new.md` the same way.
-3. Run `node "${CLAUDE_PLUGIN_ROOT}/hooks/unslop-scan.mjs" <file>` to mark the tells. If node says it cannot
+3. Run `node "${CLAUDE_PLUGIN_ROOT}/hooks/unslop-scan.mts" <file>` to mark the tells. If node says it cannot
    find that script, the scanner is absent: mark the tells by hand from the catalog, skip the scanner steps,
    and say in one line that it did not run.
 4. Rewrite, keeping every claim. Then scan the result again and reread it by hand.
-5. Fact-lock: run `node "${CLAUDE_PLUGIN_ROOT}/hooks/unslop-scan.mjs" --before <original> <rewritten>`. It
+5. Fact-lock: run `node "${CLAUDE_PLUGIN_ROOT}/hooks/unslop-scan.mts" --before <original> <rewritten>`. It
    lists lost numbers, URLs, code spans and negations. Restore every lost item. A rewrite with a lost item
    has failed, and so has one that rounds a measurement. A negation that belonged to a removed "not X but Y"
    frame is not a loss when Y alone states the claim.

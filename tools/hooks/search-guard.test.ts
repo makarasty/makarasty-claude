@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 import { MESSAGE, check } from './search-guard.ts'
-import { must } from './narrow.mjs'
+import { must } from './narrow.mts'
 
 const CWD = 'C:\\Users\\dev\\Desktop\\LiveProjects\\app', HOME = 'C:\\Users\\dev'
 

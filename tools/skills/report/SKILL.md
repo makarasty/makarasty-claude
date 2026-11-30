@@ -81,7 +81,7 @@ Plain words:
 
 Write `<name>.md` in your scratchpad or the system temp dir (never on the Desktop) with the Write tool, which saves
 UTF-8 (PowerShell 5.1 `Set-Content` turns Cyrillic into `?`), then:
-`node "${CLAUDE_SKILL_DIR}/report.mjs" <name>.md "<Desktop>/<Topic>.html" --chat-id ${CLAUDE_SESSION_ID}`
+`node "${CLAUDE_SKILL_DIR}/report.mts" <name>.md "<Desktop>/<Topic>.html" --chat-id ${CLAUDE_SESSION_ID}`
 (`--chat "<title as in the sidebar>"` when the id finds no title). Every page has the same fixed skeleton, built by the
 script so no chat can drift from it: the name of the chat that made it on top (the reader pastes answers there), the
 title and opening paragraph, the question cards, the rest of the text, «Чем проверено» last. A page with no

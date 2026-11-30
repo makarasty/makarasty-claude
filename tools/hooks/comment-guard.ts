@@ -1,6 +1,6 @@
 import type { Register } from 'claude-code'
 import { fields } from './secret-guard.ts'
-import { fieldsOf } from './narrow.mjs'
+import { fieldsOf } from './narrow.mts'
 
 // Refuses code that adds a `shortcut:` (or older `ponytail:`) comment: a note aimed at an AI tool, which the person
 // bans («No `shortcut:` comments», ~/.claude/CLAUDE.md 2026-11-16, after 173 such lines were found in his repos). A

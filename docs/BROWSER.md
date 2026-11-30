@@ -125,7 +125,7 @@ lane's width comes from the machine, in `LANES.md`.
 as well as one in the middle of it. A pane costs one renderer process per tab - about 113 MB of it, plus
 whatever the page weighs. One tab holding 150,000 DOM nodes read **2,061 MB** [M34]. Size the lane by
 dividing free memory, less the operator's reserve, by the weight of this project's own page. Measure it
-rather than guessing: `node scripts/fleet-load.mjs` prints the largest renderer on the machine, so one
+rather than guessing: `node scripts/fleet-load.mts` prints the largest renderer on the machine, so one
 reading with the application open and one without gives you the figure. No command takes it for you, and
 no file stores it yet - so today the floor in `calibration.json` and the refusal in `fleet.sh next` are
 what hold the line.

@@ -1,0 +1,12 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "lib": ["es2023", "dom", "dom.iterable"],
+    "moduleDetection": "legacy",
+    "types": [],
+    "noEmit": false,
+    "allowImportingTsExtensions": false
+  },
+  "include": ["../tools/skills/report/ask.ts", "../tools/skills/video/example/*.ts"],
+  "exclude": []
+}

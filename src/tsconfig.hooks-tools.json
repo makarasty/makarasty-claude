@@ -5,15 +5,13 @@
     "module": "esnext",
     "moduleResolution": "bundler",
     "allowImportingTsExtensions": true,
-    "rewriteRelativeImportExtensions": false,
     "skipLibCheck": true,
     "jsx": "react",
     "jsxFactory": "h",
     "jsxFragmentFactory": "Fragment",
     "rootDir": "..",
-    "outDir": null,
-    "typeRoots": ["../tools/.claude-plugin/types"],
-    "types": ["claude-code", "claude-code-tools", "claude-code-mcp"]
+    "typeRoots": ["../tools/.claude-plugin/types", "./node_modules/@types"],
+    "types": ["claude-code", "claude-code-tools", "claude-code-mcp", "node"]
   },
   "include": ["../tools/hooks/*.ts"],
   "exclude": ["node_modules"]

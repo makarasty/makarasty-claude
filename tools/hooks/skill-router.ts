@@ -1,7 +1,7 @@
 import type { EngineInterface, Register } from 'claude-code'
 import { PLUGIN_FRAME, ownWords } from './own-words.ts'
 import { configDir } from './consent.ts'
-import { must, asText, field, isRecord } from './narrow.mjs'
+import { must, asText, field, isRecord } from './narrow.mts'
 
 // The skill router: a plugin skill the model forgets to call is a skill nobody gets. With 74 skills listed, Sonnet
 // called the right makarasty skill on 64% of plain requests and the misses were almost all "called none" [M80].
@@ -127,7 +127,7 @@ async function lastAsked($: Pick<D, 'session'>): Promise<string> {
 // wants no answer but a short note, so nothing is routed. A list untouched for a day no longer counts. `dir` is the
 // makarasty state folder (<config>/makarasty).
 export async function holding($: Pick<D, 'fs' | 'clock'>, dir: string, sid: string): Promise<boolean> {
-  // The list is hold/<session>/index.md (skills/hold/hold.mjs) or the older single file hold/<session>.md.
+  // The list is hold/<session>/index.md (skills/hold/hold.mts) or the older single file hold/<session>.md.
   for (const f of [`${dir}/hold/${sid}/index.md`, `${dir}/hold/${sid}.md`]) {
     try {
       // PowerShell 5.1 writes a BOM

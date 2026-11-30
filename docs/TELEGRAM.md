@@ -8,7 +8,7 @@ The person's own bot (`/makarasty-tools:notify setup`) carries, both ways:
 - **in**: a tap (answers the item), a reply to a question (a free answer, or a question about it when it ends in "?"),
   a plain message while questions are open (a small model says which ones it answers, edge case 38), and any other
   plain text, which the inbox model does: answers, starts a chat, sends a desktop screenshot, a file, a
-  picture, a video or a voice note (`notify.mjs file|screenshot`), adds a task to Obsidian. The only command is
+  picture, a video or a voice note (`notify.mts file|screenshot`), adds a task to Obsidian. The only command is
   `/start` (what the bot does); `/status` is a debug view in no menu (owner, 2026-11-17: no commands, everything is
   text; the ideas list is gone, "create a task in Obsidian" replaces it).
 
@@ -21,14 +21,14 @@ the question first and bold, "project · kind · age" small under it. An answere
 | Part | Where | Cost when idle |
 |---|---|---|
 | Poll, taps, replies, /start, /status, collapse | `tools/hooks/telegram.ts`, inside the hook engine (`$.http.fetch`) on every chat's own 1 s timer, or in the watcher (below) | one long poll (20 s) at a time across all chats; one file read per chat per second |
-| Ask message (text, buttons) | `tools/src/skills/inbox/core.mts` `phoneAsk`, `phoneKeyboard`; sent by `notify.mjs ask` | only when an item is due |
-| Finish, needs-you, error | `notify.mjs` hook mode (armed chats only) | none: no marker, no node |
-| His free message, of any kind | the poller saves it whole (`telegram/inbound/<update>.json`, field `raw`: text, photo, album part, voice, audio, video, video note, animation, sticker, document, location, venue, contact, poll, dice, forward, reply, quote, edit; a reaction of his too) before the offset moves, so no update is dropped. `inbox.mjs telegram` (`tools/src/skills/inbox/tg-turn.mts`) then downloads the files (`getFile`, up to 20 MB; larger is said so) to `telegram/media/<message id>/`, turns a voice note or video note into text (ffmpeg, then the owner's local speech-recognition program (`bench` mode), `telegram/voice.json` or `TG_VOICE_EXE`/`TG_VOICE_MODEL`; missing: "not transcribed", the file is kept), waits ~1.5 s for the rest of an album, and runs one lean `claude -p` turn (below). Never a prompt into the inbox chat or any other (2026-11-18: five chats in two days) | only per message |
-| Memory and cost | `telegram/log.jsonl` holds both sides with Telegram's message ids (`notify.mjs` appends what the bot sends). A turn's prompt carries only the new messages, the one replied to and what the session has not heard (about 6.5k characters at most); the rules sit in a fixed system prompt. One long-lived session per account (`telegram/state.json`), resumed every turn, idle for 3 days or past `INBOX_TG_CTX_MAX` (100000 tokens) it writes a short memory and a new session starts from it. Flags: `--setting-sources user --strict-mcp-config --disable-slash-commands --system-prompt … --tools Read,Glob,Grep,Bash,PowerShell,Write,WebFetch --permission-mode auto --output-format json`; User settings stay loaded on purpose: his permission deny rules and the plugin guard hooks apply in the turn, which has Bash and PowerShell (checked with a real run: a discard in a shared tree refused, a denied command refused; with no settings both ran). His CLAUDE.md files stay out (`CLAUDE_CODE_DISABLE_CLAUDE_MDS`, `CLAUDE_CODE_DISABLE_AUTO_MEMORY`), and `MAKARASTY_TG_TURN` stops the poller starting inside the turn. First call measured 14.6k tokens with the seven tools and user settings (19.6k with his CLAUDE.md, 10k with no settings; the plain `claude -p` was 54.8k) | per turn |
-| Accounts and limits | `inbox.mjs account add <name>` (he runs it once; `claude setup-token`, the token kept in `accounts/<name>.json`, readable by him only), `account list`, `account remove`. A turn runs on `main` (the CLI's login), on a usage limit on the next account in the order added; the limited one is skipped until its reset time. "на dev2: …" runs on that one. The reply says which account answered when it is not `main`. Every account limited: one message with the earliest reset, the messages stay pending, the poller (`telegram/retry-at`) runs the turn again after the reset | none |
+| Ask message (text, buttons) | `tools/skills/inbox/core.mts` `phoneAsk`, `phoneKeyboard`; sent by `notify.mts ask` | only when an item is due |
+| Finish, needs-you, error | `notify.mts` hook mode (armed chats only) | none: no marker, no node |
+| His free message, of any kind | the poller saves it whole (`telegram/inbound/<update>.json`, field `raw`: text, photo, album part, voice, audio, video, video note, animation, sticker, document, location, venue, contact, poll, dice, forward, reply, quote, edit; a reaction of his too) before the offset moves, so no update is dropped. `inbox.mts telegram` (`tools/skills/inbox/tg-turn.mts`) then downloads the files (`getFile`, up to 20 MB; larger is said so) to `telegram/media/<message id>/`, turns a voice note or video note into text (ffmpeg, then the owner's local speech-recognition program (`bench` mode), `telegram/voice.json` or `TG_VOICE_EXE`/`TG_VOICE_MODEL`; missing: "not transcribed", the file is kept), waits ~1.5 s for the rest of an album, and runs one lean `claude -p` turn (below). Never a prompt into the inbox chat or any other (2026-11-18: five chats in two days) | only per message |
+| Memory and cost | `telegram/log.jsonl` holds both sides with Telegram's message ids (`notify.mts` appends what the bot sends). A turn's prompt carries only the new messages, the one replied to and what the session has not heard (about 6.5k characters at most); the rules sit in a fixed system prompt. One long-lived session per account (`telegram/state.json`), resumed every turn, idle for 3 days or past `INBOX_TG_CTX_MAX` (100000 tokens) it writes a short memory and a new session starts from it. Flags: `--setting-sources user --strict-mcp-config --disable-slash-commands --system-prompt … --tools Read,Glob,Grep,Bash,PowerShell,Write,WebFetch --permission-mode auto --output-format json`; User settings stay loaded on purpose: his permission deny rules and the plugin guard hooks apply in the turn, which has Bash and PowerShell (checked with a real run: a discard in a shared tree refused, a denied command refused; with no settings both ran). His CLAUDE.md files stay out (`CLAUDE_CODE_DISABLE_CLAUDE_MDS`, `CLAUDE_CODE_DISABLE_AUTO_MEMORY`), and `MAKARASTY_TG_TURN` stops the poller starting inside the turn. First call measured 14.6k tokens with the seven tools and user settings (19.6k with his CLAUDE.md, 10k with no settings; the plain `claude -p` was 54.8k) | per turn |
+| Accounts and limits | `inbox.mts account add <name>` (he runs it once; `claude setup-token`, the token kept in `accounts/<name>.json`, readable by him only), `account list`, `account remove`. A turn runs on `main` (the CLI's login), on a usage limit on the next account in the order added; the limited one is skipped until its reset time. "на dev2: …" runs on that one. The reply says which account answered when it is not `main`. Every account limited: one message with the earliest reset, the messages stay pending, the poller (`telegram/retry-at`) runs the turn again after the reset | none |
 | A turn that fails | never marks a message done without a reply that reached Telegram. A limit waits for the reset; a crash or timeout is retried once quietly, then he is told (its own text for limit, timeout, crash); the produced answer is kept in the message, so a send that fails is retried without asking the model again (a crash or a mid-turn limit gets a retry note in the prompt); a reply that could not be sent is retried with a growing pause, for 48 h at most; all accounts limited for 48 h drops the message with one note; a failed turn saves no session; downloads and transcripts are kept between tries, media gets 100 s and the model the time up to 330 s, and retry-at stays set until the run has finished. Anything a message carries (link text, poll, venue, names) is put on one line, so it can never look like his own words; the lock is one file whose time inside decides, for the poller and the turn alike | none |
 | The computer was off | first poll after a gap over 1 h: one silent line "Компьютер был выключен N ч"; over 23 h the older line (Telegram keeps updates a day). What came meanwhile is answered normally; each message carries its time, and the model is told when it is hours old | none |
-| Files, screenshot, typing | `notify.mjs file <path>` (photo, video, voice, audio, animation or document by extension, `--as` overrides; 50 MB), `notify.mjs screenshot` (every monitor, Windows), `notify.mjs typing` | only when the model calls them |
+| Files, screenshot, typing | `notify.mts file <path>` (photo, video, voice, audio, animation or document by extension, `--as` overrides; 50 MB), `notify.mts screenshot` (every monitor, Windows), `notify.mts typing` | only when the model calls them |
 | "❔ Подробнее" | Haiku via `$.model.complete`, only on the tap | only per tap |
 
 Files: `~/.claude/makarasty/notify.json` (token, chat), `~/.claude/makarasty/telegram/` (layout in the header of
@@ -37,8 +37,8 @@ quoted lines are read by push-guard and the start consent, and nothing else in t
 
 ## The watcher: answering with no chat open
 
-The chats poll only while one is open. `inbox.mjs scheduler on` (Windows, his explicit yes: a persistent change) adds a
-resident node process that runs `telegram.ts` unchanged with a node stand-in for `$` (`tools/skills/inbox/watcher.mjs`;
+The chats poll only while one is open. `inbox.mts scheduler on` (Windows, his explicit yes: a persistent change) adds a
+resident node process that runs `telegram.ts` unchanged with a node stand-in for `$` (`tools/skills/inbox/watcher.mts`;
 session id `watcher`, the same lease). Chosen over a Windows service (session 0: no screenshots, wrong profile), a
 one-shot task per minute (up to 90 s late, a process each minute), a Run key or Startup shortcut (no restart), a
 VBScript launcher (being removed from Windows) and a webhook (needs a public address). Measured 2026-11-19 on this
@@ -47,9 +47,9 @@ box: about 61 MB for node plus 10 MB for the hidden console, 0 ms CPU over 20 s 
 - Task "makarasty Telegram watcher": at log on and every minute; `IgnoreNew` makes a running watcher skip the minute,
   so that trigger is the restart (RestartOnFailure fires only when the launch itself fails). Interactive session,
   `ExecutionTimeLimit PT0S` (the default kills at 72 h), priority 5 (the default 7 is below normal and the headless
-  Sonnet would inherit it), no battery or idle stops. Action: `conhost.exe --headless node <config>/makarasty/bin/tg-watch.mjs`;
+  Sonnet would inherit it), no battery or idle stops. Action: `conhost.exe --headless node <config>/makarasty/bin/tg-watch.mts`;
   no window, and every process it starts shares that hidden console.
-- `tg-watch.mjs` is copied to the config dir, so the task never names a plugin version; it finds the plugin where
+- `tg-watch.mts` is copied to the config dir, so the task never names a plugin version; it finds the plugin where
   Claude Code loads it (a folder marketplace in place, else the install cache) and runs nothing when it is disabled.
 - `watcher.lock` ("<pid> <ms>", touched every 10 s): one watcher per config dir; a lock untouched for a minute is dead.
 - Exits for a fresh start: the plugin moved (update), a tick ran 3 min, or 120 ticks failed in a row; a clean exit
@@ -58,7 +58,7 @@ box: about 61 MB for node plus 10 MB for the hidden console, 0 ms CPU over 20 s 
 - "❔ Подробнее" in the watcher is a `claude -p --model haiku` with `--safe-mode --tools "" --strict-mcp-config
   --no-session-persistence` in an empty temp folder: the engine's call has no tools either, and the prompt is another
   chat's text. About 3 000 tokens and 3 s (measured 2026-11-19); it is paid by the CLI login, like the headless inbox.
-- `watcher.log` beside the lease: start, stop, failures; the token never appears in it. `inbox.mjs scheduler status`
+- `watcher.log` beside the lease: start, stop, failures; the token never appears in it. `inbox.mts scheduler status`
   shows the task, the watcher, the lease and the last good poll.
 - `notify setup` dates `polled` 16 min ahead while it waits for the Start code, so no poller takes the code as a message.
 
@@ -112,10 +112,10 @@ UX
     (the inbox chat's capture does too), and `start`'s consent takes such a line with no start verb: a message to the
     bot is the ask. One message, one start, as for typed prompts.
 33. Long work from the phone is a job, not a started app chat (that needs the inbox chat to drain the queue and send the
-    brief): `inbox.mjs job` writes `inbox/jobs/<id>.json` and runs a detached `claude -p` in the folder (3 h cap, model
+    brief): `inbox.mts job` writes `inbox/jobs/<id>.json` and runs a detached `claude -p` in the folder (3 h cap, model
     and effort as asked); its final message goes to Telegram, a failure as one line. Once `-p` has ended (never before:
     two writers break a session) it opens in the app as a chat of the same name (`claude://resume`, the window flips
-    back to the chat it showed); `inbox.mjs job-open <id>` does it for a job that ended without.
+    back to the chat it showed); `inbox.mts job-open <id>` does it for a job that ended without.
 Watcher
 34. No chat open and the watcher off, or the computer asleep: nobody polls; Telegram keeps updates 24 h (8).
 35. The watcher dies mid-reply: the hidden console lives until that reply's processes end (at most about 7 min), and
@@ -138,5 +138,5 @@ Answers in his own way
     (callback `d`) sends the ticked labels joined by ", ". Until 1.20.37 a one-question multi-select had no buttons and
     one of several took a single tap.
 40. Asks saved before 1.20.37 have no `multi` or `later`: their taps work as before, and `s`/`d` on them are "closed".
-28. Until 1.19.63 `inbox.mjs telegram` sat after the item-id check and exited "needs an item id": no free message was
+28. Until 1.19.63 `inbox.mts telegram` sat after the item-id check and exited "needs an item id": no free message was
     ever answered with the inbox chat closed. The inbox selftest now runs it.
