@@ -10,10 +10,11 @@ import { spawnSync } from 'node:child_process';
 import { HERE, NEEDS, HANDBACK_OF, calint, claimsOf, lf, field, firstLine, fmValues, frontmatter, isDir, names, need, noCr, now, out, err, read, slashes, taskKind, budgetOf, wakeLoop, draining, drainedNote, STOP_WHAT_YOU_STARTED } from './lib.mjs';
 import { claim } from './queue.mjs';
 import { ownsOf } from './planner.mjs';
+import { filled, nonEmpty } from '../../hooks/safe.mjs';
 const CODE = ['fix', 'root', 'implement', 'design'];
 // Single-quoted for a shell, a `'` in it written `'\''`.
-const sq = (s) => `'${s.replace(/'/g, "'\\''")}'`;
-const q = (p) => (/^[\w@%+=:,./-]+$/.test(p) ? p : sq(p));
+const sq = (s) => `'${s.replace(/'/gu, "'\\''")}'`;
+const q = (p) => (/^[\w@%+=:,./-]+$/u.test(p) ? p : sq(p));
 const git = (args) => spawnSync('git', args, { encoding: 'utf8', cwd: process.cwd(), maxBuffer: 256 * 1024 * 1024 }).stdout || '';
 // Which Agent runs a task (docs/ONECHAT.md, the table of subagent types).
 function agentOf(kind, needs) {
@@ -81,7 +82,7 @@ export function dispatch(c, chip, lane) {
     if (ho) {
         const olds = names(`${run}/tasks/claimed`).filter((n) => n.startsWith(`${ho}.released-`) && existsSync(`${run}/tasks/claimed/${n}/before.diff`))
             .sort((x, y) => statSync(`${run}/tasks/claimed/${y}`).mtimeMs - statSync(`${run}/tasks/claimed/${x}`).mtimeMs);
-        if (olds[0]) {
+        if (nonEmpty(olds[0])) {
             copyFileSync(`${run}/tasks/claimed/${olds[0]}/before.diff`, `${d}/before.diff`);
             copied = true;
         }
@@ -100,7 +101,7 @@ export function dispatch(c, chip, lane) {
         }
         // The timeout kills only the gate process, not a repro child it started (Windows); upgrade: kill the tree.
         const p = spawnSync(process.execPath, [`${HERE}/fleet-gate.mjs`, 'prove', ar, id, 'before', '--', repro], { cwd: process.cwd(), encoding: 'utf8', timeout: Math.min(budget * 60, 590) * 1000, maxBuffer: 64 * 1024 * 1024 });
-        const last = (p.stdout || '').split('\n').map((l) => l.replace(/\r$/, '')).filter(Boolean).pop() ?? '';
+        const last = (p.stdout || '').split('\n').map((l) => l.replace(/\r$/u, '')).filter(Boolean).pop() ?? '';
         if (p.status === null) {
             out(`PROVE FAILED ${id}: the before run was killed at its limit (${Math.min(budget * 60, 590)} s); it recorded nothing\n`);
             return 1;
@@ -111,7 +112,7 @@ export function dispatch(c, chip, lane) {
             return 11;
         }
         if (p.status !== 0) {
-            const why = (p.stderr || '').split('\n').map((l) => l.replace(/\r$/, '')).filter((l) => l.trim()).pop() ?? '';
+            const why = (p.stderr || '').split('\n').map((l) => l.replace(/\r$/u, '')).filter((l) => l.trim()).pop() ?? '';
             out(`PROVE FAILED ${id}: the gate refused the before run${why ? `: ${why}` : ', see its line above'}\n`);
             return 1;
         }
@@ -121,7 +122,7 @@ export function dispatch(c, chip, lane) {
     writeFileSync(`${d}/heartbeat`, `${now()}\n`);
     mkdirSync(`${run}/reports`, { recursive: true });
     const g = slashes(HERE), gate = `${g}/fleet-gate.mjs`, fsh = `${g}/fleet.sh`;
-    const rules = read(`${run}/RULES.md`).replace(/\s+$/, '');
+    const rules = read(`${run}/RULES.md`).replace(/\s+$/u, '');
     const ownsLine = `owns: ${own.join(', ')}`;
     // f. the reviewer's prompt, for a code task
     if (code) {
@@ -140,13 +141,13 @@ export function dispatch(c, chip, lane) {
     const ts = Number(fmValues(fm, 'test-seconds')[0] ?? '');
     const S = ts > 0 ? Math.min(590, Math.ceil(2 * ts)) : 590;
     const repro = fmValues(fm, 'repro')[0] ?? '';
-    const stamped = Number(firstLine(`${run}/RUN_FORMAT`).replace(/[^0-9]/g, '')) >= 2;
-    const testProof = test && (kind === 'implement' || kind === 'design') && stamped;
+    const stamped = Number(firstLine(`${run}/RUN_FORMAT`).replace(/[^0-9]/gu, '')) >= 2;
+    const testProof = test !== '' && (kind === 'implement' || kind === 'design') && stamped;
     writeFileSync(`${d}/prompt.md`, [
         `Task ${ar}/tasks/ready/${id}.md. Run ${ar}. Chip ${chip}.`,
         ...(rules ? [`Rules (pasted once, do not read RULES.md again): ${rules}`] : []),
         ...(own.length ? [ownsLine] : []),
-        ...(test && !testProof ? [`Test: timeout ${S} ${test}   (a hit limit is reported, never retried)`] : []),
+        ...(test !== '' && !testProof ? [`Test: timeout ${S} ${test}   (a hit limit is reported, never retried)`] : []),
         ...(kind === 'fix' || kind === 'root' ? [`Proof, after your change: node "${gate}" prove "${ar}" ${id} after -- ${sq(repro)}`] : []),
         ...(testProof ? [`Test proof, after your change: node "${gate}" prove "${ar}" ${id} after -- ${sq(`timeout ${S} ${test}`)}   (instead of running Test bare; no before; a hit limit is reported, never retried)`] : []),
         `Findings: sh "${fsh}" find "${ar}" ${chip}, one JSON finding on stdin; it files, it is no probe. Heartbeat: sh "${fsh}" beat "${ar}" ${chip} ${id}.`,
@@ -154,7 +155,7 @@ export function dispatch(c, chip, lane) {
         `Scratch: every folder you create outside the checkout (temp output, caches, copies) is one line appended to ${ar}/scratch.list as you make it; at DISK LOW the coordinator offers only those to the operator.`,
         `Write your full report (files changed, test result, what is left) to ${ar}/reports/${id}.md. Reply with at most 3 lines and 400 characters; the last line is DONE, DONE_WITH_CONCERNS: <one line> or BLOCKED: <one line>.`,
     ].join('\n') + '\n');
-    const one = (k) => fmValues(fm, k)[0] || '-';
+    const one = (k) => filled(fmValues(fm, k)[0]) ?? '-';
     out(`DISPATCHED ${id} kind ${kind || '-'} lane ${lane || 'any'}\n`);
     out(`AGENT ${agentOf(kind, field(text, NEEDS))} model ${one('model')} verdict-model ${one('verdict-model')}\n`);
     out(`PROMPT Read ${ar}/tasks/claimed/${id}/prompt.md and follow it.\n`);
@@ -166,7 +167,7 @@ export function dispatch(c, chip, lane) {
 // waits for the review and the proof; verify and pane tasks wait for `done` (queue.mts, nextHeld).
 export function coded(c, chip, id) {
     const d = `${c.run}/tasks/claimed/${id}`;
-    if (!isDir(d) || !read(`${d}/owner`).split('\n').map((l) => l.replace(/\r$/, '')).includes(`chip ${chip}`)) {
+    if (!isDir(d) || !read(`${d}/owner`).split('\n').map((l) => l.replace(/\r$/u, '')).includes(`chip ${chip}`)) {
         out(`CLAIM LOST ${id}\n`);
         return 4;
     }
@@ -177,7 +178,7 @@ export function coded(c, chip, id) {
 // A hung subagent re-spawned on the same claim gets a fresh deadline; the watch announces `<id>@<deadline>`, so it speaks again.
 export function rearm(c, chip, id) {
     const d = `${c.run}/tasks/claimed/${id}`;
-    if (!isDir(d) || !read(`${d}/owner`).split('\n').map((l) => l.replace(/\r$/, '')).includes(`chip ${chip}`)) {
+    if (!isDir(d) || !read(`${d}/owner`).split('\n').map((l) => l.replace(/\r$/u, '')).includes(`chip ${chip}`)) {
         out(`CLAIM LOST ${id}: chip ${chip} does not hold it\n`);
         return 1;
     }

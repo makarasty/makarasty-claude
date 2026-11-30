@@ -9,7 +9,7 @@ const run = t.run;
 const tmp = t.tmp('fleet-gate');
 const rb = basename(run);
 // `sed -n 's/^path //p' <file>`: the path line of a worktree record.
-const pathOf = (f) => read(f).split(/\r?\n/).filter((l) => l.startsWith('path ')).map((l) => l.slice(5)).join('\n');
+const pathOf = (f) => read(f).split(/\r?\n/u).filter((l) => l.startsWith('path ')).map((l) => l.slice(5)).join('\n');
 // `ls <dir>/*` that exist as directories.
 const dirsIn = (d) => {
     try {
@@ -19,7 +19,7 @@ const dirsIn = (d) => {
         return [];
     }
 };
-const nowIso = (msAgo = 0) => new Date(Date.now() - msAgo).toISOString().replace(/\.\d+Z$/, 'Z');
+const nowIso = (msAgo = 0) => new Date(Date.now() - msAgo).toISOString().replace(/\.\d+Z$/u, 'Z');
 const fm = (lines) => `---\n${lines}\n---\n`;
 // ---- finish refuses a fix nobody proved ------------------------------------------------------------------
 if (has('git')) {
@@ -283,14 +283,14 @@ else {
     code('ask-operator files a question', 0, r.code);
     check('and says it defaults', 'defaults to "Use the cache" in 10 min', r.out);
     const qf = `${ao}/ask/operator/q1.md`;
-    const dl = Number(/^deadline: (\d+)/m.exec(read(qf))?.[1]);
+    const dl = Number(/^deadline: (\d+)/mu.exec(read(qf))?.[1]);
     truthy('its deadline is now plus ask_default_min', Math.abs(dl - (Date.now() / 1000 + 600)) < 30, String(dl));
     check('it keeps the question', 'Keep the cache or drop it?', read(qf));
     r = fleet(['ctx', ao]);
     truthy('before the deadline the watch is silent', r.out === '', r.out);
     r = fleet(['ask-operator', ao, 'q1', 'x'], { input: 'again\n' });
     code('the same id is refused', 2, r.code);
-    write(qf, read(qf).replace(/^deadline: \d+/m, `deadline: ${Math.floor(Date.now() / 1000) - 5}`));
+    write(qf, read(qf).replace(/^deadline: \d+/mu, `deadline: ${Math.floor(Date.now() / 1000) - 5}`));
     r = fleet(['ctx', ao]);
     check('at the deadline the recommendation is printed once', 'ASK DEFAULTED q1: Use the cache', r.out);
     check('and it is appended under assumed: in STATE.md', 'assumed: q1 (', read(`${ao}/STATE.md`));
@@ -309,7 +309,7 @@ else {
     check('an answer in time is recorded', 'ANSWERED q2', r.out);
     check('in answers/operator', 'no', read(`${ao}/answers/operator/q2.md`));
     const q2 = `${ao}/ask/operator/q2.md`;
-    write(q2, read(q2).replace(/^deadline: \d+/m, `deadline: ${Math.floor(Date.now() / 1000) - 5}`));
+    write(q2, read(q2).replace(/^deadline: \d+/mu, `deadline: ${Math.floor(Date.now() / 1000) - 5}`));
     r = fleet(['ctx', ao]);
     truthy('an answered question never defaults', r.out === '', r.out);
     r = fleet(['answer-operator', ao, 'nope', 'x']);
@@ -332,7 +332,7 @@ else {
     r = fleet(['req-add', rq, 'pricing', 'nice', 'supersedes', 'R1'], { input: 'Two bars are fine after all.\n' });
     check('a supersede is R3', 'R3 appended', r.out);
     check('its header names what it supersedes', ' nice supersedes R1\nTwo bars are fine after all.', read(f));
-    check('the superseded one stays, marked dropped', /^R1 .* must DROPPED by R3$/m.test(read(f)) ? 'ok' : read(f), 'ok');
+    check('the superseded one stays, marked dropped', /^R1 .* must DROPPED by R3$/mu.test(read(f)) ? 'ok' : read(f), 'ok');
     check('and its words are still there', 'Merge it into ONE bar, not two.', read(f));
     check('operator text that looks like a header is not counted', 'R9 starts a line of the operator text\nsecond line', read(f));
     r = fleet(['req-add', rq, 'pricing', 'supersedes', 'R1'], { input: 'again\n' });
@@ -425,18 +425,18 @@ else {
 {
     // `grep -r` over a directory: every line of every file under it.
     const linesUnder = (d) => {
-        let names;
+        let entries;
         try {
-            names = readdirSync(d, { recursive: true, encoding: 'utf8' });
+            entries = readdirSync(d, { recursive: true, encoding: 'utf8' });
         }
         catch {
             return [];
         }
-        return names.map((n) => `${d}/${n}`).filter((p) => statSync(p).isFile()).flatMap((p) => read(p).split('\n'));
+        return entries.map((n) => `${d}/${n}`).filter((p) => statSync(p).isFile()).flatMap((p) => read(p).split('\n'));
     };
     const commands = linesUnder(`${ROOT}/commands`);
     const badGlob = [...commands, ...linesUnder(`${ROOT}/docs`)]
-        .filter((l) => /ls -d?t ~\/.claude\/plugins\/cache/.test(l) && !l.includes('||')).length;
+        .filter((l) => /ls -d?t ~\/.claude\/plugins\/cache/u.test(l) && !l.includes('||')).length;
     truthy('no document resolves this plugin by modification time', badGlob === 0, `${badGlob} line(s) still do`);
     truthy('and the commands take their root from the host instead', commands.some((l) => l.includes('${CLAUDE_PLUGIN_ROOT}')), 'no command names ${CLAUDE_PLUGIN_ROOT}');
 }
@@ -471,12 +471,12 @@ else {
     write(`${run}/brief-05.md`, '---\nbrief\n---\n');
     r = fleet(['chips', run, '05']);
     check('a brief worker gets its brief, no lane needed', `${rb}/brief-05.md by following`, r.out);
-    truthy('and is recorded as a brief, not as a lane it never works', read(`${run}/offered/05`).replace(/\r?\n$/, '') === 'brief', read(`${run}/offered/05`));
+    truthy('and is recorded as a brief, not as a lane it never works', read(`${run}/offered/05`).replace(/\r?\n$/u, '') === 'brief', read(`${run}/offered/05`));
     rm(`${run}/brief-05.md`);
     r = fleet(['chips', run, '06', 'opus']);
     code('a model name is refused as a lane', 2, r.code);
     check('and the refusal says what a lane is', 'use pane, repo or verify', r.out);
-    const lane03 = () => read(`${run}/offered/03`).replace(/\r?\n$/, '');
+    const lane03 = () => read(`${run}/offered/03`).replace(/\r?\n$/u, '');
     truthy('an offered chip is recorded with its lane', lane03() === 'repo', exists(`${run}/offered`) ? readdirSync(`${run}/offered`).join('\n') : 'no offered/');
     r = fleet(['chips', run, '02-03', 'pane']);
     code('a number already offered for another lane is refused', 2, r.code);
@@ -770,7 +770,7 @@ else {
     const fin = fleet(['finish', fb, '01', 't1', 'fleet/01/t1']);
     fleet(['next', fb, '01', 'repo']); // a chip holding a claim is refused a second, so t1 is finished first
     code('finish takes the branch the work was committed on', 0, fin.code);
-    const done1 = () => read(`${fb}/tasks/done/t1`).replace(/\r?\n$/, '');
+    const done1 = () => read(`${fb}/tasks/done/t1`).replace(/\r?\n$/u, '');
     truthy('and writes it into the done marker', done1() === 'branch fleet/01/t1', done1());
     fleet(['finish', fb, '01', 't2']);
     truthy('without one the marker is empty, as before', exists(`${fb}/tasks/done/t2`) && read(`${fb}/tasks/done/t2`) === '', read(`${fb}/tasks/done/t2`));
@@ -816,7 +816,7 @@ else {
     mk(`${wm}/.fleet/r/tasks/ready`);
     write(`${wm}/.git/info/exclude`, 'foo');
     const main = git(wm, 'rev-parse', '--show-toplevel').out;
-    const keep = () => read(`${wm}/node_modules/pkg/a`).replace(/\r?\n$/, '') === 'keep';
+    const keep = () => read(`${wm}/node_modules/pkg/a`).replace(/\r?\n$/u, '') === 'keep';
     // No global ignore file for this one call: a user whose own excludes already cover .claude/ never reaches the
     // append this case is about.
     let r = fleet(['worktree', '.fleet/r', '02', '--create', 'HEAD'], { cwd: wm, env: { GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' } });
@@ -828,9 +828,9 @@ else {
     absent('and never a package inside a node_modules', 'linked node_modules/pkg', r.out);
     check('and registered for clean', 'registered worktree', r.out);
     const ex = read(`${wm}/.git/info/exclude`);
-    const exLines = ex.split(/\r?\n/);
+    const exLines = ex.split(/\r?\n/u);
     truthy('an exclude file with no final newline keeps its last line', exLines.includes('foo') && exLines.includes('.claude/worktrees/'), ex);
-    const st = git(wm, 'status', '--porcelain').out.split('\n').filter((l) => l !== '' && !/.fleet/.test(l)).join('\n');
+    const st = git(wm, 'status', '--porcelain').out.split('\n').filter((l) => l !== '' && !/.fleet/u.test(l)).join('\n');
     truthy('the tree does not show as untracked work in the checkout', st === '', st);
     r = fleet(['worktree', '.fleet/r', '02', '--create', 'HEAD'], { cwd: wm });
     check('a second call reuses it', 'reusing', r.out);
@@ -913,7 +913,7 @@ else {
     git(cm, 'branch', '-f', 'integ', 'fleet/05/t2');
     let r = fleet(['clean', '.fleet/r', '--remove'], { cwd: cm });
     check('a tree whose branch is merged into the integration branch is removed mid-run', 'removed  05', r.out);
-    truthy("and the main checkout's node_modules survives", read(`${cm}/node_modules/p/a`).replace(/\r?\n$/, '') === 'keep', r.out);
+    truthy("and the main checkout's node_modules survives", read(`${cm}/node_modules/p/a`).replace(/\r?\n$/u, '') === 'keep', r.out);
     gc(cm, 'merge', '-q', '--no-edit', 'integ');
     fleet(['worktree', '.fleet/r', '06', '--create', 'integ'], { cwd: cm });
     git(cm, 'branch', 'fleet/06/old', 'integ');
@@ -949,12 +949,12 @@ check('and which line to watch for the acks', 'stopped/<chip>', p.out);
 truthy('PAUSED is written', exists(`${R}/PAUSED`));
 check('with the reason', 'operator asked', read(`${R}/PAUSED`));
 // resume deletes PAUSED; pauses.log is how fleet-analyze tells a pause from an outage afterwards.
-truthy('pauses.log keeps the window with its time and reason', /^paused \d{4}-\S+ operator asked$/m.test(read(`${R}/pauses.log`)), read(`${R}/pauses.log`));
+truthy('pauses.log keeps the window with its time and reason', /^paused \d{4}-\S+ operator asked$/mu.test(read(`${R}/pauses.log`)), read(`${R}/pauses.log`));
 const markers = names(`${pc}/makarasty/paused`).sort();
 check("and the global marker holds the run's absolute path", '/.fleet/r1', markers.length ? read(`${pc}/makarasty/paused/${markers[0]}`) : '');
 p = fleet(['pause', R]);
 check('a second pause keeps the first', 'already paused', p.out);
-truthy('and logs no second window', (read(`${R}/pauses.log`).match(/^paused /gm) ?? []).length === 1, read(`${R}/pauses.log`));
+truthy('and logs no second window', (read(`${R}/pauses.log`).match(/^paused /gmu) ?? []).length === 1, read(`${R}/pauses.log`));
 p = fleet(['pause', R, '-']);
 code('pause - reads its reason from stdin and does not hang on an empty one', 0, p.code);
 p = fleet(['next', R, '03', 'repo']);
@@ -967,7 +967,7 @@ code('drained exits 8 while paused', 8, p.code);
 truthy('and writes no .done', !exists(`${R}/03.done`), '03.done exists');
 absent('and does not tell a paused worker to swap its tab first', 'GIVE YOUR BROWSER MEMORY BACK', p.out);
 // A worker whose only calls are answered "paused" is still registered, so the hooks know it.
-const chipOf = (s) => read(`${R}/chips/${s}`).replace(/\r?\n$/, '');
+const chipOf = (s) => read(`${R}/chips/${s}`).replace(/\r?\n$/u, '');
 fleet(['next', R, '09', 'repo'], { env: { CLAUDE_CODE_SESSION_ID: 'sess-w9' } });
 truthy('next registers the session before its paused exit', chipOf('sess-w9') === '09', ls(`${R}/chips`));
 fleet(['drained', R, '08', 'repo'], { env: { CLAUDE_CODE_SESSION_ID: 'sess-w8' } });

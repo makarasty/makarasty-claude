@@ -5,6 +5,7 @@ import { spawnSync } from 'node:child_process';
 import { dirname, parse, resolve } from 'node:path';
 import { homedir, tmpdir, uptime } from 'node:os';
 import { StringDecoder } from 'node:string_decoder';
+import { arr, errCode, filled, isObj, nonEmpty, parseJson } from '../../hooks/safe.mjs';
 // 2: `finish` asks an implement or design task with a `test:` line for a recorded run of it. A run stamped 1
 // was handed out before coders were told to record one, and is not asked.
 export const RUN_FORMAT = 2;
@@ -27,7 +28,7 @@ function write(fd, s) {
             writeSync(fd, s);
     }
     catch (e) {
-        if (e.code === 'EPIPE') {
+        if (errCode(e) === 'EPIPE') {
             pipeGone = true;
             return;
         }
@@ -59,7 +60,7 @@ catch {
 // grep and awk read a CRLF line as if it ended at the LF (a lone CR stays), and `$(...)` cuts trailing
 // CRLF pairs as well as newlines.
 export const lf = (s) => s.split('\r\n').join('\n');
-export const sub = (s) => s.replace(/(\r?\n)+$/, '');
+export const sub = (s) => s.replace(/(\r?\n)+$/u, '');
 // Git Bash converts a path argument (/c/x, /tmp/x) for a native program, but a path read from a file
 // reaches node unconverted: ask cygpath, as the shell would have. Use it where such a path goes to git or
 // the filesystem; print the path as the file spells it, as the shell did.
@@ -67,7 +68,7 @@ export function nativePath(p) {
     if (process.platform !== 'win32' || !p.startsWith('/'))
         return p;
     const r = spawnSync('cygpath', ['-m', p], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
-    return r.status === 0 && r.stdout ? r.stdout.replace(/\n+$/, '') : p;
+    return r.status === 0 && r.stdout ? r.stdout.replace(/\n+$/u, '') : p;
 }
 // Work in a tree that a commit has not saved, whatever the repository's config hides from a plain
 // `git status`: untracked files under status.showUntrackedFiles=no, submodules, and files marked
@@ -84,7 +85,7 @@ export function unsaved(dir) {
         return true;
     const want = [], paths = [];
     for (const e of (l.stdout || '').split('\0')) {
-        const m = /^([a-zS]) [0-7]+ ([0-9a-f]+) [0-9]+\t(.*)$/s.exec(e);
+        const m = /^([a-zS]) [0-7]+ ([0-9a-f]+) [0-9]+\t(.*)$/su.exec(e);
         if (!m)
             continue;
         if (!existsSync(`${dir}/${m[3]}`)) {
@@ -197,7 +198,7 @@ function alive(pid) {
         return true;
     }
     catch (e) {
-        return e.code === 'EPERM';
+        return errCode(e) === 'EPERM';
     }
 }
 // The lock a claim is closed under: `finish` holds it from its owner check to its done marker, and whatever
@@ -209,7 +210,7 @@ export const closing = (claimDir) => `${claimDir}/.closing`;
 // old claim, so one killed in between leaves both. Only `handback` run again closes such a claim.
 export function refiledAs(run, id) {
     const f = names(`${run}/tasks/ready`).find((n) => n.endsWith('.md') && lf(read(`${run}/tasks/ready/${n}`)).split('\n').includes(`handback-of: ${id}`));
-    return f ? f.slice(0, -3) : '';
+    return nonEmpty(f) ? f.slice(0, -3) : '';
 }
 // For a releaser: take the claim's closing lock, then look for the done marker again, since a finish that
 // held the lock while the releaser read the claims has written it by now. 'ok' leaves the lock held.
@@ -226,7 +227,7 @@ export function lockToRelease(run, id) {
 // The reverse, for a path the shell would have printed in its own spelling (C:\Users\x -> /c/Users/x).
 export function shellPath(p) {
     const r = spawnSync('cygpath', ['-u', p], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
-    return r.status === 0 && r.stdout ? r.stdout.replace(/\n+$/, '') : p;
+    return r.status === 0 && r.stdout ? r.stdout.replace(/\n+$/u, '') : p;
 }
 // `$(head -1 <file>)`
 export function firstLine(p) { const t = read(p), i = t.indexOf('\n'); return sub(i < 0 ? t : t.slice(0, i + 1)); }
@@ -244,18 +245,18 @@ export function names(dir, suffix = '') {
 // `sed -n 's/<re>/\1/p' file | head -1`: the first group of the first line that matches, or ''.
 // [[:space:]] is spelled [ \t\v\f\r]: JS \s also matches spaces sed does not.
 export function field(text, re) {
-    for (const line of lf(text).replace(/^﻿/, '').split('\n')) {
+    for (const line of lf(text).replace(/^﻿/u, '').split('\n')) {
         const m = re.exec(line);
         if (m)
             return m[1] ?? '';
     }
     return '';
 }
-export const NEEDS = /^needs:[ \t\v\f\r]*([a-z]+)/;
+export const NEEDS = /^needs:[ \t\v\f\r]*([a-z]+)/u;
 // `[^\n]*`, not `.*`: a JS `.` stops at \r, so `(.*)$` never matches a CRLF line, where sed's `.*` takes it.
-export const AFTER = /^after:[ \t\v\f\r]*([^\n]*)$/;
-export const BUDGET = /^budget:[ \t\v\f\r]*([0-9]+)/;
-export const HANDBACK_OF = /^handback-of:[ \t\v\f\r]*([^\n]*)$/;
+export const AFTER = /^after:[ \t\v\f\r]*([^\n]*)$/u;
+export const BUDGET = /^budget:[ \t\v\f\r]*([0-9]+)/u;
+export const HANDBACK_OF = /^handback-of:[ \t\v\f\r]*([^\n]*)$/u;
 // A JSON value as text, never through its own toString: `{"toString":1}` made String() throw.
 export function asText(v) {
     if (typeof v === 'string')
@@ -274,13 +275,13 @@ export function asText(v) {
 // A task's frontmatter: the lines between a first `---` line and the next, a BOM before it ignored; null
 // when the file has none.
 export function frontmatter(text) {
-    const ls = lf(text).replace(/^﻿/, '').split('\n');
-    if (!/^---/.test(ls[0] ?? ''))
+    const ls = lf(text).replace(/^﻿/u, '').split('\n');
+    if (!/^---/u.test(ls[0] ?? ''))
         return null;
     const fm = [];
     for (let i = 1; i < ls.length; i++) {
         const l = ls[i] ?? '';
-        if (/^---/.test(l))
+        if (/^---/u.test(l))
             break;
         fm.push(l);
     }
@@ -290,39 +291,39 @@ export function frontmatter(text) {
 // otherwise with a ` # comment` cut off. A value that starts with `#` is kept: `operator: #12 approve` is
 // owed, and cutting it to nothing would hand the task out.
 export function yamlValue(v) {
-    const t = v.replace(/^[ \t]+/, '');
-    const q = /^(["'])(.*?)\1([ \t]+#.*)?[ \t\r]*$/.exec(t);
+    const t = v.replace(/^[ \t]+/u, '');
+    const q = /^(["'])(.*?)\1([ \t]+#.*)?[ \t\r]*$/u.exec(t);
     if (q)
         return q[2] ?? '';
-    return t.replace(/[ \t]#.*$/, '').replace(/[ \t\r]+$/, '');
+    return t.replace(/[ \t]#.*$/u, '').replace(/[ \t\r]+$/u, '');
 }
 // Every value of a frontmatter key, read however a person spelled it: any case, blanks around the colon,
 // quotes around the value. A task filed by hand as `Kind: fix` or `operator : approve` means what it says,
 // and reading only the exact spelling let such a fix past the proof gate.
 export function fmValues(fm, key) {
-    const re = new RegExp(`^([ \\t]*)${key}[ \\t]*:[ \\t]*(.*?)[ \\t\\r]*$`, 'i');
+    const re = new RegExp(`^([ \\t]*)${key}[ \\t]*:[ \\t]*(.*?)[ \\t\\r]*$`, 'iu');
     // Top-level lines first: an indented `operator: none` under some other key read first let a task past
     // the operator line below it.
     const ms = fm.flatMap((l) => { const m = re.exec(l); return m ? [m] : []; });
-    return [...ms.filter((m) => !m[1]), ...ms.filter((m) => m[1])].map((m) => yamlValue(m[2] ?? ''));
+    return [...ms.filter((m) => !nonEmpty(m[1])), ...ms.filter((m) => nonEmpty(m[1]))].map((m) => yamlValue(m[2] ?? ''));
 }
 // What a task's frontmatter says the operator still owes, or ''. Only the frontmatter: a body line
 // beginning `operator:` is prose.
 // Top-level lines only, any case: an indented `operator:` belongs to some other key (a `notes: |` block),
 // and `cleared` removes exactly the lines read here.
 export function operatorOwed(text) {
-    const v = fmValues((frontmatter(text) ?? []).filter((l) => !/^[ \t]/.test(l)), 'operator')[0] ?? '';
-    return /^(none|no|-|n.a|nothing|false|done)?$/.test(v.toLowerCase()) ? '' : v;
+    const v = fmValues((frontmatter(text) ?? []).filter((l) => !/^[ \t]/u.test(l)), 'operator')[0] ?? '';
+    return /^(none|no|-|n.a|nothing|false|done)?$/u.test(v.toLowerCase()) ? '' : v;
 }
 // The kind of a task, lowercased: `fix` and `root` need a proof before their done marker.
 export function taskKind(text) {
-    return ((fmValues(frontmatter(text) ?? lf(text).split('\n'), 'kind')[0] ?? '').split(/[ \t]+/)[0] ?? '').toLowerCase();
+    return ((fmValues(frontmatter(text) ?? lf(text).split('\n'), 'kind')[0] ?? '').split(/[ \t]+/u)[0] ?? '').toLowerCase();
 }
 // The ids a task waits for: every `after:` line of its frontmatter (handback rewrites them all, so all of
 // them count), commas or blanks between ids. A file with no frontmatter: its first `after:` line, as before.
 // One pair of brackets around the whole value is a list too (`after: [t01, t02]`, the flow list `owns:`
 // takes); an unclosed `[t01` stays as written, for `file` to refuse.
-export const idList = (v) => v.trim().replace(/^\[(.*)\]$/, '$1').split(/[ \t,\r]+/).filter(Boolean);
+export const idList = (v) => v.trim().replace(/^\[(.*)\]$/u, '$1').split(/[ \t,\r]+/u).filter(Boolean);
 export function afterIds(text) {
     const fm = frontmatter(text);
     if (!fm)
@@ -331,16 +332,16 @@ export function afterIds(text) {
     const ids = [];
     let inList = false;
     for (const l of fm) {
-        const k = /^[ \t]*([A-Za-z_-]+)[ \t]*:[ \t]*(.*?)[ \t\r]*$/.exec(l);
+        const k = /^[ \t]*([A-Za-z_-]+)[ \t]*:[ \t]*(.*?)[ \t\r]*$/u.exec(l);
         if (k) {
             inList = (k[1] ?? '').toLowerCase() === 'after';
             if (inList)
                 ids.push(...idList(yamlValue(k[2] ?? '')));
             continue;
         }
-        const item = /^[ \t]*-[ \t]+(.*?)[ \t\r]*$/.exec(l);
+        const item = /^[ \t]*-[ \t]+(.*?)[ \t\r]*$/u.exec(l);
         if (inList && item)
-            ids.push(...yamlValue(item[1] ?? '').split(/[ \t,]+/));
+            ids.push(...yamlValue(item[1] ?? '').split(/[ \t,]+/u));
     }
     return ids.filter(Boolean);
 }
@@ -357,35 +358,35 @@ export function writeWhole(p, s) {
 // shell's integers never fired it.
 export function budgetOf(text) {
     const fm = frontmatter(text);
-    const v = /^[0-9]+/.exec((fm ? fmValues(fm, 'budget')[0] ?? '' : field(text, BUDGET)).trim())?.[0] ?? '';
-    return /^0*[1-9][0-9]{0,5}$/.test(v) ? Number(v) : 25;
+    const v = /^[0-9]+/u.exec((fm ? fmValues(fm, 'budget')[0] ?? '' : field(text, BUDGET)).trim())?.[0] ?? '';
+    return /^0*[1-9][0-9]{0,5}$/u.test(v) ? Number(v) : 25;
 }
 // The task's text with `id` swapped for `nw` wherever afterIds reads it, written back in the one spelling
 // (`after: x y`, list items kept as items). Only the frontmatter: an `After:` line in the body is prose.
 export function renameAfter(text, id, nw) {
-    const ls = lf(text).replace(/^﻿/, '').split('\n');
+    const ls = lf(text).replace(/^﻿/u, '').split('\n');
     const swap0 = (v) => idList(v).map((p) => (p === id ? nw : p)).join(' ');
-    if (!/^(﻿)?---/.test(ls[0] ?? '')) {
+    if (!/^(﻿)?---/u.test(ls[0] ?? '')) {
         // No frontmatter: afterIds reads the first `after:` line, so that is the one renamed.
         const i = ls.findIndex((l) => AFTER.test(l));
         if (i >= 0)
-            ls[i] = `after: ${swap0((ls[i] ?? '').replace(/^after:/, ''))}`;
+            ls[i] = `after: ${swap0((ls[i] ?? '').replace(/^after:/u, ''))}`;
         return ls.join('\n');
     }
     const swap = (v) => idList(yamlValue(v)).map((p) => (p === id ? nw : p)).join(' ');
     let inList = false;
     for (let i = 1; i < ls.length; i++) {
         const l = ls[i] ?? '';
-        if (/^---/.test(l))
+        if (/^---/u.test(l))
             break;
-        const k = /^[ \t]*([A-Za-z_-]+)[ \t]*:[ \t]*(.*?)[ \t\r]*$/.exec(l);
+        const k = /^[ \t]*([A-Za-z_-]+)[ \t]*:[ \t]*(.*?)[ \t\r]*$/u.exec(l);
         if (k) {
             inList = (k[1] ?? '').toLowerCase() === 'after';
             if (inList)
                 ls[i] = `after:${swap(k[2] ?? '') ? ` ${swap(k[2] ?? '')}` : ''}`;
             continue;
         }
-        const item = /^([ \t]*-[ \t]+)(.*?)[ \t\r]*$/.exec(l);
+        const item = /^([ \t]*-[ \t]+)(.*?)[ \t\r]*$/u.exec(l);
         if (inList && item)
             ls[i] = `${item[1]}${swap(item[2] ?? '')}`;
     }
@@ -403,11 +404,11 @@ export function now() {
 export const slashes = (p) => p.split('\\').join('/');
 // The host's rule, which the hooks and retro/analyze use too: CLAUDE_CONFIG_DIR, else the OS home (USERPROFILE
 // on Windows, never a $HOME Git Bash was given), so pause markers and the hooks reading them agree.
-export const configDir = () => slashes(process.env['CLAUDE_CONFIG_DIR'] || `${homedir()}/.claude`).replace(/([^:/])\/+$/, '$1'); // `C:/` and `/` keep theirs
+export const configDir = () => slashes(filled(process.env['CLAUDE_CONFIG_DIR']) ?? `${homedir()}/.claude`).replace(/([^:/])\/+$/u, '$1'); // `C:/` and `/` keep theirs
 // `${N:?msg}` in sh: a missing argument ends the script with 1 and the shell's own message (which also names
 // the line; this does not).
 export function need(c, v, n, msg) {
-    if (v)
+    if (nonEmpty(v))
         return v;
     err(`${c.sh}: ${n}: ${msg}\n`);
     return process.exit(1);
@@ -418,7 +419,7 @@ export function need(c, v, n, msg) {
 // from its plugin refuses to run at all.
 export function readCalibration() {
     const m = new Map();
-    const re = /^[ \t\v\f\r]*"([A-Za-z_][A-Za-z0-9_]*)"[ \t\v\f\r]*:[ \t\v\f\r]*([0-9][0-9.]*)[ \t\v\f\r]*,?[ \t\v\f\r]*$/;
+    const re = /^[ \t\v\f\r]*"([A-Za-z_][A-Za-z0-9_]*)"[ \t\v\f\r]*:[ \t\v\f\r]*([0-9][0-9.]*)[ \t\v\f\r]*,?[ \t\v\f\r]*$/u;
     for (const line of read(`${HERE}/../calibration.json`).split('\n')) {
         const r = re.exec(line);
         if (r)
@@ -429,20 +430,20 @@ export function readCalibration() {
 export function cal(c, key, def) {
     const v = c.cal.get(key) ?? '';
     // A number, not any run of digits and dots: `1.2.3` reached Number() as NaN, and every gate passed.
-    return /^[0-9]+(\.[0-9]+)?$/.test(v) ? v : def;
+    return /^[0-9]+(\.[0-9]+)?$/u.test(v) ? v : def;
 }
 // A whole number of at least 1, or the default with a warning: a decimal reaching arithmetic after the
 // claim was made once left a claim standing whose task never printed.
 export function calint(c, key, def) {
     const v = cal(c, key, String(def));
-    if (/^[0-9]+$/.test(v) && Number(v) >= 1)
+    if (/^[0-9]+$/u.test(v) && Number(v) >= 1)
         return Number(v);
     err(`calibration: ${key} = ${v} is not a whole number of at least 1, using ${def}\n`);
     return def;
 }
 export function context(sh, run) {
     run = nativePath(run); // fleet.sh turns Git Bash's argument conversion off; a POSIX run path comes as typed
-    if (!isDir(run) && !/^(\/|[A-Za-z]:)/.test(run)) {
+    if (!isDir(run) && !/^(\/|[A-Za-z]:)/u.test(run)) {
         // A worker stands in a worktree, where `.fleet/` is gitignored: look in the main checkout.
         const g = spawnSync('git', ['rev-parse', '--path-format=absolute', '--git-common-dir'], { encoding: 'utf8' });
         const cm = g.status === 0 ? (g.stdout || '').trim() : '';
@@ -463,7 +464,7 @@ export function context(sh, run) {
         catch { /* keep the resolved one */ }
     }
     const c = { sh, run, absrun: slashes(abs), cal: readCalibration() };
-    const have = firstLine(`${run}/RUN_FORMAT`).replace(/[^0-9]/g, '');
+    const have = firstLine(`${run}/RUN_FORMAT`).replace(/[^0-9]/gu, '');
     if (have && Number(have) > RUN_FORMAT) {
         err(`REFUSED: this run is format ${have} and this fleet.sh reads format ${RUN_FORMAT}\n`);
         err('  Update the plugin rather than reading it with the wrong shape.\n');
@@ -472,12 +473,12 @@ export function context(sh, run) {
     return c;
 }
 export function pluginVersion() {
-    return field(read(`${HERE}/../.claude-plugin/plugin.json`), /^[ \t\v\f\r]*"version"[ \t\v\f\r]*:[ \t\v\f\r]*"([^"]*)"/) || 'unknown';
+    return field(read(`${HERE}/../.claude-plugin/plugin.json`), /^[ \t\v\f\r]*"version"[ \t\v\f\r]*:[ \t\v\f\r]*"([^"]*)"/u) || 'unknown';
 }
 // The memory census: FLEET_LOAD when it names a file (a test's census), else the one beside this script.
 // Absolute, because the wait is backgrounded by a worker standing in a worktree.
 export function loadScript() {
-    const l = process.env['FLEET_LOAD'] || '';
+    const l = process.env['FLEET_LOAD'] ?? '';
     if (l && existsSync(l))
         return slashes(resolve(l));
     return existsSync(`${HERE}/fleet-load.mjs`) ? slashes(`${HERE}/fleet-load.mjs`) : '';
@@ -534,7 +535,7 @@ export const drainedNote = (c) => existsSync(`${c.run}/.drained-said`) ? 'DRAINE
 // The pane walks one host claimed and has not served yet.
 export function walksOf(c, chip) {
     return names(`${c.run}/pane/running`).filter((w) => !existsSync(`${c.run}/pane/results/${w}.json`) &&
-        noCr(field(read(`${c.run}/pane/running/${w}/owner`), /^host ([^\n]*)$/)) === chip);
+        noCr(field(read(`${c.run}/pane/running/${w}/owner`), /^host ([^\n]*)$/u)) === chip);
 }
 // The verify task somebody is holding, if any. The lane is one worker wide across the fleet.
 export function verifyHeld(c) {
@@ -548,16 +549,16 @@ export function verifyHeld(c) {
 }
 // Lanes the queue holds open work for and no chip was offered for, one line each.
 export function laneGaps(c) {
-    const need = [];
+    const wanted = [];
     for (const n of names(`${c.run}/tasks/ready`)) {
         if (!n.endsWith(".md") || !isFile(`${c.run}/tasks/ready/${n}`))
             continue;
         const id = n.slice(0, -3);
         if (existsSync(`${c.run}/tasks/done/${id}`) || isDir(`${c.run}/tasks/claimed/${id}`))
             continue;
-        need.push(field(read(`${c.run}/tasks/ready/${n}`), NEEDS) || 'repo');
+        wanted.push(field(read(`${c.run}/tasks/ready/${n}`), NEEDS) || 'repo');
     }
-    if (!need.length)
+    if (!wanted.length)
         return [];
     // A chip whose worker finished is not a worker any more.
     let have = ' ';
@@ -567,8 +568,8 @@ export function laneGaps(c) {
         have += `${read(`${c.run}/offered/${nn}`).split('\n').join(' ')} `;
     }
     const lines = [];
-    for (const l of [...new Set(need)].sort()) {
-        const n = need.filter((x) => x === l).length;
+    for (const l of [...new Set(wanted)].sort()) {
+        const n = wanted.filter((x) => x === l).length;
         if (l === 'pane' || l === 'repo') {
             if (!have.includes(` ${l} `))
                 lines.push(`  lane ${l}: ${n} task(s) ready, no chip offered (fleet.sh chips <run> <NN>-<NN> ${l})`);
@@ -586,7 +587,7 @@ export function laneGaps(c) {
 // ---- sessions --------------------------------------------------------------------------------------------
 // Who this session is, so the hooks can tell a worker from any other chat. Never the coordinator.
 export function registerChip(c, chip) {
-    const sid = process.env['CLAUDE_CODE_SESSION_ID'] || '';
+    const sid = process.env['CLAUDE_CODE_SESSION_ID'] ?? '';
     if (!sid)
         return;
     if (firstLine(`${c.run}/coordinator`).split('\r').join('') === sid)
@@ -601,7 +602,7 @@ export function registerChip(c, chip) {
     recordFleetSession(c.absrun, sid);
 }
 // This session belongs to the run at <absrun>, recorded where the tools plugin's context hook looks.
-export function recordFleetSession(absrun, sid = process.env['CLAUDE_CODE_SESSION_ID'] || '') {
+export function recordFleetSession(absrun, sid = process.env['CLAUDE_CODE_SESSION_ID'] ?? '') {
     if (!sid)
         return;
     try {
@@ -613,7 +614,7 @@ export function recordFleetSession(absrun, sid = process.env['CLAUDE_CODE_SESSIO
 // Another live session already registered as <chip>, or '': a chip offered twice and clicked twice ran two
 // sessions as one chip, and both worked its task. Live means its record is in the config's sessions/.
 export function chipTakenBy(c, chip) {
-    const sid = process.env['CLAUDE_CODE_SESSION_ID'] || '';
+    const sid = process.env['CLAUDE_CODE_SESSION_ID'] ?? '';
     // The coordinator acts on its workers' chips; registerChip skips it for the same reason.
     if (!sid || firstLine(`${c.run}/coordinator`).split('\r').join('') === sid)
         return '';
@@ -635,35 +636,35 @@ export function chipTakenBy(c, chip) {
 // Windows the process's own start time is compared with the record's procStart (a FILETIME). Asked only
 // when two sessions claim one chip, so the PowerShell call is rare. Unanswerable counts as live.
 function recordLive(t) {
-    const sid = /"sessionId"\s*:\s*"([^"]+)"/.exec(t)?.[1];
-    if (sid && existsSync(`${configDir()}/makarasty/ended/${sid.replace(/[^\w.-]/g, '_')}`))
+    const sid = /"sessionId"\s*:\s*"([^"]+)"/u.exec(t)?.[1];
+    if (nonEmpty(sid) && existsSync(`${configDir()}/makarasty/ended/${sid.replace(/[^\w.-]/gu, '_')}`))
         return false; // the chat ended; the desktop app keeps its process
-    const p = Number(/"pid"\s*:\s*(\d+)/.exec(t)?.[1]);
+    const p = Number(/"pid"\s*:\s*(\d+)/u.exec(t)?.[1]);
     if (!(p > 0))
         return true;
     if (!alive(p))
         return false;
-    const started = Number(/"startedAt"\s*:\s*(\d+)/.exec(t)?.[1]);
-    if (started > 0 && started < Date.now() - uptime() * 1000 - 60_000)
+    const startMs = Number(/"startedAt"\s*:\s*(\d+)/u.exec(t)?.[1]);
+    if (startMs > 0 && startMs < Date.now() - uptime() * 1000 - 60_000)
         return false;
-    const ps = /"procStart"\s*:\s*"(\d+)"/.exec(t)?.[1];
-    if (process.platform !== 'win32' || !ps)
+    const ps = /"procStart"\s*:\s*"(\d+)"/u.exec(t)?.[1];
+    if (process.platform !== 'win32' || !nonEmpty(ps))
         return true;
     const r = spawnSync('powershell', ['-NoProfile', '-NonInteractive', '-Command', `(Get-Process -Id ${p} -ErrorAction SilentlyContinue).StartTime.ToFileTimeUtc()`], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 15_000 });
     const real = (r.stdout || '').trim();
-    if (r.status !== 0 || !/^\d+$/.test(real))
+    if (r.status !== 0 || !/^\d+$/u.test(real))
         return true;
     const d = BigInt(real) - BigInt(ps);
     return (d < 0n ? -d : d) < 20000000n; // two seconds, in 100 ns ticks
 }
 // ` || [ ! -e <session record> ]`: a loop a worker backgrounds stops once its chat has ended.
 export function chatGone() {
-    const sid = process.env['CLAUDE_CODE_SESSION_ID'] || '';
+    const sid = process.env['CLAUDE_CODE_SESSION_ID'] ?? '';
     if (!sid)
         return '';
     const dir = `${configDir()}/sessions`;
     const f = names(dir).find((n) => n.endsWith('.json') && read(`${dir}/${n}`).includes(`"sessionId":"${sid}"`));
-    return f ? ` || [ ! -e "${dir}/${f}" ]` : '';
+    return nonEmpty(f) ? ` || [ ! -e "${dir}/${f}" ]` : '';
 }
 export function wakeLoop(c, chip) {
     const ps = calint(c, 'clock_poll_seconds', 30);
@@ -681,7 +682,7 @@ export function openAsks(c, chip) {
     }
     // A served walk keeps its request file; its result is what says it was answered.
     for (const w of names(`${c.run}/pane/requests`)) {
-        if (w.startsWith(`${chip}-`) && !existsSync(`${c.run}/pane/results/${w.replace(/\.md$/, '')}.json`))
+        if (w.startsWith(`${chip}-`) && !existsSync(`${c.run}/pane/results/${w.replace(/\.md$/u, '')}.json`))
             o += ` pane/requests/${w}`;
     }
     return o;
@@ -732,13 +733,13 @@ export function started(c, chip) {
 export function recordedVersion(c, chip) {
     const v = [];
     for (const l of read(`${c.run}/chips/${chip}.model`).split('\n')) {
-        const m = /^.* plugin ([^ ]*)$/.exec(l);
+        const m = /^.* plugin ([^ ]*)$/u.exec(l);
         if (m)
             v.push(m[1] ?? '');
     }
-    return noCr(v.join('\n')).replace(/\n+$/, '');
+    return noCr(v.join('\n')).replace(/\n+$/u, '');
 }
-export const versionReadable = (v) => /^[0-9.]+$/.test(v);
+export const versionReadable = (v) => /^[0-9.]+$/u.test(v);
 // true when a sorts before b as a version, numerically field by field (1.5.9 < 1.5.10).
 export function versionOlder(a, b) {
     if (a === b)
@@ -754,13 +755,25 @@ export function versionOlder(a, b) {
 // The version the host has installed, which is what a chat started after a restart runs.
 export function installedVersion() {
     try {
-        const rec = JSON.parse(readFileSync(`${configDir()}/plugins/installed_plugins.json`, 'utf8'));
-        const p = rec.plugins['makarasty@makarasty']?.[0]?.installPath ?? '';
-        return String(JSON.parse(readFileSync(`${p}/.claude-plugin/plugin.json`, 'utf8')).version) || pluginVersion();
+        const rec = parseJson(readFileSync(`${configDir()}/plugins/installed_plugins.json`, 'utf8'));
+        const plugins = isObj(rec) ? rec['plugins'] : undefined;
+        const entry = arr(isObj(plugins) ? plugins['makarasty@makarasty'] : undefined)[0];
+        const p = isObj(entry) && typeof entry['installPath'] === 'string' ? entry['installPath'] : '';
+        const manifest = parseJson(readFileSync(`${p}/.claude-plugin/plugin.json`, 'utf8'));
+        const version = isObj(manifest) ? manifest['version'] : undefined;
+        return typeof version === 'string' && version !== '' ? version : pluginVersion();
     }
     catch {
         return pluginVersion();
     }
+}
+// Where the host installed a plugin of this marketplace: the first install path it lists for it. Throws when the
+// host's install record cannot be read, as every caller wants a fall-back for that.
+export function installPath(pkg) {
+    const rec = parseJson(readFileSync(`${configDir()}/plugins/installed_plugins.json`, 'utf8'));
+    const plugins = isObj(rec) ? rec['plugins'] : undefined;
+    const entry = arr(isObj(plugins) ? plugins[`${pkg}@makarasty`] : undefined)[0];
+    return isObj(entry) && typeof entry['installPath'] === 'string' ? entry['installPath'] : undefined;
 }
 // Chips with something in hand, sorted: an open claim, or a registered brief worker that has not finished.
 export function claimHolders(c) {
@@ -768,7 +781,7 @@ export function claimHolders(c) {
     for (const i of names(`${c.run}/tasks/claimed`, '/')) {
         if (!live(i) || !isDir(`${c.run}/tasks/claimed/${i}`) || existsSync(`${c.run}/tasks/done/${i}`))
             continue;
-        const o = noCr(field(read(`${c.run}/tasks/claimed/${i}/owner`), /^chip ([^\n]*)$/));
+        const o = noCr(field(read(`${c.run}/tasks/claimed/${i}/owner`), /^chip ([^\n]*)$/u));
         if (o)
             h.add(o);
     }
@@ -783,7 +796,7 @@ export function claimHolders(c) {
     for (const w of names(`${c.run}/pane/running`)) {
         if (existsSync(`${c.run}/pane/results/${w}.json`))
             continue;
-        const o = noCr(field(read(`${c.run}/pane/running/${w}/owner`), /^host ([^\n]*)$/));
+        const o = noCr(field(read(`${c.run}/pane/running/${w}/owner`), /^host ([^\n]*)$/u));
         if (o && !chipFinished(c, o))
             h.add(o);
     }
@@ -830,17 +843,19 @@ export function sessionCtx(sid) {
                 continue;
             let o;
             try {
-                o = JSON.parse(l);
+                o = parseJson(l);
             }
             catch {
                 continue;
             }
-            if (o.subtype === 'compact_boundary')
-                return String(Math.round((o.compactMetadata?.postTokens || 0) / 1000));
-            if (o.type !== 'assistant' || o.isSidechain)
+            if (!isTranscript(o))
                 continue;
-            const u = o.message?.usage || {};
-            const n = (u.input_tokens || 0) + (u.cache_read_input_tokens || 0) + (u.cache_creation_input_tokens || 0);
+            if (o.subtype === 'compact_boundary')
+                return String(Math.round((o.compactMetadata?.postTokens ?? 0) / 1000));
+            if (o.type !== 'assistant' || o.isSidechain === true)
+                continue;
+            const u = o.message?.usage ?? {};
+            const n = (u.input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0);
             if (n)
                 return String(Math.round(n / 1000));
         }
@@ -848,6 +863,7 @@ export function sessionCtx(sid) {
     catch { /* no reading is an empty one */ }
     return '';
 }
+const isTranscript = (v) => isObj(v);
 export const coordinatorSid = (c) => noCr(firstLine(`${c.run}/coordinator`));
 export const coordCtx = (c) => existsSync(`${c.run}/coordinator`) ? sessionCtx(coordinatorSid(c)) : '';
 // ---- the operator's own words, for the relaunch ----------------------------------------------------------
@@ -892,20 +908,23 @@ export function coordinatorSids(c) {
     return [...sids].filter((s) => transcriptOf(s));
 }
 const NOT_OPERATOR = ['<system-reminder', '<task-notification', '<side-sessions-event', '<agent-message', '<cross-session', 'Caveat:', '[Request interrupted', '[Image: source:', 'You are the coordinator of fleet run'];
-const ELEMENT = /<launch-selected-element>[\s\S]*?<\/launch-selected-element>/g;
+const ELEMENT = /<launch-selected-element>[\s\S]*?<\/launch-selected-element>/gu;
+const isUserLine = (v) => isObj(v);
 function* operatorEntries(file) {
     for (const l of fileLines(file)) {
         if (!l.includes('"type":"user"'))
             continue;
         let o;
         try {
-            o = JSON.parse(l);
+            o = parseJson(l);
         }
         catch {
             continue;
         }
-        const ts = o.timestamp || '', m = o.message?.content;
-        if (o.isMeta || o.isSidechain || o.isCompactSummary || (o.origin?.kind && o.origin.kind !== 'human') || m === undefined)
+        if (!isUserLine(o))
+            continue;
+        const ts = o.timestamp ?? '', m = o.message?.content;
+        if (o.isMeta === true || o.isSidechain === true || o.isCompactSummary === true || (nonEmpty(o.origin?.kind) && o.origin.kind !== 'human') || m === undefined)
             continue;
         const blocks = typeof m === 'string' ? [{ type: 'text', text: m }] : m;
         // An AskUserQuestion answer: the answers map names each question, the result text is the older form.
@@ -918,22 +937,22 @@ function* operatorEntries(file) {
         }
         const tr = blocks.find((b) => b.type === 'tool_result');
         if (tr) {
-            const t = typeof tr.content === 'string' ? tr.content : Array.isArray(tr.content) ? tr.content.map((x) => x.text || '').join('\n') : '';
+            const t = typeof tr.content === 'string' ? tr.content : Array.isArray(tr.content) ? arr(tr.content).map((x) => (isObj(x) && typeof x['text'] === 'string' ? x['text'] : '')).join('\n') : '';
             if (t.startsWith('The user answered:'))
-                yield { ts, body: `ASKED, ANSWERED:\n${t.replace(/\. Read the answers carefully[\s\S]*$/, '')}` };
+                yield { ts, body: `ASKED, ANSWERED:\n${t.replace(/\. Read the answers carefully[\s\S]*$/u, '')}` };
             // A rejected tool call carries what he typed: "The user doesn't want to proceed ... the user said:\n<text>". No real sample on this box (none of 125+ rejections had text), so the format is the caller's description.
             else if (t.startsWith("The user doesn't want to proceed")) {
-                const said = /\bthe user said:\s*([\s\S]*?)\s*(?:\n\nNote: The user's next message[\s\S]*)?$/.exec(t)?.[1];
-                if (said)
+                const said = /\bthe user said:\s*([\s\S]*?)\s*(?:\n\nNote: The user's next message[\s\S]*)?$/u.exec(t)?.[1];
+                if (nonEmpty(said))
                     yield { ts, body: `OPERATOR:\n${said}` };
             }
             continue;
         }
-        const texts = blocks.filter((b) => b.type === 'text' && typeof b.text === 'string').map((b) => b.text)
+        const texts = blocks.flatMap((b) => (b.type === 'text' && typeof b.text === 'string' ? [b.text] : []))
             .filter((t) => !NOT_OPERATOR.some((p) => t.trimStart().startsWith(p)))
             // The page element a browser pick attaches is data; its selector path stays, its dump goes.
-            .map((t) => t.replace(ELEMENT, (e) => `[selected element: ${/<path>(.*?)<\/path>/.exec(e)?.[1] ?? '?'}]`).trim())
-            .filter((t) => t && !/^\[selected element: [^\]]*\]$/.test(t));
+            .map((t) => t.replace(ELEMENT, (e) => `[selected element: ${/<path>(.*?)<\/path>/u.exec(e)?.[1] ?? '?'}]`).trim())
+            .filter((t) => t !== '' && !/^\[selected element: [^\]]*\]$/u.test(t));
         if (texts.length)
             yield { ts, body: `OPERATOR:\n${texts.join('\n')}` };
     }
@@ -965,5 +984,5 @@ export function writeOperatorWords(c) {
     }
 }
 // `[ "$a" -gt "$b" ]` on a file's content: an unreadable number makes the test false, as it does in sh.
-export const gt = (a, b) => /^\s*-?[0-9]+\s*$/.test(b) && a > Number(b);
+export const gt = (a, b) => /^\s*-?[0-9]+\s*$/u.test(b) && a > Number(b);
 export const STOP_WHAT_YOU_STARTED = 'First stop what you started: TaskStop your background shells, Monitors and servers, preview_stop your preview servers, tabs_close every tab, the last one too: this chat is not reused.';

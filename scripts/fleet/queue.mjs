@@ -3,6 +3,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync
 import { spawnSync } from 'node:child_process';
 import { basename } from 'node:path';
 import { HERE, RUN_FORMAT, lf, need, out, err, isDir, isFile, read, firstLine, names, field, NEEDS, HANDBACK_OF, operatorOwed, now, cal, calint, pluginVersion, loadScript, claimsOf, draining, drainedNote, verifyHeld, laneGaps, registerChip, chatGone, wakeLoop, indent, cat, STOP_WHAT_YOU_STARTED, nativePath, takeLock, dropLock, closing, CLOSING_STALE_MS, afterIds, taskKind, fmValues, frontmatter, asText, noCr, chipFinished, budgetOf, refiledAs, writeWhole, walksOf } from './lib.mjs';
+import { errMessage, filled, isObj, nonEmpty, parseJson, truthy } from '../../hooks/safe.mjs';
 // ---- next ------------------------------------------------------------------------------------------------
 // `claim` runs `next` with its printing caught: `dispatch` shows the header only on a refusal, never the body.
 let sink = null;
@@ -35,7 +36,7 @@ export function next(c, chip, lane) {
     if (existsSync(model)) {
         const pv = pluginVersion();
         try {
-            const body = readFileSync(model, 'utf8').split('\n').map((l) => l.replace(/ plugin [^ ]*$/, () => ` plugin ${pv}`)).join('\n');
+            const body = readFileSync(model, 'utf8').split('\n').map((l) => l.replace(/ plugin [^ ]*$/u, () => ` plugin ${pv}`)).join('\n');
             writeFileSync(`${model}.tmp`, body);
             renameSync(`${model}.tmp`, model);
         }
@@ -109,11 +110,11 @@ function nextHeld(c, chip, lane) {
     // subagent runs. Anything more is a second claim the worker cannot be working.
     // Either order: a pane task that closed first leaves the repo one, and the pane may take its next walk.
     // A verify task is the repo task: it is claimed through the repo lane.
-    const heldLane = mine.length === 1 ? (field(read(`${run}/tasks/ready/${openid}.md`), NEEDS) || 'repo').replace(/^verify$/, 'repo') : '';
+    const heldLane = mine.length === 1 ? (field(read(`${run}/tasks/ready/${openid}.md`), NEEDS) || 'repo').replace(/^verify$/u, 'repo') : '';
     // Only a chip offered for the pane lane: a repo worker asking for `pane` has no pane to walk it with.
     const paneChip = noCr(firstLine(`${run}/offered/${chip}`)) === 'pane';
     const idleWindow = !existsSync(`${run}/${chip}.retiring`) && ((heldLane === 'pane' && lane === 'repo') || (heldLane === 'repo' && lane === 'pane' && paneChip));
-    if (openid && !idleWindow) {
+    if (nonEmpty(openid) && !idleWindow) {
         err(`HOLDING ${openid}: chip ${chip} already holds an open claim. Finish it, or hand it back, before asking for another task: next hands out nothing while you hold one.\n`);
         return 2;
     }
@@ -140,7 +141,7 @@ function nextHeld(c, chip, lane) {
             const j = spawnSync(process.execPath, [loader, '--json'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).stdout || '';
             let free = '';
             for (const line of j.split('\n')) {
-                const m = /.*"freeGB":([0-9.]*)/.exec(line);
+                const m = /.*"freeGB":([0-9.]*)/u.exec(line);
                 if (m)
                     free = m[1] ?? '';
             }
@@ -163,12 +164,12 @@ function nextHeld(c, chip, lane) {
             const j = spawnSync(process.execPath, [loader, '--json'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).stdout || '';
             let free = '', vol = '';
             for (const line of j.split('\n')) {
-                const m = /.*"diskFreeGB":([0-9.]*)/.exec(line);
+                const m = /.*"diskFreeGB":([0-9.]*)/u.exec(line);
                 if (m)
                     free = m[1] ?? '';
-                const v = /"diskVolume":"((?:[^"\\]|\\.)*)"/.exec(line);
+                const v = /"diskVolume":"((?:[^"\\]|\\.)*)"/u.exec(line);
                 if (v)
-                    vol = (v[1] ?? '').replace(/\\(.)/g, '$1');
+                    vol = (v[1] ?? '').replace(/\\(.)/gu, '$1');
             }
             say(`DISK LOW: ${free || 'unknown'} GB free${vol ? ` on ${vol}` : ''}, ${said ? `waiting for ${dclear} GB (clear mark)` : `floor ${dfloor} GB`}. Nothing is wrong with you; the disk is full.\n`);
             say('Background this and wait. Do NOT write .done, and do not end this turn without it running:\n');
@@ -310,7 +311,7 @@ function nextHeld(c, chip, lane) {
         return 0;
     }
     if (drainBlocked) {
-        if (openid) {
+        if (nonEmpty(openid)) {
             say(`DRAINING: the run is draining before a relaunch and hands out no second task. Finish your open claim ${openid} first, then call next again. Nothing is wrong with you.\n`);
         }
         else {
@@ -357,13 +358,13 @@ export function clock(c, chip, id, mins) {
     const mult = calint(c, 'budget_multiplier', 2), poll = calint(c, 'clock_poll_seconds', 30);
     // Decimal even with a leading zero, as `next` reads the task's budget: the sh read 010 as octal (8) and
     // died on 08, so a clock armed from `budget: 09` never ran.
-    const m = /^[ \t\n]*(-?)([0-9]+)[ \t\n]*$/.exec(mins);
+    const m = /^[ \t\n]*(-?)([0-9]+)[ \t\n]*$/u.exec(mins);
     const v = m ? Number(m[2]) : NaN;
     if (Number.isNaN(v)) {
         err(`${c.sh}: ${mins}: not a number\n`);
         return 1;
     }
-    const rounds = Math.trunc(((m?.[1] ? -v : v) * mult * 60) / poll);
+    const rounds = Math.trunc(((nonEmpty(m?.[1]) ? -v : v) * mult * 60) / poll);
     const r = c.absrun;
     out(`[ -e "${r}/FINISHED" ] && exit 0; i=0; while [ $i -lt ${rounds} ]; do sleep ${poll}; [ -e "${r}/PAUSED" ] || i=$((i+1)); ` +
         `[ -e "${r}/FINISHED" ] && exit 0; [ -e "${r}/tasks/done/${id}" ] && exit 0; [ -e "${r}/${chip}.done" ] && exit 0; ` +
@@ -452,7 +453,7 @@ function finishHeld(c, chip, id, branch) {
             err(`    node "${g}" prove "${c.absrun}" ${id} after  -- <the same command>        # after it\n`);
             err('  A reproduction that passes BEFORE the change refutes the finding, which is a result and\n');
             err('  not a failure: write it up in your notes and finish with FLEET_REFUTED=1 set.\n');
-            if (!process.env['FLEET_REFUTED'])
+            if (!nonEmpty(process.env['FLEET_REFUTED']))
                 return 1;
             if (kind === 'root') {
                 // A root ruled a coincidence leaves each member's defect real, so its reproduction fails before and
@@ -472,9 +473,9 @@ function finishHeld(c, chip, id, branch) {
                 let before = -1;
                 for (const l of read(`${d}/proof`).split('\n')) {
                     try {
-                        const p = JSON.parse(l);
-                        if (p.phase === 'before')
-                            before = p.exit ?? -1;
+                        const p = parseJson(l);
+                        if (isObj(p) && p['phase'] === 'before')
+                            before = typeof p['exit'] === 'number' ? p['exit'] : -1;
                     }
                     catch { /* a blank or torn line */ }
                 }
@@ -493,7 +494,7 @@ function finishHeld(c, chip, id, branch) {
     const test = kind === 'implement' || kind === 'design' ? (fmValues(frontmatter(task) ?? [], 'test')[0] ?? '') : '';
     // Not on a second `finish` of a task already done (it re-records the branch and tip): later tasks may have
     // edited what it owns since, and that says nothing about this one's test.
-    if (test && !existsSync(`${run}/tasks/done/${id}`) && Number(firstLine(`${run}/RUN_FORMAT`).replace(/[^0-9]/g, '')) >= 2) {
+    if (test && !existsSync(`${run}/tasks/done/${id}`) && Number(firstLine(`${run}/RUN_FORMAT`).replace(/[^0-9]/gu, '')) >= 2) {
         const g = `${HERE}/fleet-gate.mjs`;
         if (!existsSync(g)) {
             err(`done marker NOT written for ${id}: it has a test: line and node or fleet-gate.mjs is missing,\n`);
@@ -503,14 +504,14 @@ function finishHeld(c, chip, id, branch) {
         if (spawnSync(process.execPath, [g, 'check', c.absrun, id, '--test'], { stdio: 'inherit' }).status !== 0) {
             err(`done marker NOT written for ${id}\n`);
             err('  Run its test through the gate (the run you make anyway, nothing extra), then finish again:\n');
-            err(`    node "${g}" prove "${c.absrun}" ${id} after -- '${test.replace(/'/g, "'\\''")}'\n`);
+            err(`    node "${g}" prove "${c.absrun}" ${id} after -- '${test.replace(/'/gu, "'\\''")}'\n`);
             // The last recorded `after`: a run that failed is a failing test, and the escape is not for that.
             let ran = null;
             for (const l of read(`${d}/proof`).split('\n')) {
                 try {
-                    const p = JSON.parse(l);
-                    if (p.phase === 'after')
-                        ran = p.exit ?? 1;
+                    const p = parseJson(l);
+                    if (isObj(p) && p['phase'] === 'after')
+                        ran = typeof p['exit'] === 'number' ? p['exit'] : 1;
                 }
                 catch { /* a blank or torn line */ }
             }
@@ -556,7 +557,7 @@ function finishHeld(c, chip, id, branch) {
         }
         // The commit the task finished at: `stranded` reads it to see a branch merged and then worked on.
         const g = spawnSync('git', ['-C', gd, 'rev-parse', '-q', '--verify', ref], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
-        const tip = g.status === 0 ? (g.stdout || '').replace(/\n+$/, '') : '';
+        const tip = g.status === 0 ? (g.stdout || '').replace(/\n+$/u, '') : '';
         body = `branch ${branch}\n${tip ? `tip ${tip}\n` : ''}`;
     }
     if (body || !existsSync(marker))
@@ -565,7 +566,8 @@ function finishHeld(c, chip, id, branch) {
     out('The clock guarding it sees this marker within 30 seconds and exits on its own.\n');
     return 0;
 }
-const get = (v, k) => (v !== null && typeof v === 'object' ? v[k] : undefined);
+// ---- find ------------------------------------------------------------------------------------------------
+const get = (v, k) => (isObj(v) ? v[k] : undefined);
 // A coordinate, when JSON put a number there; NaN otherwise.
 const num = (v, k) => { const x = get(v, k); return typeof x === 'number' ? x : NaN; };
 // One JSON finding on stdin, validated - the only place the finding contract is enforced rather than
@@ -581,10 +583,10 @@ export function find(c, chip) {
     }
     let o;
     try {
-        o = JSON.parse(stdin().toString('utf8'));
+        o = parseJson(stdin().toString('utf8'));
     }
     catch (e) {
-        err(`REFUSED: not one JSON object: ${e.message}\n`);
+        err(`REFUSED: not one JSON object: ${errMessage(e)}\n`);
         return 1;
     }
     // fleet.sh's node crashed on `null` with a stack trace; the same refusal, without the trace.
@@ -595,43 +597,43 @@ export function find(c, chip) {
     const sev = ['blocker', 'major', 'minor', 'polish'];
     const problems = [];
     // The retired field name belongs to no shape, so it is asked about before the shapes divide.
-    if (get(o, 'what'))
+    if (truthy(get(o, 'what')))
         problems.push('`what` is the retired field name, use `observed`');
-    if (get(o, 'unreached')) {
-        if (!get(o, 'reason'))
+    if (truthy(get(o, 'unreached'))) {
+        if (!truthy(get(o, 'reason')))
             problems.push('unreached line needs reason');
     }
-    else if (get(o, 'created') || get(o, 'state_changed')) {
+    else if (truthy(get(o, 'created')) || truthy(get(o, 'state_changed'))) {
         // An auxiliary line says what this worker DID to the environment. It is a different shape, not a lesser
         // finding: one extra `created` key once carried a blocker past every check below, and the merge routes
         // on `severity` alone, so a severity here would enter the backlog with nothing behind it.
-        if (get(o, 'severity'))
+        if (truthy(get(o, 'severity')))
             problems.push('an auxiliary line carries no severity; file what you found as its own finding');
-        if (get(o, 'created') && !asText(get(o, 'where')).trim())
+        if (truthy(get(o, 'created')) && !asText(get(o, 'where')).trim())
             problems.push('created needs where: the next person to read that sandbox has to find the row');
-        if (get(o, 'state_changed') && !asText(get(o, 'when')).trim())
+        if (truthy(get(o, 'state_changed')) && !asText(get(o, 'when')).trim())
             problems.push('state_changed needs when: collection reads it as the window every later sighting was measured in');
     }
     else {
         for (const k of ['area', 'severity', 'observed', 'evidence', 'mechanism_status']) {
             const v = get(o, k);
-            if (!v || asText(v).trim() === '')
+            if (!truthy(v) || asText(v).trim() === '')
                 problems.push(`missing ${k}`);
         }
         const s = get(o, 'severity'), ms = get(o, 'mechanism_status'), ev = get(o, 'evidence');
-        if (s && !sev.includes(s))
+        if (truthy(s) && !sev.includes(s))
             problems.push(`severity not one of ${sev.join('|')}`);
-        if (ms && !['established', 'hypothesis', 'unknown'].includes(ms))
+        if (truthy(ms) && !['established', 'hypothesis', 'unknown'].includes(ms))
             problems.push('mechanism_status not established|hypothesis|unknown');
         // A `file:line` is evidence however short (`a.txt:1`), as the protocol says.
-        if (ev && asText(ev).length < 12 && !/^([A-Za-z]:)?[^\s:#,]+\.\w+((:\d+)+([-,]\d+)?|#L\d+(-L?\d+)?)$/.test(asText(ev).trim()))
+        if (truthy(ev) && asText(ev).length < 12 && !/^([A-Za-z]:)?[^\s:#,]+\.\w+((:\d+)+([-,]\d+)?|#L\d+(-L?\d+)?)$/u.test(asText(ev).trim()))
             problems.push('evidence too thin to reproduce from');
         // A visual claim carries the two rectangles it is about, and they have to intersect: a model shown a
         // screenshot reports overlaps that are not there; geometry does not.
         const rects = get(o, 'rects');
-        if (rects) {
+        if (truthy(rects)) {
             const a = get(rects, 'a'), b = get(rects, 'b');
-            if (!a || !b)
+            if (!truthy(a) || !truthy(b))
                 problems.push('rects needs both a and b');
             else if (['x', 'y', 'w', 'h'].every((k) => Number.isFinite(num(a, k)) && Number.isFinite(num(b, k)))) {
                 const ox = Math.min(num(a, 'x') + num(a, 'w'), num(b, 'x') + num(b, 'w')) - Math.max(num(a, 'x'), num(b, 'x'));
@@ -644,7 +646,7 @@ export function find(c, chip) {
                 // which no comparison refuses: a pair that proved nothing passed as overlapping.
                 problems.push('rects needs numbers for x, y, w and h in both a and b');
             }
-            if (!/\d/.test(asText(get(o, 'conditions'))))
+            if (!/\d/u.test(asText(get(o, 'conditions'))))
                 problems.push('a visual finding states its viewport and zoom in conditions');
         }
     }
@@ -652,9 +654,14 @@ export function find(c, chip) {
         err(`REFUSED: ${problems.join('; ')}\n`);
         return 1;
     }
+    // Every check above reads a non-object as missing fields, so what got here is an object.
+    if (!isObj(o))
+        return 1;
     const f = o;
-    f['when'] = f['when'] || new Date().toISOString();
-    f['chip'] = f['chip'] || chip;
+    if (!truthy(f['when']))
+        f['when'] = new Date().toISOString();
+    if (!truthy(f['chip']))
+        f['chip'] = chip;
     const file = `${run}/${chip}.jsonl`;
     appendFileSync(file, `${JSON.stringify(f)}\n`);
     out(`FILED ${readFileSync(file).filter((x) => x === 10).length} lines in ${chip}.jsonl\n`);
@@ -690,7 +697,7 @@ export function drained(c, chip, lane) {
     }
     // A worker that still holds a claim has not drained: .done would end it with the task open until a sweep.
     const holding = claimsOf(c, chip)[0];
-    if (holding) {
+    if (nonEmpty(holding)) {
         err(`HOLDING ${holding}: chip ${chip} still holds an open claim. Finish it, or hand it back, before drained: no .done was written.\n`);
         return 2;
     }
@@ -728,7 +735,7 @@ export function drained(c, chip, lane) {
         // A claim whose worker already wrote .done, .blocked or .retired is held by nobody: the last worker of
         // a lane writing .done over it left the task open while the watch called the run complete.
         if (isDir(`${run}/tasks/claimed/${id}`)) {
-            const holder = noCr(field(read(`${run}/tasks/claimed/${id}/owner`), /^chip ([^\n]*)$/));
+            const holder = noCr(field(read(`${run}/tasks/claimed/${id}/owner`), /^chip ([^\n]*)$/u));
             if (holder && !chipFinished(c, holder))
                 continue;
         }
@@ -745,7 +752,7 @@ export function drained(c, chip, lane) {
         unheld++;
         // `next` cannot hand those out: the claim stands until somebody hands it back.
         if (isDir(`${run}/tasks/claimed/${id}`))
-            stranded.push(`${id} (chip ${noCr(field(read(`${run}/tasks/claimed/${id}/owner`), /^chip ([^\n]*)$/)) || 'unknown'})`);
+            stranded.push(`${id} (chip ${noCr(field(read(`${run}/tasks/claimed/${id}/owner`), /^chip ([^\n]*)$/u)) || 'unknown'})`);
         if (operatorOwed(text))
             opheld++;
     }
@@ -796,7 +803,7 @@ export function whoami(c, chip, model, effort, after) {
         const w = read(`${run}/want/${chip}`).split('\r').join('').split('\n')[0] ?? '';
         const sp = w.indexOf(' ');
         const wm = sp < 0 ? w : w.slice(0, sp);
-        const we = w.slice(wm.length).replace(/^ /, '') || 'any';
+        const we = w.slice(wm.length).replace(/^ /u, '') || 'any';
         const base = (s) => { const i = s.indexOf('['); return i < 0 ? s : s.slice(0, i); };
         // `claude-opus-5-5[1m]` and `claude-opus-5-5` are one model here: a worker without get_session reports
         // the id from its instructions, which carries no suffix. An effort it could not read is no mismatch:
@@ -835,11 +842,11 @@ function laneOf(a) {
 }
 export const commands = {
     next: (c, a) => { const chip = need(c, a[0], 3, 'chip id required'), l = laneOf(a[1]); return l === null ? 2 : next(c, chip, l); },
-    clock: (c, a) => clock(c, need(c, a[0], 3, 'chip id required'), need(c, a[1], 4, 'task id required'), a[2] || '25'),
+    clock: (c, a) => clock(c, need(c, a[0], 3, 'chip id required'), need(c, a[1], 4, 'task id required'), filled(a[2]) ?? '25'),
     beat: (c, a) => beat(c, need(c, a[0], 3, 'chip id required'), need(c, a[1], 4, 'task id required')),
     finish: (c, a) => finish(c, need(c, a[0], 3, 'chip id required'), need(c, a[1], 4, 'task id required'), a[2] ?? ''),
     find: (c, a) => find(c, need(c, a[0], 3, 'chip id required')),
     ask: (c, a) => ask(c, need(c, a[0], 3, 'chip id required')),
     drained: (c, a) => { const chip = need(c, a[0], 3, 'chip id required'), l = laneOf(a[1]); return l === null ? 2 : drained(c, chip, l); },
-    whoami: (c, a) => whoami(c, need(c, a[0], 3, 'chip id required'), need(c, a[1], 4, 'model required'), a[2] || 'unknown', a[3] ?? ''),
+    whoami: (c, a) => whoami(c, need(c, a[0], 3, 'chip id required'), need(c, a[1], 4, 'model required'), filled(a[2]) ?? 'unknown', a[3] ?? ''),
 };

@@ -8,6 +8,7 @@
 // was refused.
 
 import { readFileSync } from 'node:fs';
+import { filled } from '../../hooks/safe.mjs';
 import {
   setup, fleet, fleetAsync, exec, sh, task, check, absent, code, truthy, skip,
   write, read, exists, mk, rm, touch, OLD, sleep, copyFleet, shPwd, FLEET_SH, MULT, POLL,
@@ -43,7 +44,7 @@ const both = await Promise.all([fleetAsync(['next', run, '20', 'repo']), fleetAs
 const won = both.filter((o) => o.out.includes('CLAIMED task-03')).length;
 truthy('two concurrent claimers, exactly one wins task-03', won === 1, `${won} won`);
 
-const winner = /^chip (.*)$/m.exec(read(`${run}/tasks/claimed/task-03/owner`))?.[1] || '20'; // `${winner:-20}`: an empty match falls back too
+const winner = filled(/^chip (.*)$/mu.exec(read(`${run}/tasks/claimed/task-03/owner`))?.[1]) ?? '20'; // `${winner:-20}`: an empty match falls back too
 fleet(['finish', run, winner, 'task-03']);
 truthy('the winner can close the task it won', exists(`${run}/tasks/done/task-03`));
 
@@ -138,7 +139,7 @@ check('and it speaks only if the budget really elapsed', 'echo budget-elapsed-ta
 const absrun = shPwd(run);
 check('and every path in it is absolute, so a worker in a worktree can meet its exit conditions', `${absrun}/tasks/done/task-02`, clock);
 check('one landed run ends it wherever it is armed', `[ -e "${absrun}/FINISHED" ] && exit 0; i=0`, clock);
-const rounds = /-lt ([0-9]+)/.exec(clock)?.[1] ?? '';
+const rounds = /-lt ([0-9]+)/u.exec(clock)?.[1] ?? '';
 const wantRounds = Math.trunc(20 * MULT * 60 / POLL);
 truthy('a 20 minute budget at the configured multiplier and poll interval', rounds === String(wantRounds), `${rounds} rounds, wanted ${wantRounds}`);
 // The clock exits on the marker rather than on being stopped, so close the task first and let it run its
@@ -406,7 +407,7 @@ r = fleet(['recover', run, '--release'], { env: { CLAUDE_PROJECTS_DIR: proj } })
 check("--release frees the dead chip's claim", 'released task-89', r.out);
 truthy("and leaves the resumable chip's claim alone", exists(`${run}/tasks/claimed/task-88`), 'task-88 was released');
 truthy("and the live chip's claim alone", exists(`${run}/tasks/claimed/task-90`), 'task-90 was released');
-truthy('and retires the dead chip, so the watch does not wait for it', /^respawned/m.test(read(`${run}/56.retired`)), sh('ls').out);
+truthy('and retires the dead chip, so the watch does not wait for it', /^respawned/mu.test(read(`${run}/56.retired`)), sh('ls').out);
 rm(`${run}/56.retired`);
 // A corpus that holds nothing is not evidence the workers are gone, and the one destructive path here must
 // not run on that absence.
@@ -429,7 +430,7 @@ code('--release refuses when there are no transcripts to judge by', 2, r.code);
   check('and one instruction line', 'spawn one background subagent per claimed task; see docs/ONECHAT.md', s.out);
   absent('and no chip prompt', 'CHIP ', s.out);
   absent('and no start_session trailer', 'start_session', s.out);
-  truthy('a slot is recorded as offered with its lane', read(`${oc}/offered/02`).replace(/\r?\n$/, '') === 'repo', read(`${oc}/offered/02`));
+  truthy('a slot is recorded as offered with its lane', read(`${oc}/offered/02`).replace(/\r?\n$/u, '') === 'repo', read(`${oc}/offered/02`));
   truthy('and writes no want/', !exists(`${oc}/want`));
   truthy('the asking session is recorded as the coordinator', read(`${oc}/coordinator`).trim() === 'sess-coord', read(`${oc}/coordinator`));
   truthy('and in fleet-sessions for the gate', read(`${t.cfg}/makarasty/fleet-sessions/sess-coord`).trim() !== '');
@@ -460,15 +461,15 @@ code('--release refuses when there are no transcripts to judge by', 2, r.code);
 // ---- dispatch, coded and longest first ----------------------------------------------------------------------
 
 {
-  const proj = t.tmp('dispatch-proj');
-  exec('git', ['-C', proj, 'init', '-q']);
-  write(`${proj}/src/a.txt`, 'new file\n');
-  const dr = `${proj}/.fleet/r1`;
+  const dispatchProj = t.tmp('dispatch-dispatchProj');
+  exec('git', ['-C', dispatchProj, 'init', '-q']);
+  write(`${dispatchProj}/src/a.txt`, 'new file\n');
+  const dr = `${dispatchProj}/.fleet/r1`;
   mk(`${dr}/tasks/ready`);
   write(`${dr}/RULES.md`, 'RULE-LINE '.repeat(100));
   const fm = (id: string, extra: string, budget = 10): void =>{ 
     write(`${dr}/tasks/ready/${id}.md`, `---\ntask-id: ${id}\nneeds: repo\nbudget: ${budget}\n${extra}---\n## Body\nA body the coordinator never reads.\n`); };
-  const dis = (chip: string) => fleet(['dispatch', dr, chip, 'repo'], { cwd: proj, stdoutOnly: true });
+  const dis = (chip: string) => fleet(['dispatch', dr, chip, 'repo'], { cwd: dispatchProj, stdoutOnly: true });
 
   fm('fx-1', 'kind: fix\nowns: src\nrepro: exit 1\ntest: echo ok\ntest-seconds: 20\nmodel: sonnet\n');
   r = dis('01');

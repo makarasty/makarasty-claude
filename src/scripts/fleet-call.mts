@@ -17,6 +17,7 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
+import { nonEmpty } from '../hooks/safe.mjs';
 
 interface Fact { id: string; fields: Record<string, string> }
 
@@ -27,7 +28,7 @@ const target = argv.shift();
 const staleAt = argv.indexOf('--stale');
 const staleDays = staleAt >= 0 ? Number(argv[staleAt + 1]) : 0;
 
-if (cmd !== 'check' || !target || (staleAt >= 0 && !(staleDays > 0))) {
+if (cmd !== 'check' || !nonEmpty(target) || (staleAt >= 0 && !(staleDays > 0))) {
   console.error('usage: fleet-call.mjs check <run-dir|call-dir> [--stale <days>]');
   process.exit(2);
 }
@@ -47,10 +48,10 @@ if (fs.existsSync(factsDir)) {
       const f = cur.fields;
       const where = `${name} ${cur.id}`;
       if (facts.has(cur.id)) errors.push(`${where} is defined twice (first in ${facts.get(cur.id)?.['file']})`);
-      if (!HOW.includes(f['how known'] ?? '')) errors.push(`${where}: "how known" must be one of ${HOW.join(', ')}, got "${f['how known'] || ''}"`);
-      if (!f['evidence']) errors.push(`${where} has no evidence`);
-      if (!f['when']) errors.push(`${where} has no when`);
-      if (staleDays && f['how known'] === 'measured' && f['when']) {
+      if (!HOW.includes(f['how known'] ?? '')) errors.push(`${where}: "how known" must be one of ${HOW.join(', ')}, got "${f['how known'] ?? ''}"`);
+      if (!nonEmpty(f['evidence'])) errors.push(`${where} has no evidence`);
+      if (!nonEmpty(f['when'])) errors.push(`${where} has no when`);
+      if (staleDays && f['how known'] === 'measured' && nonEmpty(f['when'])) {
         const t = Date.parse(f['when']);
         if (Number.isNaN(t)) warnings.push(`${where}: when "${f['when']}" is not a date, so its age is unknown`);
         else if ((Date.now() - t) / 86400000 > staleDays) warnings.push(`${where} was measured ${f['when']}, older than ${staleDays} days`);
@@ -58,18 +59,18 @@ if (fs.existsSync(factsDir)) {
       if (!facts.has(cur.id)) facts.set(cur.id, { file: name, ...f });
       cur = null;
     };
-    for (const line of fs.readFileSync(path.join(factsDir, name), 'utf8').split(/\r?\n/)) {
+    for (const line of fs.readFileSync(path.join(factsDir, name), 'utf8').split(/\r?\n/u)) {
       // Any heading ends the fact above it. Without this, a heading whose id does not parse - a stray
       // space, a different level - silently hands its fields to the previous fact, replacing that fact's
       // evidence with another one's and passing the gate.
-      if (/^#/.test(line)) {
+      if (/^#/u.test(line)) {
         close();
-        const h = line.match(/^##\s+(F[A-Za-z0-9]+-\d+)\b/);
+        const h = line.match(/^##\s+(F[A-Za-z0-9]+-\d+)\b/u);
         if (h) cur = { id: h[1] ?? '', fields: {} };
-        else if (/^##\s/.test(line)) errors.push(`${name}: heading "${line.trim().slice(0, 60)}" is not a fact id of the form "## F<task>-<n>"`);
+        else if (/^##\s/u.test(line)) errors.push(`${name}: heading "${line.trim().slice(0, 60)}" is not a fact id of the form "## F<task>-<n>"`);
         continue;
       }
-      const kv = line.match(/^- ([a-z][a-z ]*?):\s*(.*)$/);
+      const kv = line.match(/^- ([a-z][a-z ]*?):\s*(.*)$/u);
       if (cur && kv) cur.fields[(kv[1] ?? '').trim()] = (kv[2] ?? '').trim();
     }
     close();
@@ -87,27 +88,27 @@ const cited = new Set<string>();
 let spoken = 0;
 if (fs.existsSync(script)) {
   const html = fs.readFileSync(script, 'utf8');
-  for (const m of html.matchAll(/data-facts="([^"]*)"/g)) for (const id of (m[1] ?? '').split(/[\s,]+/)) if (id) cited.add(id);
+  for (const m of html.matchAll(/data-facts="([^"]*)"/gu)) for (const id of (m[1] ?? '').split(/[\s,]+/u)) if (id) cited.add(id);
   if (!cited.size) errors.push('script.html cites no fact: no data-facts attribute on any question');
   for (const id of cited) if (!facts.has(id)) errors.push(`script.html cites ${id}, which no facts file defines`);
 
   // Match the class wherever it sits in the attribute and whatever else sits beside it. Anchoring on one
   // exact spelling means `class="say warn"` or an id before the class is not a failure - it is a block
   // the gate silently stops reading, which is worse.
-  const cls = (tag: string, name: string): RegExp => new RegExp(`<${tag}\\b[^>]*\\bclass="[^"]*\\b${name}\\b[^"]*"[^>]*>([\\s\\S]*?)</${tag}>`, 'g');
+  const cls = (tag: string, name: string): RegExp => new RegExp(`<${tag}\\b[^>]*\\bclass="[^"]*\\b${name}\\b[^"]*"[^>]*>([\\s\\S]*?)</${tag}>`, 'gu');
   const lines: string[] = [];
   for (const block of html.matchAll(cls('div', 'say'))) {
     // A nested <div> ends the non-greedy match early and hides every line after it.
     const inner = block[1] ?? '';
-    if (/<div\b/.test(inner)) errors.push('a .say block contains a nested <div>, so the lines after it are never checked');
-    for (const p of inner.matchAll(/<p\b[^>]*>([\s\S]*?)<\/p>/g)) lines.push(p[1] ?? '');
+    if (/<div\b/u.test(inner)) errors.push('a .say block contains a nested <div>, so the lines after it are never checked');
+    for (const p of inner.matchAll(/<p\b[^>]*>([\s\S]*?)<\/p>/gu)) lines.push(p[1] ?? '');
   }
   for (const m of html.matchAll(cls('li', 'en'))) lines.push(m[1] ?? '');
   for (const m of html.matchAll(cls('td', 'say-cell'))) lines.push(m[1] ?? '');
   spoken = lines.length;
   for (const raw of lines) {
-    const text = raw.replace(/<[^>]+>/g, '').replace(/&[A-Za-z#0-9]+;/gi, ' ').replace(/\s+/g, ' ').trim();
-    if (/\d/.test(text)) errors.push(`a spoken line carries a digit, and the speaker will stumble on it: "${text.slice(0, 90)}"`);
+    const text = raw.replace(/<[^>]+>/gu, '').replace(/&[A-Za-z#0-9]+;/giu, ' ').replace(/\s+/gu, ' ').trim();
+    if (/\d/u.test(text)) errors.push(`a spoken line carries a digit, and the speaker will stumble on it: "${text.slice(0, 90)}"`);
   }
 } else {
   errors.push(`${script} does not exist`);

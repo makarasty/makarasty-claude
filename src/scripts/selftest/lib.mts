@@ -17,6 +17,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { closeSync, cpSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
+import { filled, isObj, nonEmpty, parseJson } from '../../hooks/safe.mjs';
 
 // Forward slashes everywhere: sh, git and node all take C:/x, and a backslash path pasted into a sh
 // command line or a JSON payload is the escaping bug the sh version kept meeting.
@@ -38,7 +39,8 @@ export const HOOKS = `${ROOT}/hooks`;
 const CAL = `${ROOT}/calibration.json`;
 export function calk(key: string, def: number): number {
   try {
-    const v: unknown = (JSON.parse(readFileSync(CAL, 'utf8')) as Record<string, unknown>)[key];
+    const parsed = parseJson(readFileSync(CAL, 'utf8'));
+    const v = isObj(parsed) ? parsed[key] : undefined;
     return typeof v === 'number' ? v : def;
   } catch { return def; }
 }
@@ -84,7 +86,7 @@ export function setup(name: string): Ctx {
   process.chdir(run);
   process.on('exit', () => {
     process.chdir(tmpdir()); // Windows will not remove the directory a process stands in
-    if (process.env['FLEET_SELFTEST_KEEP']) console.log(`run directory kept: ${base}`);
+    if (nonEmpty(process.env['FLEET_SELFTEST_KEEP'])) console.log(`run directory kept: ${base}`);
     else rmSync(base, { recursive: true, force: true });
   });
   const tmp = (n: string): string => { const d = `${base}/${n}`; mkdirSync(d, { recursive: true }); return d; };
@@ -118,7 +120,7 @@ function envOf(o: RunOpts): NodeJS.ProcessEnv {
 }
 
 // What `$(...)` does to a command's output: trailing newlines go, and Git Bash cuts CRLF pairs as well.
-const cut = (s: string): string => s.replace(/(\r?\n)+$/, '');
+const cut = (s: string): string => s.replace(/(\r?\n)+$/u, '');
 
 function outFile(): string {
   if (!scratch) throw new Error('selftest lib: call setup() before running anything');
@@ -129,7 +131,7 @@ function outFile(): string {
 // stdout lines lands between them, as `2>&1` put it. Two pipes read after the exit cannot say the order.
 function stdioFor(file: string, o: RunOpts): { fd: number; outFd: number | 'ignore'; errFd: number | 'ignore' } {
   const fd = openSync(file, 'w');
-  return { fd, outFd: o.stderrOnly ? 'ignore' : fd, errFd: o.stdoutOnly ? 'ignore' : fd };
+  return { fd, outFd: o.stderrOnly === true ? 'ignore' : fd, errFd: o.stdoutOnly === true ? 'ignore' : fd };
 }
 
 const exitOf = (status: number | null, signal: string | null): number =>
@@ -162,7 +164,7 @@ export function execAsync(cmd: string, args: string[], o: RunOpts = {}): Promise
 
 // The shell every fleet.sh call and sh -c snippet runs under. FLEET_SELFTEST_SH=dash checks the strict
 // POSIX claim, as `dash scripts/fleet-selftest.sh` did; the default is the sh a worker gets.
-export const SHELL = process.env['FLEET_SELFTEST_SH'] || 'sh';
+export const SHELL = filled(process.env['FLEET_SELFTEST_SH']) ?? 'sh';
 // fleet.sh through sh, exactly as a worker calls it: the sh entry is the contract under test, so a case
 // the sh version ran as `sh "$fleet" ...` never calls fleet.mjs directly.
 export const fleet = (args: string[], o: RunOpts = {}): Out => exec(SHELL, [FLEET_SH, ...args], o);
@@ -262,10 +264,13 @@ export function task(run: string, id: string, needs: string, budget: number | st
 }
 
 // `cp -r "$here/fleet.sh" "$here/fleet.mjs" "$here/fleet" <dir>/`, plus any other script named: a copy of
-// fleet.sh that reads the calibration.json put beside its parent directory.
+// fleet.sh that reads the calibration.json put beside its parent directory. The scripts import hooks/safe.mjs, so it
+// goes beside the copy too.
 export function copyFleet(dir: string, ...extra: string[]): void {
   mkdirSync(dir, { recursive: true });
   for (const f of ['fleet.sh', 'fleet.mjs', 'fleet', ...extra]) cpSync(`${SCRIPTS}/${f}`, `${dir}/${f}`, { recursive: true });
+  mkdirSync(`${dir}/../hooks`, { recursive: true });
+  cpSync(`${HOOKS}/safe.mjs`, `${dir}/../hooks/safe.mjs`);
 }
 
 // A directory junction on Windows (what `mklink /J` makes), a symlink elsewhere. False when the host

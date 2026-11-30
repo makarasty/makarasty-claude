@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, readFileSync, readSync, rmSync, writeFileSync } 
 import type { Command, Ctx } from './lib.mjs';
 import { need, out, err, isDir, isFile, lf, read, names, field, now, cal, mtimeMs, firstLine, wakeLoop, STOP_WHAT_YOU_STARTED , asText } from './lib.mjs';
 import { basename } from 'node:path';
+import { errCode, errMessage, isObj, parseJson, truthy } from '../../hooks/safe.mjs';
 
 // `cat` of stdin: every byte, however the pipe hands them over.
 function stdin(): Buffer {
@@ -12,7 +13,7 @@ function stdin(): Buffer {
   for (;;) {
     let n: number;
     try { n = readSync(0, b, 0, b.length, null); } catch (e) {
-      const code = (e as NodeJS.ErrnoException).code;
+      const code = errCode(e);
       if (code === 'EAGAIN') continue;
       if (code === 'EOF') break;
       throw e;
@@ -87,7 +88,7 @@ function paneNext(c: Ctx, host: string): number {
     // Read before claiming: a request that cannot be read is refused without leaving a claim behind.
     let body: Buffer;
     try { body = readFileSync(f); } catch (e) {
-      err(`pane-next: cannot read ${f}: ${(e as NodeJS.ErrnoException).code ?? String(e)}; skipped\n`);
+      err(`pane-next: cannot read ${f}: ${errCode(e) ?? String(e)}; skipped\n`);
       continue;
     }
     try { mkdirSync(`${run}/pane/running/${id}`); } catch { continue; }   // mkdir is the claim's atomicity
@@ -114,7 +115,7 @@ function paneServe(c: Ctx, host: string, id: string, release: boolean): number {
     return 0;
   }
   const gateMin = cal(c, 'frame_gate_min_fps', '10');
-  const claimedAt = field(read(owner), /^claimed ([^\n]*)/);
+  const claimedAt = field(read(owner), /^claimed ([^\n]*)/u);
   const input = stdin().toString('utf8');
   const res = `${run}/pane/results/${id}.json`;
   if (!isDir(`${run}/pane/results`)) { err(`${c.sh}: ${res}: No such file or directory\n`); return 1; }
@@ -125,7 +126,7 @@ function paneServe(c: Ctx, host: string, id: string, release: boolean): number {
     if (typeof v !== 'object' || v === null || Array.isArray(v)) throw new Error('not an object');
     o = v;
   } catch (e) {
-    err(`REFUSED: not one JSON object: ${(e as Error).message}\n`);
+    err(`REFUSED: not one JSON object: ${errMessage(e)}\n`);
     rmSync(res, { force: true });
     return 1;
   }
@@ -135,7 +136,7 @@ function paneServe(c: Ctx, host: string, id: string, release: boolean): number {
   const floor = Number(gateMin);
   if (typeof o.gate !== 'number') p.push('gate: the frame count this walk was measured under, as a number');
   else if (o.gate < floor) p.push(`gate reads ${o.gate}, which is blind below ${floor}: do not serve a blind walk`);
-  if (!o.conditions || !/\d/.test(asText(o.conditions))) p.push('conditions naming viewport and zoom');
+  if (!truthy(o.conditions) || !/\d/u.test(asText(o.conditions))) p.push('conditions naming viewport and zoom');
   if (!Array.isArray(o.observations)) p.push('observations: an array, empty is a real answer');
   if (p.length) { err(`REFUSED: ${p.join('; ')}\n`); rmSync(res, { force: true }); return 1; }
   o.served_at = new Date().toISOString(); o.host = host;
@@ -168,10 +169,11 @@ function paneStatus(c: Ctx): number {
   const mins: number[] = [];
   // One unreadable result skips itself, not every lease after it.
   for (const f of results) {
-    let o: { claimed_at?: string; served_at?: string } | null;
-    try { o = JSON.parse(readFileSync(`${d}/${f}`, 'utf8')) as typeof o; } catch { continue; }
-    if (o && o.claimed_at && o.served_at) {
-      const m = (Date.parse(o.served_at) - Date.parse(o.claimed_at)) / 60000;
+    let o: unknown;
+    try { o = parseJson(readFileSync(`${d}/${f}`, 'utf8')); } catch { continue; }
+    const claimedAt = isObj(o) ? o['claimed_at'] : undefined, servedAt = isObj(o) ? o['served_at'] : undefined;
+    if (typeof claimedAt === 'string' && claimedAt !== '' && typeof servedAt === 'string' && servedAt !== '') {
+      const m = (Date.parse(servedAt) - Date.parse(claimedAt)) / 60000;
       if (Number.isFinite(m) && m >= 0) mins.push(m);
     }
   }

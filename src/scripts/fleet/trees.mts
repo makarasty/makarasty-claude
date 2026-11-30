@@ -9,12 +9,13 @@ import { spawnSync } from 'node:child_process';
 import { posix } from 'node:path';
 import type { Command, Ctx } from './lib.mjs';
 import { cal, err, field, isDir, names, need, out, read, slashes, nativePath, cksum, unsaved } from './lib.mjs';
+import { nonEmpty } from '../../hooks/safe.mjs';
 
 // `$(git ... 2>/dev/null || echo "")`: stdout with its trailing newlines cut whether git succeeded or not,
 // and whether it did, for the `if git ...` callers. stderr is dropped unless the sh lets it through.
 function git(args: string[], stderr: 'ignore' | 'inherit' = 'ignore'): { ok: boolean; out: string } {
   const r = spawnSync('git', args, { encoding: 'utf8', stdio: ['inherit', 'pipe', stderr], maxBuffer: 1 << 28 });
-  return { ok: r.status === 0, out: (r.stdout || '').replace(/\n+$/, '') };
+  return { ok: r.status === 0, out: (r.stdout || '').replace(/\n+$/u, '') };
 }
 // `git ... >/dev/null 2>&1`, asked only whether it succeeded.
 const gitQuiet = (args: string[]): boolean => spawnSync('git', args, { stdio: ['inherit', 'ignore', 'ignore'] }).status === 0;
@@ -46,12 +47,12 @@ const lines = (s: string): string[] => s.split('\n');
 function minFloor(c: Ctx): string {
   let m = cal(c, 'min_path_segments', '4');
   // A floor that is not a whole number must tighten the guard, never disable it.
-  if (!/^[0-9]+$/.test(m)) m = '4';
+  if (!/^[0-9]+$/u.test(m)) m = '4';
   if (Number(m) < 2) m = '2';
   return m;
 }
 
-const lowerAscii = (s: string): string => s.replace(/[A-Z]/g, (ch) => ch.toLowerCase());
+const lowerAscii = (s: string): string => s.replace(/[A-Z]/gu, (ch) => ch.toLowerCase());
 
 // The reason the path is unsafe, or '' when it is safe. `keeps`: the caller deletes nothing (it registers,
 // or unlinks the links inside a tree), so the working-directory term is skipped.
@@ -59,12 +60,12 @@ function unsafePath(path: string, needSeg: string, keeps: boolean, min: string):
   if (!path) return 'the path is empty';
   const p = path.endsWith('/') ? path.slice(0, -1) : path;   // a trailing slash must not change any answer
   if (p.startsWith('//')) return `${p} is a network path, which this does not delete`;
-  if (!/^(\/|[A-Za-z]:\/)/.test(p)) return `${p} is not absolute, so what it points at depends on where this ran`;
+  if (!/^(\/|[A-Za-z]:\/)/u.test(p)) return `${p} is not absolute, so what it points at depends on where this ran`;
   if (`/${p}/`.includes('/../')) return `${p} contains .., so where it lands cannot be read off the path`;
   if (`/${p}/`.includes('/./')) return `${p} contains a . segment, which hides how deep it really is`;
   // Count named components with any drive letter dropped first, so Windows and POSIX are measured on one
   // scale: C:/a/b/c and /a/b/c are both three.
-  const depth = p.replace(/^[A-Za-z]:/, '').split(/[/\n]/).filter((s) => s !== '').length;
+  const depth = p.replace(/^[A-Za-z]:/u, '').split(/[/\n]/u).filter((s) => s !== '').length;
   if (depth < Number(min)) return `${p} is ${depth} level(s) below the root and the floor is ${min}: too shallow to delete safely`;
   if (needSeg) {
     // Something must FOLLOW the segment: the `worktrees` directory itself is not a worktree, and deleting
@@ -76,7 +77,7 @@ function unsafePath(path: string, needSeg: string, keeps: boolean, min: string):
   // footing and then keeps going. fleet.sh reads it in git's spelling (`pwd -W`), which is node's cwd.
   // PWD too when it names this directory: a POSIX shell in a symlinked path spells `pwd` logically.
   if (!keeps) {
-    const lp = lowerAscii(p), heres = [slashes(process.cwd())], pwd = process.env['PWD'] || '';
+    const lp = lowerAscii(p), heres = [slashes(process.cwd())], pwd = process.env['PWD'] ?? '';
     try { if (pwd && realpathSync(pwd) === realpathSync(process.cwd())) heres.push(slashes(pwd)); } catch { /* a stale PWD names nothing here */ }
     for (const h of heres) {
       if (h && `${lowerAscii(h.endsWith('/') ? h.slice(0, -1) : h)}/`.startsWith(`${lp}/`)) return `${p} is this shell's working directory or one above it`;
@@ -137,7 +138,7 @@ const cksumLine = (s: string): string => `${cksum(s)} ${Buffer.byteLength(s, 'ut
 // worktree has nothing to register, and recording its cwd would point `clean` at the project root.
 function worktree(c: Ctx, chip: string, arg: string, baseArg: string): number {
   // The chip names a file in the run and a tree's directory: `../FINISHED` wrote the run's landed marker.
-  if (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(chip)) { err(`chip id '${chip}' is not a name (letters, digits, . _ -)\n`); return 2; }
+  if (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/u.test(chip)) { err(`chip id '${chip}' is not a name (letters, digits, . _ -)\n`); return 2; }
   let wt = arg || slashes(process.cwd());
   // `--create [base]`: the session is not in a worktree of its own, so make one where cleanup can reach it,
   // link the dependencies, and register it. A coordinator with no such command put its trees at C:/wtRM01,
@@ -256,7 +257,7 @@ function unlink(c: Ctx): number {
   const t = git(['-C', wt, 'rev-parse', '--show-toplevel']).out;
   // Not when git answers for the checkout a tree sits in: a tree that lost its .git names the main checkout,
   // and its links are still to go. Then the tree is the directory under .claude/worktrees/ the path is in.
-  const own = slashes(nativePath(wt)).replace(/\/+$/, '');
+  const own = slashes(nativePath(wt)).replace(/\/+$/u, '');
   const pre = `${t}/.claude/worktrees/`;
   const lost = t && own.toLowerCase().startsWith(pre.toLowerCase()) ? `${own.slice(0, pre.length)}${own.slice(pre.length).split('/')[0]}` : '';
   if (t) wt = lost || t;
@@ -325,7 +326,7 @@ function clean(c: Ctx, args: string[]): number {
     if (!existsSync(entry)) continue;
     // Git Bash's sed reads in text mode: a CRLF registration reads as LF there.
     const text = read(entry).split('\r\n').join('\n');
-    let wt = field(text, /^path (.*)$/s);
+    let wt = field(text, /^path (.*)$/su);
     // The integration checkout serves every pane check and holds the run's merges; a fast-forward merge
     // leaves its tip inside a task branch, so mid-run it would read as removable.
     if (chip === 'integration' && !existsSync(`${c.run}/FINISHED`)) {
@@ -337,12 +338,12 @@ function clean(c: Ctx, args: string[]): number {
     // left, and git then names the main checkout.
     if (existsSync(nativePath(wt))) {
       const t = git(['-C', nativePath(wt), 'rev-parse', '--show-toplevel']).out;
-      const own = slashes(nativePath(wt)).replace(/\/+$/, '');
+      const own = slashes(nativePath(wt)).replace(/\/+$/u, '');
       if (t && !own.toLowerCase().startsWith(`${t.toLowerCase()}/`)) wt = t; else if (t) wt = own;
     }
     // The branch read from the tree NOW, never the registration: a worker may have switched since.
     let br = git(['-C', nativePath(wt), 'rev-parse', '--abbrev-ref', 'HEAD']).out;
-    if (!br) br = field(text, /^branch (.*)$/s);
+    if (!br) br = field(text, /^branch (.*)$/su);
     // A detached tree says the literal HEAD, which the hints must never tell anybody to `git branch -D`.
     const brshow = br === 'HEAD' ? '' : br;
 
@@ -351,8 +352,8 @@ function clean(c: Ctx, args: string[]): number {
     if (why) { out(`SKIP  ${chip}: ${why}\n`); kept++; continue; }
     if (main && wt === main) { out(`SKIP  ${chip}: ${wt} is the main checkout\n`); kept++; continue; }
     const listed = trees.find((t) => t.toLowerCase() === wt.toLowerCase());
-    if (listed) wt = listed;
-    if (!listed) {
+    if (nonEmpty(listed)) wt = listed;
+    if (!nonEmpty(listed)) {
       if (existsSync(nativePath(wt))) {
         out(`SKIP  ${chip}: ${wt} exists but git does not call it a worktree - leaving it for a human\n`); kept++;
       } else {
@@ -376,7 +377,7 @@ function clean(c: Ctx, args: string[]): number {
     // A worktree nested inside this one is only an ignored directory to it (`.claude/worktrees/` is excluded),
     // and `git worktree remove` would delete it with its uncommitted work. Whatever it holds, this one stays.
     const inner = trees.find((t) => t !== wt && t.toLowerCase().startsWith(`${wt.toLowerCase()}/`));
-    if (inner) {
+    if (nonEmpty(inner)) {
       out(`SKIP  ${chip}: ${wt} holds another worktree, ${inner}; removing it would delete that tree too\n`);
       kept++; continue;
     }
@@ -465,7 +466,7 @@ function clean(c: Ctx, args: string[]): number {
         out(`removed  ${chip}: ${wt}\n`);
       }
       // A worker cuts one branch per task, fleet/<chip>/<task-id>, and only the last is checked out here.
-      for (const tb of git(['-C', m, 'for-each-ref', '--format=%(refname:short)', `refs/heads/fleet/${chip}/`]).out.split(/[ \t\n]+/)) {
+      for (const tb of git(['-C', m, 'for-each-ref', '--format=%(refname:short)', `refs/heads/fleet/${chip}/`]).out.split(/[ \t\n]+/u)) {
         if (tb && gitQuiet(['-C', m, 'branch', '-d', tb])) out(`         branch ${tb} deleted (merged)\n`);
       }
       try { unlinkSync(entry); } catch { /* rm -f */ }

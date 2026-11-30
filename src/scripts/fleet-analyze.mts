@@ -47,6 +47,7 @@ import type { Dirent } from 'node:fs';
 import { createInterface } from 'node:readline';
 import { basename, dirname, join, resolve } from 'node:path';
 import { homedir } from 'node:os';
+import { arr, errMessage, filled, isObj, nonEmpty, parseJson } from '../hooks/safe.mjs';
 
 // ---------------------------------------------------------------------------------------------- types
 
@@ -77,6 +78,9 @@ interface Line {
   message?: { id?: unknown; model?: unknown; stop_reason?: unknown; usage?: Usage | null; content?: unknown } | null;
 }
 interface SubMeta { description?: unknown; agentType?: unknown; model?: unknown }
+const isLine = (v: unknown): v is Line => isObj(v);
+const isBlock = (v: unknown): v is Block => isObj(v);
+const isSubMeta = (v: unknown): v is SubMeta => isObj(v);
 
 type Tag = 'parent' | 'sub';
 type Iv = [start: number, end: number, kind: string, real: boolean, tag: Tag];
@@ -94,6 +98,9 @@ interface Transcript {
   badLines: number; meta: SubMeta; resumes: number[];
 }
 interface Session { sid: string; parent: Transcript; subs: Transcript[] }
+// Rows of the report's per_task and per_worker lists; the fields read back for the text summary are named, the rest travel as they are.
+interface TaskRow { id: string; chip: string; done: boolean; min: number; buckets_min: Record<string, number>; [extra: string]: unknown }
+interface WorkerRow { chip: string; cost: number; tasks_done: number; parent: TokTotals; subs: TokTotals; [extra: string]: unknown }
 interface Task {
   id: string; chip: string; start: number; end: number; done: boolean; kind: string; needs: string; budget: number;
 }
@@ -131,7 +138,7 @@ const PRICES: Record<string, Price> = {
 const FALLBACK_MODEL = 'claude-opus-5-5'; // a family with no row at all
 const unpriced = new Map<string, string>(); // model id -> the row its price was assumed from
 
-const versionOf = (key: string): number[] => (/^claude-[a-z]+-(\d+(?:-\d{1,2})?)$/.exec(key)?.[1] ?? '0').split('-').map(Number);
+const versionOf = (key: string): number[] => (/^claude-[a-z]+-(\d+(?:-\d{1,2})?)$/u.exec(key)?.[1] ?? '0').split('-').map(Number);
 function newerRow(a: string, b: string): boolean {
   const [x, y] = [versionOf(a), versionOf(b)];
   for (let i = 0; i < Math.max(x.length, y.length); i++) if ((x[i] ?? 0) !== (y[i] ?? 0)) return (x[i] ?? 0) > (y[i] ?? 0);
@@ -142,10 +149,10 @@ function newerRow(a: string, b: string): boolean {
 // `claude-sonnet-4-5-20250929`), never the row plus one more version number: `claude-fable-5-3` is not Fable 5.
 function priceOf(model: string): Price {
   let best = '';
-  for (const k of Object.keys(PRICES)) if (model.startsWith(k) && k.length > best.length && !/^-\d{1,2}(?!\d)/.test(model.slice(k.length))) best = k;
+  for (const k of Object.keys(PRICES)) if (model.startsWith(k) && k.length > best.length && !/^-\d{1,2}(?!\d)/u.test(model.slice(k.length))) best = k;
   if (!best) {
-    const family = /^claude-[a-z]+-/.exec(model)?.[0] ?? '';
-    best = Object.keys(PRICES).filter((k) => family && k.startsWith(family)).reduce((n, k) => (n && !newerRow(k, n) ? n : k), '') || FALLBACK_MODEL;
+    const family = /^claude-[a-z]+-/u.exec(model)?.[0] ?? '';
+    best = Object.keys(PRICES).filter((k) => family !== '' && k.startsWith(family)).reduce((n, k) => (n && !newerRow(k, n) ? n : k), '') || FALLBACK_MODEL;
     unpriced.set(model, best);
   }
   return PRICES[best] ?? { in: 0, out: 0, cr: 0, w5m: 0, w1h: 0 };
@@ -160,17 +167,17 @@ function costOf(m: Msg): number {
 
 // ---------------------------------------------------------------------------------------------- tool kinds
 
-const WAIT_RE = /\bsleep \d|\buntil \[|\buntil \(|Start-Sleep|for i in \$\(seq/;
-const FLEET_RE = /fleet\.sh|fleet-gate|"\$f" |\$f |\bsh "\$\{?f/;
-const TEST_RE = /vitest|run test\b|test:changed|test:full|test-scope|playwright|\bjest\b|npm (--prefix \S+ )?test\b/;
-const TYPE_RE = /\btsc\b|typecheck|vue-tsc/;
-const GITW_RE = /\bgit\b[^|;&]*\b(commit|merge|rebase|cherry-pick)\b/;
-const BUILD_RE = /run (build|dev)\b|\bvite\b|npx vite|http\.server|serve\b/;
-const GIT_RE = /(^|[;&|(]\s*)git\b/;
-const MEM_RE = /Get-CimInstance|freemem|Get-Process/;
-const READ_RE = /^(sed -n|cat|grep|rg|head|tail|ls|find|wc|awk|nl|diff|file|stat|echo|printf|test|\[)\b/;
-const EDIT_RE = /sed -i|cat >|> "?\S+\.(ts|vue|js|mjs|md|json)|tee /;
-const PREFIX_RE = /^(cd\s+("[^"]*"|\S+)\s*(&&|;)\s*|[A-Za-z_]+=("[^"]*"|\S*)\s*;?\s*)/;
+const WAIT_RE = /\bsleep \d|\buntil \[|\buntil \(|Start-Sleep|for i in \$\(seq/u;
+const FLEET_RE = /fleet\.sh|fleet-gate|"\$f" |\$f |\bsh "\$\{?f/u;
+const TEST_RE = /vitest|run test\b|test:changed|test:full|test-scope|playwright|\bjest\b|npm (--prefix \S+ )?test\b/u;
+const TYPE_RE = /\btsc\b|typecheck|vue-tsc/u;
+const GITW_RE = /\bgit\b[^|;&]*\b(commit|merge|rebase|cherry-pick)\b/u;
+const BUILD_RE = /run (build|dev)\b|\bvite\b|npx vite|http\.server|serve\b/u;
+const GIT_RE = /(^|[;&|(]\s*)git\b/u;
+const MEM_RE = /Get-CimInstance|freemem|Get-Process/u;
+const READ_RE = /^(sed -n|cat|grep|rg|head|tail|ls|find|wc|awk|nl|diff|file|stat|echo|printf|test|\[)\b/u;
+const EDIT_RE = /sed -i|cat >|> "?\S+\.(ts|vue|js|mjs|md|json)|tee /u;
+const PREFIX_RE = /^(cd\s+("[^"]*"|\S+)\s*(&&|;)\s*|[A-Za-z_]+=("[^"]*"|\S*)\s*;?\s*)/u;
 
 function stripPrefix(cmd: string): string {
   let c = cmd.trim();
@@ -182,8 +189,8 @@ function stripPrefix(cmd: string): string {
 }
 
 function bashKind(cmd: string): string {
-  if ((WAIT_RE.test(cmd) || /clock|clk\d/.test(cmd)) && !TEST_RE.test(cmd)) return 'wait';
-  if (/fleet\.sh"?\s+(paused|clock)/.test(cmd)) return 'wait';
+  if ((WAIT_RE.test(cmd) || /clock|clk\d/u.test(cmd)) && !TEST_RE.test(cmd)) return 'wait';
+  if (/fleet\.sh"?\s+(paused|clock)/u.test(cmd)) return 'wait';
   if (TEST_RE.test(cmd)) return 'tests';
   if (TYPE_RE.test(cmd)) return 'typecheck';
   if (FLEET_RE.test(cmd)) return 'fleet.sh';
@@ -218,7 +225,7 @@ const MISS_MIN = 20000;
 const CARRY_TARGET = 0.35; // report lines, not gates: parent carry-over share, and a fleet subagent's first prompt
 const SUB_START_TARGET = 45000;
 // The wake loop's last line when a pause lifts (lib wakeLoop): the fallback's resume evidence.
-const RESUMED_RE = /(?:^|\n)resumed\s*$/;
+const RESUMED_RE = /(?:^|\n)resumed\s*$/u;
 const PRIO = ['ask-operator', 'model-stall', 'idle:coordinator', 'idle:operator', 'idle:wait-subagent',
   'agent-spawn-sync', 'idle', 'wait', 'bg:'];
 
@@ -226,7 +233,7 @@ const PRIO = ['ask-operator', 'model-stall', 'idle:coordinator', 'idle:operator'
 
 const num = (x: unknown): number => (typeof x === 'number' && Number.isFinite(x) ? x : 0);
 const str = (x: unknown): string => (typeof x === 'string' ? x : '');
-const TASK_ID_RE = /<task-id>([^<]+)<\/task-id>/g;
+const TASK_ID_RE = /<task-id>([^<]+)<\/task-id>/gu;
 
 function wakeReason(text: string, bg: Map<string, [number, string]>): string {
   if (text.includes('Stop hook feedback')) return 'idle:stop-hook';
@@ -245,7 +252,7 @@ function wakeReason(text: string, bg: Map<string, [number, string]>): string {
 function blockText(content: unknown): string {
   if (typeof content === 'string') return content;
   if (!Array.isArray(content)) return '';
-  return (content as Block[]).map((b) => (b && typeof b === 'object' ? str(b.text) : '')).join(' ');
+  return arr(content).map((b) => (isBlock(b) ? str(b.text) : '')).join(' ');
 }
 
 async function parse(file: string, tag: Tag, meta: SubMeta = {}): Promise<Transcript> {
@@ -266,15 +273,16 @@ async function parse(file: string, tag: Tag, meta: SubMeta = {}): Promise<Transc
   const rl = createInterface({ input: createReadStream(file, { encoding: 'utf8' }), crlfDelay: Infinity });
   for await (const raw of rl) {
     if (!raw) continue;
-    let o: Line;
-    try { o = JSON.parse(raw) as Line; } catch { badLines++; continue; }
-    if (!o || typeof o !== 'object') continue;
+    let parsed: unknown;
+    try { parsed = parseJson(raw); } catch { badLines++; continue; }
+    if (!isLine(parsed)) continue;
+    const o = parsed;
     const now = Date.parse(str(o.timestamp)) / 1000;
     if (!Number.isFinite(now)) continue;
     const type = o.type;
     if (type === 'queue-operation') {
       if (o.operation === 'enqueue') {
-        for (const m of String(o.content ?? '').matchAll(TASK_ID_RE)) {
+        for (const m of str(o.content).matchAll(TASK_ID_RE)) {
           const id = m[1] ?? '';
           const list = enq.get(id) ?? [];
           list.push(now);
@@ -313,8 +321,8 @@ async function parse(file: string, tag: Tag, meta: SubMeta = {}): Promise<Transc
         const lab = now - prev < STALL && model !== '<synthetic>' ? 'model' : 'model-stall>5min';
         iv.push([prev, now, lab, lab === 'model', tag]);
       }
-      for (const b of Array.isArray(m.content) ? (m.content as Block[]) : []) {
-        if (!b || typeof b !== 'object') continue;
+      for (const b of arr(m.content)) {
+        if (!isBlock(b)) continue;
         if (b.type === 'text') d.chars += str(b.text).length;
         else if (b.type === 'tool_use') {
           const tid = str(b.id);
@@ -337,7 +345,7 @@ async function parse(file: string, tag: Tag, meta: SubMeta = {}): Promise<Transc
 
     // user line: tool results, or something that woke the session
     const c = m.content;
-    const results = Array.isArray(c) ? (c as Block[]).filter((b) => b && typeof b === 'object' && b.type === 'tool_result') : [];
+    const results = arr(c).filter(isBlock).filter((b) => b.type === 'tool_result');
     if (results.length) {
       const ks: string[] = [];
       for (const b of results) {
@@ -349,8 +357,8 @@ async function parse(file: string, tag: Tag, meta: SubMeta = {}): Promise<Transc
           const txt = blockText(b.content);
           rec.dur = now - rec.ts;
           if (RESUMED_RE.test(txt)) resumes.push(now);
-          const bgm = /running in background with ID: (\w+)/.exec(txt);
-          if (bgm && bgm[1]) { bg.set(bgm[1], [now, k]); bgRec.set(bgm[1], rec); }
+          const bgm = /running in background with ID: (\w+)/u.exec(txt);
+          if (bgm && nonEmpty(bgm[1])) { bg.set(bgm[1], [now, k]); bgRec.set(bgm[1], rec); }
           if (rec.name === 'Agent' || rec.name === 'Task') {
             k = txt.includes('Async agent launched') || (txt.includes('agentId') && rec.dur < 5) ? 'agent-spawn' : 'agent-spawn-sync';
           }
@@ -358,8 +366,8 @@ async function parse(file: string, tag: Tag, meta: SubMeta = {}): Promise<Transc
         ks.push(k);
       }
       if (prev !== null) {
-        const span = (now - prev) / ks.length;
-        ks.forEach((k, j) => iv.push([prev! + j * span, prev! + (j + 1) * span, k, !NONREAL.has(k), tag]));
+        const from = prev, span = (now - prev) / ks.length;
+        for (const [j, k] of ks.entries()) iv.push([from + j * span, from + (j + 1) * span, k, !NONREAL.has(k), tag]);
       }
     } else if (prev !== null) {
       iv.push([prev, now, wakeReason(blockText(c), bg), false, tag]);
@@ -391,7 +399,7 @@ async function parse(file: string, tag: Tag, meta: SubMeta = {}): Promise<Transc
 
 function nativePath(p: string): string {
   // Git Bash hands node /c/Users/...; on Windows node would read that as C:\c\Users.
-  const m = process.platform === 'win32' ? /^\/([a-zA-Z])(\/.*)?$/.exec(p) : null;
+  const m = process.platform === 'win32' ? /^\/([a-zA-Z])(\/.*)?$/u.exec(p) : null;
   return m ? `${m[1]}:${m[2] ?? '/'}` : p;
 }
 
@@ -411,13 +419,13 @@ function isDir(p: string): boolean {
   try { return statSync(p).isDirectory(); } catch { return false; }
 }
 
-const SID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const SID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
 
 function readChips(run: string): Map<string, string> {
   const chips = new Map<string, string>();
   for (const f of listDir(join(run, 'chips'))) {
     if (!SID_RE.test(f)) continue;
-    const chip = readText(join(run, 'chips', f)).split(/\r?\n/)[0]?.trim() ?? '';
+    const chip = readText(join(run, 'chips', f)).split(/\r?\n/u)[0]?.trim() ?? '';
     if (chip) chips.set(f, chip);
   }
   return chips;
@@ -425,10 +433,10 @@ function readChips(run: string): Map<string, string> {
 
 function frontMatter(file: string): Record<string, string> {
   const fm: Record<string, string> = {};
-  const parts = readText(file).split(/^---\s*$/m);
-  for (const l of (parts[1] ?? '').split(/\r?\n/)) {
+  const parts = readText(file).split(/^---\s*$/mu);
+  for (const l of (parts[1] ?? '').split(/\r?\n/u)) {
     const i = l.indexOf(':');
-    if (i > 0) fm[l.slice(0, i).trim()] = l.slice(i + 1).replace(/#.*$/, '').trim();
+    if (i > 0) fm[l.slice(0, i).trim()] = l.slice(i + 1).replace(/#.*$/u, '').trim();
   }
   return fm;
 }
@@ -439,9 +447,9 @@ function readTasks(run: string): Task[] {
   for (const id of listDir(claimed)) {
     if (id.includes('.') || !isDir(join(claimed, id))) continue;
     const own = readText(join(claimed, id, 'owner'));
-    const chip = /chip (\S+)/.exec(own)?.[1];
-    const cl = /claimed (\S+)/.exec(own)?.[1];
-    if (!chip || !cl || chip.startsWith('planner')) continue;
+    const chip = /chip (\S+)/u.exec(own)?.[1];
+    const cl = /claimed (\S+)/u.exec(own)?.[1];
+    if (!nonEmpty(chip) || !nonEmpty(cl) || chip.startsWith('planner')) continue;
     const start = Date.parse(cl) / 1000;
     if (!Number.isFinite(start)) continue;
     const doneAt = mtime(join(run, 'tasks', 'done', id));
@@ -461,9 +469,9 @@ function readPauses(run: string, byChip: Map<string, Session[]>): { source: stri
   const ws: Window[] = [];
   if (log) {
     let open: number | null = null;
-    for (const l of log.split(/\r?\n/)) {
-      const m = /^(paused|resumed) (\S+)/.exec(l);
-      const t = m ? Date.parse(m[2]!) / 1000 : NaN;
+    for (const l of log.split(/\r?\n/u)) {
+      const m = /^(paused|resumed) (\S+)/u.exec(l);
+      const t = m ? Date.parse(m[2] ?? '') / 1000 : NaN;
       if (!m || !Number.isFinite(t)) continue;
       if (m[1] === 'paused') open ??= t;
       else if (open !== null) { if (t > open) ws.push([open, t]); open = null; }
@@ -475,8 +483,8 @@ function readPauses(run: string, byChip: Map<string, Session[]>): { source: stri
   // guess either way: then no window at all, and the idle time stays where it was.
   let any = false;
   for (const [chip, ss] of byChip) {
-    const stops = [...readText(join(run, `${chip}.notes.md`)).matchAll(/^stopped \(paused (\S+)\)/gm)]
-      .map((m) => Date.parse(m[1]!) / 1000).filter(Number.isFinite).sort((a, b) => a - b);
+    const stops = [...readText(join(run, `${chip}.notes.md`)).matchAll(/^stopped \(paused (\S+)\)/gmu)]
+      .map((m) => Date.parse(m[1] ?? '') / 1000).filter(Number.isFinite).sort((a, b) => a - b);
     if (!stops.length) continue;
     any = true;
     const ev = ss.flatMap((s) => s.parent.resumes).sort((a, b) => a - b);
@@ -500,7 +508,7 @@ function merge(ws: Window[]): Window[] {
 }
 
 function projectsRoot(): string {
-  return join(process.env['CLAUDE_CONFIG_DIR'] || join(homedir(), '.claude'), 'projects');
+  return join(filled(process.env['CLAUDE_CONFIG_DIR']) ?? join(homedir(), '.claude'), 'projects');
 }
 
 function locateSessions(sids: string[], primary: string): Map<string, string> {
@@ -533,10 +541,11 @@ async function takeOverCalls(file: string, re: RegExp): Promise<string[]> {
   const rl = createInterface({ input: createReadStream(file, { encoding: 'utf8' }), crlfDelay: Infinity });
   for await (const line of rl) {
     if (!line.includes('--take-over')) continue;
-    let o: Line;
-    try { o = JSON.parse(line) as Line; } catch { continue; }
-    const blocks = o.type === 'assistant' && Array.isArray(o.message?.content) ? (o.message.content as Block[]) : [];
-    if (blocks.some((b) => b && b.type === 'tool_use' && re.test(JSON.stringify(b.input ?? {})))) {
+    let o: unknown;
+    try { o = parseJson(line); } catch { continue; }
+    if (!isLine(o)) continue;
+    const blocks = o.type === 'assistant' ? arr(o.message?.content).filter(isBlock) : [];
+    if (blocks.some((b) => b.type === 'tool_use' && re.test(JSON.stringify(b.input ?? {})))) {
       uuids.push(str(o.uuid) || `line-${uuids.length}-${file}`);
     }
   }
@@ -545,8 +554,8 @@ async function takeOverCalls(file: string, re: RegExp): Promise<string[]> {
 
 // Returns session id -> project dir, ordered oldest file first (the source before its forks).
 async function findCoordinators(run: string, primary: string): Promise<Map<string, string>> {
-  const name = basename(run).replace(/[^A-Za-z0-9_-]/g, '\\$&');
-  const re = new RegExp(String.raw`fleet\.(?:sh|mjs)\b[^\n]*?\bresume\b[^\n]*?(?<![A-Za-z0-9_-])${name}\W{0,8}--take-over`);
+  const name = basename(run).replace(/[^A-Za-z0-9_-]/gu, '\\$&');
+  const re = new RegExp(String.raw`fleet\.(?:sh|mjs)\b[^\n]*?\bresume\b[^\n]*?(?<![A-Za-z0-9_-])${name}\W{0,8}--take-over`, 'u');
   const since = statSync(run).birthtimeMs || 0;
   const root = dirname(primary), base = basename(primary);
   const cands: { sid: string; dir: string; born: number; uuids: string[] }[] = [];
@@ -580,7 +589,7 @@ function walkJsonl(dir: string, out: string[] = []): string[] {
 }
 
 function readMeta(jsonl: string): SubMeta {
-  try { return JSON.parse(readFileSync(jsonl.replace(/\.jsonl$/, '.meta.json'), 'utf8')) as SubMeta; } catch { return {}; }
+  try { const v = parseJson(readFileSync(jsonl.replace(/\.jsonl$/u, '.meta.json'), 'utf8')); return isSubMeta(v) ? v : {}; } catch { return {}; }
 }
 
 async function loadSession(sid: string, dir: string): Promise<Session> {
@@ -639,18 +648,20 @@ function sweep(ivs: Iv[], a: number, b: number, paused: Window[] = []): { res: M
     let lab = 'idle:no-record';
     for (const p of PRIO) {
       const hit = cov.find((k) => k.startsWith(p));
-      if (hit) { lab = hit.startsWith('idle') ? hit : 'idle:' + hit; break; }
+      if (nonEmpty(hit)) { lab = hit.startsWith('idle') ? hit : 'idle:' + hit; break; }
     }
     idleRun.push([x, y, lab]);
   };
   let cur = a;
   for (let i = 0; i < ev.length;) {
-    const t = ev[i]![0];
+    const t = ev[i]?.[0] ?? 0;
     seg(cur, t);
     cur = Math.max(cur, t);
-    for (; i < ev.length && ev[i]![0] === t; i++) {
-      const [, start, idx] = ev[i]!;
-      const x = use[idx]!;
+    for (let e = ev[i]; e !== undefined && e[0] === t; e = ev[i]) {
+      const [, start, idx] = e;
+      const x = use[idx];
+      i++;
+      if (x === undefined) continue;
       const on = x[3] ? realOn : idleOn;
       if (start) on.set(idx, x); else on.delete(idx);
     }
@@ -678,24 +689,27 @@ function pct(xs: number[], p: number): number {
   const i = (s.length - 1) * p;
   const lo = Math.floor(i);
   const hi = Math.min(lo + 1, s.length - 1);
-  return s[lo]! + (s[hi]! - s[lo]!) * (i - lo);
+  const a = s[lo] ?? 0, b = s[hi] ?? 0;
+  return a + (b - a) * (i - lo);
 }
 
 function emptyTok(): Tok & { cost: number; msgs: number } {
   return { in: 0, out: 0, outRecorded: 0, cr: 0, cw: 0, c5: 0, c1h: 0, cost: 0, msgs: 0 };
 }
+type TokTotals = ReturnType<typeof emptyTok>;
+const TOK_KEYS: (keyof TokTotals)[] = ['in', 'out', 'outRecorded', 'cr', 'cw', 'c5', 'c1h', 'cost', 'msgs'];
 function addTok(t: Tok & { cost: number; msgs: number }, m: Msg): void {
   t.in += m.u.in; t.out += m.u.out; t.outRecorded += m.u.outRecorded; t.cr += m.u.cr; t.cw += m.u.cw;
   t.c5 += m.u.c5; t.c1h += m.u.c1h; t.cost += m.cost; t.msgs++;
 }
 
-const SED_RE = /sed -n\s+['"]?(\d+)(?:,(\d+))?p['"]?\s+['"]?([^\s'"|;]+\.[A-Za-z0-9]+)/;
-const CAT_RE = /^(?:cat(?: -n)?|head(?: -n)?(?: -?(\d+))?)\s+['"]?([^\s'"|;]+\.[A-Za-z0-9]+)/;
+const SED_RE = /sed -n\s+['"]?(\d+)(?:,(\d+))?p['"]?\s+['"]?([^\s'"|;]+\.[A-Za-z0-9]+)/u;
+const CAT_RE = /^(?:cat(?: -n)?|head(?: -n)?(?: -?(\d+))?)\s+['"]?([^\s'"|;]+\.[A-Za-z0-9]+)/u;
 
 // Which lines of which file a read covered. Paging through a file is not re-reading it, so a read counts
 // as a re-read only when its range overlaps one this transcript already read.
 function readSpan(x: ToolRec): [file: string, from: number, to: number] | null {
-  const norm = (p: string): string => p.replace(/\\/g, '/').toLowerCase();
+  const norm = (p: string): string => p.replace(/\\/gu, '/').toLowerCase();
   if (x.name === 'Read' && x.fp) {
     const from = Math.max(1, x.off || 1);
     return [norm(x.fp), from, from + (x.lim || 2000) - 1];
@@ -703,7 +717,7 @@ function readSpan(x: ToolRec): [file: string, from: number, to: number] | null {
   if (x.kind !== 'bash-read') return null;
   const s = stripPrefix(x.cmd);
   const sed = SED_RE.exec(s);
-  if (sed) { const a = Number(sed[1]); return [norm(sed[3] ?? ''), a, sed[2] ? Number(sed[2]) : a]; }
+  if (sed) { const a = Number(sed[1]); return [norm(sed[3] ?? ''), a, nonEmpty(sed[2]) ? Number(sed[2]) : a]; }
   const cat = CAT_RE.exec(s);
   if (cat) return [norm(cat[2] ?? ''), 1, s.startsWith('head') ? Number(cat[1] ?? 10) : Infinity];
   return null;
@@ -711,15 +725,18 @@ function readSpan(x: ToolRec): [file: string, from: number, to: number] | null {
 
 // Turn habits of one transcript (M36): one-tool turns, read-only turns that could have been batched with
 // the one before, long streaks of single reads, re-reads of a file range already read, repeated tests.
+type Habits = ReturnType<typeof habits>;
+const HAB_KEYS: (keyof Habits)[] = ['turns', 'oneTool', 'mergeable', 'streaks', 'streakTurns', 'reads', 'rereads', 'sameFile', 'repTests', 'repTestSec'];
 function habits(t: Transcript) {
   let mergeable = 0, oneTool = 0, run = 0, single = 0, streakTurns = 0, streaks = 0, turns = 0;
   for (const m of t.msgs) {
     turns++;
     if (m.tools.length === 1) oneTool++;
-    const ro = m.tools.length === 1 && READONLY.has(m.tools[0]!.kind);
+    const only = m.tools.length === 1 ? m.tools[0] : undefined;
+    const ro = only !== undefined && READONLY.has(only.kind);
     run = ro ? run + 1 : 0;
     if (run >= 2) mergeable++;
-    const sr = m.tools.length === 1 && (m.tools[0]!.kind === 'read' || m.tools[0]!.kind === 'bash-read');
+    const sr = only !== undefined && (only.kind === 'read' || only.kind === 'bash-read');
     if (sr) single++;
     else { if (single >= 8) { streaks++; streakTurns += single; } single = 0; }
   }
@@ -739,7 +756,7 @@ function habits(t: Transcript) {
       seen.set(file, prior);
     }
     if (x.kind === 'tests' || x.kind === 'typecheck') {
-      const k = stripPrefix(x.cmd).replace(/\s+/g, ' ');
+      const k = stripPrefix(x.cmd).replace(/\s+/gu, ' ');
       if (testSeen.has(k)) { repTests++; repTestSec += x.bgdur ?? x.dur ?? 0; }
       testSeen.add(k);
     }
@@ -770,25 +787,29 @@ async function main(): Promise<void> {
   const flag = (n: string): string | null => { const i = args.indexOf(n); return i === -1 ? null : args[i + 1] ?? null; };
   const valued = new Set(['--projects', '--prices']);
   const runArg = args.find((a, i) => !a.startsWith('--') && !valued.has(args[i - 1] ?? ''));
-  if (!runArg) {
+  if (!nonEmpty(runArg)) {
     console.error('usage: node fleet-analyze.mjs <run-dir> [--projects <dir>] [--json] [--prices <file>]');
     process.exit(2);
   }
   const run = resolve(nativePath(runArg));
   if (!isDir(run)) { console.error(`fleet-analyze: no run directory at ${run}`); process.exit(2); }
   const pricesFile = flag('--prices');
-  if (pricesFile) {
+  if (nonEmpty(pricesFile)) {
     try {
-      const extra = JSON.parse(readFileSync(nativePath(pricesFile), 'utf8')) as Record<string, Partial<Price>>;
-      for (const [k, v] of Object.entries(extra)) PRICES[k] = { ...(PRICES[k] ?? { in: 0, out: 0, cr: 0, w5m: 0, w1h: 0 }), ...v };
-    } catch (e) { console.error(`fleet-analyze: could not read --prices ${pricesFile}: ${(e as Error).message}`); process.exit(2); }
+      const extra = parseJson(readFileSync(nativePath(pricesFile), 'utf8'));
+      for (const [k, v] of Object.entries(isObj(extra) ? extra : {})) {
+        const base = PRICES[k] ?? { in: 0, out: 0, cr: 0, w5m: 0, w1h: 0 }, row = isObj(v) ? v : {};
+        const pick = (f: keyof Price): number => { const x = row[f]; return typeof x === 'number' ? x : base[f]; };
+        PRICES[k] = { in: pick('in'), out: pick('out'), cr: pick('cr'), w5m: pick('w5m'), w1h: pick('w1h') };
+      }
+    } catch (e) { console.error(`fleet-analyze: could not read --prices ${pricesFile}: ${errMessage(e)}`); process.exit(2); }
   }
   const projectRoot = resolve(run, '..', '..');
   const projArg = flag('--projects');
-  const primary = projArg ? resolve(nativePath(projArg)) : join(projectsRoot(), projectRoot.replace(/[^A-Za-z0-9]/g, '-'));
+  const primary = nonEmpty(projArg) ? resolve(nativePath(projArg)) : join(projectsRoot(), projectRoot.replace(/[^A-Za-z0-9]/gu, '-'));
 
   const chips = readChips(run);
-  const coord = readText(join(run, 'coordinator')).split(/\r?\n/)[0]?.trim() ?? '';
+  const coord = readText(join(run, 'coordinator')).split(/\r?\n/u)[0]?.trim() ?? '';
   const sids = [...chips.keys()];
   const scanned = await findCoordinators(run, primary);
   const coords = new Set([...(SID_RE.test(coord) ? [coord] : []), ...scanned.keys()].filter((s) => !chips.has(s)));
@@ -801,9 +822,10 @@ async function main(): Promise<void> {
   // A fork repeats the source's records, so one API message can sit in several sessions: count it once, in the
   // oldest session first (workers, then coordinators source-first). Ids made up for lines with none are not compared.
   const seenMsg = new Set<string>();
+  const firstSight = (id: string): boolean => { if (seenMsg.has(id)) return false; seenMsg.add(id); return true; };
   for (const sid of new Set([...chips.keys(), ...scanned.keys(), ...coords])) {
     const s = sessions.get(sid);
-    if (s) for (const t of [s.parent, ...s.subs]) t.msgs = t.msgs.filter((m) => m.id.startsWith('line-') || (!seenMsg.has(m.id) && !!seenMsg.add(m.id)));
+    if (s) for (const t of [s.parent, ...s.subs]) t.msgs = t.msgs.filter((m) => m.id.startsWith('line-') || firstSight(m.id));
   }
 
   // chip -> its sessions (a relaunched or compacted worker can have several)
@@ -848,18 +870,18 @@ async function main(): Promise<void> {
       if (!owner) continue;
       const empty: Transcript = { file: '', tag: 'parent', iv: [], msgs: [], tools: [], first: null, last: null, badLines: 0, meta: {}, resumes: [] };
       const ss = byChip.get(owner.chip) ?? [{ sid: `slot-${owner.chip}`, parent: empty, subs: [] }];
-      ss[0]!.subs.push(t);
+      ss[0]?.subs.push(t);
       byChip.set(owner.chip, ss);
     }
   }
 
   // ---- per chip: intervals, task splits, tokens, habits
-  const taskRows: Record<string, unknown>[] = [];
+  const taskRows: TaskRow[] = [];
   const total = new Map<string, number>();
   const totalWhere = new Map<string, number>();
-  const workers: Record<string, unknown>[] = [];
+  const workers: WorkerRow[] = [];
   const workerTok = emptyTok(), parentTok = emptyTok(), subTok = emptyTok();
-  const hab = { turns: 0, oneTool: 0, mergeable: 0, streaks: 0, streakTurns: 0, reads: 0, rereads: 0, sameFile: 0, repTests: 0, repTestSec: 0 };
+  const hab: Record<keyof Habits, number> = { turns: 0, oneTool: 0, mergeable: 0, streaks: 0, streakTurns: 0, reads: 0, rereads: 0, sameFile: 0, repTests: 0, repTestSec: 0 };
   const misses: ReturnType<typeof cacheMisses> = [];
   const subRows: { chip: string; desc: string; model: string; min: number; firstEditMin: number | null; cost: number }[] = [];
   const models = new Map<string, number>();
@@ -880,7 +902,7 @@ async function main(): Promise<void> {
         badLines += t.badLines;
         ivs.push(...t.iv);
         const h = habits(t);
-        for (const k of Object.keys(hab) as (keyof typeof hab)[]) hab[k] += h[k];
+        for (const k of HAB_KEYS) hab[k] += h[k];
         misses.push(...cacheMisses(t));
         for (const m of t.msgs) {
           addTok(t.tag === 'parent' ? ptok : stok, m);
@@ -919,7 +941,7 @@ async function main(): Promise<void> {
         if (p) p.turns++; else per.set(owner, { first: ctxOf(m), turns: 1 });
       }
       const [t1, ...later] = [...per.values()];
-      for (const p of later) carry += Math.max(0, p.first - t1!.first) * p.turns;
+      for (const p of later) carry += Math.max(0, p.first - (t1?.first ?? 0)) * p.turns;
     }
     for (const t of ctasks) {
       const { res, where: w } = sweep(ivs, t.start, t.end, pauses.windows);
@@ -963,7 +985,7 @@ async function main(): Promise<void> {
     }
   }
   // They are the workers now: fold into the worker totals (no separate-chat workers exist in this mode).
-  for (const dst of [workerTok, subTok]) for (const k of Object.keys(dst) as (keyof typeof dst)[]) dst[k] += coordSubTok[k];
+  for (const dst of [workerTok, subTok]) for (const k of TOK_KEYS) dst[k] += coordSubTok[k];
   const coordSubRows = [...coordSubBy.values()].sort((a, b) => b.tok.cost - a.tok.cost)
     .map((g) => ({ type: g.type, model: g.model, agents: g.agents.size, msgs: g.tok.msgs, cost: g.tok.cost, tokens: g.tok }));
   const coordSubCount = new Set([...coordSubBy.values()].flatMap((g) => [...g.agents])).size;
@@ -988,7 +1010,7 @@ async function main(): Promise<void> {
   const recs: [number, string][] = [];
   const m1 = (b: string): string => `${((bucketsTotal.get(b) ?? 0) / 60).toFixed(0)} min (${(share(b) * 100).toFixed(0)}%)`;
   // An operator's pause is not lost time: it has its own bucket and no recommendation.
-  const pausedNote = bucketsTotal.get('paused') ? ` (pauses the operator called, ${m1('paused')}, are not counted here)` : '';
+  const pausedNote = (bucketsTotal.get('paused') ?? 0) === 0 ? '' : ` (pauses the operator called, ${m1('paused')}, are not counted here)`;
   if (share('outages >45m') >= 0.1) recs.push([share('outages >45m'), `Idle stretches over 45 min took ${m1('outages >45m')} of task time${pausedNote}: nothing was recorded then, so find what stopped the workers (crash, restart, blind pane; M35) before blaming speed.`]);
   if (share('waits on operator') >= 0.05) recs.push([share('waits on operator'), `Workers waited on the operator ${m1('waits on operator')}: settle the open questions in the brief or a decisions file before launch.`]);
   if (share('tests/typecheck') >= 0.15) recs.push([share('tests/typecheck'), `Tests and typecheck took ${m1('tests/typecheck')}; ${hab.repTests} identical runs were repeated: scope runs to the changed files and keep one full run per task.`]);
@@ -1064,20 +1086,19 @@ async function main(): Promise<void> {
   L.push(`cost, list-price estimate: total ${usd(totalUsd)} = workers ${usd(workerTok.cost)} (parents ${usd(parentTok.cost)}, subagents ${usd(subTok.cost)}) + coordinator ${usd(coordTok.cost)}${coordSessions.length ? (coordSessions.length > 1 ? ` (${coordSessions.length} sessions)` : '') : ' (not found)'}`);
   L.push(`  per done task ${usd(perTask)} (worker spend / tasks done)`);
   if (oneChat && coordSubRows.length) {
-    const sl = coordSubRows.slice(0, 8).map((g) => `${g.type.replace(/^makarasty:/, '')} ${g.model.replace(/^claude-/, '')} ${usd(g.cost)} (${g.agents})`);
+    const sl = coordSubRows.slice(0, 8).map((g) => `${g.type.replace(/^makarasty:/u, '')} ${g.model.replace(/^claude-/u, '')} ${usd(g.cost)} (${g.agents})`);
     L.push(`  one-chat workers = coordinator subagents ${coordSubCount}: ${sl.join('; ')}${coordSubRows.length > 8 ? ` ... ${coordSubRows.length - 8} more in --json` : ''}`);
   }
-  const wsorted = [...workers].sort((a, b) => Number(b['cost']) - Number(a['cost']));
+  const wsorted = [...workers].sort((a, b) => b.cost - a.cost);
   const wl = wsorted.slice(0, 8).map((w) => {
-    const p = w['parent'] as ReturnType<typeof emptyTok>, s = w['subs'] as ReturnType<typeof emptyTok>;
-    return `${String(w['chip'])} ${usd(Number(w['cost']))} (${usd(p.cost)}+${usd(s.cost)} sub, ${String(w['tasks_done'])} done)`;
+    return `${w.chip} ${usd(w.cost)} (${usd(w.parent.cost)}+${usd(w.subs.cost)} sub, ${w.tasks_done} done)`;
   });
   for (let i = 0; i < wl.length; i += 4) L.push(`  ${i ? '' : 'per worker: '}${wl.slice(i, i + 4).join('; ')}`);
   if (workers.length > 8) L.push(`  ... ${workers.length - 8} more in --json`);
   L.push('slowest tasks:');
-  for (const t of [...taskRows].filter((t) => t['done']).sort((a, b) => Number(b['min']) - Number(a['min'])).slice(0, 5)) {
-    const [top, v] = Object.entries(t['buckets_min'] as Record<string, number>)[0] ?? ['-', 0];
-    L.push(`  ${String(t['chip'])} ${String(t['id']).slice(0, 44).padEnd(44)} ${Number(t['min']).toFixed(1).padStart(6)} min, most ${top} ${v} min`);
+  for (const row of [...taskRows].filter((r) => r.done).sort((a, b) => b.min - a.min).slice(0, 5)) {
+    const [top, v] = Object.entries(row.buckets_min)[0] ?? ['-', 0];
+    L.push(`  ${row.chip} ${row.id.slice(0, 44).padEnd(44)} ${row.min.toFixed(1).padStart(6)} min, most ${top} ${v} min`);
   }
   if (report.recommendations.length) { L.push('recommendations:'); for (const r of report.recommendations) L.push(`  - ${r}`); }
   const assume = [`prices are list-price estimates from the table in fleet-analyze (docs/MODELS.md), cache writes 1.25x/2x input`];

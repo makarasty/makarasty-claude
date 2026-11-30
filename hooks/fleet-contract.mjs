@@ -23,26 +23,27 @@
 // Exit 2 with a sentence on stderr is Claude Code's "do not run this tool, here is why".
 import fs from 'node:fs';
 import path from 'node:path';
-import { findRuns, chipOf, rel, pauseGate } from './run-dir.mjs';
+import { findRuns, chipOf, rel, pauseGate, parsePayload } from './run-dir.mjs';
+import { filled, isObj, nonEmpty, parseJson } from './safe.mjs';
 const bail = () => process.exit(0);
 let payload = {};
 try {
     const raw = fs.readFileSync(0, 'utf8');
-    payload = (raw ? JSON.parse(raw) : null) || {}; // `null` is valid JSON with no fields
+    payload = parsePayload(raw);
 }
 catch {
     bail();
 }
-const tool = payload.tool_name || '';
-if (!/^(Edit|Write|MultiEdit|NotebookEdit)$/.test(tool))
+const tool = payload.tool_name ?? '';
+if (!/^(Edit|Write|MultiEdit|NotebookEdit)$/u.test(tool))
     bail();
-const session = payload.session_id || process.env['CLAUDE_CODE_SESSION_ID'] || '';
+const session = filled(payload.session_id) ?? process.env['CLAUDE_CODE_SESSION_ID'] ?? '';
 if (!session)
     bail();
 // A pause first: it is one readdir when nothing is paused, and an edit is exactly what a paused worker must
 // not make once its grace is over.
 const held = pauseGate(payload);
-if (held) {
+if (nonEmpty(held)) {
     process.stderr.write(held + '\n');
     process.exit(2);
 }
@@ -50,24 +51,24 @@ if (held) {
 // surface, so past the pause there is nothing for the rest of this hook to compare.
 if (tool === 'NotebookEdit')
     bail();
-const input = payload.tool_input || {};
-const target = input.file_path || '';
-const { fleetDir, runs } = findRuns(payload.cwd || process.cwd());
-if (!fleetDir)
+const input = payload.tool_input ?? {};
+const target = input.file_path ?? '';
+const { fleetDir, runs } = findRuns(filled(payload.cwd) ?? process.cwd());
+if (!nonEmpty(fleetDir))
     bail();
 const { run, chip } = chipOf(runs, session, payload.agent_id);
 // A once-marker per agent: subagents of one chat are separate workers, each told once.
-const who = payload.agent_id ? `${session}.${payload.agent_id}` : session;
-if (!run || !chip)
+const who = nonEmpty(payload.agent_id) ? `${session}.${payload.agent_id}` : session;
+if (!nonEmpty(run) || !nonEmpty(chip))
     bail();
 // The surface is generated per project and edited by hand. Absent means this project has not opted in, and
 // a hook that invents a contract surface would block on names nobody promised anything about.
 let surface = [];
 try {
     surface = fs.readFileSync(path.join(fleetDir, 'contract-surface.txt'), 'utf8')
-        .split(/\r?\n/) // the file is committed, and a checkout with autocrlf hands it back with CRLF
-        .filter((l) => l && !l.startsWith('#'))
-        .flatMap((l) => { const [kind = '', token] = l.split('\t'); return token ? [{ kind, token }] : []; });
+        .split(/\r?\n/u) // the file is committed, and a checkout with autocrlf hands it back with CRLF
+        .filter((l) => l !== '' && !l.startsWith('#'))
+        .flatMap((l) => { const [kind = '', token] = l.split('\t'); return nonEmpty(token) ? [{ kind, token }] : []; });
 }
 catch {
     bail();
@@ -82,30 +83,30 @@ if (!surface.length)
 // only the fallback, for a file this cannot read or one that does not hold the text the edit names.
 let existing = null;
 try {
-    existing = fs.readFileSync(path.resolve(payload.cwd || process.cwd(), target), 'utf8');
+    existing = fs.readFileSync(path.resolve(filled(payload.cwd) ?? process.cwd(), target), 'utf8');
 }
 catch { /* new, or unreadable */ }
 // One replacement the way the Edit tool makes it; null when the text does not hold `old_string`.
 const apply = (text, { old_string: o = '', new_string: n = '', replace_all: all } = {}) => {
     if (text === null || !o || !text.includes(o))
         return null;
-    return all ? text.split(o).join(n) : text.replace(o, () => n);
+    return all === true ? text.split(o).join(n) : text.replace(o, () => n);
 };
 // The model writes LF: on a CRLF file its old_string matched nothing, and moving a route inside the file
 // read as removing it.
-const base = existing?.includes('\r\n') ? existing.replace(/\r\n/g, '\n') : existing;
+const base = existing?.includes('\r\n') === true ? existing.replace(/\r\n/gu, '\n') : existing;
 const sides = [];
 if (tool === 'Write') {
     if (base === null)
         bail(); // a new file promises nothing yet
-    sides.push([base, input.content || '']);
+    sides.push([base, input.content ?? '']);
 }
 else {
-    const edits = tool === 'Edit' ? [input] : input.edits || [];
+    const edits = tool === 'Edit' ? [input] : input.edits ?? [];
     const after = edits.reduce(apply, base);
     if (after === null) {
         for (const e of edits)
-            sides.push([e.old_string || '', e.new_string || '']);
+            sides.push([e.old_string ?? '', e.new_string ?? '']);
     }
     else {
         sides.push([base, after]);
@@ -117,7 +118,7 @@ else {
 // The start is guarded too (`/status` -> `/v1/status`, `cache.ttl` -> `app.cache.ttl`), an event's dots and
 // colons are part of its name (`order.created` -> `order.created.v2`), and a config key may be followed by
 // its `:` (YAML) where a route may not.
-const escape = (t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const escape = (t) => t.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
 const tokenRe = ({ kind, token }) => {
     const t = escape(token);
     // A `.` or `:` that ends a sentence (`Moving /api/x.`) is punctuation, not more of the name: only when a
@@ -126,15 +127,15 @@ const tokenRe = ({ kind, token }) => {
     // A route may follow a full URL's host (`https://h.com/api/x`), and an event a namespace (`topic:`).
     const stop = '(?![\\s\'"`)\\]}>,;*.!?”’]|$)';
     if (kind === 'export')
-        return new RegExp(`(?<![\\w$])${t}(?![\\w$])`, 'g');
+        return new RegExp(`(?<![\\w$])${t}(?![\\w$])`, 'gu');
     if (kind === 'event')
-        return new RegExp(`(?<![\\w.-])${t}(?![\\w-]|[.:]${stop})`, 'g');
+        return new RegExp(`(?<![\\w.-])${t}(?![\\w-]|[.:]${stop})`, 'gu');
     if (kind === 'route')
-        return new RegExp(`(?:(?<![\\w./-])|(?<=:\\/\\/[\\w.:-]+))${t}(?![\\w/-]|[.:]${stop})`, 'g');
-    return new RegExp(`(?<![\\w./-])${t}(?![\\w/-]|\\.${stop})`, 'g');
+        return new RegExp(`(?:(?<![\\w./-])|(?<=:\\/\\/[\\w.:-]+))${t}(?![\\w/-]|[.:]${stop})`, 'gu');
+    return new RegExp(`(?<![\\w./-])${t}(?![\\w/-]|\\.${stop})`, 'gu');
 };
 const occurrences = (hay, s) => {
-    if (!hay)
+    if (!nonEmpty(hay))
         return 0;
     const re = tokenRe(s);
     let n = 0;
@@ -173,7 +174,8 @@ const accountedFor = (s) => {
     try {
         for (const l of fs.readFileSync(path.join(run, 'decisions.jsonl'), 'utf8').split('\n')) {
             try {
-                if (JSON.parse(l).token === s.token)
+                const row = parseJson(l);
+                if (isObj(row) && row['token'] === s.token)
                     return true;
             }
             catch { /* a torn line decides nothing */ }

@@ -18,11 +18,12 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
+import { arr, filled, isObj, nonEmpty, num, parseJson, rec, truthy } from '../hooks/safe.mjs';
 const args = process.argv.slice(2);
 // Not a flag, and not the value after one: `--dir <path> r1` named the path as the run.
 const run = args.find((a, i) => !a.startsWith('--') && !['--dir', '--run-dir'].includes(args[i - 1] ?? ''));
 const flag = (n, d = null) => { const i = args.indexOf(n); return i === -1 ? d : (args[i + 1] ?? null); };
-if (!run) {
+if (!nonEmpty(run)) {
     console.error('usage: node fleet-retro.mjs <run-id> [--dir <transcripts>] [--json] [--run-dir <.fleet/run>]');
     process.exit(2);
 }
@@ -30,17 +31,17 @@ if (!run) {
 // flattened to a dash. Fall back to a search when that rule changes rather than telling the operator the
 // directory does not exist.
 // The config dir the host uses, as fleet-analyze and fleet-load read it.
-const projects = path.join(process.env['CLAUDE_CONFIG_DIR'] || path.join(os.homedir(), '.claude'), 'projects');
-const slug = process.cwd().replace(/[\\/:_]/g, '-');
+const projects = path.join(filled(process.env['CLAUDE_CONFIG_DIR']) ?? path.join(os.homedir(), '.claude'), 'projects');
+const slug = process.cwd().replace(/[\\/:_]/gu, '-');
 let guess = path.join(projects, slug);
 if (!fs.existsSync(guess) && fs.existsSync(projects)) {
-    const want = path.basename(process.cwd()).replace(/[_-]/g, '').toLowerCase();
-    const hit = fs.readdirSync(projects).find((d) => d.replace(/[_-]/g, '').toLowerCase().endsWith(want));
-    if (hit)
+    const want = path.basename(process.cwd()).replace(/[_-]/gu, '').toLowerCase();
+    const hit = fs.readdirSync(projects).find((d) => d.replace(/[_-]/gu, '').toLowerCase().endsWith(want));
+    if (nonEmpty(hit))
         guess = path.join(projects, hit);
 }
-const dir = flag('--dir') || guess;
-const runDir = flag('--run-dir') || path.join('.fleet', run);
+const dir = filled(flag('--dir')) ?? guess;
+const runDir = filled(flag('--run-dir')) ?? path.join('.fleet', run);
 if (!fs.existsSync(dir)) {
     console.error(`no transcript directory at ${dir} - pass --dir`);
     process.exit(2);
@@ -54,7 +55,7 @@ const registered = new Map();
 const runDirHere = fs.existsSync(runDir);
 if (runDirHere) {
     for (const f of fs.readdirSync(runDir)) {
-        const m = f.match(/^([\w-]+)\.(done|blocked)$/);
+        const m = f.match(/^([\w-]+)\.(done|blocked)$/u);
         if (m)
             doneAt[m[1] ?? ''] = fs.statSync(path.join(runDir, f)).mtimeMs;
     }
@@ -72,42 +73,47 @@ if (!runDirHere)
     console.error(`no run directory at ${path.resolve(runDir)}: pass --run-dir <path>. Without it there are no completion markers, and every afterDone number below is measured against nothing.`);
 else if (!Object.keys(doneAt).length)
     console.error(`no .done or .blocked markers under ${path.resolve(runDir)}: every afterDone number below is measured against nothing.`);
+// Date.parse of a transcript time stamp; a line without one has none.
+const stampOf = (v) => (typeof v === 'string' ? Date.parse(v) : Number.NaN);
 // The run id has to match whole. As a substring, `2026-09-08-full-audit` also collects every session of
 // `fix-2026-09-08-full-audit` and charges them against the parent run's completion markers, which is where
 // this project's telemetry got its 1935 minutes of life after done.
-const WHOLE_RUN = new RegExp(`(^|[^\\w-])${run.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}($|[^\\w-])`);
-const BROWSER = /^mcp__(.*[Bb]rowser|claude-in-chrome)__/;
+const WHOLE_RUN = new RegExp(`(^|[^\\w-])${run.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&')}($|[^\\w-])`, 'u');
+const BROWSER = /^mcp__(.*[Bb]rowser|claude-in-chrome)__/u;
 const rows = [];
 let unattributed = 0;
 for (const name of fs.readdirSync(dir).filter((f) => f.endsWith('.jsonl'))) {
     const p = path.join(dir, name);
     const objs = [];
     for (const line of fs.readFileSync(p, 'utf8').split('\n')) {
-        if (line)
+        if (line !== '')
             try {
-                objs.push(JSON.parse(line));
+                const v = parseJson(line);
+                if (isObj(v))
+                    objs.push(v);
             }
             catch { /* torn line */ }
     }
-    const first = objs.find((o) => o.type === 'queue-operation' || o.type === 'user');
-    const seed = (first && (first.content || JSON.stringify(first.message || ''))) || '';
-    const enrolled = registered.get(name.replace(/\.jsonl$/, ''));
-    if (!enrolled && !WHOLE_RUN.test(seed))
+    const first = objs.find((o) => o['type'] === 'queue-operation' || o['type'] === 'user');
+    const firstContent = first?.['content'];
+    const seed = first === undefined ? '' : typeof firstContent === 'string' && firstContent !== '' ? firstContent : JSON.stringify(truthy(first['message']) ? first['message'] : '');
+    const enrolled = registered.get(name.replace(/\.jsonl$/u, ''));
+    if (!nonEmpty(enrolled) && !WHOLE_RUN.test(seed))
         continue;
-    const planner = /fleet-plan|Interview the operator/.test(seed);
+    const planner = /fleet-plan|Interview the operator/u.test(seed);
     // A chip id is whatever the prompt said it was, and since 2026-09-03 that includes `cid-03`. The
     // register is the authority where it has an entry; the prompt is the fallback, and a session this run
     // claims whose chip neither can name is left out rather than filed under a number that collides.
-    const m = seed.match(/chip id is `([\w-]+)`/) || seed.match(/worker ([\w-]+)/) || seed.match(/brief-([\w-]+)\.md/);
-    const chip = enrolled || (m && m[1]) || (planner ? 'plan' : '');
-    if (!chip) {
+    const m = seed.match(/chip id is `([\w-]+)`/u) ?? seed.match(/worker ([\w-]+)/u) ?? seed.match(/brief-([\w-]+)\.md/u);
+    const chip = filled(enrolled) ?? filled(m?.[1]) ?? (planner ? 'plan' : '');
+    if (chip === '') {
         unattributed++;
         continue;
     }
     // The lane is read from what the session did, not from what its prompt said: a paneless fix run's
     // prompt matched neither phrase the old heuristic looked for, and four repo workers printed as pane.
     let sawBrowser = false;
-    const stamps = objs.filter((o) => o.timestamp).map((o) => Date.parse(o.timestamp));
+    const stamps = objs.flatMap((o) => { const ts = o['timestamp']; return typeof ts === 'string' && ts !== '' ? [Date.parse(ts)] : []; });
     const t0 = Math.min(...stamps), t1 = Math.max(...stamps);
     let asks = 0, cacheRead = 0, clocks = 0, handClaims = 0, helper = 0, out = 0, turns = 0;
     let firstAsk = null, firstGate = null;
@@ -123,85 +129,94 @@ for (const name of fs.readdirSync(dir).filter((f) => f.endsWith('.jsonl'))) {
     const turnTimes = [];
     const seen = new Set();
     for (const o of objs) {
-        if (o.type === 'user') {
+        const message = o['message'];
+        const stamp = stampOf(o['timestamp']);
+        if (o['type'] === 'user') {
             // An async agent returns immediately and reports its real completion as a notification, so the span
             // that matters is tool_use to notification, not tool_use to tool_result.
-            const txt = JSON.stringify(o.message || o);
+            const txt = JSON.stringify(truthy(message) ? message : o);
             if (txt.includes('being continued from a previous conversation'))
                 compactions++;
-            const n = txt.match(/<tool-use-id>(toolu_[A-Za-z0-9]+)<\/tool-use-id>/);
-            if (n && use.has(n[1]) && use.get(n[1]).name === 'Agent')
-                spans.push([use.get(n[1]).t, Date.parse(o.timestamp)]);
-            if (o.message && Array.isArray(o.message.content)) {
-                for (const c of o.message.content) {
-                    if (c.type === 'tool_result' && use.has(c.tool_use_id)) {
-                        const u = use.get(c.tool_use_id);
-                        if (BROWSER.test(u.name))
-                            spans.push([u.t, Date.parse(o.timestamp)]);
-                        if (c.is_error) {
-                            const body = typeof c.content === 'string' ? c.content : JSON.stringify(c.content || '');
-                            // Three round trips instead of one: the harness requires a `Read` before an `Edit`, and a
-                            // file read through the shell can never satisfy it [M25].
-                            if (/File has not been read yet/.test(body))
-                                editRefusals++;
-                            // Not the command's fault, and it lands on shell calls because those are what the
-                            // permission classifier judges [M26].
-                            if (/rate-limited|temporarily unavailable|usage limit|overloaded/i.test(body))
-                                limitFails++;
-                        }
+            const n = txt.match(/<tool-use-id>(toolu_[A-Za-z0-9]+)<\/tool-use-id>/u);
+            const started = n === null ? undefined : use.get(n[1] ?? '');
+            if (started?.name === 'Agent')
+                spans.push([started.t, stamp]);
+            for (const raw of arr(isObj(message) ? message['content'] : undefined)) {
+                const c = rec(raw);
+                const id = c['tool_use_id'];
+                const u = typeof id === 'string' ? use.get(id) : undefined;
+                if (c['type'] === 'tool_result' && u !== undefined) {
+                    if (BROWSER.test(u.name))
+                        spans.push([u.t, stamp]);
+                    if (truthy(c['is_error'])) {
+                        const body = typeof c['content'] === 'string' ? c['content'] : JSON.stringify(truthy(c['content']) ? c['content'] : '');
+                        // Three round trips instead of one: the harness requires a `Read` before an `Edit`, and a
+                        // file read through the shell can never satisfy it [M25].
+                        if (/File has not been read yet/u.test(body))
+                            editRefusals++;
+                        // Not the command's fault, and it lands on shell calls because those are what the
+                        // permission classifier judges [M26].
+                        if (/rate-limited|temporarily unavailable|usage limit|overloaded/iu.test(body))
+                            limitFails++;
                     }
                 }
             }
             continue;
         }
-        if (o.type !== 'assistant' || !o.message)
+        if (o['type'] !== 'assistant' || !truthy(message))
             continue;
+        const msg = rec(message);
         // The host writes one line per content block and repeats the message's usage on each, so a turn is a
         // message id, not a line. Counting lines read every turn and token total 1.5 to 1.9x high.
-        const t = Date.parse(o.timestamp);
-        if (!o.message.id || !seen.has(o.message.id)) {
-            if (o.message.id)
-                seen.add(o.message.id);
+        const t = stamp;
+        const mid = msg['id'];
+        const msgId = typeof mid === 'string' && mid !== '' ? mid : undefined;
+        if (msgId === undefined || !seen.has(msgId)) {
+            if (msgId !== undefined)
+                seen.add(msgId);
             turns++;
-            const u = o.message.usage || {};
-            out += u.output_tokens || 0;
-            cacheRead += u.cache_read_input_tokens || 0;
-            const ctxNow = (u.cache_read_input_tokens || 0) + (u.cache_creation_input_tokens || 0) + (u.input_tokens || 0);
+            const u = rec(msg['usage']);
+            out += num(u['output_tokens']);
+            cacheRead += num(u['cache_read_input_tokens']);
+            const ctxNow = num(u['cache_read_input_tokens']) + num(u['cache_creation_input_tokens']) + num(u['input_tokens']);
             ctxTotal += ctxNow;
             if (ctxNow > ctxMax)
                 ctxMax = ctxNow;
             turnTimes.push(t);
         }
-        for (const c of o.message.content || []) {
-            if (c.type !== 'tool_use')
+        for (const raw of arr(msg['content'])) {
+            const c = rec(raw);
+            if (c['type'] !== 'tool_use')
                 continue;
-            use.set(c.id, { name: c.name, t });
-            if (BROWSER.test(c.name))
+            const toolName = typeof c['name'] === 'string' ? c['name'] : '';
+            use.set(typeof c['id'] === 'string' ? c['id'] : '', { name: toolName, t });
+            if (BROWSER.test(toolName))
                 sawBrowser = true;
-            if (c.name === 'Bash' || c.name === 'PowerShell')
+            if (toolName === 'Bash' || toolName === 'PowerShell')
                 shellCalls++;
-            if (['Read', 'Grep', 'Glob', 'Edit', 'Write'].includes(c.name))
+            if (['Read', 'Grep', 'Glob', 'Edit', 'Write'].includes(toolName))
                 fileCalls++;
-            const input = JSON.stringify(c.input || {});
+            const input = JSON.stringify(truthy(c['input']) ? c['input'] : {});
             if (input.includes('requestAnimationFrame') && firstGate === null)
                 firstGate = t;
-            if (c.name === 'AskUserQuestion') {
+            if (toolName === 'AskUserQuestion') {
                 asks++;
-                if (firstAsk === null)
-                    firstAsk = t;
+                firstAsk ??= t;
             }
-            const cmd = String(c.input?.command || '');
+            const inp = c['input'];
+            const cmdArg = isObj(inp) ? inp['command'] : undefined;
+            const cmd = typeof cmdArg === 'string' ? cmdArg : '';
             if (cmd.includes('budget-elapsed'))
                 clocks++;
-            if (/(fleet\.sh|"\$f"|\$f)\s+(next|find|finish|drained|beat|clock|summary)/.test(cmd))
+            if (/(fleet\.sh|"\$f"|\$f)\s+(next|find|finish|drained|beat|clock|summary)/u.test(cmd))
                 helper++;
-            if (/mkdir\s+[^|;]*tasks\/claimed/.test(cmd))
+            if (/mkdir\s+[^|;]*tasks\/claimed/u.test(cmd))
                 handClaims++;
             // Reading a file through the shell. The cost is not the milliseconds - across a whole corpus the
             // shell is 13x slower for a plain read and FASTER for a `find` [M25] - it is that `cat` cannot
             // satisfy `Edit`'s precondition, so an edit that follows one pays three round trips. `grep`/`sed -n`
             // count too; `cat file | something` is a pipeline, not a read, so the pattern stops at the pipe.
-            if (/(^|[;&]\s*)(cat|head|tail|sed -n|grep)\s+[^|]*$/.test(cmd.replace(/^cd [^&]*&&\s*/, '')))
+            if (/(^|[;&]\s*)(cat|head|tail|sed -n|grep)\s+[^|]*$/u.test(cmd.replace(/^cd [^&]*&&\s*/u, '')))
                 shellReads++;
         }
     }
@@ -221,15 +236,15 @@ for (const name of fs.readdirSync(dir).filter((f) => f.endsWith('.jsonl'))) {
         if (g >= 3)
             idle += g;
     }
-    const d = doneAt[chip];
+    const d = doneAt[chip] ?? 0;
     rows.push({
         chip, planner, lane: sawBrowser ? 'pane' : 'repo',
         lifeMin: Math.round((t1 - t0) / 60000),
         turns, outK: Math.round(out / 1000), cacheM: Math.round(cacheRead / 1e6),
         paneDrivenMin: Math.round(driven),
         idleMin: Math.round(idle),
-        afterDoneMin: d ? Math.round(Math.max(0, (t1 - d) / 60000)) : null,
-        afterDoneTurns: d ? turnTimes.filter((t) => t > d + 60000).length : null,
+        afterDoneMin: d === 0 ? null : Math.round(Math.max(0, (t1 - d) / 60000)),
+        afterDoneTurns: d === 0 ? null : turnTimes.filter((t) => t > d + 60000).length,
         clocks, helperCalls: helper, handClaims,
         ctxK: turns ? Math.round(ctxTotal / turns / 1000) : 0,
         ctxMaxK: Math.round(ctxMax / 1000), compactions,
@@ -258,7 +273,7 @@ for (const r of rows) {
         `${col(r.clocks, 7)}${col(r.helperCalls, 7)}${col(r.handClaims, 5)}${col(r.gateAfterMin, 5)}${col(r.askAfterMin, 4)}` +
         `${col(r.ctxK, 6)}${col(r.ctxMaxK, 7)}${col(r.compactions, 4)}`);
 }
-const sum = (k) => rows.reduce((a, b) => a + (b[k] || 0), 0);
+const sum = (k) => rows.reduce((a, b) => a + (b[k] ?? 0), 0);
 console.log('');
 console.log(`${rows.length} sessions, ${sum('turns')} turns, ${sum('outK')} K output tokens, ${sum('cacheM')} M cached reads`);
 // A zero here reads as a run that wasted nothing, and it is the same zero a run whose markers were never
@@ -285,7 +300,7 @@ if (sum('limitFails'))
     console.log(`${sum('limitFails')} tool calls failed on a rate limit or an unavailable model rather than on the command [M26]`);
 // How many panes were being driven at once, minute by minute. This is the number that decides how many
 // panes the next run should open, and it cannot be guessed from the task list.
-const paneRows = rows.filter((r) => r.lane === 'pane' && r.spans.length);
+const paneRows = rows.filter((r) => r.lane === 'pane' && r.spans.length > 0);
 if (paneRows.length) {
     const lo = Math.min(...paneRows.map((r) => r.spans[0]?.[0] ?? Number.NaN));
     const hi = Math.max(...paneRows.map((r) => r.spans[r.spans.length - 1]?.[1] ?? Number.NaN));
@@ -296,7 +311,7 @@ if (paneRows.length) {
         for (const r of paneRows)
             if (r.spans.some(([a, b]) => t >= a && t <= b))
                 busy++;
-        hist[busy] = (hist[busy] || 0) + 1;
+        hist[busy] = (hist[busy] ?? 0) + 1;
         n++;
     }
     const drivenTotal = sum('paneDrivenMin');

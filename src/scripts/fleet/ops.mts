@@ -1,10 +1,11 @@
 // ops.mts - recovery and landing: sweep, recover, procs, summary, landed, merge, render, fixqueue. Part of fleet.mjs; see src/scripts/fleet.mts.
 
-import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { closeSync, existsSync, mkdirSync, openSync, readSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { posix, resolve } from 'node:path';
 import type { Command, Ctx } from './lib.mjs';
-import { need, out, err, isDir, isFile, read, firstLine, names, field, operatorOwed, now, calint, live, indent, mtimeMs, slashes, configDir, lf, cksum, shellPath, HERE, lockToRelease, afterIds, budgetOf, refiledAs, walksOf, openAsks } from './lib.mjs';
+import { need, out, err, isDir, isFile, read, firstLine, names, field, operatorOwed, now, calint, live, indent, mtimeMs, slashes, configDir, lf, cksum, shellPath, HERE, lockToRelease, afterIds, budgetOf, refiledAs, walksOf, openAsks, installPath } from './lib.mjs';
+import { filled } from '../../hooks/safe.mjs';
 
 // ---- shared pieces ---------------------------------------------------------------------------------------
 
@@ -24,8 +25,8 @@ const base = (p: string): string => posix.basename(p);
 const countLines = (text: string, re: RegExp): number => lf(text).split('\n').filter((l) => re.test(l)).length;
 // `grep -c <re> <file> 2>/dev/null || true`: '' when the file cannot be read.
 const grepC = (p: string, re: RegExp): string => (isFile(p) ? String(countLines(read(p), re)) : '');
-const ANY = /./s;
-const SEV = (s: string): RegExp => new RegExp(`"severity"[ \\t\\v\\f\\r]*:[ \\t\\v\\f\\r]*"${s}"`);
+const ANY = /./su;
+const SEV = (s: string): RegExp => new RegExp(`"severity"[ \\t\\v\\f\\r]*:[ \\t\\v\\f\\r]*"${s}"`, 'u');
 // `grep -q "chip $c\$" <owner>`: a line ending in the chip.
 const ownedBy = (p: string, chip: string): boolean => lf(read(p)).split('\n').some((l) => l.endsWith(`chip ${chip}`));
 // `ls <dir>/*<suffix> | wc -l`
@@ -46,9 +47,7 @@ function beside(_c: Ctx, rel: string, pkg: string, sub: string): string {
   const here = `${HERE}/${rel}`;   // where fleet.mjs is, however fleet.sh was spelled
   if (existsSync(here)) return here;
   try {
-    const rec = JSON.parse(readFileSync(`${configDir()}/plugins/installed_plugins.json`, 'utf8')) as
-      { plugins: Record<string, Array<{ installPath: string }> | undefined> };
-    const ip = rec.plugins[`${pkg}@makarasty`]?.[0]?.installPath;
+    const ip = installPath(pkg);
     if (ip !== undefined) {
       const root = slashes(ip);
       if (root && existsSync(`${root}/${sub}`)) return `${root}/${sub}`;
@@ -125,7 +124,7 @@ function sweep(c: Ctx, a: string[]): number {
     const age = !Number.isNaN(hb) && nowsec > 0 ? minutes(nowsec, hb) : 0;
     const budget = budgetOf(read(`${run}/tasks/ready/${id}.md`));
     // All three terms, as PULL.md requires: no done marker, quiet past one budget, the claim standing.
-    if (age > Number(budget)) {
+    if (age > budget) {
       found++;
       out(`ABANDONED? ${id}  ${owner}  quiet ${age}m against a ${budget}m budget\n`);
       const again = release ? refiledAs(run, id) : '';
@@ -200,9 +199,9 @@ function recover(c: Ctx, a: string[]): number {
   const nowsec = nowSec();
   // The host lets an operator move its configuration directory: honour its variable, and the plugin's own
   // as the override. Spelled as the shell spells it, since it is printed.
-  const proj = process.env['CLAUDE_PROJECTS_DIR'] || `${configDir()}/projects`;
+  const proj = filled(process.env['CLAUDE_PROJECTS_DIR']) ?? `${configDir()}/projects`;
   // Printed as the shell spelled it: Git Bash hands node $HOME and the like converted (/c/Users/x -> C:\Users\x).
-  const projShown = process.platform === 'win32' && /^[A-Za-z]:/.test(proj) ? shellPath(proj) : proj;
+  const projShown = process.platform === 'win32' && /^[A-Za-z]:/u.test(proj) ? shellPath(proj) : proj;
   // Search rather than reconstruct the slug: one run can span worktrees.
   const transcript = (sid: string): string => {
     const d = names(proj).find((p) => existsSync(`${proj}/${p}/${sid}.jsonl`));
@@ -211,7 +210,7 @@ function recover(c: Ctx, a: string[]): number {
   // The directory a session was started in, from the first of its first lines that has one.
   const sessionCwd = (t: string): string => {
     for (const l of headLines(t, 20)) {
-      const m = /^.*"cwd":"([^"]*)"/s.exec(l);
+      const m = /^.*"cwd":"([^"]*)"/su.exec(l);
       if (m) return (m[1] ?? '').split('\\\\').join('\\');
     }
     return '';
@@ -239,9 +238,9 @@ function recover(c: Ctx, a: string[]): number {
   }
 
   // What a retired chip still waits on, for the coordinator to pass to its replacement (fleet-wait.md).
-  const unanswered = (ch: string): string => { const a = openAsks(c, ch); return a ? `, unanswered:${a}` : ''; };
+  const unanswered = (ch: string): string => { const asks = openAsks(c, ch); return asks ? `, unanswered:${asks}` : ''; };
   // The chip a session registered as; a CRLF file's \r is not part of it.
-  const chipOf = (f: string): string => read(f).replace(/[ \r\n]/g, '');
+  const chipOf = (f: string): string => read(f).replace(/[ \r\n]/gu, '');
   // Claims standing: live, not done.
   const openClaims = (): string[] => names(`${run}/tasks/claimed`, '/').filter((id) =>
     isDir(`${run}/tasks/claimed/${id}`) && live(id) && !existsSync(`${run}/tasks/done/${id}`));
@@ -264,7 +263,7 @@ function recover(c: Ctx, a: string[]): number {
     const t = transcript(sid);
     let quiet = '';
     if (t && nowsec > 0) { const m = mtimeSec(t); if (!Number.isNaN(m)) quiet = String(minutes(nowsec, m)); }
-    const findings = existsSync(`${run}/${chip}.jsonl`) ? (grepC(`${run}/${chip}.jsonl`, /"severity"/) || '0') : '0';
+    const findings = existsSync(`${run}/${chip}.jsonl`) ? (grepC(`${run}/${chip}.jsonl`, /"severity"/u) || '0') : '0';
     // .waiting is a question to the operator, not an end: a dead chip that left only that has not landed.
     const landedAs = ['done', 'blocked', 'retired'].some((m) => existsSync(`${run}/${chip}.${m}`));
     if (!open && landedAs) {
@@ -331,7 +330,7 @@ function recover(c: Ctx, a: string[]): number {
       const d = `${run}/tasks/claimed/${id}`;
       openclaims++;
       // A resumable worker keeps its claim: taking it is how a live worker's work lands in the graveyard.
-      const ochip = field(lf(read(`${d}/owner`)), /^chip (.*)$/s);
+      const ochip = field(lf(read(`${d}/owner`)), /^chip (.*)$/su);
       let keep = false, known = false;
       // An owner with no chip line matches no session: it is UNKNOWN, never the empty chip file's.
       for (const s of ochip ? names(`${run}/chips`) : []) {
@@ -390,14 +389,14 @@ function recover(c: Ctx, a: string[]): number {
 
 // Leftover test runs and typechecks (fleet-load.mjs --leftovers says what counts); `--kill` ends only those.
 function procs(c: Ctx, a: string[]): number {
-  const fl = process.env['FLEET_LOAD'] || '';
+  const fl = process.env['FLEET_LOAD'] ?? '';
   let l = fl && existsSync(fl) ? fl : beside(c, 'fleet-load.mjs', 'makarasty', 'scripts/fleet-load.mjs');
   if (!l) { err('procs needs node and fleet-load.mjs\n'); return 2; }
   l = resolve(l);
   // A closed chat's tree serving a port FLEET.md names is the run's service, not a leftover.
   const fm = `${posix.dirname(posix.dirname(c.absrun))}/FLEET.md`;
   const ports = [...new Set(read(fm).split('\n').filter((x) => x.startsWith('- Services:'))
-    .flatMap((x) => x.replace(/^- Services: */, '').match(/:[0-9]{2,5}/g) ?? []).map((p) => p.slice(1)))].sort().join(',');
+    .flatMap((x) => x.replace(/^- Services: */u, '').match(/:[0-9]{2,5}/gu) ?? []).map((p) => p.slice(1)))].sort().join(',');
   const r = spawnSync(process.execPath, [l, '--leftovers', ...(a[0] === '--kill' ? ['--kill'] : [])],
     { stdio: 'inherit', env: { ...process.env, FLEET_KEEP_PORTS: ports } });
   return r.status ?? 1;
@@ -418,10 +417,10 @@ function summary(c: Ctx, a: string[]): number {
   const one = a[0] ?? '';
   const row = (ch: string): void => {
     const f = `${run}/${ch}.jsonl`;
-    const n = (existsSync(f) ? grepC(f, /"severity"/) : '0') || '0';
+    const n = (existsSync(f) ? grepC(f, /"severity"/u) : '0') || '0';
     // 0, not blank, for a worker with no findings file.
     const [b, m, mi, po] = ['blocker', 'major', 'minor', 'polish'].map((s) => grepC(f, SEV(s)) || '0');
-    const u = grepC(f, /"unreached"/) || '0';
+    const u = grepC(f, /"unreached"/u) || '0';
     let t = 0;
     for (const id of names(`${run}/tasks/claimed`)) {
       const o = `${run}/tasks/claimed/${id}/owner`;
@@ -447,13 +446,13 @@ function summary(c: Ctx, a: string[]): number {
     out(bar);
     // One row per worker: a pane host or a retired worker that filed no finding has no .jsonl, and its tasks
     // went missing from the rows while the totals counted them.
-    const ends = names(run).filter((n) => /\.(done|blocked|retired|waiting)$/.test(n)).map((n) => n.replace(/\.[^.]*$/, ''));
+    const ends = names(run).filter((n) => /\.(done|blocked|retired|waiting)$/u.test(n)).map((n) => n.replace(/\.[^.]*$/u, ''));
     for (const ch of [...new Set([...chipIds(c), ...ends])].sort()) row(ch);
     out('--------------------------------------------------------------\n');
     // The same files the rows were built from: a chip id that is not a number once printed rows full of
     // findings above a total of 0, which `landed` then paged to the phone.
     const all = chipCat(c);
-    const tot = countLines(all, /"severity"/), tb = countLines(all, SEV('blocker')), tm = countLines(all, SEV('major'));
+    const tot = countLines(all, /"severity"/u), tb = countLines(all, SEV('blocker')), tm = countLines(all, SEV('major'));
     const dn = countGlob(run, '.done'), bl = countGlob(run, '.blocked'), wt = countGlob(run, '.waiting');
     const rd = countGlob(`${run}/tasks/ready`, '.md'), td = names(`${run}/tasks/done`).length;
     out(`  workers done ${dn}, blind ${bl}, waiting on the operator ${wt}\n`);
@@ -477,10 +476,10 @@ function landed(c: Ctx, a: string[]): number {
   // Chips, not markers: a worker that went blind and then finished writes both, and counting files made
   // one worker look like two.
   const have = new Set(names(run).filter((n) => ['.done', '.blocked', '.retired'].some((s) => n.endsWith(s)))
-    .map((n) => n.replace(/\.[^.]*$/, ''))).size;
+    .map((n) => n.replace(/\.[^.]*$/u, ''))).size;
   // `[ "$have" -ge "$want" ]`: a count that is not a number fails the test, with the shell's complaint.
-  if (!/^[ \t]*[-+]?[0-9]+[ \t]*$/.test(want)) err(`${c.sh}: [: ${want}: integer expression expected\n`);
-  if (!(/^[ \t]*[-+]?[0-9]+[ \t]*$/.test(want) && have >= Number(want))) { out(`NOT LANDED: ${have} of ${want} workers finished\n`); fail = 1; }
+  if (!/^[ \t]*[-+]?[0-9]+[ \t]*$/u.test(want)) err(`${c.sh}: [: ${want}: integer expression expected\n`);
+  if (!(/^[ \t]*[-+]?[0-9]+[ \t]*$/u.test(want) && have >= Number(want))) { out(`NOT LANDED: ${have} of ${want} workers finished\n`); fail = 1; }
   if (existsSync(`${run}/PAUSED`)) { out(`NOT LANDED: the run is paused (${firstLine(`${run}/PAUSED`)})\n`); fail = 1; }
   for (const id of names(`${run}/tasks/claimed`, '/')) {
     // A claim the planner took back is renamed, not deleted: closed, not open.
@@ -515,7 +514,7 @@ function landed(c: Ctx, a: string[]): number {
   // Said, not refused: the coordinator decides what a late commit is.
   if (existsSync(`${run}/worktrees/integration`)) {
     const r = spawnSync('sh', ['-c', 'sh "$0" stranded "$1" 2>&1', c.sh, run], { encoding: 'utf8', stdio: ['inherit', 'pipe', 'inherit'] });
-    const so = (r.stdout || '').replace(/\n+$/, '');
+    const so = (r.stdout || '').replace(/\n+$/u, '');
     if (r.status === 0) {
       const s = so.split('\n').filter((l) => l.startsWith('  STRANDED'));
       if (s.length) out(`WARNING: commits made after their branch was merged, which integration lacks:\n${s.join('\n')}\n`);
@@ -539,7 +538,7 @@ function landed(c: Ctx, a: string[]): number {
     const nf = beside(c, '../tools/hooks/notify.mjs', 'makarasty-tools', 'hooks/notify.mjs');
     if (first && nf) {
       const all = chipCat(c);
-      const tot = countLines(all, /"severity"/), tb = countLines(all, SEV('blocker'));
+      const tot = countLines(all, /"severity"/u), tb = countLines(all, SEV('blocker'));
       const bl = countGlob(run, '.blocked');
       spawnSync(process.execPath, [nf, 'send', `fleet ${base(c.absrun)} FINISHED: ${tot} findings, ${tb} blockers, ${bl} blind, backlog at ${run}/backlog.md`], { stdio: 'inherit' });
     }

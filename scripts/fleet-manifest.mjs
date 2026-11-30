@@ -78,7 +78,7 @@ function main(mode) {
         }
         const want = new Map();
         for (const l of readFileSync(MANIFEST, 'utf8').split('\n')) {
-            const m = /^([0-9a-f]{64}|missing) {2}(.+)$/.exec(l.replace(/\r$/, ''));
+            const m = /^([0-9a-f]{64}|missing) {2}(.+)$/u.exec(l.replace(/\r$/u, ''));
             if (m)
                 want.set(m[2] ?? '', m[1] ?? '');
         }

@@ -24,8 +24,9 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { findRuns, chipOf, rel, pauseGate } from './run-dir.mjs';
+import { findRuns, chipOf, rel, pauseGate, parsePayload } from './run-dir.mjs';
 import type { HookPayload } from './run-dir.mjs';
+import { filled, isObj, nonEmpty, parseJson } from './safe.mjs';
 
 interface EditInput { file_path?: string; content?: string; old_string?: string; new_string?: string; replace_all?: boolean; edits?: EditInput[] }
 interface Surface { kind: string; token: string }
@@ -35,42 +36,42 @@ const bail: () => never = () => process.exit(0);
 let payload: HookPayload = {};
 try {
   const raw = fs.readFileSync(0, 'utf8');
-  payload = (raw ? JSON.parse(raw) : null) || {};   // `null` is valid JSON with no fields
+  payload = parsePayload(raw);
 } catch { bail(); }
 
-const tool = payload.tool_name || '';
-if (!/^(Edit|Write|MultiEdit|NotebookEdit)$/.test(tool)) bail();
+const tool = payload.tool_name ?? '';
+if (!/^(Edit|Write|MultiEdit|NotebookEdit)$/u.test(tool)) bail();
 
-const session = payload.session_id || process.env['CLAUDE_CODE_SESSION_ID'] || '';
+const session = filled(payload.session_id) ?? process.env['CLAUDE_CODE_SESSION_ID'] ?? '';
 if (!session) bail();
 
 // A pause first: it is one readdir when nothing is paused, and an edit is exactly what a paused worker must
 // not make once its grace is over.
 const held = pauseGate(payload);
-if (held) { process.stderr.write(held + '\n'); process.exit(2); }
+if (nonEmpty(held)) { process.stderr.write(held + '\n'); process.exit(2); }
 
 // A notebook edit is held by a pause like any other edit; it names a notebook, not a file on the contract
 // surface, so past the pause there is nothing for the rest of this hook to compare.
 if (tool === 'NotebookEdit') bail();
 
-const input: EditInput = payload.tool_input || {};
-const target = input.file_path || '';
+const input: EditInput = payload.tool_input ?? {};
+const target = input.file_path ?? '';
 
-const { fleetDir, runs } = findRuns(payload.cwd || process.cwd());
-if (!fleetDir) bail();
+const { fleetDir, runs } = findRuns(filled(payload.cwd) ?? process.cwd());
+if (!nonEmpty(fleetDir)) bail();
 const { run, chip } = chipOf(runs, session, payload.agent_id);
 // A once-marker per agent: subagents of one chat are separate workers, each told once.
-const who = payload.agent_id ? `${session}.${payload.agent_id}` : session;
-if (!run || !chip) bail();
+const who = nonEmpty(payload.agent_id) ? `${session}.${payload.agent_id}` : session;
+if (!nonEmpty(run) || !nonEmpty(chip)) bail();
 
 // The surface is generated per project and edited by hand. Absent means this project has not opted in, and
 // a hook that invents a contract surface would block on names nobody promised anything about.
 let surface: Surface[] = [];
 try {
   surface = fs.readFileSync(path.join(fleetDir, 'contract-surface.txt'), 'utf8')
-    .split(/\r?\n/) // the file is committed, and a checkout with autocrlf hands it back with CRLF
-    .filter((l) => l && !l.startsWith('#'))
-    .flatMap((l): Surface[] => { const [kind = '', token] = l.split('\t'); return token ? [{ kind, token }] : []; });
+    .split(/\r?\n/u) // the file is committed, and a checkout with autocrlf hands it back with CRLF
+    .filter((l) => l !== '' && !l.startsWith('#'))
+    .flatMap((l): Surface[] => { const [kind = '', token] = l.split('\t'); return nonEmpty(token) ? [{ kind, token }] : []; });
 } catch { bail(); }
 if (!surface.length) bail();
 
@@ -81,25 +82,25 @@ if (!surface.length) bail();
 // `/statistics'` - never holds the whole token, so its fragments say nothing was removed. The fragments are
 // only the fallback, for a file this cannot read or one that does not hold the text the edit names.
 let existing: string | null = null;
-try { existing = fs.readFileSync(path.resolve(payload.cwd || process.cwd(), target), 'utf8'); } catch { /* new, or unreadable */ }
+try { existing = fs.readFileSync(path.resolve(filled(payload.cwd) ?? process.cwd(), target), 'utf8'); } catch { /* new, or unreadable */ }
 
 // One replacement the way the Edit tool makes it; null when the text does not hold `old_string`.
 const apply = (text: string | null, { old_string: o = '', new_string: n = '', replace_all: all }: EditInput = {}): string | null => {
   if (text === null || !o || !text.includes(o)) return null;
-  return all ? text.split(o).join(n) : text.replace(o, () => n);
+  return all === true ? text.split(o).join(n) : text.replace(o, () => n);
 };
 
 // The model writes LF: on a CRLF file its old_string matched nothing, and moving a route inside the file
 // read as removing it.
-const base = existing?.includes('\r\n') ? existing.replace(/\r\n/g, '\n') : existing;
+const base = existing?.includes('\r\n') === true ? existing.replace(/\r\n/gu, '\n') : existing;
 const sides: [string | null, string][] = [];
 if (tool === 'Write') {
   if (base === null) bail(); // a new file promises nothing yet
-  sides.push([base, input.content || '']);
+  sides.push([base, input.content ?? '']);
 } else {
-  const edits = tool === 'Edit' ? [input] : input.edits || [];
+  const edits = tool === 'Edit' ? [input] : input.edits ?? [];
   const after = edits.reduce(apply, base);
-  if (after === null) {for (const e of edits) sides.push([e.old_string || '', e.new_string || '']);}
+  if (after === null) {for (const e of edits) sides.push([e.old_string ?? '', e.new_string ?? '']);}
   else {sides.push([base, after]);}
 }
 
@@ -109,7 +110,7 @@ if (tool === 'Write') {
 // The start is guarded too (`/status` -> `/v1/status`, `cache.ttl` -> `app.cache.ttl`), an event's dots and
 // colons are part of its name (`order.created` -> `order.created.v2`), and a config key may be followed by
 // its `:` (YAML) where a route may not.
-const escape = (t: string): string => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const escape = (t: string): string => t.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
 const tokenRe = ({ kind, token }: Surface): RegExp => {
   const t = escape(token);
   // A `.` or `:` that ends a sentence (`Moving /api/x.`) is punctuation, not more of the name: only when a
@@ -117,13 +118,13 @@ const tokenRe = ({ kind, token }: Surface): RegExp => {
   // names). `$` is a character of a JS name, which `\b` does not see.
   // A route may follow a full URL's host (`https://h.com/api/x`), and an event a namespace (`topic:`).
   const stop = '(?![\\s\'"`)\\]}>,;*.!?”’]|$)';
-  if (kind === 'export') return new RegExp(`(?<![\\w$])${t}(?![\\w$])`, 'g');
-  if (kind === 'event') return new RegExp(`(?<![\\w.-])${t}(?![\\w-]|[.:]${stop})`, 'g');
-  if (kind === 'route') return new RegExp(`(?:(?<![\\w./-])|(?<=:\\/\\/[\\w.:-]+))${t}(?![\\w/-]|[.:]${stop})`, 'g');
-  return new RegExp(`(?<![\\w./-])${t}(?![\\w/-]|\\.${stop})`, 'g');
+  if (kind === 'export') return new RegExp(`(?<![\\w$])${t}(?![\\w$])`, 'gu');
+  if (kind === 'event') return new RegExp(`(?<![\\w.-])${t}(?![\\w-]|[.:]${stop})`, 'gu');
+  if (kind === 'route') return new RegExp(`(?:(?<![\\w./-])|(?<=:\\/\\/[\\w.:-]+))${t}(?![\\w/-]|[.:]${stop})`, 'gu');
+  return new RegExp(`(?<![\\w./-])${t}(?![\\w/-]|\\.${stop})`, 'gu');
 };
 const occurrences = (hay: string | null, s: Surface): number => {
-  if (!hay) return 0;
+  if (!nonEmpty(hay)) return 0;
   const re = tokenRe(s);
   let n = 0;
   while (re.exec(hay)) n++;
@@ -147,7 +148,7 @@ const accountedFor = (s: Surface): boolean => {
   try { for (const f of fs.readdirSync(path.join(run, 'ask'))) if (hunt(path.join(run, 'ask', f))) return true; } catch { /* none filed */ }
   try {
     for (const l of fs.readFileSync(path.join(run, 'decisions.jsonl'), 'utf8').split('\n')) {
-      try { if ((JSON.parse(l) as { token?: unknown }).token === s.token) return true; } catch { /* a torn line decides nothing */ }
+      try { const row = parseJson(l); if (isObj(row) && row['token'] === s.token) return true; } catch { /* a torn line decides nothing */ }
     }
   } catch { /* none decided */ }
   return false;

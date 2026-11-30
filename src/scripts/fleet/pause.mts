@@ -6,6 +6,7 @@ import type { SpawnSyncReturns } from 'node:child_process';
 import { basename, dirname, resolve } from 'node:path';
 import type { Command, Ctx } from './lib.mjs';
 import { need, out, err, isDir, isFile, read, firstLine, names, field, NEEDS, now, slashes, configDir, calint, live, laneGaps, wakeLoop, openAsks, indent, noCr, mtimeMs, newer, chipFinished, recordedVersion, versionReadable, versionOlder, claimHolders, registerChip, recordFleetSession, coordinatorSid, STOP_WHAT_YOU_STARTED, nativePath, cksum, sub, lf, claimsOf, started, lockToRelease, afterIds, renameAfter, unsaved, writeWhole, walksOf, writeOperatorWords } from './lib.mjs';
+import { errCode } from '../../hooks/safe.mjs';
 
 // ---- the shared pieces -----------------------------------------------------------------------------------
 
@@ -45,7 +46,7 @@ function mtimeS(p: string): string { const m = mtimeMs(p); return Number.isNaN(m
 
 // `sed -n '/^CHIP /,/^$/p'`: each chip block, from its CHIP line to the blank line that ends it.
 function chipBlocks(text: string): string {
-  const lines = text.replace(/\n$/, '').split('\n');
+  const lines = text.replace(/\n$/u, '').split('\n');
   let inside = false, o = '';
   for (const l of lines) {
     if (!inside && !l.startsWith('CHIP ')) continue;
@@ -57,7 +58,7 @@ function chipBlocks(text: string): string {
 // `sed -E 's/ (max|xhigh)$/ high/; s/ low$/ medium/' want/<old> > want/<new>`: the wish travels with the lane,
 // an effort outside medium/high (written by an older run) does not.
 function copyWant(c: Ctx, from: string, to: string): void {
-  writeFileSync(`${c.run}/want/${to}`, lf(read(`${c.run}/want/${from}`)).split('\n').map((l) => l.replace(/ (max|xhigh)$/, ' high').replace(/ low$/, ' medium')).join('\n'));
+  writeFileSync(`${c.run}/want/${to}`, lf(read(`${c.run}/want/${from}`)).split('\n').map((l) => l.replace(/ (max|xhigh)$/u, ' high').replace(/ low$/u, ' medium')).join('\n'));
 }
 // `date +%Y%m%dT%H%M%S`
 function stamp(): string {
@@ -70,7 +71,7 @@ function readStdin(max: number): string {
   let n = 0;
   while (n < max) {
     let r = 0;
-    try { r = readSync(0, b, n, max - n, null); } catch (e) { if ((e as { code?: string }).code === 'EAGAIN') continue; break; }
+    try { r = readSync(0, b, n, max - n, null); } catch (e) { if (errCode(e) === 'EAGAIN') continue; break; }
     if (r <= 0) break;
     n += r;
   }
@@ -96,7 +97,7 @@ function pause(c: Ctx, a: string[]): number {
   let reason = a[0] ?? '';
   if (reason === '-') reason = readStdin(500);
   // One line: PAUSED's first line and each pauses.log record are read line by line.
-  reason = reason.replace(/[\r\n]+/g, ' ').replace(/ *$/, '');
+  reason = reason.replace(/[\r\n]+/gu, ' ').replace(/ *$/u, '');
   if (existsSync(`${run}/PAUSED`)) {
     out(`already paused: ${firstLine(`${run}/PAUSED`)}\n`);
   } else {
@@ -146,7 +147,7 @@ function resume(c: Ctx, a: string[]): number {
   const take = arg === '--take-over';
   // No seat waiting and another session holds it: this chat is a stale or second coordinator, and lifts nothing.
   const held = coordinatorSid(c);
-  if (take && !existsSync(`${run}/coordinator-pending`) && held && held !== (process.env['CLAUDE_CODE_SESSION_ID'] || '')) {
+  if (take && !existsSync(`${run}/coordinator-pending`) && held && held !== (process.env['CLAUDE_CODE_SESSION_ID'] ?? '')) {
     err(`SEAT TAKEN: another coordinator holds run ${basename(c.absrun)}; end your turn, start nothing. If this chat took the seat before a restart (same chat, new session id), run /makarasty:fleet-resume ${basename(c.absrun)} instead\n`);
     return 1;
   }
@@ -156,7 +157,7 @@ function resume(c: Ctx, a: string[]): number {
       return;
     }
     if (!take) { out(`coordinator-pending is set: the fresh coordinator takes the seat with: sh "${c.sh}" resume "${c.absrun}" --take-over\n`); return; }
-    const sid = process.env['CLAUDE_CODE_SESSION_ID'] || '';
+    const sid = process.env['CLAUDE_CODE_SESSION_ID'] ?? '';
     if (!sid) { out('coordinator-pending is still set: no session id here, so no coordinator was recorded\n'); return; }
     writeFileSync(`${run}/coordinator`, `${sid}\n`);
     recordFleetSession(c.absrun);
@@ -201,7 +202,7 @@ function paused(c: Ctx, a: string[]): number {
   const chip = need(c, a[0], 3, 'chip id required');
   // The coordinator is never paused: having run this to see what it does, it would register as the chip and
   // every hook would then hold the session that runs the run.
-  const sid = process.env['CLAUDE_CODE_SESSION_ID'] || '';
+  const sid = process.env['CLAUDE_CODE_SESSION_ID'] ?? '';
   // One chat: the coordinator acks for a subagent slot (`chips --agents`), as it claims for one.
   if (sid && coordinatorSid(c) === sid && !existsSync(`${run}/slots/${chip}`)) {
     err(`REFUSED: this session is the coordinator of ${basename(c.absrun)}, not worker ${chip}. The coordinator is never paused; nothing to acknowledge.\n`);
@@ -303,7 +304,7 @@ function retire(c: Ctx, a: string[]): number {
   }
   // The number, taken atomically: two retires in one minute must not both print chip 09. A number a brief
   // file already names belongs to that brief's chip.
-  let n = Math.max(0, ...names(`${run}/offered`).map((o) => o.replace(/^0*/, '')).filter((o) => /^[0-9]+$/.test(o)).map(Number)) + 1;
+  let n = Math.max(0, ...names(`${run}/offered`).map((o) => o.replace(/^0*/u, '')).filter((o) => /^[0-9]+$/u.test(o)).map(Number)) + 1;
   let nw = resumeAt, tries = 0;
   while (!nw && tries < 50) {
     const nn = pad2(n); tries++;
@@ -346,15 +347,15 @@ function retire(c: Ctx, a: string[]): number {
 // '' when <dir> is the top of a checkout of its own, else why not: git answering for a directory above it,
 // or the checkout that holds the run itself (the operator's, never a worker's).
 function ownWorktree(dir: string, run: string): string {
-  const norm = (p: string): string => slashes(p).replace(/\/+$/, '').toLowerCase();
+  const norm = (p: string): string => slashes(p).replace(/\/+$/u, '').toLowerCase();
   const top = git(dir, ['rev-parse', '--show-toplevel']);
   if (top.status !== 0) return 'git does not call it a checkout';
-  const t = (top.stdout || '').replace(/\n+$/, '');
+  const t = (top.stdout || '').replace(/\n+$/u, '');
   // git names the tree a junction or symlink leads to; compare with where <dir> really is.
   let real = resolve(dir);
   try { real = realpathSync.native(real); } catch { /* compared as given */ }
   if (norm(t) !== norm(real)) return `git answers for ${t}`;
-  const runTop = (git(run, ['rev-parse', '--show-toplevel']).stdout || '').replace(/\n+$/, '');
+  const runTop = (git(run, ['rev-parse', '--show-toplevel']).stdout || '').replace(/\n+$/u, '');
   if (runTop && norm(runTop) === norm(t)) return 'it is the checkout this run lives in';
   return '';
 }
@@ -362,7 +363,7 @@ function ownWorktree(dir: string, run: string): string {
 function handback(c: Ctx, chip: string, o: (s: string) => void = out): number {
   const run = c.run;
   // A chip is a number: `./01` or `01/` named 01's files and wrote 01.retired over its open claims.
-  if (!/^[0-9]+$/.test(chip)) { err(`chip id '${chip}' is not a number\n`); return 2; }
+  if (!/^[0-9]+$/u.test(chip)) { err(`chip id '${chip}' is not a number\n`); return 2; }
   const ids = claimsOf(c, chip);
   // Retired by recover (its claims released, `respawned:`) is not handed back yet: its tree's unsaved work
   // still wants its commit, and the pause hooks their marker.
@@ -385,7 +386,7 @@ function handback(c: Ctx, chip: string, o: (s: string) => void = out): number {
   }
   if (wt && isDir(nwt) && !own) {
     const h = git(nwt, ['rev-parse', '--abbrev-ref', 'HEAD']);
-    br = h.status === 0 ? (h.stdout || '').replace(/\n+$/, '') : '';
+    br = h.status === 0 ? (h.stdout || '').replace(/\n+$/u, '') : '';
     const firstid = ids[0] ?? '';
     if (br === 'HEAD') {
       br = '';
@@ -403,7 +404,7 @@ function handback(c: Ctx, chip: string, o: (s: string) => void = out): number {
       if (br && git(nwt, ['add', '-A']).status === 0 && git(nwt, [...gid, 'commit', '-q', '-m', 'wip: handed back']).status === 0) {
         o(`  COMMITTED the unsaved work of ${chip} on ${br} as 'wip: handed back'. Files:\n`);
         const f = git(nwt, ['diff-tree', '--no-commit-id', '--name-only', '-r', 'HEAD']).stdout || '';
-        if (f) o(f.replace(/\n$/, '').split('\n').map((l) => `    ${l}\n`).join(''));
+        if (f) o(f.replace(/\n$/u, '').split('\n').map((l) => `    ${l}\n`).join(''));
         // `add -A` skips files marked assume-unchanged or skip-worktree: their edits are still only on disk.
         if (dirty(nwt)) o(`  WARNING: ${wt} still holds work no commit saved (files marked assume-unchanged or skip-worktree?): see 'git -C "${wt}" ls-files -v' and commit it by hand\n`);
       } else {
@@ -421,7 +422,7 @@ function handback(c: Ctx, chip: string, o: (s: string) => void = out): number {
       continue;
     }
     if (lk === 'done') { o(`  SKIPPED ${id}: its worker finished it meanwhile (done marker written)\n`); continue; }
-    const base = id.replace(/-r[0-9]+$/, '');
+    const base = id.replace(/-r[0-9]+$/u, '');
     let k = 1;
     // A handback that died after filing the new task and before closing the old claim is finished, not
     // repeated: its task is the one whose handback-of: names this id.
@@ -437,12 +438,12 @@ function handback(c: Ctx, chip: string, o: (s: string) => void = out): number {
       let body = '', done = false;
       // `file` takes a task with no task-id: line; its lines go in after the opening --- instead, or a fix
       // task lost its proof (handback-of) and the fresh worker its branch.
-      const noId = !/^task-id:/m.test(t);
+      const noId = !/^task-id:/mu.test(t);
       for (let [i, l] of (t ? t.split('\n') : []).entries()) {
-        if (/^(continue-from|continued-from-chip|handback-of):/.test(l)) continue;
+        if (/^(continue-from|continued-from-chip|handback-of):/u.test(l)) continue;
         if (l.startsWith('task-id:')) l = `task-id: ${nw}`;
         body += `${l}\n`;
-        if (noId && i === 0 && /^(﻿)?---/.test(l)) { body += `task-id: ${nw}\n`; l = 'task-id:'; }
+        if (noId && i === 0 && /^(﻿)?---/u.test(l)) { body += `task-id: ${nw}\n`; l = 'task-id:'; }
         if (l.startsWith('task-id:') && !done) {
           if (cf) body += `continue-from: ${cf}\n`;
           body += `continued-from-chip: ${chip}\nhandback-of: ${id}\n`;
@@ -520,10 +521,10 @@ function relaunch(c: Ctx, a: string[]): number {
       waitMin = a[++i] ?? '';
     } else if (x.startsWith('--wait=')) waitMin = x.slice(7);
     else if (x === '--keep-coordinator') keep = true;
-    else if (/^[0-9]{2,3}$/.test(x)) list.push(x);
+    else if (/^[0-9]{2,3}$/u.test(x)) list.push(x);
     else { err(`not a chip number: ${x}. Chips are two digits (03); --wait takes minutes (--wait 5); --keep-coordinator keeps this coordinator.\n`); return 2; }
   }
-  if (!/^[0-9]+$/.test(waitMin)) { err(`--wait takes whole minutes, got '${waitMin}'\n`); return 2; }
+  if (!/^[0-9]+$/u.test(waitMin)) { err(`--wait takes whole minutes, got '${waitMin}'\n`); return 2; }
   if (keep && !list.length) { err('--keep-coordinator replaces workers: name at least one chip (03)\n'); return 2; }
   for (const ch of list) if (!existsSync(`${run}/offered/${ch}`)) { err(`chip ${ch} was never offered in this run: nothing to replace\n`); return 2; }
   const runid = basename(c.absrun);
@@ -553,7 +554,7 @@ function relaunch(c: Ctx, a: string[]): number {
     const k = [...seen].filter((ch) => existsSync(`${run}/stopped/${ch}`)).length;
     out(`acks: ${k} of ${seen.size} (not waited again)\n`);
   }
-  while (!nowait && !again) {
+  if (!nowait && !again) for (;;) {
     const silent = waitSet().filter((ch) => !existsSync(`${run}/stopped/${ch}`)).map((ch) => ` ${ch}`).join('');
     if (!silent) { out('every worker holding a claim has stopped\n'); break; }
     const left = deadline - nowS();
@@ -606,8 +607,8 @@ function relaunch(c: Ctx, a: string[]): number {
 
   let maxn = 0;
   for (const o of names(`${run}/offered`)) {
-    const v = o.replace(/^0*/, '') || '0';
-    if (/^[0-9]+$/.test(v) && Number(v) > maxn) maxn = Number(v);
+    const v = o.replace(/^0*/u, '') || '0';
+    if (/^[0-9]+$/u.test(v) && Number(v) > maxn) maxn = Number(v);
   }
   mkdirSync(`${run}/replaced`, { recursive: true });
   out('\n');

@@ -14,18 +14,21 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
+import { errMessage, isObj, nonEmpty, parseJson } from '../hooks/safe.mjs';
 const self = resolve(import.meta.dirname);
 const ROOT = basename(dirname(self)) === 'src' ? resolve(self, '..', '..') : resolve(self, '..');
 const OUT = join(ROOT, 'tools', 'hooks', 'antislop');
 const REPO = 'https://github.com/miqdadbadjuber/anti-slop';
 const API = 'https://api.github.com/repos/miqdadbadjuber/anti-slop';
-const TAG_RE = /^v\d+\.\d+\.\d+$/;
+const TAG_RE = /^v\d+\.\d+\.\d+$/u;
 const DEFAULT_RULES = 38;
+const isUpstream = (v) => isObj(v);
 const lf = (s) => s.split('\r\n').join('\n');
 const sha = (s) => createHash('sha256').update(s).digest('hex');
 const readUp = () => {
     try {
-        return JSON.parse(readFileSync(join(OUT, 'UPSTREAM.json'), 'utf8'));
+        const v = parseJson(readFileSync(join(OUT, 'UPSTREAM.json'), 'utf8'));
+        return isUpstream(v) ? v : undefined;
     }
     catch {
         return undefined;
@@ -41,7 +44,8 @@ async function api(path) {
     });
     if (!r.ok)
         throw new Error(`GitHub answered ${r.status} for ${path}`);
-    return r.json();
+    const v = await r.json();
+    return isObj(v) ? v : {};
 }
 async function check() {
     const have = readUp()?.tag ?? 'none';
@@ -50,7 +54,7 @@ async function check() {
         console.log(latest === have ? `antislop: up to date ${have}` : `antislop: ${latest} available (you have ${have})`);
     }
     catch (e) {
-        console.log(`antislop: could not reach GitHub (${e.message}); you have ${have}`);
+        console.log(`antislop: could not reach GitHub (${errMessage(e)}); you have ${have}`);
     }
 }
 // ---- slicing by heading -------------------------------------------------------------------------------------
@@ -58,9 +62,10 @@ async function check() {
 function find(lines, prefix, from = 0) {
     let fence = false;
     for (let i = 0; i < lines.length; i++) {
-        if (lines[i].startsWith('```'))
+        const line = lines[i] ?? '';
+        if (line.startsWith('```'))
             fence = !fence;
-        if (i >= from && !fence && lines[i].startsWith(prefix))
+        if (i >= from && !fence && line.startsWith(prefix))
             return i;
     }
     return fail(`heading missing: "${prefix}"`);
@@ -71,7 +76,8 @@ function slice(text, start, end) {
     const a = find(lines, start);
     const b = end === undefined ? lines.length : find(lines, end, a + 1);
     const out = lines.slice(a, b);
-    while (out.length && (out[out.length - 1].trim() === '' || out[out.length - 1].trim() === '---'))
+    const last = () => (out[out.length - 1] ?? '').trim();
+    while (out.length > 0 && (last() === '' || last() === '---'))
         out.pop();
     return out.join('\n');
 }
@@ -89,17 +95,17 @@ function ruleIndex(rules) {
     let tier = '';
     const lines = rules.split('\n');
     for (let i = 0; i < lines.length; i++) {
-        const g = /^### Group (\d)/.exec(lines[i]);
+        const g = /^### Group (\d)/u.exec(lines[i] ?? '');
         if (g)
-            tier = TIER[g[1]] ?? fail(`unknown rule group ${g[1]}`);
-        const m = /^#### (R-\d\d) — (.+)$/.exec(lines[i]);
+            tier = TIER[g[1] ?? ''] ?? fail(`unknown rule group ${g[1]}`);
+        const m = /^#### (R-\d\d) — (.+)$/u.exec(lines[i] ?? '');
         if (!m)
             continue;
         if (!tier)
             fail(`${m[1]} appears before any group heading`);
         const first = lines.slice(i + 1).find((l) => l.startsWith('- ')) ?? '';
-        const gist = first.slice(2).split('**').join('').split('|').join('/').replace(/\s+/g, ' ').trim();
-        rows.push({ id: m[1], line: `${m[1]} | ${tier} | ${m[2]} | ${gist.length > 90 ? `${gist.slice(0, 87)}...` : gist}` });
+        const gist = first.slice(2).split('**').join('').split('|').join('/').replace(/\s+/gu, ' ').trim();
+        rows.push({ id: m[1] ?? '', line: `${m[1]} | ${tier} | ${m[2]} | ${gist.length > 90 ? `${gist.slice(0, 87)}...` : gist}` });
     }
     rows.sort((x, y) => x.id.localeCompare(y.id));
     const ids = rows.map((r) => r.id);
@@ -127,7 +133,7 @@ function build(src) {
     human = human.slice(0, cutFrom) + human.slice(cutTo);
     human = replaceAll(human, 'Three layers, from most to least convenient:', 'No script ships in this copy, so the formula and the table are the checker:', 'human.md');
     human = replaceAll(human, '(formula + reference table + script)', '(formula + reference table)', 'human.md');
-    const left = /python|contrast-check|contrast-mcp|\.py\b/i.exec(human);
+    const left = /python|contrast-check|contrast-mcp|\.py\b/iu.exec(human);
     if (left)
         fail(`human.md: leftover "${left[0]}" after the cut; the transform needs a look`);
     const { text: index, ids } = ruleIndex(rules);
@@ -151,7 +157,7 @@ function lineDiff(oldPath, newPath) {
     if (!existsSync(oldPath))
         return `new, +${readFileSync(newPath, 'utf8').split('\n').length}`;
     const r = spawnSync('git', ['diff', '--no-index', '--numstat', oldPath, newPath], { encoding: 'utf8' });
-    const m = /^(\d+)\s+(\d+)/.exec(r.stdout);
+    const m = /^(\d+)\s+(\d+)/u.exec(r.stdout);
     return !m || (m[1] === '0' && m[2] === '0') ? 'same' : `+${m[1]}/-${m[2]}`;
 }
 async function apply(tag, rulesArg) {
@@ -164,13 +170,19 @@ async function apply(tag, rulesArg) {
     // What GitHub says the tag points at; an annotated tag is followed to its commit.
     let want;
     try {
-        let o = (await api(`git/ref/tags/${tag}`)).object;
+        const ref = async (p) => {
+            const obj = (await api(p)).object;
+            if (!isObj(obj) || typeof obj['sha'] !== 'string' || typeof obj['type'] !== 'string')
+                throw new Error(`GitHub gave no object for ${p}`);
+            return { sha: obj['sha'], type: obj['type'] };
+        };
+        let o = await ref(`git/ref/tags/${tag}`);
         if (o.type === 'tag')
-            o = (await api(`git/tags/${o.sha}`)).object;
+            o = await ref(`git/tags/${o.sha}`);
         want = o.sha;
     }
     catch (e) {
-        return fail(`could not verify ${tag} with GitHub: ${e.message}`);
+        return fail(`could not verify ${tag} with GitHub: ${errMessage(e)}`);
     }
     const tmp = mkdtempSync(join(tmpdir(), 'sync-antislop-'));
     try {
@@ -179,7 +191,7 @@ async function apply(tag, rulesArg) {
             git(['clone', '--quiet', '--depth', '1', '--branch', tag, '-c', 'core.autocrlf=false', REPO, src]);
         }
         catch (e) {
-            return fail(`clone of ${tag} failed: ${e.message.split('\n')[0]}`);
+            return fail(`clone of ${tag} failed: ${errMessage(e).split('\n')[0]}`);
         }
         const got = git(['rev-parse', 'HEAD'], src);
         if (got !== want)
@@ -207,14 +219,14 @@ async function apply(tag, rulesArg) {
         for (const [name, p] of Object.entries(pieces))
             from[name] = p.from;
         for (const [name, text] of Object.entries(files))
-            info[name] = { sha256: sha(text), bytes: Buffer.byteLength(text), from: from[name] };
+            info[name] = { sha256: sha(text), bytes: Buffer.byteLength(text), from: from[name] ?? '' };
         // Every check passed: stage, diff against the vendored copy, then write.
         const stage = join(tmp, 'new');
         mkdirSync(stage);
         const summary = [];
         for (const [name, text] of Object.entries(files)) {
             writeFileSync(join(stage, name), text);
-            summary.push(`  ${name.padEnd(18)} ${String(info[name].bytes).padStart(6)} B  ${lineDiff(join(OUT, name), join(stage, name))}`);
+            summary.push(`  ${name.padEnd(18)} ${String(info[name]?.bytes ?? 0).padStart(6)} B  ${lineDiff(join(OUT, name), join(stage, name))}`);
         }
         const next = { source: REPO, tag, commit: got, fetched: new Date().toISOString().slice(0, 10), rules: { count: ids.length, ids: idStr }, files: info };
         mkdirSync(OUT, { recursive: true });
@@ -234,7 +246,7 @@ const [cmd, a, b, c] = process.argv.slice(2);
 try {
     if (cmd === '--check')
         await check();
-    else if (cmd === '--apply' && a)
+    else if (cmd === '--apply' && nonEmpty(a))
         await apply(a, b === '--rules' ? c : undefined);
     else
         throw new Fail('usage: node scripts/sync-antislop.mjs --check | --apply <tag> [--rules <count>]');

@@ -16,6 +16,7 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
+import { filled, isObj, nonEmpty, parseJson, truthy } from '../hooks/safe.mjs';
 
 // One line of a chip file: a finding (has severity), an unreached area, or an auxiliary record.
 interface Finding {
@@ -23,6 +24,7 @@ interface Finding {
   mechanism?: string; mechanism_status?: string; conditions?: string; when?: string; confirmation?: string;
   skip_reason?: string; unreached?: string; reason?: string; state_changed?: string; rects?: unknown; probe?: string;
 }
+const isFinding = (v: unknown): v is Finding => isObj(v);
 // One row of backlog.jsonl or skipped.jsonl.
 interface Entry {
   id: string; severity?: string | undefined; area?: string | undefined; observed?: string | undefined; repro: string; evidence?: string | undefined; mechanism: string;
@@ -30,8 +32,10 @@ interface Entry {
   rects?: unknown; probe?: string; contaminated_by?: string[]; skip_reasons?: string[]; skip_reason?: string | undefined;
 }
 
+const isEntry = (v: unknown): v is Entry => isObj(v);
+
 const [, , cmd, runDirArg] = process.argv;
-if (!cmd || !runDirArg) {
+if (!nonEmpty(cmd) || !nonEmpty(runDirArg)) {
   console.error('usage: fleet-merge.mjs merge|render|fixqueue <run-dir>');
   process.exit(2);
 }
@@ -47,12 +51,14 @@ const GATE_FILES = ['clusters.jsonl', 'decisions.jsonl'];
 // A blank or whitespace-only line (a stray `\r`, an editor's trailing newline) is no finding and no torn
 // one either; counting it torn refused the whole merge over nothing.
 const read = (f: string) => fs.readFileSync(path.join(runDir, f), 'utf8').split('\n').filter((l) => l.trim());
-const rows = <T,>(f: string): T[] => (fs.existsSync(path.join(runDir, f)) ? read(f).map((l) => JSON.parse(l)) : []);
+// A line that is not JSON throws, as a corrupt backlog should; a line that is JSON but no object is no row.
+const parseRows = <T,>(lines: string[], isT: (v: unknown) => v is T): T[] => lines.flatMap((l) => { const v = parseJson(l); return isT(v) ? [v] : []; });
+const rows = <T,>(f: string, isT: (v: unknown) => v is T): T[] => (fs.existsSync(path.join(runDir, f)) ? parseRows(read(f), isT) : []);
 // Letters and digits of any script: keeping only [a-z0-9] reduced every Cyrillic observation to '' and
 // merged all of an area's findings into one row. An observation with none left matches nothing but itself.
 const key = (o: Finding) => {
-  const obs = String(o.observed || '').normalize('NFC').toLowerCase().replace(/[^\p{L}\p{N} ]+/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, 60);
-  return `${String(o.area || '').toLowerCase().trim()}|${obs || `\0${o.id}`}`;
+  const obs = (o.observed ?? '').normalize('NFC').toLowerCase().replace(/[^\p{L}\p{N} ]+/gu, ' ').replace(/\s+/gu, ' ').trim().slice(0, 60);
+  return `${(o.area ?? '').toLowerCase().trim()}|${obs || `\0${o.id}`}`;
 };
 
 function load() {
@@ -64,13 +70,13 @@ function load() {
   for (const f of fs.readdirSync(runDir).filter((x) => x.endsWith('.jsonl')).sort()) {
     if (GENERATED.includes(f)) { ignored.push(`${f} (written by this merge, never read back as input)`); continue; }
     if (GATE_FILES.includes(f)) { ignored.push(`${f} (written by fleet-gate.mjs, not a chip's findings)`); continue; }
-    const chip = f.replace(/\.jsonl$/, '');
+    const chip = f.replace(/\.jsonl$/u, '');
     chips.push(f);
     // Numbered before blank lines are skipped: TORN LINES names the line an editor shows.
     fs.readFileSync(path.join(runDir, f), 'utf8').split('\n').forEach((line, i) => {
       if (!line.trim()) return;
       let o: Finding;
-      try { o = JSON.parse(line); } catch { torn.push({ chip, line: i + 1 }); return; }
+      try { const v = parseJson(line); if (!isFinding(v)) throw new Error('not an object'); o = v; } catch { torn.push({ chip, line: i + 1 }); return; }
       o.chip = chip;
       // A string, whatever the worker wrote: an object id compared unequal to itself after the round trip
       // through backlog.jsonl and failed the reconcile.
@@ -79,8 +85,8 @@ function load() {
       // finding, and a blocker "landed" on the other's polish row. A second use gets its own name.
       if (ids.has(o.id)) o.id = `${o.id}@${chip}-${i + 1}`;
       ids.add(o.id);
-      if (o.severity) findings.push(o);
-      else if (o.unreached) unreached.push(o);
+      if (nonEmpty(o.severity)) findings.push(o);
+      else if (nonEmpty(o.unreached)) unreached.push(o);
       else aux.push(o);
     });
   }
@@ -89,14 +95,14 @@ function load() {
 
 if (cmd === 'merge') {
   const { findings, unreached, aux, torn, chips, ignored } = load();
-  const windows = aux.filter((a) => a.state_changed && a.when).map((a) => ({ from: Date.parse(a.when!), what: a.state_changed! }))
+  const windows = aux.flatMap((a) => (nonEmpty(a.state_changed) && nonEmpty(a.when) ? [{ from: Date.parse(a.when), what: a.state_changed }] : []))
     .filter((w) => !Number.isNaN(w.from));
 
   const groups = new Map<string, Finding[]>();
   for (const f of findings) {
     const k = key(f);
-    if (!groups.has(k)) groups.set(k, []);
-    groups.get(k)!.push(f);
+    const same = groups.get(k);
+    if (same === undefined) groups.set(k, [f]); else same.push(f);
   }
 
   const merged: Entry[] = [], skipped: Entry[] = [];
@@ -105,10 +111,10 @@ if (cmd === 'merge') {
     // that skipped its own sighting could hand the group its evidence and its fate. Within a severity the
     // sighting that saw the most goes first: one that was not skipped, then one confirmed, then the one
     // whose evidence is longest, which is a proxy for how much of it was written down.
-    g.sort((a, b) => SEV.indexOf(a.severity!) - SEV.indexOf(b.severity!) ||
-      (a.skip_reason ? 1 : 0) - (b.skip_reason ? 1 : 0) ||
+    g.sort((a, b) => SEV.indexOf(a.severity ?? '') - SEV.indexOf(b.severity ?? '') ||
+      (nonEmpty(a.skip_reason) ? 1 : 0) - (nonEmpty(b.skip_reason) ? 1 : 0) ||
       Number(b.confirmation === 'confirmed') - Number(a.confirmation === 'confirmed') ||
-      String(b.evidence || '').length - String(a.evidence || '').length);
+      (b.evidence ?? '').length - (a.evidence ?? '').length);
     const head = g[0];
     if (!head) continue;
     const entry: Entry = {
@@ -116,20 +122,20 @@ if (cmd === 'merge') {
       severity: head.severity,
       area: head.area,
       observed: head.observed,
-      repro: head.repro || '',
+      repro: head.repro ?? '',
       evidence: head.evidence,
-      mechanism: head.mechanism || '',
-      mechanism_status: head.mechanism_status || 'unknown',
-      conditions: head.conditions || '',
-      when: head.when || '',
+      mechanism: head.mechanism ?? '',
+      mechanism_status: filled(head.mechanism_status) ?? 'unknown',
+      conditions: head.conditions ?? '',
+      when: head.when ?? '',
       workers: [...new Set(g.map((x) => x.chip))].sort(),
       sightings: g.map((x) => x.id),
-      confirmation: head.confirmation || 'unconfirmed',
+      confirmation: filled(head.confirmation) ?? 'unconfirmed',
     };
     // A design finding carries the geometry that proved it and the probe that found it; both decide
     // which kind of task the fix queue writes for it, so they travel.
-    if (head.rects) entry.rects = head.rects;
-    if (head.probe) entry.probe = head.probe;
+    if (truthy(head.rects)) entry.rects = head.rects;
+    if (nonEmpty(head.probe)) entry.probe = head.probe;
     const w = entry.when ? Date.parse(entry.when) : NaN;
     const contaminated = windows.filter((x) => !Number.isNaN(w) && w >= x.from).map((x) => x.what);
     if (contaminated.length) entry.contaminated_by = contaminated;
@@ -137,13 +143,13 @@ if (cmd === 'merge') {
     // misconfigured dev server took a second chip's independently reproduced blocker out of the backlog
     // with it. The group leaves the backlog only when every sighting in it was skipped; otherwise the
     // reasons travel on the row, for whoever reads it next.
-    const reasons = g.filter((x) => x.skip_reason).map((x) => `${x.chip}: ${x.skip_reason}`);
+    const reasons = g.filter((x) => nonEmpty(x.skip_reason)).map((x) => `${x.chip}: ${x.skip_reason}`);
     if (reasons.length) entry.skip_reasons = reasons;
     if (reasons.length === g.length) skipped.push({ ...entry, skip_reason: head.skip_reason });
     else merged.push(entry);
   }
 
-  merged.sort((a, b) => SEV.indexOf(a.severity!) - SEV.indexOf(b.severity!) ||
+  merged.sort((a, b) => SEV.indexOf(a.severity ?? '') - SEV.indexOf(b.severity ?? '') ||
     b.workers.length - a.workers.length || String(a.area).localeCompare(String(b.area)));
 
   // A torn line is a finding this merge cannot read, so the backlog it would write is already missing one.
@@ -156,7 +162,7 @@ if (cmd === 'merge') {
     process.exit(1);
   }
 
-  const w = (f: string, rows: unknown[]) =>{  fs.writeFileSync(path.join(runDir, f), rows.map((r) => JSON.stringify(r)).join('\n') + (rows.length ? '\n' : '')); };
+  const w = (f: string, lines: unknown[]) => { fs.writeFileSync(path.join(runDir, f), lines.map((r) => JSON.stringify(r)).join('\n') + (lines.length ? '\n' : '')); };
   w('backlog.jsonl', merged);
   w('skipped.jsonl', skipped);
   w('unreached.jsonl', unreached);
@@ -177,12 +183,12 @@ if (cmd === 'merge') {
   // opened: both printed "every blocker survived" and exited 0. So the input is what was read off the chip
   // files and the output is what came back off backlog.jsonl and skipped.jsonl, matched by finding id.
   const carrier = new Map<string, Entry>();
-  for (const r of [...rows<Entry>('backlog.jsonl'), ...rows<Entry>('skipped.jsonl')]) for (const s of r.sightings || []) carrier.set(s, r);
+  for (const r of [...rows('backlog.jsonl', isEntry), ...rows('skipped.jsonl', isEntry)]) for (const s of r.sightings ?? []) carrier.set(s, r);
   const inIds = new Set(findings.map((f) => f.id));
   const name = (list: string[]) => list.slice(0, 8).join(', ') + (list.length > 8 ? `, and ${list.length - 8} more` : '');
   const lost = findings.filter((f) => !carrier.has(f.id)).map((f) => f.id);
-  const demoted = findings.filter((f) => f.severity === 'blocker' && carrier.has(f.id) && carrier.get(f.id)!.severity !== 'blocker')
-    .map((f) => `${f.id} -> ${carrier.get(f.id)!.severity}`);
+  const demoted = findings.filter((f) => f.severity === 'blocker' && carrier.has(f.id) && carrier.get(f.id)?.severity !== 'blocker')
+    .map((f) => `${f.id} -> ${carrier.get(f.id)?.severity}`);
   const invented = [...carrier.keys()].filter((id) => !inIds.has(id));
 
   // The directory is listed a second time here rather than trusted from `load`. A file that was never
@@ -207,8 +213,8 @@ if (cmd === 'merge') {
 }
 
 if (cmd === 'render') {
-  const merged = rows<Entry>('backlog.jsonl'), skipped = rows<Entry>('skipped.jsonl'), unreached = rows<Finding>('unreached.jsonl');
-  const esc = (s: unknown) => String(s == null ? '' : s).replace(/\|/g, '\\|').replace(/\r?\n/g, ' ').trim();
+  const merged = rows('backlog.jsonl', isEntry), skipped = rows('skipped.jsonl', isEntry), unreached = rows('unreached.jsonl', isFinding);
+  const esc = (s: string | undefined) => (s ?? '').replace(/\|/gu, '\\|').replace(/\r?\n/gu, ' ').trim();
   const out = [`# Backlog - run \`${runId}\``, '',
     `Rendered from \`backlog.jsonl\` by \`fleet-merge.mjs render\`. Counts come from the files, not from prose.`, '',
     `- **Entries:** ${merged.length} after dedupe`,
@@ -223,8 +229,8 @@ if (cmd === 'render') {
     out.push('| id | Area | Observed | Repro | Evidence | Mechanism | Status | Conditions | Confirm | Workers |',
       '|---|---|---|---|---|---|---|---|---|---|');
     for (const m of g) out.push('| ' + [m.id, m.area, m.observed, m.repro, m.evidence, m.mechanism,
-      m.mechanism_status, [m.conditions, (m.contaminated_by || []).join('; '),
-        (m.skip_reasons || []).map((r) => `one worker skipped this - ${r}`).join('; ')].filter(Boolean).join(' | '),
+      m.mechanism_status, [m.conditions, (m.contaminated_by ?? []).join('; '),
+        (m.skip_reasons ?? []).map((r) => `one worker skipped this - ${r}`).join('; ')].filter(Boolean).join(' | '),
       m.confirmation, m.workers.join(' ')].map(esc).join(' | ') + ' |');
     out.push('');
   }
@@ -241,7 +247,7 @@ if (cmd === 'render') {
 }
 
 if (cmd === 'fixqueue') {
-  const merged: Entry[] = read('backlog.jsonl').map((l) => JSON.parse(l));
+  const merged = parseRows(read('backlog.jsonl'), isEntry);
   const take = merged.filter((m) => m.severity === 'blocker' || m.severity === 'major');
   const dir = path.join(path.dirname(path.resolve(runDir)), `fix-${runId}`, 'tasks', 'ready');
   // Tasks are numbered by backlog position, so a second fixqueue over a re-merged backlog would write
@@ -258,10 +264,10 @@ if (cmd === 'fixqueue') {
   // Twins: entries whose evidence names the same file are one seam, so they carry each other's ids. Read
   // only here, so a merge run from a copy of this file (the selftest's sabotaged ones) never needs it.
   const { FILE_RE } = await import('../hooks/run-dir.mjs');
-  const fileOf = (m: Entry) => [...String(m.evidence || '').matchAll(FILE_RE)].map((x) => (x[1] ?? '').split('\\').join('/'));
+  const fileOf = (m: Entry) => [...(m.evidence ?? '').matchAll(FILE_RE)].map((x) => (x[1] ?? '').split('\\').join('/'));
   const byFile = new Map<string, string[]>();
-  for (const m of take) for (const f of fileOf(m)) byFile.set(f, [...(byFile.get(f) || []), m.id]);
-  const PANE = /\b(click|type|hover|scroll|drag|screenshot|overlaps?|zoom)\b/i;
+  for (const m of take) for (const f of fileOf(m)) byFile.set(f, [...(byFile.get(f) ?? []), m.id]);
+  const PANE = /\b(click|type|hover|scroll|drag|screenshot|overlaps?|zoom)\b/iu;
   // A finding's `repro` is an expression or steps (PROTOCOL, "Finding schema"). Only a one-line command that
   // names no pane action and opens like one (lower case, a path, `[`, or VAR=x) goes into `repro:`; a
   // sentence or numbered steps leave it empty and stay in the body, for the coordinator to turn into one.
@@ -271,17 +277,17 @@ if (cmd === 'fixqueue') {
   // JS expression a profiler writes (`performance.getEntriesByType('navigation')[0].duration`).
   // A backslash too: prove runs the line in bash, where `node sub\x.mjs` runs `subx.mjs` and `before` fails falsely.
   const shellRepro = (r?: string) => {
-    const s = String(r || '').trim();
-    return !/[\r\n\\]/.test(s) && !/^\d+[.)]\s/.test(s) && !PANE.test(s) && !/\s#/.test(s)
-      && !/^[a-z_$][\w$]*(\.[\w$]+)+\s*[([]/.test(s) && /^([A-Z_][A-Z0-9_]*=\S*\s+)*[a-z./[~$]/.test(s) ? s : '';
+    const s = (r ?? '').trim();
+    return !/[\r\n\\]/u.test(s) && !/^\d+[.)]\s/u.test(s) && !PANE.test(s) && !/\s#/u.test(s)
+      && !/^[a-z_$][\w$]*(\.[\w$]+)+\s*[([]/u.test(s) && /^([A-Z_][A-Z0-9_]*=\S*\s+)*[a-z./[~$]/u.test(s) ? s : '';
   };
   take.forEach((m, i) => {
-    const twins = [...new Set(fileOf(m).flatMap((f) => byFile.get(f) || []))].filter((id) => id !== m.id);
-    const slug = String(m.area).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'finding';
+    const twins = [...new Set(fileOf(m).flatMap((f) => byFile.get(f) ?? []))].filter((id) => id !== m.id);
+    const slug = String(m.area).toLowerCase().replace(/[^a-z0-9]+/gu, '-').replace(/^-|-$/gu, '').slice(0, 40) || 'finding';
     const n = String(i + 1).padStart(3, '0');
     fs.writeFileSync(path.join(stage, `task-${n}-${slug}.md`), `---
 task-id: task-${n}-${slug}
-kind: ${m.rects || m.probe ? 'design' : 'fix'}
+kind: ${truthy(m.rects) || nonEmpty(m.probe) ? 'design' : 'fix'}
 finding-id: ${m.id}
 severity: ${m.severity}
 needs: ${PANE.test(m.repro || '') ? 'pane' : 'repo'}
@@ -300,7 +306,7 @@ repro:${shellRepro(m.repro) ? ` ${shellRepro(m.repro)}` : ''}
 
 **Suspected mechanism, ${m.mechanism_status}.** ${m.mechanism || 'Not established.'} Treat this as a lead rather than a diagnosis: measured across one run, roughly 15 of every 100 findings were refuted when somebody tried to fix them, and the refutations were of the mechanism rather than the symptom.
 
-**Conditions the observation depended on.** ${m.conditions || 'None recorded.'}${m.contaminated_by ? `\n\n**Measured after a shared-state change:** ${m.contaminated_by.join('; ')}. Re-read the observation under clean state before trusting it.` : ''}${m.rects || m.probe ? `\n\n**This is a design finding**${m.probe ? ` from \`${m.probe}\`` : ''}. The design model owns the screen end to end (docs/MISSIONS.md, design): the number the probe reported is the number to move, and the same probe run on the repaired screen is the proof.${m.rects ? ` Rectangles at the time: ${JSON.stringify(m.rects)}.` : ''}` : ''}
+**Conditions the observation depended on.** ${m.conditions || 'None recorded.'}${m.contaminated_by ? `\n\n**Measured after a shared-state change:** ${m.contaminated_by.join('; ')}. Re-read the observation under clean state before trusting it.` : ''}${truthy(m.rects) || nonEmpty(m.probe) ? `\n\n**This is a design finding**${nonEmpty(m.probe) ? ` from \`${m.probe}\`` : ''}. The design model owns the screen end to end (docs/MISSIONS.md, design): the number the probe reported is the number to move, and the same probe run on the repaired screen is the proof.${truthy(m.rects) ? ` Rectangles at the time: ${JSON.stringify(m.rects)}.` : ''}` : ''}
 
 ## Done when
 

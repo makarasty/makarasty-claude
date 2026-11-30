@@ -32,6 +32,10 @@ import os from 'node:os';
 import { execSync, spawnSync } from 'node:child_process';
 import { cal, FILE_RE } from '../hooks/run-dir.mjs';
 import { fmValues, frontmatter, idList, yamlValue } from './fleet/lib.mjs';
+import { errCode, errMessage, filled, isObj, nonEmpty, parseJson } from '../hooks/safe.mjs';
+const isFinding = (v) => isObj(v);
+const isProof = (v) => isObj(v);
+const isDecision = (v) => isObj(v);
 const args = process.argv.slice(2);
 const cmd = args[0];
 const die = (msg, code = 2) => { console.error(msg); process.exit(code); };
@@ -42,7 +46,7 @@ const usage = () => die(`usage:
   fleet-gate.mjs check   <run-dir> <task-id> [--test]
   fleet-gate.mjs asks    <run-dir>
   fleet-gate.mjs decide  <run-dir> <chip>   with {"token":"...","why":"..."} on stdin`);
-const readJsonl = (p) => {
+const readJsonl = (p, isT) => {
     if (!fs.existsSync(p))
         return [];
     const out = [];
@@ -50,7 +54,9 @@ const readJsonl = (p) => {
         if (!line.trim())
             continue;
         try {
-            out.push(JSON.parse(line));
+            const row = parseJson(line);
+            if (isT(row))
+                out.push(row);
         }
         catch { /* a torn last line is a worker still appending */ }
     }
@@ -71,16 +77,16 @@ const now = () => new Date().toISOString();
 // read through a variable. Replace the patterns per project in FLEET.md when that starts to matter.
 const SURFACE_PATTERNS = [
     // A route or path literal: "/api/server/status", '/v1/users/:id'
-    [/["'`](\/[a-z0-9][\w./:{}$-]*)["'`]/gi, 'route'],
+    [/["'`](\/[a-z0-9][\w./:{}$-]*)["'`]/giu, 'route'],
     // An exported or public name, across the languages this has been run against
-    [/\bexport\s+(?:default\s+)?(?:async\s+)?(?:function|const|class|interface|type|enum)\s+([A-Za-z_]\w*)/g, 'export'],
-    [/\bpublic\s+(?:static\s+)?(?:final\s+)?(?:fun|void|class|interface|[A-Za-z_][\w<>.]*)\s+([A-Za-z_]\w*)\s*\(/g, 'export'],
+    [/\bexport\s+(?:default\s+)?(?:async\s+)?(?:function|const|class|interface|type|enum)\s+([A-Za-z_]\w*)/gu, 'export'],
+    [/\bpublic\s+(?:static\s+)?(?:final\s+)?(?:fun|void|class|interface|[A-Za-z_][\w<>.]*)\s+([A-Za-z_]\w*)\s*\(/gu, 'export'],
     // A configuration key: a dotted or dashed key at the head of a line, or a yaml key one level deep
-    [/^\s{0,4}([a-z][\w-]*(?:\.[a-z][\w-]*)+)\s*[:=]/gim, 'config'],
+    [/^\s{0,4}([a-z][\w-]*(?:\.[a-z][\w-]*)+)\s*[:=]/gimu, 'config'],
     // An event or channel name passed to something that emits or listens
-    [/\b(?:emit|on|dispatch|publish|subscribe|addEventListener)\s*\(\s*["'`]([\w.:-]{3,})["'`]/g, 'event'],
+    [/\b(?:emit|on|dispatch|publish|subscribe|addEventListener)\s*\(\s*["'`]([\w.:-]{3,})["'`]/gu, 'event'],
 ];
-const SURFACE_EXT = /\.(ts|tsx|js|mjs|cjs|jsx|vue|java|kt|kts|go|rb|py|php|cs|rs|yml|yaml|properties|toml|json|sql)$/i;
+const SURFACE_EXT = /\.(ts|tsx|js|mjs|cjs|jsx|vue|java|kt|kts|go|rb|py|php|cs|rs|yml|yaml|properties|toml|json|sql)$/iu;
 function surface(root) {
     if (!fs.existsSync(path.join(root, '.git')))
         die(`${root} is not the root of a git checkout`);
@@ -89,14 +95,14 @@ function surface(root) {
         files = execSync('git ls-files', { cwd: root, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 }).split('\n');
     }
     catch (e) {
-        die(`git ls-files failed in ${root}: ${e.message}`);
+        die(`git ls-files failed in ${root}: ${errMessage(e)}`);
     }
     const hits = new Map(); // token -> {kind, files:Set}
     for (const rel of files) {
         if (!rel || !SURFACE_EXT.test(rel))
             continue;
         // A generated or vendored tree promises nothing; skip it before reading it.
-        if (/(^|\/)(node_modules|dist|build|out|target|vendor|\.min\.)/.test(rel))
+        if (/(^|\/)(node_modules|dist|build|out|target|vendor|\.min\.)/u.test(rel))
             continue;
         const abs = path.join(root, rel);
         let text;
@@ -113,9 +119,9 @@ function surface(root) {
             let m;
             while ((m = re.exec(text))) {
                 const tok = m[1];
-                if (!tok || tok.length < 4 || tok.length > 120)
+                if (!nonEmpty(tok) || tok.length < 4 || tok.length > 120)
                     continue;
-                const cur = hits.get(tok) || { kind, files: new Set() };
+                const cur = hits.get(tok) ?? { kind, files: new Set() };
                 cur.files.add(rel);
                 hits.set(tok, cur);
             }
@@ -153,7 +159,7 @@ const STOPWORDS = new Set(('the this that with from into when then than which wh
 const identifiers = (f) => {
     const text = [f.mechanism, f.observed].filter(Boolean).join(' ');
     const out = new Set();
-    for (const m of text.matchAll(/\b([a-z][a-z0-9]*(?:[A-Z][a-z0-9]+)+|[a-z][a-z0-9]+(?:_[a-z0-9]+)+)\b/g)) {
+    for (const m of text.matchAll(/\b([a-z][a-z0-9]*(?:[A-Z][a-z0-9]+)+|[a-z][a-z0-9]+(?:_[a-z0-9]+)+)\b/gu)) {
         const t = m[1] ?? '';
         if (t.length >= 5 && !STOPWORDS.has(t.toLowerCase()))
             out.add(t);
@@ -161,7 +167,7 @@ const identifiers = (f) => {
     return out;
 };
 // FILE_RE lives in hooks/run-dir.mjs, so the fix queue's twins and these clusters read one spelling.
-const filesOf = (f) => new Set([...String(f.evidence || '').matchAll(FILE_RE)].map((x) => (x[1] ?? '').split('\\').join('/')));
+const filesOf = (f) => new Set([...(f.evidence ?? '').matchAll(FILE_RE)].map((x) => (x[1] ?? '').split('\\').join('/')));
 // Two ceilings, both of them the difference between a cause and a neighbourhood.
 //
 // A token that half the run mentions is the project's vocabulary. Measured against a 436-finding backlog,
@@ -173,7 +179,7 @@ const COMMON_TOKEN_SHARE = cal('root_common_token_share', 0.15);
 // left alone.
 const MAX_ROOT_MEMBERS = cal('root_max_members', 6);
 function cluster(runDir, queueDir) {
-    const backlog = readJsonl(path.join(runDir, 'backlog.jsonl'));
+    const backlog = readJsonl(path.join(runDir, 'backlog.jsonl'), isFinding);
     if (!backlog.length)
         die(`no findings in ${path.join(runDir, 'backlog.jsonl')} - run merge first`, 1);
     const ranks = { blocker: 0, major: 1, minor: 2, polish: 3 };
@@ -183,7 +189,7 @@ function cluster(runDir, queueDir) {
     // token is one defect described twice and the merge already owns it.
     const byToken = new Map();
     const add = (key, kind, f) => {
-        const cur = byToken.get(key) || { kind, members: [] };
+        const cur = byToken.get(key) ?? { kind, members: [] };
         cur.members.push(f);
         byToken.set(key, cur);
     };
@@ -191,12 +197,12 @@ function cluster(runDir, queueDir) {
     // cluster that was the point of doing this. One path ending in the other on a separator boundary is the
     // same file; the longest spelling seen is the one worth printing.
     const seen = [...new Set(take.flatMap((f) => [...filesOf(f)]))]
-        .filter((f) => !/(^|\/)(node_modules|dist|build|out|target|vendor|generated)(\/|$)/.test(f))
+        .filter((f) => !/(^|\/)(node_modules|dist|build|out|target|vendor|generated)(\/|$)/u.test(f))
         .sort((a, b) => b.length - a.length);
     const canon = new Map();
     for (const f of seen) {
         const longer = seen.find((x) => x.length > f.length && x.endsWith('/' + f));
-        canon.set(f, longer ? canon.get(longer) || longer : f);
+        canon.set(f, nonEmpty(longer) ? filled(canon.get(longer)) ?? longer : f);
     }
     for (const f of take) {
         // Canonicalise before adding: one finding citing `Timer.java` and `util/Timer.java` is one member, not
@@ -242,7 +248,8 @@ function cluster(runDir, queueDir) {
             continue;
         c.members = free;
         c.areas = [...areas];
-        free.forEach((id) => claimed.add(id));
+        for (const id of free)
+            claimed.add(id);
         kept.push(c);
     }
     for (const [i, c] of kept.entries())
@@ -263,7 +270,7 @@ function cluster(runDir, queueDir) {
             ...hotspots.sort((a, b) => b.members.length - a.members.length)
                 .map((c) => `| \`${c.shared}\` | ${c.members.length} | ${c.areas.length} |`)] : [])].join('\n');
     fs.writeFileSync(path.join(runDir, 'clusters.md'), md + '\n');
-    if (!queueDir) {
+    if (!nonEmpty(queueDir)) {
         console.log(`${kept.length} candidate root(s) over ${claimed.size} findings, ${hotspots.length} hotspot(s) -> clusters.md`);
         console.log('pass --queue <fix-dir> to write the root tasks and gate the members behind them');
         return;
@@ -277,26 +284,28 @@ function cluster(runDir, queueDir) {
     if (!fs.existsSync(ready))
         die(`no task queue at ${ready} - run fixqueue first`);
     const taskFiles = fs.readdirSync(ready).filter((f) => f.endsWith('.md'));
-    const findingOf = (file) => (fs.readFileSync(path.join(ready, file), 'utf8').match(/^finding-id:\s*(\S+)/m) || [])[1];
-    const byFinding = new Map(taskFiles.flatMap((f) => { const id = findingOf(f); return id ? [[id, f]] : []; }));
+    const findingOf = (file) => (fs.readFileSync(path.join(ready, file), 'utf8').match(/^finding-id:\s*(\S+)/mu) ?? [])[1];
+    const byFinding = new Map(taskFiles.flatMap((f) => { const id = findingOf(f); return nonEmpty(id) ? [[id, f]] : []; }));
     let wired = 0;
     for (const c of kept) {
-        const memberTasks = c.members.map((id) => byFinding.get(id)).filter(Boolean);
+        const memberTasks = c.members.map((id) => byFinding.get(id)).filter(nonEmpty);
         if (memberTasks.length < 2)
             continue;
         const rootId = `task-${c.id}`;
         // The members' `base:` when they share one: a root with none was cut from whatever branch the main
         // checkout stood on, and every member then merged that branch's other work in with the root's.
-        const bases = new Set(memberTasks.map((f) => (fs.readFileSync(path.join(ready, f), 'utf8').match(/^base:[ \t]*(\S+)/m) || [])[1] ?? ''));
+        const bases = new Set(memberTasks.map((f) => (fs.readFileSync(path.join(ready, f), 'utf8').match(/^base:[ \t]*(\S+)/mu) ?? [])[1] ?? ''));
         const base = bases.size === 1 ? [...bases][0] : '';
         // The root's reproduction is the members' joined with `||`: it fails only while every member reproduces
         // and passes once the seam fix resolves at least one - a member may still need its own change, which its
         // own task proves. One member without a command leaves it empty, for the coordinator to rule on, and so
         // does one with a ` #` comment, which would swallow every member joined after it.
-        const repros = memberTasks.map((f) => (((fs.readFileSync(path.join(ready, f), 'utf8').split(/^---\r?$/m)[1] || '').match(/^repro:[ \t]*(.*)$/m) || [])[1] ?? '').trim());
-        const repro = repros.every((x) => x && !/\s#/.test(x)) ? repros.map((x) => `(${x})`).join(' || ') : '';
+        const repros = memberTasks.map((f) => (((fs.readFileSync(path.join(ready, f), 'utf8').split(/^---\r?$/mu)[1] ?? '').match(/^repro:[ \t]*(.*)$/mu) ?? [])[1] ?? '').trim());
+        const repro = repros.every((x) => x !== '' && !/\s#/u.test(x)) ? repros.map((x) => `(${x})`).join(' || ') : '';
         const members = c.members.map((id) => {
             const f = take.find((x) => x.id === id);
+            if (f === undefined)
+                return `- **${id}**`;
             return `- **${id}** (${f.severity}, ${f.area}) ${f.observed}`;
         }).join('\n');
         fs.writeFileSync(path.join(ready, `${rootId}.md`), `---
@@ -305,8 +314,8 @@ kind: root
 severity: ${c.severity}
 needs: repo
 budget: 40
-${base ? `base: ${base}\n` : ''}shared: ${c.shared}
-gates: [${memberTasks.map((f) => f.replace(/\.md$/, '')).join(', ')}]
+${nonEmpty(base) ? `base: ${base}\n` : ''}shared: ${c.shared}
+gates: [${memberTasks.map((f) => f.replace(/\.md$/u, '')).join(', ')}]
 repro:${repro ? ` ${repro}` : ''}
 ---
 
@@ -350,10 +359,10 @@ editing beside you.
         for (const file of memberTasks) {
             const p = path.join(ready, file);
             let text = fs.readFileSync(p, 'utf8');
-            if (/^after:/m.test(text))
+            if (/^after:/mu.test(text))
                 continue;
-            text = text.replace(/^(task-id:.*)$/m, `$1\nafter: ${rootId}`);
-            text = text.replace(/\n## Done when\n/, `
+            text = text.replace(/^(task-id:.*)$/mu, `$1\nafter: ${rootId}`);
+            text = text.replace(/\n## Done when\n/u, `
 **A shared cause is being ruled on first.** \`${rootId}\` owns \`${c.shared}\`, which this finding and ${c.members.length - 1} other
 finding(s) from other areas all reach. It has already finished by the time you can claim this. Re-run the
 reproduction before you change anything: it may already pass, in which case your job is to confirm that and
@@ -419,7 +428,7 @@ function treeState(from, runDir) {
         if (!tree)
             die(`could not read the content of ${top} (git add -A / write-tree failed there)`);
         // A submodule's own working tree is one gitlink here: a fix inside it is seen only from inside it.
-        const subs = run('git status --porcelain=2', top).split('\n').filter((l) => /^[12] \S+ S.(M.|.U)/.test(l));
+        const subs = run('git status --porcelain=2', top).split('\n').filter((l) => /^[12] \S+ S.(M.|.U)/u.test(l));
         if (subs.length)
             console.error(`prove: changes inside a submodule are not seen from here; prove and check from inside it:\n${subs.map((l) => `  ${l.split(' ').pop()}`).join('\n')}`);
         return { head, tree };
@@ -432,9 +441,9 @@ function treeState(from, runDir) {
 // runs as written; several are re-quoted, since joining them bare re-split `-t "login flow"` into two words.
 // A POSIX shell expands `$5` and backticks inside double quotes, so there each word is single-quoted (`'` as
 // `'\''`), a `C:\x` path too; cmd.exe has no single quotes and takes double ones.
-const commandLine = (args, posix) => (args.length === 1 ? (args[0] ?? '')
-    : args.map((a) => (posix ? (/^[\w@%+=:,./-]+$/.test(a) ? a : `'${a.replace(/'/g, "'\\''")}'`)
-        : /^[\w@%+=:,./\\-]+$/.test(a) ? a : JSON.stringify(a))).join(' '));
+const commandLine = (words, posix) => (words.length === 1 ? (words[0] ?? '')
+    : words.map((a) => (posix ? (/^[\w@%+=:,./-]+$/u.test(a) ? a : `'${a.replace(/'/gu, "'\\''")}'`)
+        : /^[\w@%+=:,./\\-]+$/u.test(a) ? a : JSON.stringify(a))).join(' '));
 // The shell a reproduction runs in. On Windows `shell: true` is cmd.exe, where a POSIX line from the agent's
 // Git Bash (`CI=1 node x`, `./x.sh`, 'quotes') failed as "not recognized" and a `before` falsely reproduced:
 // there it is $SHELL when that names a file, else the bash of the Git for Windows that runs git, else cmd.
@@ -446,7 +455,7 @@ function reproShell() {
         exec = execSync('git --exec-path', { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
     }
     catch { /* no git: prove dies on it later */ }
-    return [process.env['SHELL'], exec && path.resolve(exec, '../../../bin/bash.exe')].find((s) => s && fs.existsSync(s)) || true;
+    return [process.env['SHELL'], exec === '' ? undefined : path.resolve(exec, '../../../bin/bash.exe')].find((s) => nonEmpty(s) && fs.existsSync(s)) ?? true;
 }
 function prove(runDir, taskId, phase, command) {
     if (phase !== 'before' && phase !== 'after')
@@ -460,7 +469,7 @@ function prove(runDir, taskId, phase, command) {
     // Called as `node fleet-gate.mjs` from Git Bash (not through fleet.sh), a word starting with / arrived as a
     // path under Git's install folder: `/usr/bin/test` became `C:/Program Files/Git/usr/bin/test`, which bash
     // splits at the space and runs as `C:/Program`. Undone, so the recorded command is the one typed.
-    const gitRoot = process.env['MSYSTEM'] ? (process.env['EXEPATH'] || process.env['SHELL'] || '').split('\\').join('/').replace(/\/(usr\/)?bin(\/[^/]*\.exe)?$/i, '') : '';
+    const gitRoot = nonEmpty(process.env['MSYSTEM']) ? (filled(process.env['EXEPATH']) ?? process.env['SHELL'] ?? '').split('\\').join('/').replace(/\/(usr\/)?bin(\/[^/]*\.exe)?$/iu, '') : '';
     const unmsys = (a) => (gitRoot && a.toLowerCase().startsWith(`${gitRoot.toLowerCase()}/`) ? a.slice(gitRoot.length) : a);
     const line = commandLine(command.map(unmsys), shell !== true || process.platform !== 'win32');
     // One prove at a time per claim: a second one running inside the first's window put its own output in a
@@ -472,7 +481,7 @@ function prove(runDir, taskId, phase, command) {
         return true;
     }
     catch (e) {
-        return e.code === 'EPERM';
+        return errCode(e) === 'EPERM';
     } };
     try {
         fs.mkdirSync(lock);
@@ -506,7 +515,7 @@ function prove(runDir, taskId, phase, command) {
             ? spawnSync(shell, ['-c', 'eval "$FLEET_REPRO"'], { stdio: 'inherit', env: { ...process.env, FLEET_REPRO: line } })
             : spawnSync(line, { shell, stdio: 'inherit' });
         const post = treeState(process.cwd(), runDir);
-        const rec = { phase, exit: r.status === null ? 124 : r.status, when: now(), head: post.head, digest: post.tree.slice(0, 16), cmd: line, pre: pre.tree, post: post.tree };
+        const rec = { phase, exit: r.status ?? 124, when: now(), head: post.head, digest: post.tree.slice(0, 16), cmd: line, pre: pre.tree, post: post.tree };
         append(path.join(claim, 'proof'), rec);
         console.log(`${phase}: exit ${rec.exit}, tree ${rec.digest}`);
         // A `before` that passes means the reproduction does not reproduce, which is a refutation and a result.
@@ -536,14 +545,14 @@ function ownsOf(runDir, taskId) {
     const found = [];
     let inList = false;
     for (const l of frontmatter(text) ?? []) {
-        const k = /^[ \t]*([A-Za-z_-]+)[ \t]*:[ \t]*(.*?)[ \t\r]*$/.exec(l);
+        const k = /^[ \t]*([A-Za-z_-]+)[ \t]*:[ \t]*(.*?)[ \t\r]*$/u.exec(l);
         if (k) {
             inList = (k[1] ?? '').toLowerCase() === 'owns';
             if (inList)
                 found.push(...idList(yamlValue(k[2] ?? '')));
             continue;
         }
-        const item = /^[ \t]*-[ \t]+(.*?)[ \t\r]*$/.exec(l);
+        const item = /^[ \t]*-[ \t]+(.*?)[ \t\r]*$/u.exec(l);
         if (inList && item)
             found.push(...idList(yamlValue(item[1] ?? '')));
     }
@@ -556,14 +565,14 @@ function ownsOf(runDir, taskId) {
         catch { /* no checkout there: as written */ }
     }
     return found.map((o) => {
-        const p = pre + o.replace(/^["']|["']$/g, '').split('\\').join('/').replace(/^(\.\/)+/, '');
+        const p = pre + o.replace(/^["']|["']$/gu, '').split('\\').join('/').replace(/^(\.\/)+/u, '');
         const star = p.indexOf('*');
-        return star < 0 ? { path: p.replace(/\/+$/, ''), glob: false } : { path: p.slice(0, star), glob: true };
+        return star < 0 ? { path: p.replace(/\/+$/u, ''), glob: false } : { path: p.slice(0, star), glob: true };
     });
 }
 function check(runDir, taskId) {
     const claim = path.join(runDir, 'tasks', 'claimed', taskId);
-    const proof = readJsonl(path.join(claim, 'proof'));
+    const proof = readJsonl(path.join(claim, 'proof'), isProof);
     const before = [...proof].reverse().find((p) => p.phase === 'before');
     const after = [...proof].reverse().find((p) => p.phase === 'after');
     const fail = (why) => { console.error(`NOT PROVEN ${taskId}: ${why}`); process.exit(1); };
@@ -609,8 +618,8 @@ function check(runDir, taskId) {
     }
     let moved, why = [];
     if (kinds.has(true)) {
-        const gaps = new Set(chain.flatMap((p, i) => (i > 0 ? diff(chain[i - 1].post, p.pre) : [])));
-        why = diff(before.post, after.pre).filter((p) => gaps.has(p));
+        const gaps = new Set(chain.flatMap((p, i) => (i > 0 ? diff(chain[i - 1]?.post ?? '', p.pre ?? '') : [])));
+        why = diff(before.post ?? '', after.pre ?? '').filter((p) => gaps.has(p));
         // In the one shared checkout another task's edit between the runs is a change too: with `owns:`, only
         // what this task may touch counts as its fix.
         const owned = ownsOf(runDir, taskId);
@@ -647,8 +656,8 @@ function checkTest(runDir, taskId) {
         console.log(`${taskId} has no test: line, nothing to check`);
         return;
     }
-    const after = [...readJsonl(path.join(runDir, 'tasks', 'claimed', taskId, 'proof'))].reverse().find((p) => p.phase === 'after');
-    const norm = (s) => s.replace(/\s+/g, ' ').trim();
+    const after = [...readJsonl(path.join(runDir, 'tasks', 'claimed', taskId, 'proof'), isProof)].reverse().find((p) => p.phase === 'after');
+    const norm = (s) => s.replace(/\s+/gu, ' ').trim();
     if (!after)
         fail('no run of the test was recorded');
     if (after.exit !== 0)
@@ -656,7 +665,7 @@ function checkTest(runDir, taskId) {
     // The test line itself, alone or after a `timeout N`, a `cd X &&` or a `VAR=x` in front: `echo <test>` and
     // `<test>x` are other commands.
     const pre = '(?:timeout\\s+(?:-\\S+\\s+)*\\d+[smhd]?\\s+|cd\\s+(?:"[^"]*"|\'[^\']*\'|\\S+)\\s*&&\\s*|[A-Za-z_]\\w*=\\S*\\s+)*';
-    if (!new RegExp(`^${pre}${norm(test).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`).test(norm(after.cmd)))
+    if (!new RegExp(`^${pre}${norm(test).replace(/[.*+?^${}()|[\]\\]/gu, '\\$&')}$`, 'u').test(norm(after.cmd)))
         fail(`the recorded run was \`${after.cmd}\`, which is not the task's test: line`);
     // No `owns:` (separate chats) skips the tree check, since a change cannot be told from another task's.
     const owned = ownsOf(runDir, taskId);
@@ -699,14 +708,14 @@ function asks(runDir) {
     }
     for (const [i, f] of open.entries()) {
         const body = fs.readFileSync(path.join(askDir, f), 'utf8').trim();
-        const rec = body.match(/^recommend(?:ed|ation)?:\s*(.+)$/im);
+        const rec = body.match(/^recommend(?:ed|ation)?:\s*(.+)$/imu);
         console.log(`Q${i + 1} - ${f}`);
         console.log(body.split('\n').slice(0, 12).map((l) => `     ${l}`).join('\n'));
         if (rec)
             console.log(`     -> the worker recommends: ${rec[1]}`);
         console.log('');
     }
-    const decisions = readJsonl(path.join(runDir, 'decisions.jsonl'));
+    const decisions = readJsonl(path.join(runDir, 'decisions.jsonl'), isDecision);
     if (decisions.length) {
         console.log(`${decisions.length} contract change(s) were decided without asking. They are listed in decisions.jsonl and`);
         console.log('each one is reversible; read them before landing the run:\n');
@@ -729,17 +738,18 @@ function asks(runDir) {
 function decide(runDir, chip) {
     let body = {};
     try {
-        body = JSON.parse(fs.readFileSync(0, 'utf8') || '{}');
-        if (!body || typeof body !== 'object')
+        const parsed = parseJson(fs.readFileSync(0, 'utf8') || '{}');
+        if (!isObj(parsed))
             throw new Error();
+        body = parsed;
     }
     catch {
         die('the decision is JSON on stdin: {"token":"...","why":"..."}');
     }
-    const { token, why } = body;
-    if (!token)
+    const token = typeof body['token'] === 'string' ? body['token'] : undefined, why = typeof body['why'] === 'string' ? body['why'] : undefined;
+    if (!nonEmpty(token))
         die('name the token you changed: {"token":"...","why":"..."}');
-    if (!why)
+    if (!nonEmpty(why))
         die('a decision with no rationale is a silent one. Say what you decided and why.');
     fs.mkdirSync(runDir, { recursive: true });
     append(path.join(runDir, 'decisions.jsonl'), { chip, token, why, when: now() });
@@ -747,12 +757,12 @@ function decide(runDir, chip) {
     console.log('it will be listed in the run banner and in `fleet-gate.mjs asks`, so the operator sees it before landing.');
 }
 // ---------------------------------------------------------------------------------------------------
-const runDirOf = (a) => { if (!a)
+const runDirOf = (a) => { if (!nonEmpty(a))
     usage(); if (!fs.existsSync(a))
     die(`no such run directory: ${a}`); return a; };
 switch (cmd) {
     case 'surface':
-        surface(args[1] || process.cwd());
+        surface(filled(args[1]) ?? process.cwd());
         break;
     case 'cluster': {
         const q = args.indexOf('--queue');
@@ -767,13 +777,13 @@ switch (cmd) {
         break;
     }
     case 'check':
-        (args[3] === '--test' ? checkTest : check)(runDirOf(args[1]), args[2] || usage());
+        (args[3] === '--test' ? checkTest : check)(runDirOf(args[1]), filled(args[2]) ?? usage());
         break;
     case 'asks':
         asks(runDirOf(args[1]));
         break;
     case 'decide':
-        decide(runDirOf(args[1]), args[2] || usage());
+        decide(runDirOf(args[1]), filled(args[2]) ?? usage());
         break;
     case undefined:
     default: usage();

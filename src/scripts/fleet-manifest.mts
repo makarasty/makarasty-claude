@@ -71,7 +71,7 @@ function main(mode: string | undefined): number {
     if (!existsSync(MANIFEST)) { process.stdout.write('STALE: src/build.sha256 is missing: run npm run build --prefix src\n'); return 1; }
     const want = new Map<string, string>();
     for (const l of readFileSync(MANIFEST, 'utf8').split('\n')) {
-      const m = /^([0-9a-f]{64}|missing) {2}(.+)$/.exec(l.replace(/\r$/, ''));
+      const m = /^([0-9a-f]{64}|missing) {2}(.+)$/u.exec(l.replace(/\r$/u, ''));
       if (m) want.set(m[2] ?? '', m[1] ?? '');
     }
     const bad: string[] = [];

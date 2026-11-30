@@ -42,7 +42,7 @@
         const part = (e) => {
             if (e.id)
                 return `#${CSS.escape(e.id)}`;
-            const cls = (e.getAttribute('class') || '').trim().split(/\s+/).filter(Boolean).slice(0, 2);
+            const cls = (e.getAttribute('class') ?? '').trim().split(/\s+/u).filter(Boolean).slice(0, 2);
             const base = e.tagName.toLowerCase() + cls.map((c) => `.${CSS.escape(c)}`).join('');
             const sibs = e.parentElement ? [...e.parentElement.children].filter((s) => s.tagName === e.tagName) : [];
             return sibs.length > 1 ? `${base}:nth-of-type(${sibs.indexOf(e) + 1})` : base;
@@ -60,24 +60,24 @@
     // A text node's nodeValue is never null; the `?? ''` only satisfies the Node type.
     const ownText = (el) => { let t = ''; for (const n of el.childNodes)
         if (n.nodeType === 3)
-            t += n.nodeValue ?? ''; return t.replace(/\s+/g, ' ').trim(); };
+            t += n.nodeValue ?? ''; return t.replace(/\s+/gu, ' ').trim(); };
     const px = (v) => { const n = parseFloat(v); return Number.isFinite(n) ? n : 0; };
     const hist = () => {
         const m = new Map();
         return {
-            add: (k) => m.set(k, (m.get(k) || 0) + 1),
+            add: (k) => m.set(k, (m.get(k) ?? 0) + 1),
             top: (n) => [...m].sort((a, b) => b[1] - a[1]).slice(0, n).map(([k, c]) => ({ value: k, n: c })),
-            size: () => m.size, get: (k) => m.get(k) || 0, total: () => [...m.values()].reduce((a, b) => a + b, 0),
+            size: () => m.size, get: (k) => m.get(k) ?? 0, total: () => [...m.values()].reduce((a, b) => a + b, 0),
         };
     };
     // Inline style lives on HTML, SVG and MathML elements alike; the bare Element type does not carry it.
     const inline = (el) => el instanceof HTMLElement || el instanceof SVGElement || el instanceof MathMLElement ? el.style : null;
     // Colour: `rgb(a)` in, {r,g,b,a} out; relative luminance and contrast as WCAG defines them.
     const parse = (c) => {
-        const m = String(c || '').match(/rgba?\(([^)]+)\)/);
+        const m = (c ?? '').match(/rgba?\(([^)]+)\)/u);
         if (!m)
             return null;
-        const p = m[1].split(/[\s,/]+/).filter(Boolean).map(parseFloat);
+        const p = m[1].split(/[\s,/]+/u).filter(Boolean).map(parseFloat);
         return { r: p[0], g: p[1], b: p[2], a: p.length > 3 ? p[3] : 1 };
     };
     const hex = (c) => '#' + [c.r, c.g, c.b].map((v) => Math.round(v).toString(16).padStart(2, '0')).join('');
@@ -142,7 +142,7 @@
         const sorted = [...kids].sort((a, b) => (horizontal ? a.r.top - b.r.top : a.r.left - b.r.left));
         const groups = [];
         for (const k of sorted) {
-            const g = groups[groups.length - 1];
+            const g = groups.at(-1);
             const near = g ? (horizontal ? Math.abs(k.r.top - g[0].r.top) : Math.abs(k.r.left - g[0].r.left)) : Infinity;
             if (g && near < MAX_ALIGN)
                 g.push(k);
@@ -235,7 +235,7 @@
             if (v > 0 && !own.has(v))
                 own.set(v, p);
         }
-        if (/flex|grid/.test(cs.display))
+        if (/flex|grid/u.test(cs.display))
             for (const p of ['rowGap', 'columnGap']) {
                 const v = r2(px(cs[p]));
                 if (v > 0 && !own.has(v))
@@ -258,7 +258,7 @@
             const fs = r2(px(cs.fontSize));
             sizes.add(fs);
             note(sizeAt, fs, el, 'font-size');
-            const fam = cs.fontFamily.split(',')[0].replace(/["']/g, '').trim();
+            const fam = cs.fontFamily.split(',')[0].replace(/["']/gu, '').trim();
             families.add(fam);
             weights.add(cs.fontWeight);
             ramp.add(`${fam} ${fs}px ${cs.fontWeight}`);
@@ -267,7 +267,10 @@
                 fgs.add(hex(fg));
         }
     }
-    const given = window.__fleetScale || null;
+    // The page sets `__fleetScale` by hand; whatever it is, only an object is a scale.
+    const isFleetScale = (v) => typeof v === 'object' && v !== null;
+    const rawScale = Reflect.get(window, '__fleetScale');
+    const given = isFleetScale(rawScale) ? rawScale : null;
     const inScale = (h, v, override) => (override ? override.map(Number).some((x) => Math.abs(x - v) < 0.26) : h.get(v) >= Math.max(3, Math.ceil(h.total() * 0.02)));
     const scaleOf = (h, override) => (override ? override.map(Number) : h.top(40).filter((e) => inScale(h, e.value)).map((e) => e.value).sort((a, b) => a - b));
     const scale = {
@@ -323,7 +326,7 @@
         if (r.width >= MIN_TARGET && r.height >= MIN_TARGET)
             continue;
         const p = el.parentElement;
-        if (el.tagName === 'A' && p && [...p.childNodes].some((c) => c.nodeType === 3 && c.nodeValue?.trim()))
+        if (el.tagName === 'A' && p !== null && [...p.childNodes].some((c) => c.nodeType === 3 && (c.nodeValue?.trim() ?? '') !== ''))
             continue;
         const label = el.closest('label');
         if (label && label !== el) {
@@ -331,7 +334,7 @@
             if (lr.width >= MIN_TARGET && lr.height >= MIN_TARGET)
                 continue;
         }
-        push('smallTargets', { selector: selectorFor(el), text: (n.t || el.getAttribute('aria-label') || el.getAttribute('title') || '').slice(0, 40), rect: rectOf(el), minPx: MIN_TARGET });
+        push('smallTargets', { selector: selectorFor(el), text: ([n.t, el.getAttribute('aria-label'), el.getAttribute('title')].find((s) => s !== null && s !== '') ?? '').slice(0, 40), rect: rectOf(el), minPx: MIN_TARGET });
     }
     // 5. Images drawn at the wrong aspect ratio.
     for (const n of nodes) {
@@ -356,7 +359,7 @@
             continue; // an empty field is a field
         const bordered = px(cs.borderTopWidth) > 0 && cs.borderTopStyle !== 'none';
         const bgc = parse(cs.backgroundColor);
-        const filled = bgc && bgc.a > 0.05;
+        const filled = bgc !== null && bgc.a > 0.05;
         if (!bordered && !filled)
             continue;
         if (el.textContent?.trim())
@@ -383,10 +386,10 @@
         const bg = bgBehind(el);
         const c = parse(cs.color);
         return {
-            font: `${cs.fontWeight} ${cs.fontSize}/${cs.lineHeight} ${cs.fontFamily.split(',')[0].replace(/["']/g, '').trim()}`,
+            font: `${cs.fontWeight} ${cs.fontSize}/${cs.lineHeight} ${cs.fontFamily.split(',')[0].replace(/["']/gu, '').trim()}`,
             color: c ? hex(c) : cs.color, background: bg.color ? hex(bg.color) : (bg.image ? 'image' : null),
             padding: cs.padding, border: px(cs.borderTopWidth) > 0 ? cs.borderTop : 'none', radius: cs.borderRadius,
-            shadow: cs.boxShadow === 'none' ? 'none' : cs.boxShadow.slice(0, 60), gap: /flex|grid/.test(cs.display) ? cs.gap : undefined, display: cs.display,
+            shadow: cs.boxShadow === 'none' ? 'none' : cs.boxShadow.slice(0, 60), gap: /flex|grid/u.test(cs.display) ? cs.gap : undefined, display: cs.display,
         };
     };
     const pick = ['header', '[role=banner]', 'nav', '[role=navigation]', 'aside', 'main', '[role=main]', 'footer', 'h1', 'h2', 'h3', 'button', 'a[class*=btn]',
@@ -409,7 +412,7 @@
     }
     const rootCs = getComputedStyle(document.documentElement), bodyCs = getComputedStyle(document.body);
     const bodyFg = parse(bodyCs.color), bodyBg = bgBehind(document.body);
-    const root = { fontSize: rootCs.fontSize, fontFamily: bodyCs.fontFamily.split(',').slice(0, 2).join(',').replace(/["']/g, ''), color: bodyFg ? hex(bodyFg) : bodyCs.color, background: bodyBg.color ? hex(bodyBg.color) : 'image' };
+    const root = { fontSize: rootCs.fontSize, fontFamily: bodyCs.fontFamily.split(',').slice(0, 2).join(',').replace(/["']/gu, ''), color: bodyFg ? hex(bodyFg) : bodyCs.color, background: bodyBg.color ? hex(bodyBg.color) : 'image' };
     return JSON.stringify({
         viewport: { w: innerWidth, h: innerHeight, docW: document.documentElement.scrollWidth, docH: document.documentElement.scrollHeight, dpr: +(devicePixelRatio || 1).toFixed(2), zoom: rootCs.zoom, path: location.pathname + location.search },
         root, scale, landmarks,

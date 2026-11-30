@@ -16,6 +16,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { closeSync, cpSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
+import { filled, isObj, nonEmpty, parseJson } from '../../hooks/safe.mjs';
 // Forward slashes everywhere: sh, git and node all take C:/x, and a backslash path pasted into a sh
 // command line or a JSON payload is the escaping bug the sh version kept meeting.
 export const fwd = (p) => p.split('\\').join('/');
@@ -33,7 +34,8 @@ export const HOOKS = `${ROOT}/hooks`;
 const CAL = `${ROOT}/calibration.json`;
 export function calk(key, def) {
     try {
-        const v = JSON.parse(readFileSync(CAL, 'utf8'))[key];
+        const parsed = parseJson(readFileSync(CAL, 'utf8'));
+        const v = isObj(parsed) ? parsed[key] : undefined;
         return typeof v === 'number' ? v : def;
     }
     catch {
@@ -70,7 +72,7 @@ export function setup(name) {
     process.chdir(run);
     process.on('exit', () => {
         process.chdir(tmpdir()); // Windows will not remove the directory a process stands in
-        if (process.env['FLEET_SELFTEST_KEEP'])
+        if (nonEmpty(process.env['FLEET_SELFTEST_KEEP']))
             console.log(`run directory kept: ${base}`);
         else
             rmSync(base, { recursive: true, force: true });
@@ -91,7 +93,7 @@ function envOf(o) {
     return e;
 }
 // What `$(...)` does to a command's output: trailing newlines go, and Git Bash cuts CRLF pairs as well.
-const cut = (s) => s.replace(/(\r?\n)+$/, '');
+const cut = (s) => s.replace(/(\r?\n)+$/u, '');
 function outFile() {
     if (!scratch)
         throw new Error('selftest lib: call setup() before running anything');
@@ -101,7 +103,7 @@ function outFile() {
 // stdout lines lands between them, as `2>&1` put it. Two pipes read after the exit cannot say the order.
 function stdioFor(file, o) {
     const fd = openSync(file, 'w');
-    return { fd, outFd: o.stderrOnly ? 'ignore' : fd, errFd: o.stdoutOnly ? 'ignore' : fd };
+    return { fd, outFd: o.stderrOnly === true ? 'ignore' : fd, errFd: o.stdoutOnly === true ? 'ignore' : fd };
 }
 const exitOf = (status, signal) => status ?? (signal === 'SIGPIPE' ? 141 : signal === 'SIGTERM' ? 143 : signal === 'SIGKILL' ? 137 : 1);
 export function exec(cmd, args, o = {}) {
@@ -133,7 +135,7 @@ export function execAsync(cmd, args, o = {}) {
 }
 // The shell every fleet.sh call and sh -c snippet runs under. FLEET_SELFTEST_SH=dash checks the strict
 // POSIX claim, as `dash scripts/fleet-selftest.sh` did; the default is the sh a worker gets.
-export const SHELL = process.env['FLEET_SELFTEST_SH'] || 'sh';
+export const SHELL = filled(process.env['FLEET_SELFTEST_SH']) ?? 'sh';
 // fleet.sh through sh, exactly as a worker calls it: the sh entry is the contract under test, so a case
 // the sh version ran as `sh "$fleet" ...` never calls fleet.mjs directly.
 export const fleet = (args, o = {}) => exec(SHELL, [FLEET_SH, ...args], o);
@@ -244,11 +246,14 @@ export function task(run, id, needs, budget) {
     write(`${run}/tasks/ready/${id}.md`, `---\ntask-id: ${id}\nneeds: ${needs}\nbudget: ${budget}\n---\n## Steps\n1. Nothing. This task exists to be claimed.\n`);
 }
 // `cp -r "$here/fleet.sh" "$here/fleet.mjs" "$here/fleet" <dir>/`, plus any other script named: a copy of
-// fleet.sh that reads the calibration.json put beside its parent directory.
+// fleet.sh that reads the calibration.json put beside its parent directory. The scripts import hooks/safe.mjs, so it
+// goes beside the copy too.
 export function copyFleet(dir, ...extra) {
     mkdirSync(dir, { recursive: true });
     for (const f of ['fleet.sh', 'fleet.mjs', 'fleet', ...extra])
         cpSync(`${SCRIPTS}/${f}`, `${dir}/${f}`, { recursive: true });
+    mkdirSync(`${dir}/../hooks`, { recursive: true });
+    cpSync(`${HOOKS}/safe.mjs`, `${dir}/../hooks/safe.mjs`);
 }
 // A directory junction on Windows (what `mklink /J` makes), a symlink elsewhere. False when the host
 // refuses, which the sh version reported as a skip.

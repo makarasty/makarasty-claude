@@ -14,10 +14,17 @@ import os from 'node:os';
 import path from 'node:path';
 import { execSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { filled, isObj, nonEmpty, parseJson } from './safe.mjs';
+const isPayload = (v) => isObj(v);
+// The JSON a hook is handed on stdin. `null` is valid JSON with no fields, and so is an empty body.
+export function parsePayload(raw) {
+    const v = raw === '' ? null : parseJson(raw);
+    return isPayload(v) ? v : {};
+}
 // Every spelling of one directory this host might hand us.
 function spellings(dir) {
     const out = [dir];
-    const m = /^\/([a-zA-Z])\/(.*)$/.exec(dir);
+    const m = /^\/([a-zA-Z])\/(.*)$/u.exec(dir);
     if (m)
         out.push((m[1] ?? '').toUpperCase() + ':' + path.sep + (m[2] ?? '').split('/').join(path.sep));
     return out;
@@ -62,7 +69,7 @@ export function findRuns(cwd) {
     // Only now is it worth a git call: no `.fleet/` under this directory is exactly the shape of a worktree,
     // where it never exists.
     const main = mainCheckout(cwd);
-    if (main) {
+    if (nonEmpty(main)) {
         const hit = look(main);
         if (hit)
             return hit;
@@ -79,7 +86,7 @@ export function chipIn(run, session, agentId) {
             return chip;
     }
     catch { /* no chip here */ }
-    if (!agentId)
+    if (!nonEmpty(agentId))
         return '';
     try {
         if (fs.readFileSync(path.join(run, 'coordinator'), 'utf8').trim() === session)
@@ -105,7 +112,8 @@ const pluginRoot = path.join(path.dirname(fileURLToPath(import.meta.url)), '..')
 export function cal(key, fallback) {
     for (const dir of [pluginRoot, process.cwd()]) {
         try {
-            const v = JSON.parse(fs.readFileSync(path.join(dir, 'calibration.json'), 'utf8'))[key];
+            const parsed = parseJson(fs.readFileSync(path.join(dir, 'calibration.json'), 'utf8'));
+            const v = isObj(parsed) ? parsed[key] : undefined;
             if (typeof v === 'number')
                 return v;
         }
@@ -134,7 +142,7 @@ export function rel(d) {
 // A source file named in evidence. A path, not any dotted word: `scope.launch` is a call and `Commands.kt`
 // is a file, and only an extension this list knows separates them. Either separator, and the extension has
 // to end the name, or `Button.tsx` reads as `Button.ts` and `app.json` as `app.js`.
-export const FILE_RE = /\b((?:[\w-]+[/\\])*[\w-]+\.(?:ts|tsx|js|jsx|mjs|cjs|vue|svelte|java|kt|kts|scala|go|rb|py|php|cs|rs|swift|sql|rules|graphql|proto|ya?ml|toml|json|properties|css|scss|html))\b(?::\d+)?/gi;
+export const FILE_RE = /\b((?:[\w-]+[/\\])*[\w-]+\.(?:ts|tsx|js|jsx|mjs|cjs|vue|svelte|java|kt|kts|scala|go|rb|py|php|cs|rs|swift|sql|rules|graphql|proto|ya?ml|toml|json|properties|css|scss|html))\b(?::\d+)?/giu;
 // ---------------------------------------------------------------------------------------------------
 // A pause the harness enforces, and a retirement it enforces. `fleet.sh pause <run>` writes `<run>/PAUSED`
 // and a marker naming the run in ~/.claude/makarasty/paused/; `fleet.sh handback` writes `<run>/<chip>.retired`
@@ -167,10 +175,10 @@ export const FILE_RE = /\b((?:[\w-]+[/\\])*[\w-]+\.(?:ts|tsx|js|jsx|mjs|cjs|vue|
 // NotebookEdit, Agent/Task, Skill and every browser tool. Other MCP tools - a database, a connector - are NOT
 // gated: no matcher names them, and a blanket mcp__ matcher would put a node spawn on every call of every
 // session. A worker's SQL or API write during a pause is a drift this does not stop.
-const pausedRoot = () => path.join(process.env['CLAUDE_CONFIG_DIR'] || path.join(os.homedir(), '.claude'), 'makarasty', 'paused');
+const pausedRoot = () => path.join(filled(process.env['CLAUDE_CONFIG_DIR']) ?? path.join(os.homedir(), '.claude'), 'makarasty', 'paused');
 const FLEETSH = path.join(pluginRoot, 'scripts', 'fleet.sh').split(path.sep).join('/');
 // Compared case-insensitively and with `/c/x` spelled `c:/x`, because Git Bash and node spell one path twice.
-const normPath = (p) => p.trim().replace(/^\/([a-zA-Z])\//, (_, d) => `${d}:/`).replace(/\\/g, '/').toLowerCase();
+const normPath = (p) => p.trim().replace(/^\/([a-zA-Z])\//u, (_, d) => `${d}:/`).replace(/\\/gu, '/').toLowerCase();
 const FLEETSH_N = normPath(FLEETSH);
 const ALLOWED_FIRST = new Set(['git', 'sleep', 'echo', 'printf', 'exit', 'done', 'fi', 'cd', 'test', '[', '[[', 'true', 'false', 'date']);
 const PIPE_TO = new Set(['head', 'tail', 'cat', 'wc', 'grep']);
@@ -230,10 +238,10 @@ function scan(cmd) {
         if (c === '`' || (c === '$' && n === '(') || (c === '<' && n === '('))
             return null;
         // PowerShell `(npm t)` and `@(npm t)` run what is inside, so a `(` is only a subshell at the start of a segment.
-        if (c === '(' && !/^[\s(]*$/.test(raw))
+        if (c === '(' && !/^[\s(]*$/u.test(raw))
             return null;
         if (c === '>') {
-            const m = /^>(?:&1|\s*\/dev\/null(?![\w./-])|\s*\$null(?!\w))/.exec(cmd.slice(i));
+            const m = /^>(?:&1|\s*\/dev\/null(?![\w./-])|\s*\$null(?!\w))/u.exec(cmd.slice(i));
             if (!m)
                 return null;
             raw += m[0];
@@ -267,7 +275,7 @@ function scan(cmd) {
         flat += c;
         i++;
     }
-    if (q)
+    if (nonEmpty(q))
         return null;
     push(false);
     return segs;
@@ -281,7 +289,7 @@ function words(raw) {
         out.push({ t, q }); t = ''; q = false; any = false; };
     for (let i = 0; i < raw.length; i++) {
         const c = raw[i] ?? '';
-        if (inq) {
+        if (nonEmpty(inq)) {
             if (c === inq)
                 inq = null;
             else if (c === '\\' && inq === '"') {
@@ -305,7 +313,7 @@ function words(raw) {
             i++;
             continue;
         }
-        if (/\s/.test(c)) {
+        if (/\s/u.test(c)) {
             end();
             continue;
         }
@@ -324,27 +332,27 @@ function words(raw) {
 function gitAllowed(raw) {
     const t = words(raw).slice(1);
     let i = 0;
-    for (let o = t[i]; o?.t.startsWith('-'); o = t[i]) {
+    for (let o = t[i]; o?.t.startsWith('-') === true; o = t[i]) {
         if (o.q)
             return false;
-        if (o.t === '-C' || /^--(git-dir|work-tree|namespace|super-prefix)$/.test(o.t)) {
+        if (o.t === '-C' || /^--(git-dir|work-tree|namespace|super-prefix)$/u.test(o.t)) {
             i += 2;
             continue;
         }
-        if (/^-c/.test(o.t) || /^--(ex|config-env)/.test(o.t))
+        if (/^-c/u.test(o.t) || /^--(ex|config-env)/u.test(o.t))
             return false;
         i++;
     }
-    if (t[i]?.q)
+    if (t[i]?.q === true)
         return false;
-    const sub = t[i]?.t || '', rest = t.slice(i + 1).map((x) => x.t);
-    if (rest.some((x) => /^--(ext|up|receive-pack)/.test(x)))
+    const sub = t[i]?.t ?? '', rest = t.slice(i + 1).map((x) => x.t);
+    if (rest.some((x) => /^--(ext|up|receive-pack)/u.test(x)))
         return false;
     if (sub === 'filter-branch' || sub === 'config' || sub === 'difftool')
         return false;
-    if (sub === 'rebase' && rest.some((x) => /^(-x|--ex)/.test(x)))
+    if (sub === 'rebase' && rest.some((x) => /^(-x|--ex)/u.test(x)))
         return false;
-    if (sub === 'grep' && rest.some((x) => /^(-[A-Za-z]*O|--op)/.test(x)))
+    if (sub === 'grep' && rest.some((x) => /^(-[A-Za-z]*O|--op)/u.test(x)))
         return false;
     if (sub === 'bisect' && rest[0] === 'run')
         return false;
@@ -356,10 +364,10 @@ function gitAllowed(raw) {
 // `"${CLAUDE_PLUGIN_ROOT}/scripts/fleet.sh"`, or the variable `"$f"` a worker set to it. Never a basename match:
 // `sh ./fleet.sh` in a worktree is somebody's file.
 function fleetScriptWord(word, direct) {
-    const w = word.replace(/^(["'])(.*)\1$/, '$2');
-    if (!direct && /^\$\{?f\}?$/.test(w))
+    const w = word.replace(/^(["'])(.*)\1$/u, '$2');
+    if (direct !== true && /^\$\{?f\}?$/u.test(w))
         return true;
-    if (/^\$\{CLAUDE_PLUGIN_ROOT\}\/scripts\/fleet\.sh$/.test(w))
+    if (/^\$\{CLAUDE_PLUGIN_ROOT\}\/scripts\/fleet\.sh$/u.test(w))
         return true;
     return normPath(w) === FLEETSH_N;
 }
@@ -369,10 +377,10 @@ function fleetScriptWord(word, direct) {
 // `npm test`. Loop keywords are stripped only at the start of a segment, so a path or a branch called
 // `fleet/01/do-it` is never split. A trailing `| head|tail|cat|wc|grep` is fine; VAR=value on its own is fine.
 export function allowedWhilePaused(cmd) {
-    const segs = scan(String(cmd || ''));
+    const segs = scan(cmd ?? '');
     if (!segs)
         return false;
-    const lead = /^(?:(?:do|then|else|elif|if|while|until|time|!|\{)(?=\s|$)\s*|\(\s*)/;
+    const lead = /^(?:(?:do|then|else|elif|if|while|until|time|!|\{)(?=\s|$)\s*|\(\s*)/u;
     let any = false;
     for (const seg of segs) {
         let s = seg.flat, r = seg.raw;
@@ -383,44 +391,44 @@ export function allowedWhilePaused(cmd) {
             s = s2;
             r = r.replace(lead, '');
         }
-        s = s.replace(/\s*[)}]+$/, '').trim();
+        s = s.replace(/\s*[)}]+$/u, '').trim();
         if (s === '}' || (s === '' && r === ''))
             continue;
         // Assignments before the command. Names that change what a program runs are refused.
         for (;;) {
-            const m = /^(\w+)=(?:"[^"]*"|'[^']*'|\S*)\s*/.exec(r);
+            const m = /^(\w+)=(?:"[^"]*"|'[^']*'|\S*)\s*/u.exec(r);
             if (!m)
                 break;
-            if (/^(GIT_|XDG_|LD_|PATH$|BASH_ENV$|ENV$|IFS$|SHELLOPTS$|PAGER$|EDITOR$|VISUAL$|HOME$)/.test(m[1] ?? ''))
+            if (/^(GIT_|XDG_|LD_|PATH$|BASH_ENV$|ENV$|IFS$|SHELLOPTS$|PAGER$|EDITOR$|VISUAL$|HOME$)/u.test(m[1] ?? ''))
                 return false;
             r = r.slice(m[0].length);
-            s = s.replace(/^\w+=\S*\s*/, '');
+            s = s.replace(/^\w+=\S*\s*/u, '');
         }
         if (!s) {
             any = true;
             continue;
         }
         any = true;
-        const first = s.split(/\s+/)[0] ?? '';
+        const first = s.split(/\s+/u)[0] ?? '';
         if (seg.pipe) {
             if (PIPE_TO.has(first))
                 continue;
             return false;
         }
-        if (/[\\/]/.test(first) || first === 'Q') {
-            const word = /^("[^"]*"|'[^']*'|\S+)/.exec(r)?.[1] || '';
+        if (/[\\/]/u.test(first) || first === 'Q') {
+            const word = /^("[^"]*"|'[^']*'|\S+)/u.exec(r)?.[1] ?? '';
             if (fleetScriptWord(word, true))
                 continue;
             return false;
         }
-        const tok = first.replace(/\.exe$/i, '').toLowerCase();
+        const tok = first.replace(/\.exe$/iu, '').toLowerCase();
         if (tok === 'git') {
-            if (gitAllowed(r.replace(/\s*[)}]+$/, '')))
+            if (gitAllowed(r.replace(/\s*[)}]+$/u, '')))
                 continue;
             return false;
         }
-        if (/^(sh|bash|zsh)$/.test(tok)) {
-            const word = /^\S+\s+(?:-\w+\s+)*("[^"]*"|'[^']*'|\S+)/.exec(r)?.[1] || '';
+        if (/^(sh|bash|zsh)$/u.test(tok)) {
+            const word = /^\S+\s+(?:-\w+\s+)*("[^"]*"|'[^']*'|\S+)/u.exec(r)?.[1] ?? '';
             if (fleetScriptWord(word))
                 continue;
             return false;
@@ -443,11 +451,11 @@ export function pauseGate(payload) {
     }
     if (!markers.length)
         return null;
-    const session = payload.session_id || process.env['CLAUDE_CODE_SESSION_ID'] || '';
+    const session = filled(payload.session_id) ?? process.env['CLAUDE_CODE_SESSION_ID'] ?? '';
     if (!session)
         return null;
-    const tool = payload.tool_name || '';
-    const input = payload.tool_input || {};
+    const tool = payload.tool_name ?? '';
+    const input = payload.tool_input ?? {};
     const seen = new Set();
     for (const m of markers) {
         let run;
@@ -469,7 +477,7 @@ export function pauseGate(payload) {
         if (fs.existsSync(path.join(run, `${chip}.retired`)) && !fs.existsSync(path.join(run, 'FINISHED'))) {
             // Closing what it started is the one thing a retired worker still does; holding the pane open would
             // keep its renderer for as long as the chat stays open.
-            if (/__(tabs_close(_mcp)?|tabs_context(_mcp)?|preview_stop|preview_list)$/.test(tool))
+            if (/__(tabs_close(_mcp)?|tabs_context(_mcp)?|preview_stop|preview_list)$/u.test(tool))
                 return null;
             return `RETIRED: a relaunch or a retire replaced worker ${chip} and gave its work to a fresh worker. ` +
                 `You were retired: end this turn with one line, commit nothing, start nothing. First stop what you started: TaskStop your background shells, Monitors and servers, preview_stop your preview servers, tabs_close every tab, the last one too: this chat is not reused.`;
@@ -491,12 +499,12 @@ export function pauseGate(payload) {
         const runAbs = run.split(path.sep).join('/');
         let wt = '<wt>';
         try {
-            wt = (/^path (.+)$/m.exec(fs.readFileSync(path.join(run, 'worktrees', chip), 'utf8')) || [])[1] || wt;
+            wt = filled((/^path (.+)$/mu.exec(fs.readFileSync(path.join(run, 'worktrees', chip), 'utf8')) ?? [])[1]) ?? wt;
         }
         catch { /* no tree registered */ }
         const ack = `sh ${q(FLEETSH)} paused ${q(runAbs)} ${chip} "<where you stopped, what is next>"`;
         const stopLine = `stop your subagents and background shells (TaskStop each one; the abort clock needs no stopping, it stands still on its own)`;
-        if (/^(Agent|Task)$/.test(tool)) {
+        if (/^(Agent|Task)$/u.test(tool)) {
             return `RUN PAUSED by the operator: this call did not run. No new subagent starts while the run is paused, grace or not. ` +
                 `Finish the step in hand yourself, then run \`${ack}\`, background the wake loop it prints and end your turn.`;
         }
@@ -521,7 +529,7 @@ export function pauseGate(payload) {
             // A line refused for its syntax (scan gave up), most often backticks around a name in a note or a
             // commit message: say why, or the worker retries the same line and its ack never lands. A line scan
             // read but refused for its commands (npm, git -c) gets no such text, since its syntax was not the cause.
-            const why = shell && !scan(String(input.command || ''))
+            const why = shell && !scan(input.command ?? '')
                 ? ' This line was refused for its shell syntax, not its commands: a backtick, $(, <(, a lone &, a > redirect other than 2>&1 or /dev/null, a ( in mid-line, an escaped quote or an unbalanced quote. Put a note or message in single quotes, without backticks, and run it again.'
                 : '';
             if (subagent && chip === `agent-${payload.agent_id}`) {
