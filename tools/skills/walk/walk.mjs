@@ -20,6 +20,16 @@ import { pathToFileURL } from 'node:url';
 import { ACTION_SEGMENT, CONFIG_HOME, VIEW_SKIP, findPlaywright, installedChromium, isLocalOrigin, landedElsewhere, loadConfig, routeKey, runtimeRegex, shapeOf, unsafeRegex } from './config.mjs';
 import { filmRecorder, filmVerdict, motionRecorder, motionVerdict } from './film.mjs';
 import { autoBatch, probeDialog, probeFloating, probePage, readRows, slugOf, writeBatches } from './probes.mjs';
+/** Init script: when the DOM last changed (not counting the walker's own data-walk marks), for the settle waits. */
+function quietRecorder() {
+    if (window.walkLastMutation !== undefined)
+        return;
+    window.walkLastMutation = performance.now();
+    new MutationObserver((list) => {
+        if (list.some((m) => !(m.type === 'attributes' && String(m.attributeName).startsWith('data-walk'))))
+            window.walkLastMutation = performance.now();
+    }).observe(document, { subtree: true, childList: true, attributes: true, characterData: true });
+}
 /** A property of an object; anything else has none. */
 const get = (o, key) => (typeof o === 'object' && o !== null ? Reflect.get(o, key) : undefined);
 const messageOf = (e) => String(get(e, 'message'));
@@ -163,13 +173,73 @@ const signedInOnce = async (page) => {
         return Boolean(await page.evaluate(`(async () => { try { return !!(${cfg.signIn.check}); } catch { return false; } })()`).catch(() => false));
     return page.url().startsWith(HOST) && (await ev(page, () => document.readyState !== 'loading').catch(() => false)) && !(await onSignInScreen(page));
 };
-// A sign-in form can paint a moment after the first check: two calm reads 1.5 s apart, not one.
+// A sign-in form can paint a moment after the first check: two calm reads 1.5 s apart, not one. A page up for 1.5 s
+// already had that moment (every route after the first), so its one read is enough.
 const signedIn = async (page) => {
     if (!(await signedInOnce(page)))
         return false;
-    await page.waitForTimeout(1500);
+    const age = await ev(page, () => performance.now()).catch(() => 0);
+    if (age >= 1500)
+        return true;
+    await page.waitForTimeout(1500 - age);
     return signedInOnce(page);
 };
+const nets = new WeakMap();
+function watchNet(page) {
+    const n = { open: new Map(), last: Date.now() };
+    nets.set(page, n);
+    page.on('request', (r) => {
+        n.open.set(r, Date.now());
+        n.last = Date.now();
+    });
+    const end = (r) => {
+        n.open.delete(r);
+        n.last = Date.now();
+    };
+    page.on('requestfinished', end);
+    page.on('requestfailed', end);
+}
+// A request open longer than this is a live channel (long poll, event stream), not a load: it holds no wait.
+const LIVE_MS = 4000;
+const netQuietFor = (page) => {
+    const n = nets.get(page);
+    if (n === undefined)
+        return Infinity;
+    const now = Date.now();
+    for (const t of n.open.values())
+        if (now - t < LIVE_MS)
+            return 0;
+    return now - n.last;
+};
+/** The page clock, when its DOM last changed, and whether a short animation (a fade, a slide, not a spinner) still runs. */
+const stillOf = (page) => ev(page, () => {
+    const now = performance.now();
+    const anim = document.getAnimations().some((a) => {
+        const end = a.effect?.getComputedTiming().endTime;
+        const at = a.currentTime;
+        return a.playState === 'running' && typeof end === 'number' && typeof at === 'number' && end - at > 0 && end - at < 2000;
+    });
+    return { now, last: window.walkLastMutation ?? 0, anim };
+}).catch(() => ({ now: 0, last: 0, anim: true }));
+/**
+ * Waits until the page has had no DOM change, no request and no short animation for `quietMs` since the wait began,
+ * or `capMs` passed: the fixed pause each call replaces is its cap, so a wait never runs longer than it did.
+ */
+async function settle(page, quietMs, capMs) {
+    const t0 = Date.now();
+    let from = -1;
+    for (;;) {
+        const s = await stillOf(page);
+        // A new document restarts the page clock: the quiet time counts from there.
+        if (from < 0 || s.now < from)
+            from = s.now;
+        if (Date.now() - t0 >= capMs)
+            return;
+        if (!s.anim && s.now - Math.max(s.last, from) >= quietMs && netQuietFor(page) >= quietMs)
+            return;
+        await page.waitForTimeout(Math.min(50, capMs - (Date.now() - t0)));
+    }
+}
 function launch(headed) {
     const pw = findPlaywright(project);
     if (pw === null) {
@@ -354,7 +424,11 @@ async function harvest(page) {
         return { source: 'list', fixed: [], params: [] };
     return { source: 'crawl', fixed: cfg.routes.start, params: [], crawl: true };
 }
-/** SPA push (Vue) or a plain load, then three calm ticks with no visible busy element in the page box and no route transition. */
+/**
+ * SPA push (Vue) or a plain load, then calm: no visible busy element in the page box and no route transition, and the
+ * page still (no DOM change, request or short animation for 400 ms). A page that never stops changing (a clock, a live
+ * feed) counts as calm after 1.8 s with nothing busy, the three 600 ms ticks this wait replaced.
+ */
 async function open(page, route) {
     if (nav === 'push')
         // A guard awaiting a dead API never resolves the push: the settle loop below decides, not the promise.
@@ -379,9 +453,11 @@ async function open(page, route) {
     else
         await page.goto(ORIGIN + route, { waitUntil: 'domcontentloaded' });
     const deadline = Date.now() + 30000;
-    let calm = 0;
-    while (calm < 3 && Date.now() < deadline) {
-        await page.waitForTimeout(600);
+    let calmSince = 0;
+    let settled = false;
+    let from = -1;
+    while (!settled && Date.now() < deadline) {
+        await page.waitForTimeout(150);
         const busy = await ev(page, ({ list, busySel }) => {
             const pageBox = () => {
                 for (const s of list.split(/,(?![^(]*\))/u)) {
@@ -417,9 +493,16 @@ async function open(page, route) {
             // A route transition still leaving paints two pages in one shot.
             return box === null || document.querySelector('[class*="-leave-active"], [class*="-enter-active"]') !== null || spinning;
         }, { list: cfg.pageSelector, busySel: cfg.busySelector }).catch(() => true);
-        calm = busy ? 0 : calm + 1;
+        const now = Date.now();
+        calmSince = busy ? 0 : calmSince === 0 ? now : calmSince;
+        const s = await stillOf(page);
+        // A new document restarts the page clock: the quiet time counts from there.
+        if (from < 0 || s.now < from)
+            from = s.now;
+        const still = !s.anim && s.now - Math.max(s.last, from) >= 400 && netQuietFor(page) >= 400;
+        settled = calmSince !== 0 && (still || now - calmSince >= 1800);
     }
-    return { landed: await landedOf(page), settled: calm >= 3 };
+    return { landed: await landedOf(page), settled };
 }
 async function setTheme(page, dark) {
     if (cfg.dark.media)
@@ -592,9 +675,14 @@ async function openFirstRow(page, pageSel) {
         return;
     const before = await landedOf(page);
     lastAction.set(page, `open the first row on ${routeKey(before, BASE)}`);
+    // Only the record URL is read here: once the address changes and the record page is still, the window moves on.
     await guarded(page, async () => {
         await cell.click({ timeout: 1500 }).catch(() => { });
-        await page.waitForTimeout(1500);
+        const t0 = Date.now();
+        while (Date.now() - t0 < 1500 && (await landedOf(page).catch(() => before)) === before)
+            await page.waitForTimeout(100);
+        if (Date.now() - t0 < 1500)
+            await settle(page, 300, 1500 - (Date.now() - t0));
     });
     const after = await landedOf(page);
     if (new URL(page.url()).origin === HOST && routeKey(after, BASE) !== routeKey(before, BASE))
@@ -715,6 +803,12 @@ async function safeClicks(page, row, shot, pageSel, origin) {
         }, { clickId: t.id, root: scope, layerSel: LAYERS });
         let opening = null;
         let dead = false;
+        let left = '';
+        let layerHits = [];
+        let dialog = null;
+        let moved;
+        let probes;
+        const name = `click${done.length}`;
         const blocked = await guarded(page, async () => {
             await el.click({ timeout: 1500 }).catch(() => { });
             await page.waitForTimeout(80);
@@ -736,7 +830,21 @@ async function safeClicks(page, row, shot, pageSel, origin) {
                 const chain = [layer, layer.parentElement, layer.parentElement?.parentElement].filter((x) => x !== null && x !== undefined);
                 return { layer: `${layer.tagName.toLowerCase()}.${(layer.getAttribute('class') ?? '').split(/\s+/u)[0] ?? ''}`, animated: chain.some((x) => x.getAnimations().length > 0) };
             }, { kind: t.kind, layers: LAYERS }).catch(() => null);
-            await page.waitForTimeout(820);
+            // Anything the click did (a node changed, a load, focus or address moved) is waited out until the page is
+            // still; a click that did nothing waits the whole 820 ms before it is called dead.
+            const changed = (id) => {
+                const clicked = document.querySelector(`[data-walk-click="${id}"]`);
+                const focus = document.activeElement === window.walkFocus || document.activeElement === clicked;
+                return !(window.walkMutations === 0 && performance.getEntriesByType('resource').length === window.walkResources && location.href === window.walkHref && focus);
+            };
+            const t1 = Date.now();
+            let moved1 = false;
+            while (!moved1 && Date.now() - t1 < 820) {
+                await page.waitForTimeout(50);
+                moved1 = await ev(page, changed, t.id).catch(() => true);
+            }
+            if (moved1)
+                await settle(page, 250, Math.max(0, 820 - (Date.now() - t1)));
             // A click that changed no node, loaded nothing, moved no focus and opened nothing is a dead control.
             dead = await ev(page, (id) => {
                 window.walkObserver?.disconnect();
@@ -744,50 +852,49 @@ async function safeClicks(page, row, shot, pageSel, origin) {
                 const focus = document.activeElement === window.walkFocus || document.activeElement === clicked;
                 return window.walkMutations === 0 && performance.getEntriesByType('resource').length === window.walkResources && location.href === window.walkHref && focus;
             }, t.id).catch(() => false);
+            if (new URL(page.url()).origin !== HOST) {
+                left = new URL(page.url()).origin;
+                return;
+            }
+            // The shot and probes run under the guard too: with the wait cut short, a write the click set off a moment
+            // later still lands on this click's list instead of reaching the server.
+            if ((await ev(page, () => performance.timeOrigin).catch(() => 0)) !== origin)
+                throw new Error('walk: the page reloaded mid-route');
+            await shot(name);
+            layerHits = await ev(page, probeFloating, false);
+            dialog = await ev(page, probeDialog);
+            moved =
+                t.kind === 'menu' || t.kind === 'popup'
+                    ? await ev(page, (p) => {
+                        const out = [];
+                        for (const e of document.querySelectorAll('[data-walk-pos]')) {
+                            const was = p.pos[Number(e.getAttribute('data-walk-pos'))];
+                            const r = e.getBoundingClientRect();
+                            if (was !== undefined && (Math.abs(r.x - was[0]) > 2 || Math.abs(r.y - was[1]) > 2) && out.length < 5)
+                                out.push({ el: `${e.tagName.toLowerCase()}.${(e.getAttribute('class') ?? '').split(/\s+/u)[0] ?? ''}`, dx: Math.round(r.x - was[0]), dy: Math.round(r.y - was[1]) });
+                            e.removeAttribute('data-walk-pos');
+                        }
+                        return { moved: out, widthChange: document.documentElement.clientWidth - p.cw };
+                    }, pinned)
+                    : undefined;
+            probes = dialog !== null || layerHits.length > 0 ? await ev(page, probePage, probeOpts(pageSel)) : undefined;
         });
-        if (new URL(page.url()).origin !== HOST) {
-            done.push({ name: null, ...t, error: `left the app for ${new URL(page.url()).origin}` });
+        if (left !== '') {
+            done.push({ name: null, ...t, error: `left the app for ${left}` });
             await page.goto(ORIGIN + '/', { waitUntil: 'domcontentloaded' }).catch(() => { });
             return false;
         }
-        if ((await ev(page, () => performance.timeOrigin).catch(() => 0)) !== origin)
-            throw new Error('walk: the page reloaded mid-route');
-        const name = `click${done.length}`;
-        await shot(name);
-        const layers = await ev(page, probeFloating, false);
-        const dialog = await ev(page, probeDialog);
-        const moved = t.kind === 'menu' || t.kind === 'popup'
-            ? await ev(page, (p) => {
-                const out = [];
-                for (const e of document.querySelectorAll('[data-walk-pos]')) {
-                    const was = p.pos[Number(e.getAttribute('data-walk-pos'))];
-                    const r = e.getBoundingClientRect();
-                    if (was !== undefined && (Math.abs(r.x - was[0]) > 2 || Math.abs(r.y - was[1]) > 2) && out.length < 5)
-                        out.push({ el: `${e.tagName.toLowerCase()}.${(e.getAttribute('class') ?? '').split(/\s+/u)[0] ?? ''}`, dx: Math.round(r.x - was[0]), dy: Math.round(r.y - was[1]) });
-                    e.removeAttribute('data-walk-pos');
-                }
-                return { moved: out, widthChange: document.documentElement.clientWidth - p.cw };
-            }, pinned)
-            : undefined;
-        done.push({
-            name,
-            ...t,
-            layers,
-            dialog,
-            opening,
-            moved,
-            dead,
-            blocked: blocked.length > 0 ? blocked.slice(0, 5) : undefined,
-            probes: dialog !== null || layers.length > 0 ? await ev(page, probePage, probeOpts(pageSel)) : undefined,
-        });
+        done.push({ name, ...t, layers: layerHits, dialog, opening, moved, dead, blocked: blocked.length > 0 ? blocked.slice(0, 5) : undefined, probes });
         // A side panel is a toggle and its open state outlives the route: press it again rather than trust Escape.
         // Closing can write too (a save-on-close draft): the guard stays on through the re-click, Escape and a settle.
         const closing = await guarded(page, async () => {
             if (t.kind === 'panel')
                 await el.click({ timeout: 1500 }).catch(() => { });
-            for (let i = 0; i < 2; i++)
-                await page.keyboard.press('Escape').then(() => page.waitForTimeout(250));
-            await page.waitForTimeout(700);
+            for (let i = 0; i < 2; i++) {
+                await page.keyboard.press('Escape');
+                await settle(page, 150, 250);
+            }
+            await settle(page, 250, 700);
         });
         const last = done.at(-1);
         if (closing.length > 0 && last !== undefined)
@@ -832,7 +939,29 @@ async function tileHover(page, pageSel) {
         if (before === null || !el)
             continue;
         await el.hover({ timeout: 1000 }).catch(() => { });
-        await page.waitForTimeout(350);
+        // The hover look is read once its transitions end (two frames start them), within the 350 ms the fixed pause gave.
+        await ev(page, async (tileId) => {
+            await new Promise((r) => {
+                requestAnimationFrame(() => {
+                    requestAnimationFrame(() => {
+                        r();
+                    });
+                });
+            });
+            const tile = document.querySelector(`[data-walk-tile="${tileId}"]`);
+            if (tile === null)
+                return;
+            const finite = tile.getAnimations({ subtree: true }).filter((a) => {
+                const end = a.effect?.getComputedTiming().endTime;
+                return typeof end === 'number' && Number.isFinite(end);
+            });
+            await Promise.race([
+                Promise.allSettled(finite.map((a) => a.finished)),
+                new Promise((r) => {
+                    setTimeout(r, 300);
+                }),
+            ]);
+        }, t.id).catch(() => { });
         const after = await look(t.id);
         await page.mouse.move(1, 1);
         if (after === null)
@@ -858,11 +987,30 @@ async function tileHover(page, pageSel) {
     }
     return moved;
 }
+/**
+ * After a hover: back once a new floating layer is up and still, else after `capMs`. The probe runs only when a node
+ * changed: a tooltip behind a show delay changes none until it mounts, and a CSS-only one waits out the cap as before.
+ */
+async function layerOrCap(page, capMs) {
+    const t0 = Date.now();
+    let lastChange = -1;
+    while (Date.now() - t0 < capMs) {
+        await page.waitForTimeout(Math.min(50, capMs - (Date.now() - t0)));
+        const s = await stillOf(page);
+        if (s.last === lastChange)
+            continue;
+        lastChange = s.last;
+        if ((await ev(page, probeFloating, false).catch(() => [])).length > 0) {
+            await settle(page, 100, Math.max(0, capMs - (Date.now() - t0)));
+            return;
+        }
+    }
+}
 /** Hovers each host in turn and, for the first eight that open a floating layer, shoots it and records what the probe saw. */
 async function hoverEach(page, shot, targets, hovers) {
     for (const el of targets) {
         await el.hover({ timeout: 1000 }).catch(() => { });
-        await page.waitForTimeout(cfg.hover.delayMs);
+        await layerOrCap(page, cfg.hover.delayMs);
         const floating = await ev(page, probeFloating, false);
         const f = floating[0];
         if (f !== undefined) {
@@ -1012,23 +1160,24 @@ async function walkOne(page, route, retry = true) {
             row.hintHosts = targets.length;
             await hoverEach(page, shot, targets.slice(0, chrome ? 40 : 15), hovers);
             await page.mouse.move(1, 1);
-            await page.waitForTimeout(200);
+            await settle(page, 100, 200);
             row.tileHover = await tileHover(page, pageSel);
             row.hoverMs = Date.now() - t0 - openMs;
         }
         if (!quick) {
             await setTheme(page, true);
-            await page.waitForTimeout(350);
+            await settle(page, 150, 350);
             await shot('dark', { fullPage: cfg.fullPage });
             row.probesDark = await ev(page, probePage, probeOpts(pageSel));
             await setTheme(page, false);
             await page.setViewportSize(NARROW);
-            // Some layouts re-measure on a poll, not on resize: half a second showed the wide layout in a narrow window.
-            await page.waitForTimeout(1500);
+            // Some layouts re-measure on a poll, not on resize: half a second showed the wide layout in a narrow window
+            // (an earlier walker of one app). 1.5 s stays the cap; a page still for 300 ms after the resize is taken sooner.
+            await settle(page, 300, 1500);
             await shot('narrow', { fullPage: cfg.fullPage });
             row.probesNarrow = await ev(page, probePage, probeOpts(pageSel));
             await page.setViewportSize(WIDE);
-            await page.waitForTimeout(500);
+            await settle(page, 200, 500);
         }
         // A dev-server reload mid-route leaves later shots of a fresh, light, still-loading page under this route's name.
         if ((await ev(page, () => performance.timeOrigin)) !== origin)
@@ -1126,9 +1275,11 @@ try {
     const newPage = async () => {
         const ctx = await context(browser, { storageState: STATE });
         await ctx.addInitScript(motionRecorder);
+        await ctx.addInitScript(quietRecorder);
         if (film)
             await ctx.addInitScript(filmRecorder, { sk: cfg.skeletonSelector, page: (cfg.pageSelector.split(/,(?![^(]*\))/u)[0] ?? '').trim() });
         const page = await ctx.newPage();
+        watchNet(page);
         await page.goto(ORIGIN + '/', { waitUntil: 'domcontentloaded' }).catch(() => { });
         return page;
     };

@@ -2017,3 +2017,38 @@ shared-dev-server cause in the Pulse project is that project's setup, recorded t
 - **Limits:** 7 cases and 9 bugs picked after the fact from bugs the owner fixed, so biased to bugs visible in the
   code; the single pass was one Sonnet pass, not the full loop with a judge (section 10), which may catch more; judges
   knew the target bug and marked caught or partial themselves; engine behaviour could not be judged.
+
+## M95 — Walk waits on the page instead of the clock; what is cheaper per route; agent scenario replay (2026-11-30)
+- **Where a route's time went (two earlier walks of one Vue app, 346 and 333 routes, 8 windows):** opening 38 % and
+  67 % of route time (the second with `--film` and a slow sandbox API), light shot plus probes plus hovers 42 % and 15 %,
+  dark and narrow 19.5 % and 9 %, safe clicks 9.5 % (second run only). Fixed sleeps on every route: 1.5 s in the
+  between-route sign-in re-read, 1.8 s minimum in the open loop (three 600 ms ticks), 0.35 + 1.5 + 0.5 s around dark and
+  narrow, 0.55 s per hovered host, 0.35 s per tile, 0.9 + 1.2 s per safe click, 1.5 s per first-row open.
+- **Change:** each sleep became a wait for the page to be still (no DOM change, no request younger than 4 s, no finite
+  animation under 2 s) with the old sleep as its cap; a hover waits for a new floating layer, a click for any change
+  and then stillness (a click that does nothing still waits 820 ms and is called dead), a tile for its transitions.
+- **Before/after, the walker's own end-to-end test (3 pages, 2 windows, clicks on):** 23.1 and 22.7 s before, 14.2 and
+  14.6 s after, the same assertions (dead control flagged, delete never pressed, the write blocked).
+- **Before/after, 40 static mockup pages of a real project (39 distinct routes, 4 windows, default mode, alternated
+  old-new-new-old on a box with about 20 other chats):** wall 117 and 127 s before, 61 and 61 s after; route median 7.1
+  and 7.6 s before, 3.1 and 3.2 s after; open median 2.0 s before, 0.8 s after. Capture: on all 39 routes the shot list,
+  click results, hover and tile counts, probe candidate counts per field, error counts and the settled flag are equal
+  between every pair of runs. Pixels (walk's diff.mjs): two routes differ old against new in both rounds and never
+  within one arm: a mockup that plays a timed demo (0.8 % of the light shot, the demo caught at another moment) and a
+  16x32 px spot beside an outline on another (cause not traced); the other differences repeat between two old runs.
+- **Cheaper modes, judged against 332 + 353 raw judge findings and 79 + 135 groups of the two earlier walks:** no finding
+  rests only on dark or narrow probe data (skipping those probes when the light ones are empty saves at most 0.8-2.8 %,
+  the shots stay), tile hover once per class loses none but saves at most 0.4 %; every hover-dedupe policy that saves
+  more than 5 % loses unique tooltip findings (first route per section: 5-7 raw findings per run; per two-segment prefix
+  until a layer opened: 3-5 % saved, 1-2 raw findings lost); a 5-host cap loses none for sure and up to 9 possibly,
+  because the rows do not record host order.
+- **Replay of an agent's scenario (`replay.mjs`):** a Sonnet agent walked 6 steps on those mockup pages in the browser pane
+  (20 browser calls: navigate, ref clicks on a link, a theme switch, two variant tabs and a Replay button, reads), 36.0 s
+  from first call to last result, 43 s in all. Recorded into a script and replayed headless twice: 20 of 20 steps ok,
+  0.71 and 0.70 s of steps, 1.26 s per process with the browser start; the same page and heading at the end. One read
+  differs: the agent read a demo's progress label about 4 s after pressing Replay, the replay 0.1 s after, before the
+  label showed, because a replay has no thinking pauses. The task output file of that background agent was empty; the
+  transcript was under the session's `subagents/` folder.
+- **Status:** the real app with an API (open 38-67 % of route time there) was not running, so its before/after is not
+  measured; the static pages have no slow API, so the open saving there is the sleep alone. The replay was not run on
+  the app with a sign-in.

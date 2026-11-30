@@ -30,11 +30,42 @@ export interface PwHandle {
         timeout?: number;
     }): Promise<void>;
 }
+export interface PwClickOptions {
+    button?: 'left' | 'right' | 'middle';
+    clickCount?: number;
+    timeout?: number;
+}
+export interface PwLocator {
+    first(): PwLocator;
+    nth(index: number): PwLocator;
+    click(options?: PwClickOptions): Promise<void>;
+    dblclick(options?: {
+        timeout?: number;
+    }): Promise<void>;
+    hover(options?: {
+        timeout?: number;
+    }): Promise<void>;
+    fill(value: string, options?: {
+        timeout?: number;
+    }): Promise<void>;
+    check(options?: {
+        timeout?: number;
+    }): Promise<void>;
+    uncheck(options?: {
+        timeout?: number;
+    }): Promise<void>;
+    selectOption(values: string | string[], options?: {
+        timeout?: number;
+    }): Promise<string[]>;
+}
 export interface PwPageEvents {
     console: PwConsoleMessage;
     pageerror: Error;
     response: PwResponse;
     websocket: PwWebSocket;
+    request: PwRequest;
+    requestfinished: PwRequest;
+    requestfailed: PwRequest;
 }
 export interface PwScreenshotOptions {
     path?: string;
@@ -81,10 +112,29 @@ export interface PwPage {
     unroute(pattern: string, handler: (route: PwRoute) => unknown): Promise<void>;
     keyboard: {
         press(key: string): Promise<void>;
+        type(text: string): Promise<void>;
     };
     mouse: {
         move(x: number, y: number): Promise<void>;
+        click(x: number, y: number, options?: PwClickOptions): Promise<void>;
+        dblclick(x: number, y: number): Promise<void>;
+        down(): Promise<void>;
+        up(): Promise<void>;
+        wheel(deltaX: number, deltaY: number): Promise<void>;
     };
+    getByRole(role: string, options?: {
+        name?: string;
+        exact?: boolean;
+    }): PwLocator;
+    getByText(text: string, options?: {
+        exact?: boolean;
+    }): PwLocator;
+    getByPlaceholder(text: string, options?: {
+        exact?: boolean;
+    }): PwLocator;
+    goBack(): Promise<unknown>;
+    goForward(): Promise<unknown>;
+    setDefaultTimeout(ms: number): void;
     context(): PwContext;
 }
 export interface PwContextOptions {

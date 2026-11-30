@@ -7,6 +7,7 @@ declare global {
         walkResources?: number;
         walkFocus?: Element | null;
         walkHref?: string;
+        walkLastMutation?: number;
     }
 }
 export {};

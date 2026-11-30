@@ -99,6 +99,26 @@ per shot and writes `diff.json` (changed share and boxes, biggest first); `<outD
    it fires nowhere or each remaining hit is explained.
 6. Report: the kind id, its detector, hits before and after, the file fixed, what the sweep cannot see.
 
+## 5. Replay a scenario an agent walked
+
+A pane scenario costs a model turn per step (about 7-10 s); its replay costs the browser work alone. After a
+`fleet-scenario` (or any agent) walked a flow once in the pane, turn its transcript into a script and re-run that:
+
+1. `node "${CLAUDE_SKILL_DIR}/replay.mjs" record <transcript.jsonl> <dir>/scenario.ts`. The transcript is
+   `<config dir>/projects/<project>/<session>/subagents/agent-<id>.jsonl` (a task's output file can be empty). Every
+   browser call becomes a step of plain Playwright code: a ref click is found by its role and name from the agent's
+   last `find`/`read_page`, a coordinate click is scaled to the replay window, a call it cannot translate (tabs, an
+   unknown ref) becomes a step that fails loudly. Read the file before running it: it holds what the agent typed.
+2. `node "${CLAUDE_SKILL_DIR}/replay.mjs" run <dir>/scenario.ts <newDir> [--project <dir>] [--state <file>]`: one
+   headless window, the project's `signIn.visit` first, then the steps; `result.json` gives each step's time against
+   the agent's, shots, saved page text, console errors and failed calls. It stops at the first failed step. Writes are
+   blocked and listed per step (`--allow-writes` lifts it), so a replay never re-sends what the agent sent.
+
+A replay repeats actions; it does not judge. Compare its shots and text with the agent's findings, or hand the shots to
+a judge as a walk batch. It runs without the agent's thinking pauses, so a page that changes with time (data still
+loading, a running demo) is read at another moment: add a `page.waitForTimeout` or a wait for the element in
+`scenario.ts` where that matters [M95].
+
 ## Traps
 
 - A dev-server reload (another chat's edit) unmounts every window at once: the walker waits for the app to come back

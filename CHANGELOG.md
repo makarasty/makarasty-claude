@@ -1,5 +1,23 @@
 # Changelog
 
+## makarasty-tools 1.20.58 — 2026-11-30
+
+- **walk waits for the page, not the clock.** Every fixed sleep on a route (the between-route sign-in re-read, the
+  three 600 ms ticks of the open loop, dark, narrow and back to wide, each hover, tile and safe click, the first-row
+  open) is now a wait for the page to be still: no DOM change, no request younger than 4 s, no short animation. The old
+  sleep is each wait's cap, so no wait runs longer than before; a hover waits for a new floating layer, a click that
+  changes nothing still waits 820 ms and is called dead, and the write guard now covers a click's shot and probes too.
+  Measured [M95]: the walker's end-to-end test 23 s → 14 s; 39 mockup pages of a real project 117-127 s → 61 s wall,
+  route median 7.1-7.6 s → 3.1-3.2 s, with every shot, click result, hover count and probe count unchanged. Not
+  measured on an app with a slow API.
+- **walk replay:** `replay.mjs record <transcript> <scenario.ts>` turns the browser calls of an agent's pane scenario into
+  a plain Playwright script (ref clicks by role and name, coordinates scaled, untranslatable calls fail loudly); `run`
+  replays it headless with the project's sign-in, writes blocked, and `result.json` with each step's time against the
+  agent's. A 20-call scenario: 36 s by the agent, 0.7 s replayed [M95].
+- Cheaper per-route modes were checked against the findings of two earlier walks: skipping dark/narrow probes or tile
+  hovers loses no finding but saves at most 0.4-2.8 %, and hover dedupe that saves more loses unique tooltip findings;
+  none was built [M95].
+
 ## makarasty-tools 1.20.57, makarasty 1.18.25 — 2026-11-30
 
 - **Guards: wrappers, pieced words, download-and-run, disk destroyers; a crash refuses.** A shared reader
