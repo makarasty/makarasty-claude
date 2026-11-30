@@ -1,5 +1,12 @@
 # Changelog
 
+## makarasty-tools 1.20.47 — 2026-11-30
+
+- **history search answers at once** (owner: fast in daily use). search and session read the index as it stands and
+  start a detached refresh (one at a time, by the lock); they update first only when the index is missing, over 10
+  minutes old or does not cover the asked window, and a stale answer says «индекс отстаёт на N мин». Measured: search
+  0.8-1.5 s -> 73-88 ms on this box. Text from the last 30-60 s may be missing from an answer.
+
 ## makarasty-tools 1.20.46 — 2026-11-30
 
 - **walk, tune and the video engine are written in strict TypeScript** (phase B of the port). walk (12 files), tune (2)
