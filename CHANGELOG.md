@@ -1,5 +1,21 @@
 # Changelog
 
+## makarasty-tools 1.20.42 — 2026-11-30
+
+- **A question with a stake is written for a person new to the task** (owner, 2026-11-30, sixth time in a month: «вопрос
+  должен быть поставлен в контексте человека, который не понимает вообще ничего и первый раз зашёл в эту задачу»; case:
+  a deploy question in a MYCRYUP_Telegram chat named a branch and `update.sh`, never said it had SSH access, how long the
+  downtime was or that a second copy could avoid it, bundled a WARP log change into "yes", then read his free-text answer
+  as "Да, без WARP"). ask-guard: a stake question (deploy, prod, merge to main, restart, delete, migration, a server)
+  that never says what it costs the person (downtime, how long, can it be undone) is refused with the required shape; a
+  wrap_up ask that names a Latin or CAPS term, file, branch or backticked token he has not seen (not in the recap, the
+  buttons or his last messages) is refused; a free-text answer to a stake question that the chat then acts on (merge,
+  deploy, restart, delete) without asking again is sent back at the Stop once. Switch: `MAKARASTY_ASK_SHAPE=off`
+  (`MAKARASTY_SCREEN=off` also drops them). The asking text carries the shape (what you have that he may not remember,
+  what you want and why, what it costs him, options with the other way) and the rule that a general «продолжай» is no
+  yes to a deploy, a merge to main, a restart or a delete; one line sends past-context questions to the history skill
+  across all accounts and agents before asking which account. COMPLAINTS C33; 13 new tests (631 pass).
+
 ## makarasty-tools 1.20.41 — 2026-11-30
 
 - **Every TypeScript tree of the plugin under one strict set, and a typed lint** (owner: the plugin in the strictest

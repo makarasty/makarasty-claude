@@ -624,7 +624,7 @@ test('hook: MAKARASTY_ASK_SHAPE=off keeps the free-text answer out of the ledger
 
 test('ledger: an open answer counts only with a deploy command in the same turn and no question written after it', () => {
   const st = freshLedger()
-  const open = () => noteFree(st, [{ question: 'Выкатываем на сервер, простой час?', answer: 'про WARP' }], 4, 's1')
+  const open = (): void => { noteFree(st, [{ question: 'Выкатываем на сервер, простой час?', answer: 'про WARP' }], 4, 's1') }
   open()
   noteActed(st, 'ls -la')
   expect(actedAtStop(st, [], '', 4, 's1')).toEqual([])
