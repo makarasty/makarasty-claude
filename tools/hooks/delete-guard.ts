@@ -1,6 +1,6 @@
 import type { Register } from 'claude-code'
 import { must, filled, asText, field } from './narrow.mjs'
-import { commandIndex, flat as spelled, head as joined, isWrapper, splitIfs } from './shell-words.ts'
+import { commandIndex, failClosed, flat as spelled, head as joined, isWrapper, splitIfs } from './shell-words.ts'
 
 // Refuses recursive deletes that reach past a named folder inside the project: `rm -rf ..`, `Remove-Item -Recurse *`,
 // `rd /s C:\`, `find / -delete`. One mistyped or empty path takes the project, the home folder or a drive with it, and
@@ -693,7 +693,7 @@ export const register: Register = on => {
         const home = filled(await $.env.get('USERPROFILE')) ?? filled(await $.env.get('HOME')) ?? '/'
         const tmp = filled(await $.env.get('TMPDIR')) ?? filled(await $.env.get('TEMP')) ?? filled(await $.env.get('TMP')) ?? (win ? 'C:/Windows/Temp' : '/tmp')
         const outside: string[] = []
-        deny = tools.reduce<string | null>((d, t) => d ?? denial(command, t, { cwd, home, tmp }, outside), null)
+        deny = failClosed('delete-guard', () => tools.reduce<string | null>((d, t) => d ?? denial(command, t, { cwd, home, tmp }, outside), null))
         const repo = (deny != null && deny !== '') || !outside.length ? undefined : await otherRepo($, outside)
         if (repo != null && repo !== '') deny = `Blocked by makarasty-tools delete-guard: this deletes ${repo}, another git repository; its uncommitted work and unpushed commits have no other copy. ${FIX}`
       }

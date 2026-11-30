@@ -20,7 +20,7 @@ const HEADS = new RegExp(`^(${WRAPPER.source.slice(2, -2)}|bun|git|rm|rmdir|rd|d
 
 // `$IFS`, `${IFS}`, `${IFS%?}`, `$IFS$9`: Bash splits words on it, so `rm${IFS}-rf` is `rm -rf`. Only outside PowerShell.
 // `${IFS_DIR}` is another variable: after IFS only a modifier (`%`, `:`, `#`...) may follow, never a name character.
-export const IFS = /\$\{IFS(?!\w)[^}]*\}(?:\$\d)?|\$IFS(?:\$\d)?(?!\w)/gu
+export const IFS = /\$\{IFS(?!\w)[^}]*\}(?:\$\d)?|\$IFS\$\d|\$IFS(?!\w)/gu
 export const splitIfs = (cmd: string): string => cmd.replace(IFS, ' ')
 
 // A word as the shell joins it from pieces: a backslash before a letter (Bash `g\it`) and a caret (cmd `r^d`) vanish.
@@ -61,3 +61,11 @@ export function commandIndex(words: string[], from: number, wrapper: string, hit
 // The guards' lexers mark quoted words with control characters 1 to 5; a line that carries its own copies would be read as marks
 // and throw, which fails open. They are blanks to a shell too.
 export const stripMarks = (cmd: string): string => Array.from(cmd, (c) => (c >= '\u0001' && c <= '\u0005' ? ' ' : c)).join('')
+
+// A guard that throws on a line must not let it through: a crash would then be permission. `run` is the guard's own check, already
+// past its prefilter (a line it does not name is never lexed, so never throws); the denial names the guard and its off switch.
+export function failClosed(guard: string, run: () => string | null): string | null {
+  try { return run() } catch {
+    return `Blocked by makarasty-tools ${guard}: the guard hit an internal error reading this line, and a line it cannot read is not let through. Split it into simpler commands, or ask the person to run it themselves with \`!\`. MAKARASTY_${guard.replaceAll('-', '_').toUpperCase()}=off turns this off.`
+  }
+}

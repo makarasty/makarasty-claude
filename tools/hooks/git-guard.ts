@@ -1,6 +1,6 @@
 import type { Register } from 'claude-code'
 import { must, asText, field } from './narrow.mjs'
-import { commandIndex, flat, head as joined, isWrapper, splitIfs, stripMarks, wrapperName } from './shell-words.ts'
+import { commandIndex, failClosed, flat, head as joined, isWrapper, splitIfs, stripMarks, wrapperName } from './shell-words.ts'
 
 // Refuses git commands that throw away uncommitted work. Several sessions often share one working tree, so
 // "my changes" is never all the changes: a stash once wiped 171 files of other sessions' work. A function
@@ -360,15 +360,18 @@ function subcommands(cmd: string, ps: boolean, depth = 0, cwd = '', husky = fals
   let idxPs = false, huskyOff = husky // huskyOff: an earlier segment (or the line this one is nested in) exported HUSKY=0
   // A quoted word as the shell hands it on: `"git"`, `& "C:\Program Files\Git\cmd\git.exe"`.
   // Spliced quotes (`st''ash`, `"st"ash`) are one word to the shell.
-  const unq = (w: string): string => joined(w.replace(new RegExp(`${LIT}(\\d+)${LIT}`, 'gu'), (_, n) => must(lits[+n])))
+  const unq = (w: string): string => joined(w.replace(new RegExp(`${LIT}(\\d+)${LIT}`, 'gu'), (_, n) => lits[+n] ?? ''))
   // A word of the subcommand line: unquoted, its inner whitespace kept from splitting it into words.
   const arg = (w: string): string => unq(w).replace(/\s/gu, '\u0002') || '\u0003' // an empty quoted word stays a word
+  // A word with its quoted parts put back in quotes, every one of them, glued to other text or not (`"$(cygpath -w "$d")"`): the nested line is lexed
+  // afresh, and a mark left in it would point past its own list of strings.
+  const quoted = (w: string): string => w.replace(new RegExp(`${LIT}(\\d+)${LIT}`, 'gu'), (_, n) => `'${(lits[+n] ?? '').replaceAll("'", ps ? "''" : "'\\''")}'`)
   // Words another command runs as a command line: one quoted word is a command line of its own; unquoted,
   // the words are, their quoted words put back in quotes.
   const handOn = (rest: string[]): void => {
     const from = nested.length
-    if (rest[0] != null && rest[0] !== '' && !MARK.test(rest[0])) nested.push(rest.map((w) => { const m = MARK.exec(w); return m ? `'${lits[+(m[1] ?? '')]}'` : w }).join(' '))
-    else for (const w of rest) { const m = MARK.exec(w); if (m) nested.push(must(lits[+(m[1] ?? '')])) }
+    if (rest[0] != null && rest[0] !== '' && !MARK.test(rest[0])) nested.push(rest.map(quoted).join(' '))
+    else for (const w of rest) { const m = MARK.exec(w); if (m) nested.push(lits[+(m[1] ?? '')] ?? '') }
     for (let k = from; k < nested.length; k++) nestedDir[k] = cur
   }
   // A brace standing alone opens or closes a block (`% { git stash }`, `try { ... }`); `@{u}` and `-I{}` stay words.
@@ -576,7 +579,7 @@ export const register: Register = on => {
     // The person's terminal has an unknown shell (often PowerShell on Windows): either reading refuses.
     const tools = e.tool === 'mcp__terminal__run_in_terminal' ? ['Bash', 'PowerShell'] : [e.tool]
     const off = (await $.env.get('MAKARASTY_GIT_GUARD')) === 'off'
-    const first = (where?: Where): string | null => tools.reduce<string | null>((d, t) => d ?? denial(command, off, t, where), null)
+    const first = (where?: Where): string | null => failClosed('git-guard', () => tools.reduce<string | null>((d, t) => d ?? denial(command, off, t, where), null))
     let deny = worth(command) && first()
     const refused = (d: string | false | null): d is string => d !== false && d !== null && d !== ''
     // Only a refused command needs to know whether its tree is private.

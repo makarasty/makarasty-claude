@@ -1,6 +1,6 @@
 import type { Register } from 'claude-code'
 import { must, asText, field } from './narrow.mjs'
-import { commandIndex, flat, head as joined, isWrapper, splitIfs, stripMarks, wrapperName } from './shell-words.ts'
+import { commandIndex, failClosed, flat, head as joined, isWrapper, splitIfs, stripMarks, wrapperName } from './shell-words.ts'
 import { heredocs } from './git-guard.ts'
 
 // Refuses two kinds of command whose effect is far larger than the line shows, and which no file in the project can undo:
@@ -87,7 +87,7 @@ export function check(cmd: string, tool = 'Bash', depth = 0): string | null {
   const nested: [string, string][] = bodies.map((b) => [b, 'Bash'])
   // Code inside a double-quoted string or a substitution runs too (single-quoted text does not).
   for (const m of src.replace(/'[^']*'/gu, "''").matchAll(ps ? /\$\(([^()]*)\)/gu : /\$\(([^()]*)\)|`([^`]*)`/gu)) nested.push([m[1] ?? m[2] ?? '', tool])
-  const unlit = (w: string): string => w.replace(LIT_REF, (_, n) => must(lits[+n]))
+  const unlit = (w: string): string => w.replace(LIT_REF, (_, n) => lits[+n] ?? '')
   const text = src
     .replace(ps ? /'([^']*)'|"((?:[^"`]|`.)*)"/gu : /'([^']*)'|"((?:[^"\\]|\\.)*)"/gu, (_, a?: string, b?: string) => `${LIT}${lits.push(a ?? b ?? '') - 1}${LIT}`)
     // A stdin that is a download: `bash < <(curl ..)`, `bash <<< "$(curl ..)"`.
@@ -147,7 +147,7 @@ export const register: Register = on => {
     // The person's terminal has an unknown shell (often PowerShell on Windows): either reading refuses.
     const tools = e.tool === 'mcp__terminal__run_in_terminal' ? ['Bash', 'PowerShell'] : [e.tool]
     let deny: string | null = null
-    try { const off = (await $.env.get('MAKARASTY_SYSTEM_GUARD')) === 'off'; deny = tools.reduce<string | null>((d, t) => d ?? denial(command, off, t), null) } catch {
+    try { const off = (await $.env.get('MAKARASTY_SYSTEM_GUARD')) === 'off'; deny = failClosed('system-guard', () => tools.reduce<string | null>((d, t) => d ?? denial(command, off, t), null)) } catch {
       // A bug in this guard (not a refusal) lets the call run rather than blocking every shell call.
     }
     return deny != null && deny !== '' ? { deny } : next(e)

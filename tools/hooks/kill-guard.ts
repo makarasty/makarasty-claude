@@ -1,6 +1,6 @@
 import type { Register } from 'claude-code'
 import { must, asText, field } from './narrow.mjs'
-import { flat, head as joined, isWrapper, splitIfs, stripMarks, wrapperName } from './shell-words.ts'
+import { failClosed, flat, head as joined, isWrapper, splitIfs, stripMarks, wrapperName } from './shell-words.ts'
 
 // Refuses killing a process BY NAME: `taskkill /IM`, `Stop-Process -Name`, `Get-Process x | Stop-Process`, `pkill`,
 // `killall`, `kill $(pgrep x)`. A name matches every process of that name, and on a shared box that includes other
@@ -124,7 +124,7 @@ export function check(cmd: string, tool = 'Bash', depth = 0): string | null {
   for (const m of live(text, ps).matchAll(ps ? /\$\(([^()]*)\)|[<>]\(([^()]*)\)/gu : /\$\(([^()]*)\)|[<>]\(([^()]*)\)|`([^`]*)`/gu)) nested.push([m[1] ?? m[2] ?? (m[3] ?? ''), tool])
   text = text.replace(/'([^']*)'|"((?:[^"\\]|\\.)*)"/gu, (_, a?: string, b?: string) => `${LIT}${lits.push(a ?? b ?? '') - 1}${LIT}`)
     .replace(/\d*[<>]+&?\s*[^\s;&|()<>]+/gu, ' ')
-  const unq = (w: string): string => joined(w.replace(LIT_REF, (_, n) => must(lits[+n])))
+  const unq = (w: string): string => joined(w.replace(LIT_REF, (_, n) => lits[+n] ?? ''))
   // The command word of one statement and its arguments, past wrappers (`sudo -u root`, `timeout -s KILL 5`, `VAR=x`).
   const parse = (s: string): { head: string; args: string[] } => {
     const w = s.trim().split(/\s+/u).filter(Boolean).map(unq)
@@ -201,7 +201,7 @@ export const register: Register = on => {
     // The person's terminal has an unknown shell (often PowerShell on Windows): either reading refuses.
     const tools = e.tool === 'mcp__terminal__run_in_terminal' ? ['Bash', 'PowerShell'] : [e.tool]
     let deny: string | null = null
-    try { const off = (await $.env.get('MAKARASTY_KILL_GUARD')) === 'off'; deny = tools.reduce<string | null>((d, t) => d ?? denial(command, off, t), null) } catch {
+    try { const off = (await $.env.get('MAKARASTY_KILL_GUARD')) === 'off'; deny = failClosed('kill-guard', () => tools.reduce<string | null>((d, t) => d ?? denial(command, off, t), null)) } catch {
       // A bug in this guard (not a refusal) lets the call run rather than blocking every shell call.
     }
     return deny != null && deny !== '' ? { deny } : next(e)
