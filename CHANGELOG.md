@@ -4,7 +4,7 @@
 
 - **TypeScript runs as it is; no generated .mjs.** Every script source moved to the place of its compiled output
   (`src/scripts/x.mts` -> `scripts/x.mts`, `src/hooks/` -> `hooks/`, `tools/src/hooks/` -> `tools/hooks/`,
-  `tools/src/skills/` -> `tools/skills/`), and node runs it with type stripping. Deleted: 124 compiled `.mjs`, 78
+  `tools/src/skills/` -> `tools/skills/`), and node runs it with type stripping. Deleted: 126 compiled `.mjs`, 80
   `.d.mts`, `tools/src/` and `src/probes/`. Imports, spawned paths, commands, SKILL texts, docs and tests name the `.mts`.
   Only the five scripts a browser page runs are still built, each `.ts` beside its `.js` (`scripts/design-probe`,
   `scripts/visual-probe`, `tools/skills/report/ask`, `tools/skills/video/example/{layout-audit,strings}`);
