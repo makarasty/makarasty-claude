@@ -1,5 +1,14 @@
 # Changelog
 
+## makarasty-tools 1.20.43 — 2026-11-30
+
+- **prune, scrub and proof are written in strict TypeScript** (owner: the whole plugin in the strictest TypeScript;
+  phase B of the port). Sources moved to `tools/src/skills/{prune,scrub,proof}/*.mts`, built to the same
+  `tools/skills/*/*.mjs`; typed lint at 0 errors there. No behaviour change on real input: the three `--selftest`s and
+  side-by-side runs of every CLI path on fixtures gave the same text, JSON, files and exit codes (proof HTML byte-identical).
+  Hand-edited `index.jsonl` / `blocks.jsonl` lines with a wrong field type are now refused or treated as absent instead of
+  crashing later. Siblings not yet ported (lib, report, unfinished) are loaded through a checked dynamic import until they are.
+
 ## makarasty-tools 1.20.42 — 2026-11-30
 
 - **A question with a stake is written for a person new to the task** (owner, 2026-11-30, sixth time in a month: «вопрос
