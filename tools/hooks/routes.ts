@@ -1,4 +1,5 @@
 import type { Register } from 'claude-code'
+import { must } from './narrow.mjs'
 
 // Where a finding goes, and where a brief item goes. A line that names a defect or a skipped check and stops there
 // ("я её не трогал", "не проверял") under a "всё закрыто" recap is the drop the person found most: the TaskNotesStream
@@ -38,7 +39,7 @@ export function unrouted(text: string): string[] {
   const blocks: string[] = []
   for (const l of text.split(/\n|(?<=[.!?])\s+(?=[A-ZА-ЯЁ*`-])/u).map((x) => x.trim())) {
     const prev = blocks[blocks.length - 1]
-    if (prev !== undefined && /:\**$/u.test(prev.split('\n')[0]!) && /^([-*•]|\d+[.)])\s/u.test(l)) blocks[blocks.length - 1] = `${prev}\n${l}`
+    if (prev !== undefined && /:\**$/u.test(must(prev.split('\n')[0])) && /^([-*•]|\d+[.)])\s/u.test(l)) blocks[blocks.length - 1] = `${prev}\n${l}`
     else if (l) blocks.push(l)
   }
   const finding = (l: string): boolean => {
@@ -60,7 +61,7 @@ const PATHY = /[/]|^[.~]|\.\w{1,5}$/u
 const notTask = (line: string): boolean => {
   if (/\?\s*$/u.test(line) || /^[*_`]*["«>]/u.test(line)) return true
   const label = line.match(/^([^:/]{0,30}):\s*(.*)$/u)
-  const rest = (label ? label[2]! : line).replace(/^[*_`"'«(]*(?:folders?|files?|paths?|dir|url|папка|файл|путь)(?![a-zа-яё])/iu, '')
+  const rest = (label ? must(label[2]) : line).replace(/^[*_`"'«(]*(?:folders?|files?|paths?|dir|url|папка|файл|путь)(?![a-zа-яё])/iu, '')
   const tokens = rest.split(/\s+/u).map((t) => t.replace(/^[*_`"'«»()[\],;:.]+|[*_`"'«»()[\],;:]+$/gu, '')).filter(Boolean)
   return tokens.length > 0 && tokens.every((t) => PATHY.test(t))
 }
@@ -76,7 +77,7 @@ const closes = (prompt: string): boolean => {
   return FINISH_ANY.test(prompt) || FINISH_LINE.test(out) || ANSWER.test(out.replace(/^[^\n]*\n/u, ''))
 }
 const taskItems = (prompt: string): string[] =>
-  [...prompt.replace(/```[\s\S]*?```/gu, '').matchAll(ITEM)].map((m) => m[1]!).filter((l) => !notTask(l))
+  [...prompt.replace(/```[\s\S]*?```/gu, '').matchAll(ITEM)].map((m) => (m[1] ?? '')).filter((l) => !notTask(l))
 const head = (l: string) => l.replace(/[*_`]/gu, '').split(/\s+/u).slice(0, 5).join(' ').replace(/[,.:;]+$/u, '')
 // The refusal names the one line to add, built from the brief's own items, so a retry is one line.
 export function briefDeny(prompt: string): string {
@@ -108,7 +109,7 @@ const lines = (l: string[]) => l.map((x, i) => `\n${i + 1}. ${x.slice(0, 200)}`)
 export async function stopBlock($: { env: { get(k: string): Promise<string | undefined> } }, e: { stop_hook_active?: boolean; last_assistant_message?: string }): Promise<string | undefined> {
   const t = turn
   turn = { asked: false, recorded: false, recap: '' }
-  if (e.stop_hook_active || t.asked || t.recorded || (await $.env.get('MAKARASTY_ROUTES')) === 'off') return undefined
+  if (e.stop_hook_active === true || t.asked || t.recorded || (await $.env.get('MAKARASTY_ROUTES')) === 'off') return undefined
   const text = `${t.recap}\n${e.last_assistant_message ?? ''}`
   const bad = unrouted(text)
   return bad.length && claimsDone(text) ? MAIN + lines(bad) : undefined

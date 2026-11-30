@@ -1,6 +1,7 @@
 import { expect, mock, test } from 'claude-code/testing'
 import type { On } from 'claude-code'
 import { PROFILE_MAX, afterCompact, asking, claims, asksForHandoff, delivery, economy, findings, habits, levelFor, literal, parallel, plans, reminder, standingRelaunch } from './gates.ts'
+import { must } from './narrow.mjs'
 
 const entry = { kind: 'file' as const, size: 1, mtimeMs: 0, isLink: false }
 const DAY = 86400000
@@ -137,10 +138,10 @@ test('armed: the payload reaches notify.mjs as the command hook got it, on stdin
   const w = world(on, { markers: ['s1.json'] })
   await $.classic.UserPromptSubmit({ prompt: 'go', session_id: 's1' })
   expect(w.runs).toHaveLength(1)
-  expect(w.runs[0]!.argv[0]).toBe('node')
-  expect(w.runs[0]!.argv[1]).toMatch(/[\\/]hooks[\\/]notify\.mjs$/u)
-  expect(JSON.parse(w.runs[0]!.stdin!)).toMatchObject({ hook_event_name: 'UserPromptSubmit', session_id: 's1', prompt: 'go' })
-  expect(w.runs[0]!.timeoutMs).toBe(5000)
+  expect(must(w.runs[0]).argv[0]).toBe('node')
+  expect(must(w.runs[0]).argv[1]).toMatch(/[\\/]hooks[\\/]notify\.mjs$/u)
+  expect(JSON.parse(must(must(w.runs[0]).stdin))).toMatchObject({ hook_event_name: 'UserPromptSubmit', session_id: 's1', prompt: 'go' })
+  expect(must(w.runs[0]).timeoutMs).toBe(5000)
 })
 
 test('Stop, StopFailure and the needs-you Notifications start it; other notifications do not', async ($, on) => {
@@ -187,7 +188,7 @@ test('SessionEnd runs it for /clear only', async ($, on) => {
   expect(w.runs).toEqual([])
   await $.classic.SessionEnd({ reason: 'clear', session_id: 's1' })
   expect(w.runs).toHaveLength(1)
-  expect(w.runs[0]!.timeoutMs).toBe(5000)
+  expect(must(w.runs[0]).timeoutMs).toBe(5000)
 })
 
 test('SessionEnd writes the ended marker except for /clear, which still reaches notify', async ($, on) => {
@@ -348,8 +349,8 @@ test('no reading yet (fresh, resumed or compacted window): context.mjs answers f
   w.say(`${reminder(910000)}\n`)
   const r = await $.classic.UserPromptSubmit(prompt())
   expect(r.additionalContext).toEqual([reminder(910000)])
-  expect(w.runs[0]!.argv[1]).toMatch(/[\\/]hooks[\\/]context\.mjs$/u)
-  expect(JSON.parse(w.runs[0]!.stdin!)).toMatchObject({ hook_event_name: 'UserPromptSubmit', session_id: 's1', prompt: 'go on' })
+  expect(must(w.runs[0]).argv[1]).toMatch(/[\\/]hooks[\\/]context\.mjs$/u)
+  expect(JSON.parse(must(must(w.runs[0]).stdin))).toMatchObject({ hook_event_name: 'UserPromptSubmit', session_id: 's1', prompt: 'go on' })
 })
 
 test('and when context.mjs has nothing to say, neither do the gates', async ($, on) => {
@@ -410,7 +411,7 @@ test('profile.md: added after the rules when present, BOM dropped, capped', asyn
   const ctx = (await $.classic.SessionStart({ source: 'startup' })).additionalContext ?? []
   expect(ctx.slice(0, 9)).toEqual([economy, habits, asking, plans, parallel, delivery, findings, claims, literal])
   expect(ctx[9]).toMatch(/^The person's profile \(\/cfg\/makarasty\/profile\.md.*: Language: Russian\.\nMachine: 32 GB\.x+ \[cut at 2000 characters: the rest of the file is not read\]$/u)
-  expect(ctx[9]!.length).toBeLessThan(PROFILE_MAX + 200)
+  expect(must(ctx[9]).length).toBeLessThan(PROFILE_MAX + 200)
 })
 
 test('profile.md alone survives MAKARASTY_ECONOMY=off and _FINDINGS=off', async ($, on) => {

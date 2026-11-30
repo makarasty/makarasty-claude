@@ -24,7 +24,7 @@ const TOP = /opus|fable/iu
 const FLEET = /^(makarasty:)?fleet-(coder|reviewer)$/u
 
 export function route(f: SpawnFacts): Route {
-  if (f.model) return { why: 'model named' }
+  if (f.model != null && f.model !== '') return { why: 'model named' }
   // provider.plugin may carry the marketplace (makarasty@...): only the name before it is checked.
   const fleet = /^makarasty(@|$)/u.test(f.plugin) && FLEET.test(f.subagentType)
   if ((!f.builtIn && !fleet) || f.workflow || f.fork) return { why: 'not a plain built-in spawn' }

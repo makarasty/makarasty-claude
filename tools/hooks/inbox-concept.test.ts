@@ -2,6 +2,7 @@ import { expect, mock, test } from 'claude-code/testing'
 import type { On } from 'claude-code'
 import { namesSource, renderReports, sourceTag, undeliverable } from '../skills/inbox/core.mjs'
 import { STARTED_BRIEF } from './inbox.ts'
+import { must } from './narrow.mjs'
 declare const setTimeout: (f: (v?: unknown) => void, ms: number) => unknown // the test runtime has it
 
 // The inbox concept the owner agreed on 2026-11-13: questions name their chat, nothing goes into a chat that no longer
@@ -11,7 +12,7 @@ const R = '/cfg/makarasty/inbox'
 const H = 3600e3
 function world(on: On, o: { self?: string; session?: string; now?: number; failSubmits?: number; names?: Record<string, string> } = {}) {
   const disk = new Map<string, string>([['/cfg/makarasty/inbox.on', 'x'], [`${R}/reports/on/local_aaaa`, '2026-11-18T00:00:00Z']]) // a watched chat
-  if (o.self) disk.set(`${R}/self`, o.self)
+  if (o.self != null && o.self !== '') disk.set(`${R}/self`, o.self)
   const plain = (p: string): string => p.replace(/^[A-Za-z]:/u, '').replaceAll('\\', '/')
   mock.env(on, { CLAUDE_CONFIG_DIR: '/cfg', CLAUDE_CODE_HOST_SESSION_ID: 'local_aaaa', CLAUDE_CODE_ACCOUNT_UUID: 'acc1', MAKARASTY_SCREEN: 'off' })
   const clock = mock.clock(on, { now: o.now ?? 100 * H })
@@ -19,7 +20,7 @@ function world(on: On, o: { self?: string; session?: string; now?: number; failS
   on('session.cwd', () => ({ value: 'C:/work/reports-app' }))
   on('session.messages', () => ({ value: [{ role: 'user' as const, text: 'Сделай выгрузку отчётов', toolUses: [] }] }))
   on('fs.exists', (_$, e) => ({ value: disk.has(plain(e.path)) }))
-  on('fs.read', (_$, e) => (disk.has(plain(e.path)) ? { value: disk.get(plain(e.path))! } : { deny: 'ENOENT' }))
+  on('fs.read', (_$, e) => (disk.has(plain(e.path)) ? { value: must(disk.get(plain(e.path))) } : { deny: 'ENOENT' }))
   on('fs.write', (_$, e) => { disk.set(plain(e.path), e.text); return { value: undefined } })
   on('fs.list', (_$, e) => {
     const dir = `${plain(e.path)}/`
@@ -34,7 +35,7 @@ function world(on: On, o: { self?: string; session?: string; now?: number; failS
     if (e.argv[1] === '-e') return { value: { exitCode: 1, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } } // no tool_result: a dead dialog
     const [, , cmd, id, ...rest] = e.argv as string[]
     const ans = `${R}/answers/${id}.json`
-    if (cmd === 'names') return { value: { exitCode: 0, stdout: [id, ...rest].filter((i) => o.names?.[i!]).map((i) => `${i}\t${o.names![i!]}`).join('\n'), stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
+    if (cmd === 'names') return { value: { exitCode: 0, stdout: [id, ...rest].filter((i) => (o.names?.[must(i)] ?? '') !== '').map((i) => `${i}\t${must(o.names)[must(i)]}`).join('\n'), stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
     if (cmd === 'wait') return { value: { exitCode: 1, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
     if (cmd === 'done' && !disk.has(ans)) disk.set(ans, JSON.stringify({ id, at: 0, by: 'chat', ...(rest.length ? { choice: rest.join(' ') } : {}) }))
     return { value: { exitCode: 0, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
@@ -46,12 +47,12 @@ function world(on: On, o: { self?: string; session?: string; now?: number; failS
   })
   const submitted: string[] = []
   const contexts: (readonly string[] | undefined)[] = []
-  on('prompt.submit', (_$, e) => { if (o.failSubmits) { o.failSubmits--; throw new Error('the prompt did not go') } submitted.push(e.text); contexts.push(e.context); return { text: e.text } })
+  on('prompt.submit', (_$, e) => { if (o.failSubmits !== undefined && o.failSubmits !== 0) { o.failSubmits--; throw new Error('the prompt did not go') } submitted.push(e.text); contexts.push(e.context); return { text: e.text } })
   on('turn.start', (_$, e) => ({ turnId: e.turnId }))
   on('turn.complete', (_$, e) => ({ text: e.answer }))
   const under = (d: string) => [...disk.keys()].filter((k) => k.startsWith(`${R}/${d}/`) && !k.slice(R.length + d.length + 2).includes('/'))
-  const items = () => under('items').map((k) => JSON.parse(disk.get(k)!))
-  const reports = () => under('reports').filter((k) => k.endsWith('.json')).map((k) => JSON.parse(disk.get(k)!))
+  const items = () => under('items').map((k) => JSON.parse(must(disk.get(k))))
+  const reports = () => under('reports').filter((k) => k.endsWith('.json')).map((k) => JSON.parse(must(disk.get(k))))
   const until = async (f: () => boolean, what = '') => { for (let i = 0; i < 200 && !f(); i++) await new Promise((r) => setTimeout(r, 5)); expect([what, f()]).toEqual([what, true]) }
   return { clock, disk, items, reports, submitted, contexts, sends, until, opened: () => opened, answerDialog: (v: unknown) => answerDialog?.(v) }
 }
@@ -178,7 +179,7 @@ test('7. a dialog asked again replaces its earlier open copy; a recap that resta
   await w.until(() => w.disk.has(`${R}/items/chatA~new1.json`))
   await w.until(() => w.disk.has(`${R}/answers/chatA~old.json`), 'old copy closed')
   await w.until(() => w.opened() === 1, 'dialog')
-  w.answerDialog({ result: { answers: { [Q[0]!.question]: 'Postgres' } } })
+  w.answerDialog({ result: { answers: { [must(Q[0]).question]: 'Postgres' } } })
   await ask // the call settles inside the test: left running it reaches `next` after the world is gone (no implementation for tool.call)
   const shown = renderReports([{ id: 'r1', at: 1, session: 's', cwd: 'C:/x/proj', chat: 'c', recap: 'Выгрузка готова, тесты зелёные, отчёт лежит в export', excerpt: 'Готово. Выгрузка готова, тесты зелёные; отчёт лежит в export/2026-11.csv.' }], 60e3)
   expect(shown).not.toContain('Recap:')
@@ -327,7 +328,7 @@ test('1. the wake names each chat by its app title, not the brief it started wit
   await $.session.start({ cwd: 'C:/work/app', surface: null, isInteractive: true })
   await w.clock.advance(15000)
   await w.until(() => w.submitted.some((s) => s.startsWith('Inbox: 1 new item')), 'woken')
-  const wakeText = w.submitted.find((s) => s.startsWith('Inbox: 1 new item'))!
+  const wakeText = must(w.submitted.find((s) => s.startsWith('Inbox: 1 new item')))
   expect(wakeText).toContain('x · Починка выгрузки: Ок?')
   expect(wakeText).not.toContain('Background')
 })

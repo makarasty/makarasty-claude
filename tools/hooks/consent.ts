@@ -18,6 +18,7 @@
 
 import type { EngineInterface } from 'claude-code'
 import { safe } from '../skills/inbox/core.mjs'
+import { filled } from './narrow.mjs'
 
 export type Pair = { question: string; answer: string }
 export type Heard = { at: number; via: 'dialog' | 'phone' | 'typed'; pairs: Pair[] }
@@ -26,9 +27,9 @@ type D = Pick<EngineInterface, 'env' | 'fs'>
 // `$.env.get` takes a literal name. On Windows node's homedir() is USERPROFILE; Git Bash's HOME is a /c/... path.
 export async function configDir($: D): Promise<string | undefined> {
   const cfg = await $.env.get('CLAUDE_CONFIG_DIR')
-  if (cfg) return cfg.replace(/[\\/]+$/u, '')
-  const home = (await $.env.get('USERPROFILE')) || (await $.env.get('HOME'))
-  return home ? `${home.replace(/[\\/]+$/u, '')}/.claude` : undefined
+  if (cfg != null && cfg !== '') return cfg.replace(/[\\/]+$/u, '')
+  const home = filled(await $.env.get('USERPROFILE')) ?? (await $.env.get('HOME'))
+  return home != null && home !== '' ? `${home.replace(/[\\/]+$/u, '')}/.claude` : undefined
 }
 
 const fileId = (id: string): string => id.split('~').map(safe).join('~')
@@ -46,9 +47,9 @@ export async function readHeard($: D, root: string, id: string): Promise<Heard |
 export async function inboxAnswer($: D, id: string): Promise<{ byInbox: boolean; heard?: Heard | undefined }> {
   const dir = await configDir($)
   const root = `${dir}/makarasty/inbox`
-  const ans = dir ? await readJSON<{ by?: string; standing?: boolean }>($, `${root}/answers/${fileId(id)}.json`) : undefined
+  const ans = dir != null && dir !== '' ? await readJSON<{ by?: string; standing?: boolean }>($, `${root}/answers/${fileId(id)}.json`) : undefined
   if (ans?.by !== 'inbox') return { byInbox: false }
-  return { byInbox: true, heard: ans.standing ? undefined : await readHeard($, root, id) } // a standing rule is not his act
+  return { byInbox: true, heard: ans.standing === true ? undefined : await readHeard($, root, id) } // a standing rule is not his act
 }
 
 const FRAME = /^\s*The ([\w-]+) plugin sent a message:\s*/u
@@ -72,11 +73,11 @@ export function deliveredPairs(raw: string): Pair[] {
   const text = unframe(raw).text.trimStart()
   if (text.startsWith(LEAD_BOX)) {
     const m = new RegExp(`^(${STR}) from the inbox \\(makarasty-tools inbox\\): (${STR})`, 'u').exec(text.slice(LEAD_BOX.length))
-    return m ? [{ question: lit(m[1]!), answer: lit(m[2]!) }] : []
+    return m ? [{ question: lit((m[1] ?? '')), answer: lit((m[2] ?? '')) }] : []
   }
   if (text.startsWith(LEAD_ASK)) {
     const body = text.slice(LEAD_ASK.length)
-    return [...body.matchAll(new RegExp(`(${STR}): (${STR})`, 'gu'))].map((m) => ({ question: lit(m[1]!), answer: lit(m[2]!) }))
+    return [...body.matchAll(new RegExp(`(${STR}): (${STR})`, 'gu'))].map((m) => ({ question: lit((m[1] ?? '')), answer: lit((m[2] ?? '')) }))
   }
   return []
 }

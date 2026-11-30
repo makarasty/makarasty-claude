@@ -1,5 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 import { KINDS, check, fields, find, type Env } from './secret-guard.ts'
+import { must } from './narrow.mjs'
 
 // Every token is built from fragments at run time, with a random-looking body that holds none of the fake markers,
 // so this file would pass the guard when written: the test below runs the guard over its own text.
@@ -47,7 +48,7 @@ test('every token shape is refused in a project file, with file, kind and four c
 })
 
 test('files that are committed are scanned: README, .env.example, .env.production, a pem, a relative path, a path with dots', () => {
-  const tok = TOKENS[0]![1]
+  const tok = must(TOKENS[0])[1]
   for (const p of [`${PROJ}\\README.md`, `${PROJ}\\.env.example`, `${PROJ}\\.env.production`, `${PROJ}\\certs\\id.pem`, 'src/a.ts',
     `${PROJ}\\sub\\..\\.\\a.ts`, `${PROJ}/docs/x.md`, `${PROJ}\\.claude\\settings.json`, `${PROJ}\\src\\tester\\a.ts`, `\\\\?\\${PROJ}\\a.ts`, `${PROJ.toUpperCase()}\\a.ts`]) {
     expect([p, check(p, one(tok), ENV) === null]).toEqual([p, false])
@@ -55,7 +56,7 @@ test('files that are committed are scanned: README, .env.example, .env.productio
 })
 
 test('files outside the project pass: the config dir, the notify json, scratch, a sibling folder with the same prefix', () => {
-  const tok = TOKENS[12]![1]
+  const tok = must(TOKENS[12])[1]
   for (const p of ['C:\\Users\\dev\\.claude\\makarasty\\notify\\telegram.json', 'C:\\Users\\dev\\.claude\\makarasty\\notify.json',
     'C:\\Users\\dev\\AppData\\Local\\Temp\\claude\\scratchpad\\x.txt', 'C:\\Users\\dev\\proj2\\a.ts', 'C:\\Users\\dev\\other\\.env.example',
     `${PROJ}\\..\\elsewhere\\a.ts`, '/home/dev/.claude/makarasty/notify/ntfy.json', 'D:\\proj\\a.ts']) {
@@ -67,14 +68,14 @@ test('files outside the project pass: the config dir, the notify json, scratch, 
 
 test('the config dir passes even when the session runs in the home folder; the rest of home does not', () => {
   const home: Env = { cwd: 'C:\\Users\\dev', safe: ['C:\\Users\\dev\\.claude'] }
-  const tok = TOKENS[12]![1]
+  const tok = must(TOKENS[12])[1]
   expect(check('C:\\Users\\dev\\.claude\\makarasty\\notify\\telegram.json', one(tok), home)).toBeNull()
   expect(check('C:\\Users\\dev\\notes.txt', one(tok), home)).not.toBeNull()
   expect(check('C:\\Users\\dev\\.claude\\makarasty\\notify\\telegram.json', one(tok), { cwd: 'C:\\Users\\dev', safe: [''] })).not.toBeNull()
 })
 
 test('the git-ignored env files and settings.local.json pass inside the project', () => {
-  const tok = TOKENS[3]![1]
+  const tok = must(TOKENS[3])[1]
   for (const p of [`${PROJ}\\.env`, `${PROJ}\\.env.local`, `${PROJ}\\.env.production.local`, `${PROJ}\\apps\\web\\.env`, `${PROJ}\\.claude\\settings.local.json`]) {
     expect([p, check(p, one(tok), ENV)]).toEqual([p, null])
   }
@@ -131,12 +132,12 @@ test('mock, sample, demo and placeholder count as fake in a test path only', () 
     expect([p, check(p, one(mocked), ENV)]).toEqual([p, null])
   }
   // A real-looking value in a test is still refused.
-  expect(check(`${PROJ}\\tests\\a.ts`, one(TOKENS[8]![1]), ENV)).not.toBeNull()
+  expect(check(`${PROJ}\\tests\\a.ts`, one(must(TOKENS[8])[1]), ENV)).not.toBeNull()
   expect(check(`${PROJ}\\src\\latest\\a.ts`, one(mocked), ENV)).not.toBeNull()
 })
 
 test('only the new text is read, from every write tool', () => {
-  const tok = TOKENS[0]![1]
+  const tok = must(TOKENS[0])[1]
   expect(fields({ tool: 'Write', file_path: SRC, content: one(tok) })).toEqual({ path: SRC, text: one(tok) + '\n\n', old: '' })
   expect(find(fields({ file_path: SRC, old_string: one(tok), new_string: 'const k = process.env.KEY' }).text)).toBeNull()
   expect(find(fields({ file_path: SRC, old_string: 'x', new_string: one(tok) }).text)).not.toBeNull()
@@ -181,7 +182,7 @@ test('placeholder runs are fake everywhere; ascending runs, decoy and the Stripe
 })
 
 test('a token the change already holds is not new: Edit old_string, MultiEdit, a Write over the same file', () => {
-  const tok = TOKENS[0]![1]
+  const tok = must(TOKENS[0])[1]
   expect(check(SRC, one(tok), ENV, one(tok))).toBeNull()
   expect(check(SRC, one(tok), ENV, `before\n${one(tok)}after`)).toBeNull()
   expect(check(SRC, one(tok), ENV, one('sk-ant-' + 'api03-' + R.slice(0, 30)))).not.toBeNull()
@@ -201,7 +202,7 @@ test('a Google API key (public by design) is not matched; npm, GitLab and SendGr
 })
 
 test('Git Bash and WSL spellings of a drive path count as inside the project, or outside it', () => {
-  const tok = TOKENS[0]![1]
+  const tok = must(TOKENS[0])[1]
   const e: Env = { cwd: 'C:\\Users\\dev\\proj', safe: ['C:\\Users\\dev\\.claude'] }
   for (const p of ['/c/Users/dev/proj/a.ts', '/mnt/c/Users/dev/proj/a.ts', '/C/Users/dev/proj/src/b.ts']) expect([p, check(p, one(tok), e) === null]).toEqual([p, false])
   for (const p of ['/c/Users/dev/other/a.ts', '/mnt/c/Users/dev/.claude/makarasty/notify/t.json', '/mnt/d/Users/dev/proj/a.ts']) expect([p, check(p, one(tok), e)]).toEqual([p, null])

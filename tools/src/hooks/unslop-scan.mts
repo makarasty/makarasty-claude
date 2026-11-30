@@ -16,6 +16,12 @@
 
 import { readFileSync } from 'node:fs';
 
+// A value the code knows is there (an index inside its loop bounds, a regex group that always takes part).
+function must<T>(value: T | null | undefined): T {
+  if (value === undefined || value === null) throw new TypeError('a value that has to be there is missing');
+  return value;
+}
+
 type Tier = 'strong' | 'weak';
 type Rule = { id: string; tier: Tier; re: RegExp };
 type Hit = { at: number; id: string; tier: Tier; text: string };
@@ -74,7 +80,7 @@ function strip(text: string): Stripped {
   const blocks: string[] = [], spans: string[] = [];
   let fence = '', cur: string[] = [], inList = false;
   const prose = text.split('\n').map((line): string => {
-    const rest = line.slice(LEAD.exec(line)![0].length);
+    const rest = line.slice(must(LEAD.exec(line))[0].length);
     const m = /^(`{3,}|~{3,})/u.exec(rest);
     const mark = m?.[1] ?? '';
     if (fence) {
@@ -180,10 +186,10 @@ function facts(text: string): Facts {
   prose = prose.replace(/^[ \t]*\d+[.)](?=[ \t])/gmu, s => ' '.repeat(s.length)); // list numbering is not a number
   for (const m of prose.matchAll(NUMBER)) {
     const cur = (m[2] ?? '').trim(), unit = unitKey((m[4] ?? '').toLowerCase()) || (cur ? CURRENCY[cur] : '');
-    add('number', `${m[1] ? '-' : ''}${(m[3] ?? '').replace(/,/gu, '.')}${unit}`, m[0].trim());
+    add('number', `${m[1] != null && m[1] !== '' ? '-' : ''}${(m[3] ?? '').replace(/,/gu, '.')}${unit}`, m[0].trim());
   }
   // the negation of "not just X, but Y" goes with the tell when a rewrite fixes it
-  prose = prose.replace(rules.find(r => r.id === 'not-just-but')!.re, blank);
+  prose = prose.replace(must(rules.find(r => r.id === 'not-just-but')).re, blank);
   return { items, neg: { en: prose.match(NEG_EN)?.length ?? 0, cyr: prose.match(NEG_CYR)?.length ?? 0 } };
 }
 

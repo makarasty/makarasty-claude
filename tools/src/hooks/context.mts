@@ -23,6 +23,11 @@ import { openSync, readSync, fstatSync, closeSync, readFileSync, writeFileSync, 
 import { join } from 'node:path';
 import { homedir } from 'node:os';
 
+// `a || b` on strings, where an empty string counts as missing: `filled(a) ?? b`.
+function filled(value: string | null | undefined): string | undefined {
+  return value === undefined || value === null || value === '' ? undefined : value;
+}
+
 const at = Number(process.env['MAKARASTY_HANDOFF_AT'] ?? 700000);
 const step = Number(process.env['MAKARASTY_HANDOFF_STEP'] ?? 150000) || 150000;
 
@@ -97,7 +102,7 @@ try {
     new RegExp(`^(сделай|давай|do|make)\\s.{0,40}${word}`, 'iu').test(p) ||
     new RegExp(`^(\\S+\\s+)?${word}(\\s+\\S+)?[.!?]*$`, 'iu').test(p)
   ) process.exit(0);
-  const base = join(process.env['CLAUDE_CONFIG_DIR'] || join(homedir(), '.claude'), 'makarasty');
+  const base = join(filled(process.env['CLAUDE_CONFIG_DIR']) ?? join(homedir(), '.claude'), 'makarasty');
   const sid = String(ev.session_id).replace(/[^\w.-]/gu, '_');
   // A fleet coordinator or worker (makarasty's fleet.sh records it here): the run's own marks watch its
   // context and the coordinator asks the operator once. This reminder there only produced handoff offers,

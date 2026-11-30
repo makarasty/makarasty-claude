@@ -1,4 +1,5 @@
 import type { Register } from 'claude-code'
+import { must } from './narrow.mjs'
 
 // Catches an agent stuck in a loop in seconds: the same call failing the same way three times, or two failing
 // calls taking turns three times. The engine lets a tool.call hook add a
@@ -63,7 +64,7 @@ export function observe(st: State, call: Call, outcome: Outcome, at = Date.now()
   const entry: Entry = { key: `${call.tool}\0${call.input}`, fail: outcome.isError, sig: sigOf(outcome), at }
   // A refusal by a guard counts as a failing outcome: its text is the output.
   // A success ends the trouble: the notes may speak again if it comes back.
-  if (!entry.fail) { st.noted.clear(); if (st.calls.length && st.calls.at(-1)!.key !== entry.key) st.calls.length = 0 }
+  if (!entry.fail) { st.noted.clear(); if (st.calls.length && must(st.calls.at(-1)).key !== entry.key) st.calls.length = 0 }
   st.calls.push(entry)
   if (st.calls.length > KEEP) st.calls.shift()
   if (!entry.fail) return null
@@ -75,7 +76,7 @@ export function observe(st: State, call: Call, outcome: Outcome, at = Date.now()
   if (a && b && d && same(a, b) && same(b, d)) { id = `A\0${d.key}\0${d.sig}`; note = NOTE_A }
   else if (c.length >= 6) {
     const w = c.slice(-6)
-    if (w[0]!.key !== w[1]!.key && w.every((x, i) => same(x, w[i % 2]!))) { id = `B\0${[w[0]!.key, w[1]!.key].sort().join('\0')}`; note = NOTE_B }
+    if (must(w[0]).key !== must(w[1]).key && w.every((x, i) => same(x, must(w[i % 2])))) { id = `B\0${[must(w[0]).key, must(w[1]).key].sort().join('\0')}`; note = NOTE_B }
   }
   if (id === null || st.noted.has(id)) return null
   if (st.noted.size >= 20) st.noted.clear()
@@ -89,7 +90,7 @@ export function stateFor(id: string): State {
   const st = states.get(id) ?? fresh()
   states.delete(id)
   states.set(id, st)
-  if (states.size > SESSIONS) states.delete(states.keys().next().value!)
+  if (states.size > SESSIONS) states.delete(must(states.keys().next().value))
   return st
 }
 
@@ -102,9 +103,9 @@ export const register: Register = on => {
     if (ran.deny !== undefined) {
       // A refusal by a guard is a failing outcome, its text the output. It carries no context: the note rides on the text.
       const note = observe(stateFor(id), call, { isError: true, text: ran.deny }, at)
-      return note ? { ...ran, deny: ran.deny + '\n' + note } : ran
+      return note != null && note !== '' ? { ...ran, deny: ran.deny + '\n' + note } : ran
     }
     const note = observe(stateFor(id), call, { isError: ran.isError === true, text: ran.text ?? '' }, at)
-    return note ? { ...ran, context: [...(ran.context ?? []), note] } : ran
+    return note != null && note !== '' ? { ...ran, context: [...(ran.context ?? []), note] } : ran
   }).catch((_$, e, next) => next(e))
 }

@@ -15,9 +15,9 @@ function app(on: On, o: { errors?: string[]; size?: number; env?: Record<string,
   on('fs.stat', () => ({ value: { kind: 'file' as const, size: o.size ?? 100, mtimeMs: 0, isLink: false } }))
   on('tool.call', (_$, e) => {
     log.push(e.tool)
-    if (e.tool === 'Read') return o.readFails ? { deny: 'nope' } : { result: 'read', text: 'read' }
+    if (e.tool === 'Read') return o.readFails === true ? { deny: 'nope' } : { result: 'read', text: 'read' }
     const err = errors.shift()
-    return err ? { result: err } : { result: 'edited', text: 'updated' }
+    return err != null && err !== '' ? { result: err } : { result: 'edited', text: 'updated' }
   })
   return log
 }

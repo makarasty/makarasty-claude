@@ -1,4 +1,5 @@
 import type { Register } from 'claude-code'
+import { must } from './narrow.mjs'
 
 // The owner, 2026-11-24: a coordinator held the push and the report of three finished items behind a fourth item's
 // 16:00 shots, scheduled three wakeups in that time, and started both only after «Предлагаю параллельно что-то
@@ -50,7 +51,7 @@ export const register: Register = on => {
     const sid = await $.session.id().catch(() => ''), turn = await $.session.turns().catch(() => -1)
     if (noted.get(sid) === turn) return ran
     noted.set(sid, turn)
-    if (noted.size > 50) noted.delete(noted.keys().next().value!)
+    if (noted.size > 50) noted.delete(must(noted.keys().next().value))
     return { ...ran, context: [...(ran.context ?? []), NEW_FILE] }
   }).catch((_$, e, next) => next(e))
 

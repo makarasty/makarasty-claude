@@ -1,4 +1,5 @@
 import type { Register } from 'claude-code'
+import { must } from './narrow.mjs'
 
 // Enforces the "Verify budget" rule: a whole-repo typecheck or whole-suite test run costs gigabytes, and several agent
 // sessions share one machine's RAM. On a Bash, PowerShell or Monitor call that is a HEAVY verify run it refuses when
@@ -66,12 +67,12 @@ function segments(src: string, ps: boolean): Seg[] {
   // Redirections are no arguments: `2>&1`, `> out.log`, `&>f`, `< in`.
   const noRedirect = (ws: string[]): string[] => {
     const r: string[] = []
-    for (let k = 0; k < ws.length; k++) if (/^(&|\d*)(>>?|<)/u.test(ws[k]!)) { if (/^(&|\d*)(>>?|<)&?$/u.test(ws[k]!)) k++ } else r.push(ws[k]!)
+    for (let k = 0; k < ws.length; k++) if (/^(&|\d*)(>>?|<)/u.test(must(ws[k]))) { if (/^(&|\d*)(>>?|<)&?$/u.test(must(ws[k]))) k++ } else r.push(must(ws[k]))
     return r
   }
   const seg = (bg = false): void => { word(); words = noRedirect(words); if (words.length) out.push({ words, bg }); words = [] }
   for (let i = 0; i < src.length; i++) {
-    const c = src[i]!, n = src[i + 1] ?? ''
+    const c = must(src[i]), n = src[i + 1] ?? ''
     if (c === esc && /[\r\n]/u.test(n)) { word(); i += n === '\r' && src[i + 2] === '\n' ? 2 : 1 } // a line continuation
     else if (c === esc) {
       // In Bash a backslash before an ordinary character stays, so an unquoted `C:\x` still reads as a Windows path.
@@ -90,7 +91,7 @@ function segments(src: string, ps: boolean): Seg[] {
       else if (ps) word() // PowerShell's `&` is the call operator
       else {
         seg(true)
-        if (closed && closed.at === out.length) for (let k = closed.from; k < out.length; k++) out[k]!.bg = true
+        if (closed && closed.at === out.length) for (let k = closed.from; k < out.length; k++) must(out[k]).bg = true
       }
     } else if (c === '(' || (c === '{' && !has && /\s/u.test(n))) { seg(); open.push(out.length) }
     else if (c === ')' || (c === '}' && !has && /^[\s;&|)]?$/u.test(n))) { seg(); closed = { from: open.pop() ?? out.length, at: out.length } }
@@ -104,7 +105,7 @@ function segments(src: string, ps: boolean): Seg[] {
 }
 
 // A process command line as words: double quotes group, nothing else is read.
-const argv = (cmd: string): string[] => [...cmd.matchAll(/"([^"]*)"|(\S+)/gu)].map((m) => m[1] ?? m[2]!)
+const argv = (cmd: string): string[] => [...cmd.matchAll(/"([^"]*)"|(\S+)/gu)].map((m) => m[1] ?? (m[2] ?? ''))
 
 const ALIAS: Record<string, string> = { 'npm-cli': 'npm', 'npx-cli': 'npx' }
 // The tool a word names: the file name of a path, lower case, without its launcher suffix. Flags stay as written.
@@ -112,7 +113,7 @@ const ALIAS: Record<string, string> = { 'npm-cli': 'npm', 'npx-cli': 'npx' }
 function tok(w: string): string {
   if (w.startsWith('-')) return w
   if (/playwright/iu.test(w) && /[\\/]/u.test(w)) return 'playwright'
-  const t = w.replace(/\\/gu, '/').split('/').pop()!.toLowerCase().replace(/(?<=\w)@[^@]*$/u, '').replace(/\.(exe|cmd|bat|ps1|mjs|cjs|js)$/u, '') // `vitest@latest` is vitest
+  const t = must(w.replace(/\\/gu, '/').split('/').pop()).toLowerCase().replace(/(?<=\w)@[^@]*$/u, '').replace(/\.(exe|cmd|bat|ps1|mjs|cjs|js)$/u, '') // `vitest@latest` is vitest
   return t.endsWith('gradlewrappermain') ? 'gradlew' : (ALIAS[t] ?? t)
 }
 
@@ -140,7 +141,7 @@ const GIT_REF = /^(?!-)(?!.*(\.[A-Za-z]\w*|\/)$).+$/u
 function pos(args: string[]): string[] {
   const out: string[] = []
   for (let i = 0; i < args.length; i++) {
-    const a = args[i]!
+    const a = must(args[i])
     if (a === '--') break
     if (a.startsWith('-')) { if (VALUE.test(a) || (a.toLowerCase() === '--changed' && GIT_REF.test(args[i + 1] ?? ''))) i++; continue }
     out.push(a)
@@ -196,13 +197,13 @@ function heavyTool(t: string, args: string[], live: boolean): boolean {
 const psStart = (w: string[], from = 0): number[] => {
   const out: number[] = []
   for (let k = from; k < w.length; k++) {
-    if (/^-c(o(m(m(a(nd?)?)?)?)?)?$/iu.test(w[k]!)) return [...out, k + 1] // the options end here; a later -c is the command's own
-    if (/^-(f(ile)?|e(c|nc\w*)?)$/iu.test(w[k]!)) return out
-    if (!w[k]!.startsWith('-')) return [...out, k]
-    if (/^-(no\w*|sta|mta|l(ogin)?)$/iu.test(w[k]!)) continue
-    if (/^-(ex\w*|ep|w\w*|i(f|nputformat)|o(f|utputformat)|v(e\w*)?|conf\w*|settingsfile|psconsolefile|custompipename)$/iu.test(w[k]!)) k++
+    if (/^-c(o(m(m(a(nd?)?)?)?)?)?$/iu.test(must(w[k]))) return [...out, k + 1] // the options end here; a later -c is the command's own
+    if (/^-(f(ile)?|e(c|nc\w*)?)$/iu.test(must(w[k]))) return out
+    if (!must(w[k]).startsWith('-')) return [...out, k]
+    if (/^-(no\w*|sta|mta|l(ogin)?)$/iu.test(must(w[k]))) continue
+    if (/^-(ex\w*|ep|w\w*|i(f|nputformat)|o(f|utputformat)|v(e\w*)?|conf\w*|settingsfile|psconsolefile|custompipename)$/iu.test(must(w[k]))) k++
     // An unknown option: its next word is its value or the command. Both are read; a guard that checks more is safe.
-    else if (w[k + 1] !== undefined && !w[k + 1]!.startsWith('-')) { out.push(k + 1); k++ }
+    else if (w[k + 1] !== undefined && !must(w[k + 1]).startsWith('-')) { out.push(k + 1); k++ }
   }
   return out
 }
@@ -212,33 +213,33 @@ const psStart = (w: string[], from = 0): number[] => {
 function analyze(W: string[], live: boolean, ps: boolean, depth = 0, timeout = false): { heavy: boolean; timeout: boolean; nodeTest?: boolean } {
   const no = { heavy: false, timeout }
   for (let i = 0; i < W.length; i++) {
-    const w = W[i]!, t = tok(w)
+    const w = must(W[i]), t = tok(w)
     if (w.startsWith('-') || /^\$?(env:)?[A-Za-z_]\w*=/u.test(w) || WRAP.has(t) || /^([{}!]|then|do|else|elif)$/u.test(w)) continue
     if (t === 'timeout' || t === 'gtimeout') {
       timeout ||= !ps // PowerShell's own `timeout` is a sleep, no limit; its arguments are still skipped
-      for (i++; W[i]?.startsWith('-'); ) i += /^(-k|-s|--kill-after|--signal)$/u.test(W[i]!) ? 2 : 1 // W[i] is now the duration
+      for (i++; W[i]?.startsWith('-') === true; ) i += /^(-k|-s|--kill-after|--signal)$/u.test(must(W[i])) ? 2 : 1 // W[i] is now the duration
       continue
     }
     if (t === 'node' || t === 'nodejs') {
       let j = i + 1, test = false
-      for (; W[j]?.startsWith('-'); j++) {
-        const f = W[j]!.toLowerCase()
+      for (; W[j]?.startsWith('-') === true; j++) {
+        const f = must(W[j]).toLowerCase()
         if (/^(-e|--eval|-p|--print|-v|--version|-h|--help|-c|--check)$/u.test(f)) return no
         if (f === '--test') test = true
         if (/^(--import|-r|--require|--loader|--experimental-loader|--env-file|-C|--conditions|--input-type|--stack-size|--test-reporter|--test-name-pattern|--test-concurrency|--test-timeout|--test-reporter-destination)$/u.test(f)) j++
       }
       // `node --test` alone runs every test file it finds; a file operand or a name pattern scopes it.
-      if (test) { const bare = !W[j]; return { heavy: bare && !flag(W, /^--test-name-pattern/u) && !flag(W, WATCH), timeout, nodeTest: bare } }
+      if (test) { const bare = (W[j] ?? '') === ''; return { heavy: bare && !flag(W, /^--test-name-pattern/u) && !flag(W, WATCH), timeout, nodeTest: bare } }
       i = j - 1; continue // the script is the next tool
     }
     if (/^(python[\d.]*|py)$/u.test(t)) {
       let j = i + 1
-      while (W[j]?.startsWith('-') && W[j] !== '-m') j++
+      while (W[j]?.startsWith('-') === true && W[j] !== '-m') j++
       i = W[j] === '-m' ? j : j - 1; continue
     }
     if (t === 'java') {
       let j = i + 1
-      for (; W[j]?.startsWith('-'); j++) if (/^(-cp|-classpath|--class-path|-jar)$/u.test(W[j]!)) j++
+      for (; W[j]?.startsWith('-') === true; j++) if (/^(-cp|-classpath|--class-path|-jar)$/u.test(must(W[j]))) j++
       i = j - 1; continue
     }
     if (!live && depth < 3 && /^(bash|sh|zsh|dash|cmd|powershell|pwsh)$/u.test(t)) {
@@ -247,26 +248,26 @@ function analyze(W: string[], live: boolean, ps: boolean, depth = 0, timeout = f
       const isPs = /^(powershell|pwsh)$/u.test(t)
       const ss = isPs ? psStart(W, i + 1) : [((k) => k < 0 ? -1 : k + 1)(W.findIndex((a, n) => n > i && /^(-[a-z]*c|\/{1,2}[ck]|-command)$/iu.test(a)))]
       const found = ss.filter((s) => s >= 0 && W[s] !== undefined).flatMap((s) => {
-        const inner = /^(cmd|powershell|pwsh)$/u.test(t) ? W.slice(s).join(' ') : W[s]!
+        const inner = /^(cmd|powershell|pwsh)$/u.test(t) ? W.slice(s).join(' ') : must(W[s])
         return segments(inner, /^(powershell|pwsh)$/u.test(t)).map((g) => analyze(g.words, live, /^(powershell|pwsh)$/u.test(t), depth + 1, timeout))
       }).find((r) => r.heavy)
       return found ?? no
     }
     if (/^(npm|pnpm|yarn|bun)$/u.test(t)) {
       let p = i + 1
-      for (; W[p]?.startsWith('-') && W[p] !== '--'; p++) if (PM_VALUE.test(W[p]!)) p++
+      for (; W[p]?.startsWith('-') === true && W[p] !== '--'; p++) if (PM_VALUE.test(must(W[p]))) p++
       const sub = W[p]?.toLowerCase()
       if (sub === undefined) return no
       if (sub === 'exec' || sub === 'dlx' || sub === 'x') { i = p; continue } // `pnpm exec vitest`, `npm x vitest`: the tool follows
       // yarn, pnpm and bun run a package's bin by its bare name: `pnpm vitest run`, `yarn tsc`.
-      if (t !== 'npm' && /^(vitest|jest|mocha|ava|tsc|vue-tsc|playwright|pytest|nx|turbo)$/u.test(tok(W[p]!))) { i = p - 1; continue }
+      if (t !== 'npm' && /^(vitest|jest|mocha|ava|tsc|vue-tsc|playwright|pytest|nx|turbo)$/u.test(tok(must(W[p])))) { i = p - 1; continue }
       const args = W.slice(i + 1)
       if (flag(args, INFO) || flag(args, WATCH)) return no
       if (t === 'bun' && sub === 'test') return { heavy: !(pos(W.slice(p + 1)).length || flag(args, /^(-t|--test-name-pattern)(=|$)/u)), timeout }
       let at = p
-      if (sub === 'run' || sub === 'run-script') { at = p + 1; while (W[at]?.startsWith('-')) at++ }
+      if (sub === 'run' || sub === 'run-script') { at = p + 1; while (W[at]?.startsWith('-') === true) at++ }
       const script = W[at]?.toLowerCase()
-      if (!script || !SCRIPT.test(script) || script.includes('watch')) return no
+      if ((script == null || script === '') || !SCRIPT.test(script) || script.includes('watch')) return no
       const p2 = project(args)
       // Anything after the script is a filter, before or after `--`: `npm run test -- twilio.store` runs one file.
       const tail = W.slice(at + 1), dash = tail.indexOf('--')
@@ -293,7 +294,7 @@ function testFiles(command: string): { path: string; at: number }[] {
 }
 // Is `dir` a folder this command made and wrote a test file into? Only a run inside it is that small fixture.
 function fixtureDir(dir: string | undefined, command: string, made: string[], tests: { path: string; at: number }[]): boolean {
-  if (!dir || /^(\.|\.\.|~|\/|\$HOME|[A-Za-z]:\\?)$/u.test(dir)) return false
+  if ((dir == null || dir === '') || /^(\.|\.\.|~|\/|\$HOME|[A-Za-z]:\\?)$/u.test(dir)) return false
   const under = (p: string): boolean => p === dir || p.startsWith(dir + '/')
   const created = made.some(under) || (dir.startsWith('$') && /\bmktemp\b/u.test(command))
   const cdAt = command.search(new RegExp(String.raw`\bcd\s+['"]?${dir.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&')}(?![\w/.-])`, 'u'))
@@ -313,7 +314,7 @@ export function heavy(command: string, tool = 'Bash'): Run[] {
     if (t0 === 'cd' || t0 === 'pushd') { dir = w.find((x, k) => k > 0 && !x.startsWith('-')); continue }
     if (t0 === 'mkdir') made.push(...w.slice(1).filter((x) => !x.startsWith('-')))
     const r = analyze(s.words, false, ps)
-    if (r.heavy && !(r.nodeTest && fixtureDir(dir, command, made, tests))) runs.push({ text: s.words.join(' '), bg: s.bg, timeout: r.timeout || (ps && PS_LIMIT.test(command)) })
+    if (r.heavy && !(r.nodeTest === true && fixtureDir(dir, command, made, tests))) runs.push({ text: s.words.join(' '), bg: s.bg, timeout: r.timeout || (ps && PS_LIMIT.test(command)) })
   }
   return runs
 }
@@ -358,7 +359,7 @@ export function check(command: string, tool: string, input: { run_in_background?
 // ps's `etime` (`[[dd-]hh:]mm:ss`) in seconds.
 const ETIME = '(?:\\d+-)?(?:\\d+:)?\\d+:\\d+'
 function seconds(etime: string): number {
-  const m = /^(?:(\d+)-)?(?:(\d+):)?(\d+):(\d+)$/u.exec(etime)!
+  const m = must(/^(?:(\d+)-)?(?:(\d+):)?(\d+):(\d+)$/u.exec(etime))
   return ((Number(m[1] ?? 0) * 24 + Number(m[2] ?? 0)) * 60 + Number(m[3])) * 60 + Number(m[4])
 }
 // The listing as Proc: Windows rows are `pid<TAB>seconds<TAB>command line` (seconds empty when CIM gave no start time), ps rows
@@ -368,14 +369,14 @@ export function parse(out: string, win = true): Proc[] {
   const aged = win ? /^\s*(\d+)\t(\d*)\t(\S.*)$/u : new RegExp(`^\\s*(\\d+)\\s+(${ETIME})\\s+(\\S.*)$`, 'u')
   for (const line of out.split(/\r?\n/u)) {
     let m = aged.exec(line)
-    if (m) procs.push({ pid: Number(m[1]), cmd: m[3]!, ...(m[2] ? { age: win ? Number(m[2]) : seconds(m[2]) } : {}) })
-    else if ((m = /^\s*(\d+)[\t ]+(\S.*)$/u.exec(line))) procs.push({ pid: Number(m[1]), cmd: m[2]! })
+    if (m) procs.push({ pid: Number(m[1]), cmd: (m[3] ?? ''), ...(m[2] != null && m[2] !== '' ? { age: win ? Number(m[2]) : seconds(m[2]) } : {}) })
+    else if ((m = /^\s*(\d+)[\t ]+(\S.*)$/u.exec(line))) procs.push({ pid: Number(m[1]), cmd: (m[2] ?? '') })
   }
   return procs
 }
 
 // Windows tells itself apart by OS, or by ComSpec / SystemRoot when a host strips OS from the environment.
-export const isWindows = (os?: string, comspec?: string, sysroot?: string): boolean => os === 'Windows_NT' || !!comspec || !!sysroot
+export const isWindows = (os?: string, comspec?: string, sysroot?: string): boolean => os === 'Windows_NT' || (comspec != null && comspec !== '') || (sysroot != null && sysroot !== '')
 
 // Windows: command lines come only from CIM. Measured 2026-11-11 on this box (15 interleaved runs through a node child):
 // median about 510 ms, min 440, max 6000 under load (a first pass under heavier load read 900 to 1350 ms median). Powershell
@@ -404,6 +405,6 @@ export const register: Register = on => {
       // The listing failed or timed out: the call runs (fail open). A guard of RAM, not of data, must not block honest work.
     }
     const deny = check(command, e.tool, { run_in_background: bg }, procs)
-    return deny ? { deny } : next(e)
+    return deny != null && deny !== '' ? { deny } : next(e)
   }).catch((_$, e, next) => next(e))
 }

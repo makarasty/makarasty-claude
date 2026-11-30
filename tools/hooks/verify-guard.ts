@@ -1,4 +1,5 @@
 import type { Register } from 'claude-code'
+import { must } from './narrow.mjs'
 
 // "Done" with no check behind it: the person's most repeated correction («ты уверен?», «перепроверь», «я не верю, что
 // ты всё починил»: about 47 of 181 complaints 2026-06..11 [M73], docs/COMPLAINTS.md C01). The end-of-turn box is
@@ -85,14 +86,14 @@ const listed = (l: string[]) => l.slice(0, 4).map((x, i) => `\n${i + 1}. ${x.sli
 type Msg = { role: string; text: string }
 export function turnText(msgs: readonly Msg[]): string {
   let k = msgs.length
-  while (k > 0 && !(msgs[k - 1]!.role === 'user' && msgs[k - 1]!.text.trim() && !msgs[k - 1]!.text.trimStart().startsWith('<system-reminder>'))) k--
+  while (k > 0 && !(must(msgs[k - 1]).role === 'user' && must(msgs[k - 1]).text.trim() && !must(msgs[k - 1]).text.trimStart().startsWith('<system-reminder>'))) k--
   return msgs.slice(k).filter((m) => m.role === 'assistant').map((m) => m.text).join('\n')
 }
 // The end of a main turn: gates.ts owns the one Stop hook and calls this after routes.ts.
 export async function researchStop($: { env: { get(k: string): Promise<string | undefined> }; session: { messages(): Promise<readonly Msg[]> } }, e: { stop_hook_active?: boolean; last_assistant_message?: string }): Promise<string | undefined> {
   const recap = research.recap
   research.recap = ''
-  if (e.stop_hook_active || !research.producers || (await $.env.get('MAKARASTY_VERIFY_GUARD')) === 'off') return undefined
+  if (e.stop_hook_active === true || !research.producers || (await $.env.get('MAKARASTY_VERIFY_GUARD')) === 'off') return undefined
   const said = turnText(await $.session.messages().catch(() => [])) || (e.last_assistant_message ?? '')
   const text = `${recap}\n${said}`
   const bad = researchRefusal(text, research)

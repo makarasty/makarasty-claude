@@ -1,4 +1,5 @@
 import type { Register } from 'claude-code'
+import { must } from './narrow.mjs'
 
 // The owner's 14 days of chats (to 2026-11-25): the browser's javascript_tool timed out at 45 s 18 times while its pane was hidden, and
 // every one ran a script that waits (setTimeout, requestAnimationFrame, polling): a hidden page throttles timers and never draws a
@@ -14,7 +15,7 @@ const TIMER = /\bsetTimeout\s*\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*?,\s*(\d[\d_
 // Whether a script sits and waits: such a script is cut off in a hidden pane.
 export function waits(script: string): boolean {
   if (/\b(?:requestAnimationFrame|setInterval)\s*\(/u.test(script)) return true
-  for (const m of script.matchAll(TIMER)) if (Number(m[1]!.replaceAll('_', '')) > 1000) return true
+  for (const m of script.matchAll(TIMER)) if (Number((m[1] ?? '').replaceAll('_', '')) > 1000) return true
   if (/new\s+Promise\b/u.test(script) && /\bsetTimeout\s*\(/u.test(script) && !/\bsetTimeout\s*\([^;]*?,\s*\d[\d_]*\s*\)/u.test(script)) return true
   return /\bwhile\s*\(|\bfor\s*\(\s*;\s*;/u.test(script) && /\bawait\b|Date\.now|performance\.now/u.test(script)
 }
@@ -38,7 +39,7 @@ export const register: Register = on => {
       if (ran.deny !== undefined) return ran
       if (HIDDEN.test(ran.text ?? (typeof ran.result === 'string' ? ran.result : ''))) {
         marks.set(sid, await $.clock.now())
-        if (marks.size > 50) marks.delete(marks.keys().next().value!)
+        if (marks.size > 50) marks.delete(must(marks.keys().next().value))
       } else if (!ran.isError) marks.delete(sid)
     } catch {
       // The mark is a convenience: a failed clock or session read leaves the call's result as it is.

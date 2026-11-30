@@ -4,6 +4,7 @@ import { PLUGIN_FRAME, ownWords } from './own-words.ts'
 import { isTelegramPrompt, telegramWords } from './telegram.ts'
 import { deliveredPairs, inboxAnswer, type Heard } from './consent.ts'
 import { itemId } from '../skills/inbox/core.mjs'
+import { must } from './narrow.mjs'
 
 // A push leaves this machine: it runs only on the person's own word in this turn (2026-11-12, asked "block git push
 // without my word in the turn?": «Да, хук»; three pushes nobody asked for on 11-10; docs/COMPLAINTS.md C13). His word:
@@ -67,7 +68,7 @@ export function pushes(cmd: string, tool: string): boolean {
   if (!/\bgit\b|\$/iu.test(cmd)) return false
   if (/\bgit\b[^;&|\n]*\s-c\s*["']?alias\.\S+=["']?!?(git\s+)?push\b/iu.test(cmd)) return true // `git -c alias.p=push p`
   // A dry run: --dry-run, or -n in a cluster of push's own short flags (not `-onoop`, a push option).
-  return gitSubs(cmd, tool).some(({ sub }) => (/^push(\s|$)/u.test(sub) && !/\s(--dry-run|-[fuqvd46]*n[fuqvd46]*)(\s|$)/u.test(sub.split(/\s--(\s|$)/u)[0]!)) ||
+  return gitSubs(cmd, tool).some(({ sub }) => (/^push(\s|$)/u.test(sub) && !/\s(--dry-run|-[fuqvd46]*n[fuqvd46]*)(\s|$)/u.test(must(sub.split(/\s--(\s|$)/u)[0]))) ||
     /^(subtree\s+push|send-pack)(\s|$)/u.test(sub) || /^config\s.*\balias\.\S+\s+["']?!?(git[\s\u0002]+)?push\b/u.test(sub)) // the lexer joins a quoted word with \u0002
 }
 
@@ -138,7 +139,7 @@ export const register: Register = (on) => {
     if (!hits.length) return r
     // Answered from the inbox (its answer file): the result is the inbox's, so his act must be on record too.
     const toolUseId = (e as unknown as { tool_use_id?: string }).tool_use_id
-    const from = toolUseId ? await inboxAnswer($, itemId(await $.session.id(), toolUseId)).catch(() => ({ byInbox: false })) : { byInbox: false }
+    const from = toolUseId != null && toolUseId !== '' ? await inboxAnswer($, itemId(await $.session.id(), toolUseId)).catch(() => ({ byInbox: false })) : { byInbox: false }
     if (!from.byInbox || hits.some((q) => heardYes(q, (from as { heard?: Heard }).heard))) state.ok = true
     return r
   }).catch((_$, e, next) => next(e))

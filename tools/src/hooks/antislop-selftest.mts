@@ -15,6 +15,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync }
 import { basename, dirname, join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { pathToFileURL } from 'node:url';
+import { must } from './narrow.mjs';
 
 const fwd = (p: string): string => p.split('\\').join('/');
 const self = resolve(import.meta.dirname);
@@ -31,7 +32,7 @@ const run = (file: string, args: string[]) => {
   const r = spawnSync(file, args, { env, encoding: 'utf8' });
   return { out: (r.stdout ?? '').replace(/\n+$/u, ''), err: r.stderr ?? '', code: r.status ?? 128 };
 };
-const node = (arg?: string) => run(process.execPath, [`${hooks}/antislop.mjs`, ...(arg ? [arg] : [])]);
+const node = (arg?: string) => run(process.execPath, [`${hooks}/antislop.mjs`, ...(arg != null && arg !== '' ? [arg] : [])]);
 
 interface Upstream { tag: string; commit: string; rules: { count: number; ids: string }; files: Record<string, { sha256: string }> }
 const upstream = JSON.parse(read(`${vendored}/UPSTREAM.json`)) as Upstream;
@@ -46,8 +47,8 @@ test('enable, status, disable print the state lines and move the flag', () => {
   const on = node('--enable');
   assert.equal(on.code, 0);
   const lines = on.out.split('\n');
-  assert.match(lines[0]!, BANNER);
-  assert.equal(lines[0]!.includes(upstream.tag), true, 'the banner names the pinned tag');
+  assert.match(must(lines[0]), BANNER);
+  assert.equal(must(lines[0]).includes(upstream.tag), true, 'the banner names the pinned tag');
   assert.ok(lines.includes(`antislop root: ${dirname(hooks).split('\\').join('/')}`), 'the root line is printed');
   assert.ok(on.out.endsWith(pointer.replace(/\n+$/u, '')), 'the pointer follows the root line');
   assert.ok(existsSync(flag));
@@ -69,7 +70,7 @@ async function modesContext(root: string, cfgDir: string): Promise<string[]> {
         fs: { exists: async (p: string) => existsSync(p), read: async (p: string) => readFileSync(p, 'utf8') },
         plugin: { root: resolve(root) },
     };
-    return (await handlers[0]!($, { source: 'startup' }, async () => ({}))).additionalContext ?? [];
+    return (await must(handlers[0])($, { source: 'startup' }, async () => ({}))).additionalContext ?? [];
 }
 test('plugin.json has no SessionStart hook; the in-engine hooks/modes.ts injects the root line and the pointer only while the flag exists', async () => {
     const plugin = JSON.parse(read(`${tools}/.claude-plugin/plugin.json`));
@@ -80,7 +81,7 @@ test('plugin.json has no SessionStart hook; the in-engine hooks/modes.ts injects
     node('--enable');
     const ctx = await modesContext(tools, cfg);
     assert.equal(ctx.length, 1);
-    assert.equal(ctx[0]!.split('\r\n').join('\n').replace(/\n+$/u, ''), `antislop root: ${tools}\n${pointer.replace(/\n+$/u, '')}`);
+    assert.equal(must(ctx[0]).split('\r\n').join('\n').replace(/\n+$/u, ''), `antislop root: ${tools}\n${pointer.replace(/\n+$/u, '')}`);
     node('--disable');
     assert.deepEqual(await modesContext(tools, cfg), []);
 });
@@ -88,7 +89,7 @@ test('the pointer is short and every file it names exists', () => {
   assert.ok(pointer.replace(/\n+$/u, '').split('\n').length <= 8, 'at most 8 lines');
   assert.ok(Buffer.byteLength(pointer) <= 1200, 'at most 1,200 bytes');
   assert.ok(!pointer.includes('\u2014'), 'no em dash in our own text');
-  const names = [...pointer.matchAll(/\b([a-z][a-z-]*\.md)\b/gu)].map((m) => m[1]!);
+  const names = [...pointer.matchAll(/\b([a-z][a-z-]*\.md)\b/gu)].map((m) => (m[1] ?? ''));
   assert.ok(names.includes('gate-hard.md'));
   for (const n of names) assert.ok(existsSync(`${vendored}/${n}`), `${n} is named by the pointer but not vendored`);
   const ids = [...pointer.matchAll(/\bR-\d\d\b/gu)].map((m) => m[0]);
@@ -102,7 +103,7 @@ test('UPSTREAM.json hashes match the vendored files, and nothing else sits in th
   for (const [name, f] of Object.entries(upstream.files)) {
     assert.equal(sha(`${vendored}/${name}`), f.sha256, `${name} was edited after the sync`);
     if (name.endsWith('.md')) {
-      const first = read(`${vendored}/${name}`).split('\n')[0]!;
+      const first = must(read(`${vendored}/${name}`).split('\n')[0]);
       assert.ok(first.includes('scripts/sync-antislop.mjs'), `${name}: header line`);
     }
   }
@@ -111,8 +112,8 @@ test('UPSTREAM.json hashes match the vendored files, and nothing else sits in th
 });
 
 test('rule-index.md lists exactly the R-IDs that rules.md defines', () => {
-  const defined = [...read(`${vendored}/rules.md`).matchAll(/^#### (R-\d\d) /gmu)].map((m) => m[1]!).sort();
-  const indexed = [...read(`${vendored}/rule-index.md`).matchAll(/^(R-\d\d) \| (hard|purpose|quality) \| /gmu)].map((m) => m[1]!);
+  const defined = [...read(`${vendored}/rules.md`).matchAll(/^#### (R-\d\d) /gmu)].map((m) => (m[1] ?? '')).sort();
+  const indexed = [...read(`${vendored}/rule-index.md`).matchAll(/^(R-\d\d) \| (hard|purpose|quality) \| /gmu)].map((m) => (m[1] ?? ''));
   assert.equal(defined.length, upstream.rules.count);
   assert.deepEqual(indexed, defined);
   assert.equal(defined.join(','), upstream.rules.ids);
@@ -125,7 +126,7 @@ test('rule-index.md lists exactly the R-IDs that rules.md defines', () => {
 test('the skill points at files that exist', () => {
   const skill = read(`${tools}/skills/antislop/SKILL.md`);
   for (const m of skill.matchAll(/\$\{CLAUDE_PLUGIN_ROOT\}\/(hooks\/[\w./-]+)/gu)) {
-    const p = m[1]!.replace(/[.,]+$/u, '');
+    const p = (m[1] ?? '').replace(/[.,]+$/u, '');
     assert.ok(existsSync(`${tools}/${p}`), `SKILL.md names ${p}`);
   }
   assert.match(skill, /^description: .{40,400}$/mu);

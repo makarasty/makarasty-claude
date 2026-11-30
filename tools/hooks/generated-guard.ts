@@ -26,12 +26,12 @@ function rel(path: string, cwd: string): string | null {
 
 // null = let it be written, otherwise the message the model is told. `manifest`: the file's text, null when there is none.
 export function check(path: string, cwd: string, manifest: string | null): string | null {
-  if (!manifest || !/\.m?js$/iu.test(path)) return null
+  if ((manifest == null || manifest === '') || !/\.m?js$/iu.test(path)) return null
   const r = rel(path, cwd)
-  if (!r) return null
+  if ((r == null || r === '')) return null
   for (const line of manifest.split(/\r?\n/u)) {
     const m = /^[0-9a-f]{64}\s+(.+?)\s*$/iu.exec(line)
-    if (m && norm(m[1]!) === r) return MESSAGE
+    if (m && norm((m[1] ?? '')) === r) return MESSAGE
   }
   return null
 }
@@ -52,6 +52,6 @@ export const register: Register = on => {
     } catch {
       // A bug in this guard (not a refusal) lets the write through rather than blocking every edit.
     }
-    return deny ? { deny } : next(e)
+    return deny != null && deny !== '' ? { deny } : next(e)
   }).catch((_$, e, next) => next(e))
 }

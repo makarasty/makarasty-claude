@@ -1,6 +1,7 @@
 import { expect, mock, test } from 'claude-code/testing'
 import type { On } from 'claude-code'
 import { HINT, OFF_HINT, type SkillStats, skillStatsText, frontmatter, hintFor, newest, pick, plainAction, sawListing, system, worth } from './skill-router.ts'
+import { must } from './narrow.mjs'
 declare const setTimeout: (f: (v?: unknown) => void, ms: number) => unknown // the test runtime has it
 const SKILLS = [{ name: 'makarasty-tools:commit', description: 'Commits this chat as you.' }, { name: 'makarasty:fleet-wait', description: 'Waits for a fleet.' }]
 
@@ -34,7 +35,7 @@ test('worth: the person\'s own short prompt, pastes left out; a slash command, a
 })
 
 test('fleet off in this project: a fleet hint says how to turn it on; a tools hint, or fleet on or unknown, is the plain hint', () => {
-  const wait = SKILLS[1]!, commit = SKILLS[0]!
+  const wait = must(SKILLS[1]), commit = must(SKILLS[0])
   expect(sawListing('- makarasty-tools:commit: x\n- makarasty:fleet-wait: y', true)).toBe(true)
   expect(sawListing('- makarasty-tools:commit: x', true)).toBe(false)
   expect(sawListing('- makarasty-tools:commit: x', false)).toBeUndefined() // a later delta without fleet changes nothing
@@ -256,7 +257,7 @@ test('stats: an answer that comes after the wait counts late, not named, and sen
   await w.clock.advance(1500)
   expect(await call).toEqual({ result: 'ok' })
   release()
-  for (let i = 0; i < 200 && !counts(w)?.late; i++) await new Promise((r) => setTimeout(r, 5))
+  for (let i = 0; i < 200 && (counts(w)?.late ?? 0) === 0; i++) await new Promise((r) => setTimeout(r, 5))
   expect(counts(w)).toMatchObject({ named: 0, none: 0, failed: 0, late: 1, answered: 1 })
 })
 

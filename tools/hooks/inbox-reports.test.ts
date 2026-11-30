@@ -2,6 +2,7 @@ import { expect, mock, test } from 'claude-code/testing'
 import type { Engine } from 'claude-code/testing'
 import type { On } from 'claude-code'
 import { MAX_MS, QUIET_MS, dueReports, renderReports } from '../skills/inbox/core.mjs'
+import { must } from './narrow.mjs'
 declare const setTimeout: (f: (v?: unknown) => void, ms: number) => unknown // the test runtime has it
 
 // Finish reports: a chat switched on for them writes one per working turn; the inbox chat is woken about them in
@@ -11,7 +12,7 @@ const R = '/cfg/makarasty/inbox'
 function world(on: On, o: { self?: string; session?: string; failSubmits?: number; dialog?: Promise<void>; transcript?: 'seen' | 'absent' | 'unreadable'; watched?: boolean } = {}) {
   const disk = new Map<string, string>([['/cfg/makarasty/inbox.on', 'x']])
   if (o.watched !== false) disk.set(`${R}/reports/on/local_aaaa`, '2026-11-18T00:00:00Z') // a watched chat; his own ones file nothing
-  if (o.self) disk.set(`${R}/self`, o.self)
+  if (o.self != null && o.self !== '') disk.set(`${R}/self`, o.self)
   const plain = (p: string): string => p.replace(/^[A-Za-z]:/u, '').replaceAll('\\', '/')
   mock.env(on, { CLAUDE_CONFIG_DIR: '/cfg', CLAUDE_CODE_HOST_SESSION_ID: 'local_aaaa', CLAUDE_CODE_ACCOUNT_UUID: 'acc1', MAKARASTY_SCREEN: 'off' })
   const clock = mock.clock(on, { now: 10_000_000 })
@@ -19,7 +20,7 @@ function world(on: On, o: { self?: string; session?: string; failSubmits?: numbe
   on('session.cwd', () => ({ value: 'C:/work/reports-app' }))
   on('session.messages', () => ({ value: [{ role: 'user' as const, text: 'Сделай выгрузку отчётов', toolUses: [] }] }))
   on('fs.exists', (_$, e) => ({ value: disk.has(plain(e.path)) }))
-  on('fs.read', (_$, e) => (disk.has(plain(e.path)) ? { value: disk.get(plain(e.path))! } : { deny: 'ENOENT' }))
+  on('fs.read', (_$, e) => (disk.has(plain(e.path)) ? { value: must(disk.get(plain(e.path))) } : { deny: 'ENOENT' }))
   on('fs.write', (_$, e) => { disk.set(plain(e.path), e.text); return { value: undefined } })
   on('fs.list', (_$, e) => {
     const dir = `${plain(e.path)}/`
@@ -42,12 +43,12 @@ function world(on: On, o: { self?: string; session?: string; failSubmits?: numbe
     : { result: 'Shown in the next-step box.' }))
   const submitted: string[] = []
   const contexts: (readonly string[] | undefined)[] = []
-  on('prompt.submit', (_$, e) => { if (o.failSubmits) { o.failSubmits--; throw new Error('the prompt did not go') } submitted.push(e.text); contexts.push(e.context); return { text: e.text } })
+  on('prompt.submit', (_$, e) => { if (o.failSubmits !== undefined && o.failSubmits !== 0) { o.failSubmits--; throw new Error('the prompt did not go') } submitted.push(e.text); contexts.push(e.context); return { text: e.text } })
   on('turn.start', (_$, e) => ({ turnId: e.turnId }))
   on('turn.complete', (_$, e) => ({ text: e.answer }))
   const under = (d: string) => [...disk.keys()].filter((k) => k.startsWith(`${R}/${d}/`) && !k.slice(R.length + d.length + 2).includes('/'))
-  const reports = () => under('reports').filter((k) => k.endsWith('.json')).map((k) => JSON.parse(disk.get(k)!))
-  const items = () => under('items').map((k) => JSON.parse(disk.get(k)!))
+  const reports = () => under('reports').filter((k) => k.endsWith('.json')).map((k) => JSON.parse(must(disk.get(k))))
+  const items = () => under('items').map((k) => JSON.parse(must(disk.get(k))))
   const until = async (f: () => boolean, what = '') => { for (let i = 0; i < 200 && !f(); i++) await new Promise((r) => setTimeout(r, 5)); expect([what, f()]).toEqual([what, true]) }
   return { clock, disk, mtimes, reports, items, submitted, contexts, until }
 }
@@ -232,7 +233,7 @@ test('a box asked again closes its earlier open copy, kept on disk; a box on ano
   await $.turn.start({ text: 'b', turnId: 'b' })
   await $.tool.call(box(ASK2, 'b2'))
   await $.turn.complete(turn('ok', { turnId: 'b' }))
-  const answer = (id: string) => (w.disk.has(`${R}/answers/${id}.json`) ? JSON.parse(w.disk.get(`${R}/answers/${id}.json`)!) : undefined)
+  const answer = (id: string) => (w.disk.has(`${R}/answers/${id}.json`) ? JSON.parse(must(w.disk.get(`${R}/answers/${id}.json`))) : undefined)
   expect(answer('chatA~b1')).toMatchObject({ by: 'chat', choice: '[superseded: the chat asked it again]' })
   expect(w.items().map((i) => i.id).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))).toEqual(['chatA~b0', 'chatA~b1', 'chatA~b2'])
   expect(answer('chatA~b0')).toBeUndefined()

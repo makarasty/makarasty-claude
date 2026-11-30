@@ -20,6 +20,7 @@ import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readFileSyn
 import { basename, dirname, join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { pathToFileURL } from 'node:url';
+import { must } from './narrow.mjs';
 
 // Forward slashes everywhere: sh and node both take C:/x, and a backslash path pasted into a sh command
 // line or a JSON payload would need escaping.
@@ -580,7 +581,7 @@ writeFileSync(clip, botTok); // what tapping the token in BotFather copies
 await until(() => /\?start=[0-9a-f]+\)/u.test(read(setupLog)));
 const startCode = /\?start=([0-9a-f]+)\)/u.exec(read(setupLog))?.[1] ?? '';
 if (startCode) ok('it picks the token up and prints a Start link with a one-time code'); else bad('it prints a Start link with a code', read(setupLog));
-if (calls('getMe')[0]?.url.includes(`/bot${botTok}/`)) ok('getMe was asked with the token from the clipboard'); else bad('getMe was asked with the clipboard token', JSON.stringify(calls('getMe')));
+if (calls('getMe')[0]?.url.includes(`/bot${botTok}/`) === true) ok('getMe was asked with the token from the clipboard'); else bad('getMe was asked with the clipboard token', JSON.stringify(calls('getMe')));
 // A stranger's Start with the wrong code comes first; only the one with this code binds.
 writeFileSync(updatesFile, JSON.stringify([
   { update_id: 1, message: { message_id: 1, chat: { id: 99 }, from: { id: 99 }, text: '/start 000000000000' } },
@@ -695,9 +696,9 @@ hook('{"hook_event_name":"StopFailure","session_id":"s1","error":"overloaded"}',
 hook('{"hook_event_name":"Stop","session_id":"s1","last_assistant_message":"done"}', liveTg);
 const [mWait, mFail, mDone] = calls('sendMessage').map((c) => c.body);
 if (mWait && mFail && mDone) ok('a needs-you, an error and a finish each went out'); else bad('three messages went out', JSON.stringify(calls('sendMessage')));
-if (mDone?.['disable_notification'] === true && mDone['text']?.startsWith('✅ ')) ok('a done message carries disable_notification'); else bad('a done message carries disable_notification', JSON.stringify(mDone));
-if (mWait?.['disable_notification'] === undefined && mWait?.['text']?.startsWith('⚠️ ')) ok('a wait message does not'); else bad('a wait message does not', JSON.stringify(mWait));
-if (mFail?.['disable_notification'] === undefined && mFail?.['text']?.startsWith('❌ ')) ok('nor does an error'); else bad('nor does an error', JSON.stringify(mFail));
+if (mDone?.['disable_notification'] === true && mDone['text']?.startsWith('✅ ') === true) ok('a done message carries disable_notification'); else bad('a done message carries disable_notification', JSON.stringify(mDone));
+if (mWait?.['disable_notification'] === undefined && mWait?.['text']?.startsWith('⚠️ ') === true) ok('a wait message does not'); else bad('a wait message does not', JSON.stringify(mWait));
+if (mFail?.['disable_notification'] === undefined && mFail?.['text']?.startsWith('❌ ') === true) ok('nor does an error'); else bad('nor does an error', JSON.stringify(mFail));
 
 section('the Bot API override, a 429 and Telegram HTML it cannot parse');
 // A server that answers from <portFile>.script (a JSON array of {status, body}, the last repeated) and logs each call.
@@ -762,7 +763,7 @@ async function modesContext(root: string, cfgDir: string): Promise<string[]> {
         fs: { exists: async (p: string) => existsSync(p), read: async (p: string) => readFileSync(p, 'utf8') },
         plugin: { root: resolve(root) },
     };
-    return (await handlers[0]!($, { source: 'startup' }, async () => ({}))).additionalContext ?? [];
+    return (await must(handlers[0])($, { source: 'startup' }, async () => ({}))).additionalContext ?? [];
 }
 section('unslop');
 const unslop = `${here}/unslop.mjs`;

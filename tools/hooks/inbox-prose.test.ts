@@ -1,5 +1,6 @@
 import { expect, mock, test } from 'claude-code/testing'
 import type { On } from 'claude-code'
+import { must } from './narrow.mjs'
 declare const setTimeout: (f: (v?: unknown) => void, ms: number) => unknown // the test runtime has it
 import { proseQuestion } from './inbox.ts'
 
@@ -22,7 +23,7 @@ test('the last question of a reply is found; code, statements and early question
 
 function world(on: On, o: { self?: string } = {}) {
   const disk = new Map<string, string>([['/cfg/makarasty/inbox.on', 'x'], ['/cfg/makarasty/inbox/reports/on/chatA', '2026-11-18T00:00:00Z']]) // a watched chat
-  if (o.self) disk.set('/cfg/makarasty/inbox/self', o.self)
+  if (o.self != null && o.self !== '') disk.set('/cfg/makarasty/inbox/self', o.self)
   const plain = (p: string): string => p.replace(/^[A-Za-z]:/u, '').replaceAll('\\', '/')
   mock.env(on, { CLAUDE_CONFIG_DIR: '/cfg' })
   const clock = mock.clock(on, { now: 1_000_000 })
@@ -30,7 +31,7 @@ function world(on: On, o: { self?: string } = {}) {
   on('session.cwd', () => ({ value: 'C:/work/app' }))
   on('session.messages', () => ({ value: [{ role: 'user' as const, text: 'почини логи', toolUses: [] }] }))
   on('fs.exists', (_$, e) => ({ value: disk.has(plain(e.path)) }))
-  on('fs.read', (_$, e) => (disk.has(plain(e.path)) ? { value: disk.get(plain(e.path))! } : { deny: 'ENOENT' }))
+  on('fs.read', (_$, e) => (disk.has(plain(e.path)) ? { value: must(disk.get(plain(e.path))) } : { deny: 'ENOENT' }))
   on('fs.write', (_$, e) => { disk.set(plain(e.path), e.text); return { value: undefined } })
   on('fs.list', (_$, e) => {
     const dir = `${plain(e.path)}/`
@@ -38,7 +39,7 @@ function world(on: On, o: { self?: string } = {}) {
     return names.length ? { value: names.map((name) => ({ name, kind: 'file' as const, size: 1, mtimeMs: 0, isLink: false })) } : { deny: 'ENOENT' }
   })
   on('turn.complete', (_$, e) => ({ text: e.answer }))
-  const items = () => [...disk.keys()].filter((k) => k.startsWith('/cfg/makarasty/inbox/items/')).map((k) => JSON.parse(disk.get(k)!))
+  const items = () => [...disk.keys()].filter((k) => k.startsWith('/cfg/makarasty/inbox/items/')).map((k) => JSON.parse(must(disk.get(k))))
   return { clock, disk, items }
 }
 const turn = (answer: string, extra: object = {}) => ({ answer, reason: 'answer', durationMs: 5000, isAborted: false, turnId: 't1', ...extra }) as never

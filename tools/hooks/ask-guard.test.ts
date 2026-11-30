@@ -3,6 +3,7 @@ import type { Engine } from 'claude-code/testing'
 import type { On } from 'claude-code'
 import { BEHAVIOUR, BOX, COMMAND, DEFERRED, ELSEWHERE, MESSAGE, NOT_DROPPED, NO_COST, OTHER_CHAT, SELF, UNSEEN, actedAtStop, asksSelf, behaviour, continueBox, continueQuestions, costless, defers, freeAnswers, freshLedger, holdsCommand, investigated, leftAtStop, noCost, noteActed, noteFree, notePassed, noteRefusal, onlyContinue, openReminder, pointsAbove, reminder, sendsToChat, stakedOne, unseenTerms } from './ask-guard.ts'
 import { asking } from './gates.ts'
+import { must } from './narrow.mjs'
 
 const q = (question: string, ...labels: string[]) => ({ question, header: 'h', multiSelect: false, options: labels.map((label) => ({ label, description: '' })) })
 
@@ -79,7 +80,7 @@ test('a question pointing at a link "above" without naming the place is refused;
 test('a step in another chat is never a dialog', async ($, on) => {
   const passed = world(on)
   for (const [t, a, b] of [['Нажми карточку в чате «Relaunch». Нажал?', 'Нажал', 'Не сейчас'], ['В чате «Coordinator» на аккаунте dev ответь «да». Ответил?', 'Открой мне этот чат', 'Ответил'], ['Answer in the chat "Fleet B". Done?', 'Done', 'Not now']])
-    expect(await $.tool.call({ tool: 'AskUserQuestion', questions: [q(t!, a!, b!)] } as never)).toEqual({ deny: OTHER_CHAT })
+    expect(await $.tool.call({ tool: 'AskUserQuestion', questions: [q(must(t), must(a), must(b))] } as never)).toEqual({ deny: OTHER_CHAT })
   expect(sendsToChat([{ question: 'Какую базу берём в этом чате?' }])).toBe(false)
   await $.tool.call({ tool: 'AskUserQuestion', questions: [q('Какую базу берём в этом чате?', 'Postgres', 'SQLite')] } as never)
   expect(passed).toEqual(['AskUserQuestion'])
@@ -285,7 +286,7 @@ const SM14 = [{ question: 'SM-14. Человеку скрыта колонка (
 const INVESTIGATED = { investigated: 'callers: list menu, case page, server, Pulse bookCall; history: git log -S 59d6879dcd 2025-04-01, e16ecd1491; usage: не посчитано, prod proxy not running' }
 
 test('real questions: evidence words no longer wave them past; behaviour asks need an investigation, a deferred check is refused', async ($, on) => {
-  expect([SCHEDULE, TWILIO, SM14].map((x) => stakedOne(x[0]!))).toEqual([false, false, false])
+  expect([SCHEDULE, TWILIO, SM14].map((x) => stakedOne(must(x[0])))).toEqual([false, false, false])
   expect([behaviour(SCHEDULE), behaviour(SM14)]).toEqual([true, true])
   expect(defers(TWILIO)).toBe(true)
   const passed = world(on, { MAKARASTY_SCREEN: 'on' })
@@ -478,7 +479,7 @@ test('hook: MAKARASTY_ASK_GUARD=off refuses nothing and sends nothing back at th
 // bots are down, or that a second copy avoids it, and it bundled a WARP change into "yes". Six complaints in 30 days (11-07 .. 11-30).
 const DEPLOY_OLD = [{ question: 'Выкатывать то, что уже готово (новые библиотеки, настройки, /terms, таймаут, лог)? Для этого ветку update-2026-11 нужно слить в main и запустить update.sh на сервере, бот и API перезапустятся.', header: 'Выкатка', multiSelect: false, options: opts('Да + убрать мусор WARP (Рекомендую)', 'Да, без WARP', 'Пока нет') }]
 const DEPLOY_NEW = [{ question: 'У тебя есть SSH-доступ к серверу, я по нему читал логи. Хочу слить ветку update-2026-11 в main и выкатить на сервер, чтобы ты мог проверить новые настройки. Бот и API будут недоступны примерно час, откатить можно. Выкатываем?', header: 'Выкатка', multiSelect: false, options: [{ label: 'Да, с простоем около часа', description: 'Бот молчит около часа, потом работает на новой версии' }, { label: 'Да, но через вторую копию', description: 'Поднимаю новую рядом, простоя нет; дольше по времени' }, { label: 'Пока нет', description: 'Ничего не трогаю' }] }]
-const DEPLOY_Q = DEPLOY_NEW[0]!.question
+const DEPLOY_Q = must(DEPLOY_NEW[0]).question
 const SHAPE = { MAKARASTY_SCREEN: 'on' } // the shape checks ride with the screen switch
 
 test('a stake question with no word on its cost is refused with the shape; one that says it passes; a plain question is untouched', async ($, on) => {
@@ -552,7 +553,7 @@ test('a free-text answer to a stake question is told apart from an option, a yes
   expect(a('Нет, подожди до вечера')).toEqual([])
   expect(a('да, но сначала вторую копию')).toEqual([])
   expect(a('')).toEqual([])
-  expect(freeAnswers(PLAIN, { [PLAIN[0]!.question]: 'Лучше MySQL' })).toEqual([])
+  expect(freeAnswers(PLAIN, { [must(PLAIN[0]).question]: 'Лучше MySQL' })).toEqual([])
   expect(freeAnswers(DEPLOY_NEW, undefined)).toEqual([])
 })
 
@@ -595,7 +596,7 @@ test('hook: a free-text answer is closed by no act, a written question, a clear 
   await ask($, DEPLOY_NEW)
   await deploy($)
   expect((await stopNow($, 'Готово.')).block).toBeUndefined() // an option
-  answers[PLAIN[0]!.question] = 'Лучше MySQL'
+  answers[must(PLAIN[0]).question] = 'Лучше MySQL'
   await ask($, PLAIN)
   await deploy($)
   expect((await stopNow($, 'Готово.')).block).toBeUndefined() // no stake in the question

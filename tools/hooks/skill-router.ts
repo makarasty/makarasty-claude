@@ -1,6 +1,7 @@
 import type { EngineInterface, Register } from 'claude-code'
 import { PLUGIN_FRAME, ownWords } from './own-words.ts'
 import { configDir } from './consent.ts'
+import { must } from './narrow.mjs'
 
 // The skill router: a plugin skill the model forgets to call is a skill nobody gets. With 74 skills listed, Sonnet
 // called the right makarasty skill on 64% of plain requests and the misses were almost all "called none" [M80].
@@ -17,10 +18,10 @@ export type Skill = { name: string; description: string }
 export function frontmatter(text: string): { description?: string; manual: boolean } {
   const m = /^---\r?\n([\s\S]*?)\r?\n---/u.exec(String(text).replace(/^﻿/u, ''))
   if (!m) return { manual: false }
-  const d = /^description:[ \t]*(.*)$/mu.exec(m[1]!)?.[1]?.trim()
+  const d = /^description:[ \t]*(.*)$/mu.exec((m[1] ?? ''))?.[1]?.trim()
   // A block scalar (`>-`, `|`) is not read: no skill here writes one, and its first line alone would mislead.
-  const description = !d || /^[>|]/u.test(d) ? undefined : /^["'].*["']$/u.test(d) ? d.slice(1, -1).replace(/\\"/gu, '"') : d
-  return { ...(description === undefined ? {} : { description }), manual: /^disable-model-invocation:\s*true\s*$/mu.test(m[1]!) }
+  const description = (d == null || d === '') || /^[>|]/u.test(d) ? undefined : /^["'].*["']$/u.test(d) ? d.slice(1, -1).replace(/\\"/gu, '"') : d
+  return { ...(description === undefined ? {} : { description }), manual: /^disable-model-invocation:\s*true\s*$/mu.test((m[1] ?? '')) }
 }
 
 // The newest of the version folders the plugin cache keeps side by side (a folder's mtime reads 0 here).
@@ -36,13 +37,13 @@ export async function catalog($: D): Promise<Skill[]> {
   const out: Skill[] = []
   const add = async (name: string, file: string) => {
     const f = frontmatter(String(await $.fs.read(file).catch(() => '')))
-    if (f.description && !f.manual) out.push({ name, description: f.description })
+    if (f.description != null && f.description !== '' && !f.manual) out.push({ name, description: f.description })
   }
   for (const d of await $.fs.list(`${root}/skills`).catch(() => [])) if (d.kind === 'dir') await add(`makarasty-tools:${d.name}`, `${root}/skills/${d.name}/SKILL.md`)
   let commands = `${root}/../commands`
   if (!(await $.fs.exists(commands).catch(() => false))) {
     const ver = newest((await $.fs.list(`${root}/../../makarasty`).catch(() => [])).filter((v) => v.kind === 'dir').map((v) => v.name))
-    commands = ver ? `${root}/../../makarasty/${ver}/commands` : ''
+    commands = ver != null && ver !== '' ? `${root}/../../makarasty/${ver}/commands` : ''
   }
   if (commands) for (const f of await $.fs.list(commands).catch(() => [])) if (f.kind === 'file' && f.name.endsWith('.md')) await add(`makarasty:${f.name.slice(0, -3)}`, `${commands}/${f.name}`)
   return out
@@ -110,7 +111,7 @@ const ASKED_CHARS = 600
 // `-C dir` allowed), judged by the command's first line so a commit message in a heredoc does not hide it.
 export function plainAction(tool: string, command: unknown): boolean {
   if (!/^(Bash|PowerShell)$/u.test(tool)) return false
-  const first = String(command ?? '').split('\n')[0]!.replace(/^\s*cd\s+\S+\s*&&\s*/u, '')
+  const first = must(String(command ?? '').split('\n')[0]).replace(/^\s*cd\s+\S+\s*&&\s*/u, '')
   return /^\s*git(?:\s+-C\s+\S+)?\s+(?:push|commit|pull)\b/u.test(first) && !/&&|\|\||;|\|/u.test(first.replace(/(["'])(?:(?!\1).)*\1/gu, ''))
 }
 
@@ -171,7 +172,7 @@ export async function skillStatsText($: Pick<D, 'store' | 'clock'>): Promise<str
   const days = Object.keys(all).sort().reverse()
   if (!days.length) return 'Skill router: no call to the small model yet.'
   return 'Skill router (small model calls per day):\n' + days.map((d) => {
-    const c = all[d]!
+    const c = must(all[d])
     return `${d}: named ${c.named}, none ${c.none}, failed ${c.failed}, late ${c.late}; answered ${c.answered}, avg ${c.answered ? Math.round(c.ms / c.answered) : 0} ms`
   }).join('\n')
 }
@@ -184,11 +185,11 @@ function late($: Pick<D, 'clock'>, ms: number): Promise<'late'> {
 // Called from the module's one prompt.submit hook (inbox.ts): starts the small model and returns at once. A prompt
 // delivered into a running turn leaves that turn's hint alone.
 export async function noteSkillPrompt($: D, e: { text: string; origin?: { kind: string }; turnId?: string }): Promise<void> {
-  if (e.turnId) return
+  if (e.turnId != null && e.turnId !== '') return
   turn = { ...ENDED }
   if ((await $.env.get('MAKARASTY_SKILL_ROUTER')) === 'off' || !worth(e.text, e.origin?.kind)) return
   const cfg = await configDir($)
-  if (cfg && (await holding($, `${cfg}/makarasty`, await $.session.id()).catch(() => false))) return
+  if (cfg != null && cfg !== '' && (await holding($, `${cfg}/makarasty`, await $.session.id()).catch(() => false))) return
   const now = await $.clock.now()
   // Read again after ten minutes, so an updated or added skill is seen; an empty read is never kept.
   if (!skills || now - skills.at > 600000) skills = { at: now, list: catalog($) }
@@ -202,7 +203,7 @@ export async function noteSkillPrompt($: D, e: { text: string; origin?: { kind: 
     // The count is written in the background: the hint must not wait for the store.
     if (!r.isAnswered) { void tally($, 'failed'); return undefined }
     const s = pick(r.text, list)
-    void tally($, t.lateWait ? 'late' : s ? 'named' : 'none', (await $.clock.now()) - began)
+    void tally($, t.lateWait === true ? 'late' : s ? 'named' : 'none', (await $.clock.now()) - began)
     return s
   }).catch(() => { void tally($, 'failed'); return undefined })
   void t.hint.then((s) => { t.got = s ?? null })
@@ -215,7 +216,7 @@ export async function noteSkillPrompt($: D, e: { text: string; origin?: { kind: 
 export async function skillStop($: Pick<D, 'clock'>, e: { stop_hook_active?: boolean }): Promise<string | undefined> {
   const t = turn
   turn = { ...ENDED }
-  if (e.stop_hook_active || t.done || t.calls || !t.hint || (await $.clock.now()) - t.at > HINT_TTL_MS) return undefined
+  if (e.stop_hook_active === true || t.done || t.calls || !t.hint || (await $.clock.now()) - t.at > HINT_TTL_MS) return undefined
   const s = await Promise.race([t.hint, late($, 3000)])
   if (s === 'late') t.lateWait = true
   return s && s !== 'late' ? hintFor(s, true) : undefined
@@ -225,7 +226,7 @@ export const register: Register = (on) => {
   // A matcher of every name: the module's one unmatched tool.call hook is loop-guard's.
   on('tool.call', { tool: /./u }, async ($, e, next) => {
     const t = turn
-    if (t.done || !t.hint || e.agentId) return next(e)
+    if (t.done || !t.hint || (e.agentId != null && e.agentId !== '')) return next(e)
     // The model picked a skill itself: it has the conversation, so its pick stands.
     if (e.tool === 'Skill') { t.done = true; return next(e) }
     // A hint for a message the chat has moved past (a long think, a slow model) is dropped, and so is one once a call that
@@ -246,7 +247,7 @@ export const register: Register = (on) => {
   // Read, never changed: a later listing may carry only new skills, so only the first one may say "no fleet".
   on('prompt.attachment', { type: 'skill_listing' }, async (_$, e, next) => {
     const r = await next(e)
-    if (!e.agentId) fleetListed = sawListing(String(r.text ?? e.text ?? ''), fleetListed === undefined) ?? fleetListed
+    if ((e.agentId == null || e.agentId === '')) fleetListed = sawListing(String(r.text ?? e.text ?? ''), fleetListed === undefined) ?? fleetListed
     return r
   }).catch((_$, e, next) => next(e))
 }

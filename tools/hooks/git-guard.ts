@@ -1,4 +1,5 @@
 import type { Register } from 'claude-code'
+import { must } from './narrow.mjs'
 
 // Refuses git commands that throw away uncommitted work. Several sessions often share one working tree, so
 // "my changes" is never all the changes: a stash once wiped 171 files of other sessions' work. A function
@@ -66,19 +67,19 @@ const hasShort = (s: string, c: string, valued: string, attached: string): boole
   const w = s.split(' ').slice(1)
   for (let k = 0; k < w.length; k++) {
     if (w[k] === '--') return false
-    if (/^--(message|file|author|reuse-message|reedit-message|template|date|trailer|cleanup|fixup|squash)$/u.test(w[k]!)) { k++; continue }
-    if (!/^-[a-zA-Z]/u.test(w[k]!)) continue
-    for (let j = 1; j < w[k]!.length; j++) {
-      const l = w[k]![j]!
+    if (/^--(message|file|author|reuse-message|reedit-message|template|date|trailer|cleanup|fixup|squash)$/u.test(must(w[k]))) { k++; continue }
+    if (!/^-[a-zA-Z]/u.test(must(w[k]))) continue
+    for (let j = 1; j < must(w[k]).length; j++) {
+      const l = must(must(w[k])[j])
       if (l === c) return true
-      if (valued.includes(l) || attached.includes(l)) { if (valued.includes(l) && j === w[k]!.length - 1) k++; break }
+      if (valued.includes(l) || attached.includes(l)) { if (valued.includes(l) && j === must(w[k]).length - 1) k++; break }
     }
   }
   return false
 }
 // The flags of a hook or signing check: no pathspec after `--`, no message text.
 const flagsOf = (s: string): string => {
-  const t = s.split(/\s--(?:\s|$)/u)[0]!
+  const t = must(s.split(/\s--(?:\s|$)/u)[0])
   return /^(commit|merge|tag)\b/u.test(t) ? noValues(t, '-m', '--message', '-F', '--file') : t
 }
 // The key and value of `git config [options] <key> <value>`, or null for a read, an unset or an edit.
@@ -87,7 +88,7 @@ const cfgWrite = (s: string): [string, string] | null => {
   let o = operands(noValues(s, '-f', '--file', '--blob', '--type', '--default', '--comment'))
   if (o[0] === 'set') o = o.slice(1)
   else if (/^(get|list|unset|edit|remove-section|rename-section)$/u.test(o[0] ?? '')) return null
-  return o.length >= 2 ? [o[0]!, o[1]!] : null
+  return o.length >= 2 ? [must(o[0]), must(o[1])] : null
 }
 // A lone checkout operand that can only be a path: `.`, `src/`, `./x`, `:/`, `C:\x`, a glob. `feature/x` may be a branch.
 // -b/-B (alone or in a cluster: `-qb`, `-tb`) and --orphan take a start point as their second word.
@@ -116,7 +117,7 @@ const wholeTree = (ops: string[]): boolean => ops.some((o) => ALLPATH.test(o)) |
 // A scratch index: a value that is not empty, not the repo's own `index` file and not computed (`$(git rev-parse --git-path index)`).
 const SCRATCH = (v: string): boolean => v.replace(/[\s.'"]+$/u, '').length > 0 && !/^\$null$/iu.test(v) && !/\$\(|`|\$\{/u.test(v) && !/(^|[\\/])index$/iu.test(v.replace(/[\s.'"]+$/u, ''))
 // The last GIT_INDEX_FILE= among a command's leading words decides.
-const lastIdx = (ws: string[]): boolean => { let v: string | undefined; for (const w of ws) { const m = /^(?:\$env:)?GIT_INDEX_FILE=([\s\S]*)$/iu.exec(w); if (m) v = m[1]! } return v !== undefined && SCRATCH(v) }
+const lastIdx = (ws: string[]): boolean => { let v: string | undefined; for (const w of ws) { const m = /^(?:\$env:)?GIT_INDEX_FILE=([\s\S]*)$/iu.exec(w); if (m) v = (m[1] ?? '') } return v !== undefined && SCRATCH(v) }
 const norm = (x: string): string => x.toLowerCase().replace(/^\/([a-z])\//u, '$1:/')
 const isWt =(dir: string): boolean => /^(\/[a-z]|[a-z]:)\/wt[^/]*(\/|$)/u.test(dir.toLowerCase())
 const RULES: Rule[] = [
@@ -136,7 +137,7 @@ const RULES: Rule[] = [
   // as their second word.
   [(s) => /^checkout\b/u.test(s) && !NEW_BRANCH.test(s) && operands(s).length >= 2,
     'git checkout <tree-ish> <path> discards uncommitted changes', true],
-  [(s) => /^checkout\b/u.test(s) && !NEW_BRANCH.test(s) && operands(s).length === 1 && PATHISH.test(operands(s)[0]!),
+  [(s) => /^checkout\b/u.test(s) && !NEW_BRANCH.test(s) && operands(s).length === 1 && PATHISH.test(must(operands(s)[0])),
     'git checkout <path> (src/, ./, :/) discards uncommitted changes', true],
   [new RegExp(`^switch\\b.*\\s(-[a-zA-Z]*f[a-zA-Z]*(?=\\s|$)|${opt('force', 'discard-changes')})`, 'u'), 'git switch --discard-changes discards uncommitted changes', true],
   [(s) => /^restore\b/u.test(s) && !(/\s(--staged|-S)\b/u.test(s) && !/\s(--worktree|-W)\b/u.test(s)), 'git restore without --staged discards uncommitted changes', true],
@@ -216,13 +217,13 @@ const WINPS = /(^|[\\/])(pwsh|powershell)(\.exe)?$/iu
 const psStart = (w: string[], from = 0): number[] => {
   const out: number[] = []
   for (let k = from; k < w.length; k++) {
-    if (/^-c(o(m(m(a(nd?)?)?)?)?)?$/iu.test(w[k]!)) return [...out, k + 1] // the options end here; a later -c is the command's own
-    if (/^-(f(ile)?|e(c|nc\w*)?)$/iu.test(w[k]!)) return out
-    if (!w[k]!.startsWith('-')) return [...out, k]
-    if (/^-(no\w*|sta|mta|l(ogin)?)$/iu.test(w[k]!)) continue
-    if (/^-(ex\w*|ep|w\w*|i(f|nputformat)|o(f|utputformat)|v(e\w*)?|conf\w*|settingsfile|psconsolefile|custompipename)$/iu.test(w[k]!)) k++
+    if (/^-c(o(m(m(a(nd?)?)?)?)?)?$/iu.test(must(w[k]))) return [...out, k + 1] // the options end here; a later -c is the command's own
+    if (/^-(f(ile)?|e(c|nc\w*)?)$/iu.test(must(w[k]))) return out
+    if (!must(w[k]).startsWith('-')) return [...out, k]
+    if (/^-(no\w*|sta|mta|l(ogin)?)$/iu.test(must(w[k]))) continue
+    if (/^-(ex\w*|ep|w\w*|i(f|nputformat)|o(f|utputformat)|v(e\w*)?|conf\w*|settingsfile|psconsolefile|custompipename)$/iu.test(must(w[k]))) k++
     // An unknown option: its next word is its value or the command. Both are read; a guard that checks more is safe.
-    else if (w[k + 1] !== undefined && !w[k + 1]!.startsWith('-')) { out.push(k + 1); k++ }
+    else if (w[k + 1] !== undefined && !must(w[k + 1]).startsWith('-')) { out.push(k + 1); k++ }
   }
   return out
 }
@@ -260,7 +261,7 @@ function lex(src: string, lits: string[], nested: string[], ps: boolean): string
   const esc = ps ? '`' : '\\'
   let out = ''
   for (let i = 0; i < src.length; i++) {
-    const c = src[i]!
+    const c = must(src[i])
     if (c === esc) { out += src.slice(i, i + 2); i++ }
     else if (c === "'") {
       const e = src.indexOf("'", i + 1), end = e < 0 ? src.length : e
@@ -283,7 +284,7 @@ function lex(src: string, lits: string[], nested: string[], ps: boolean): string
 function inQuote(s: string): boolean {
   let q = ''
   for (let i = 0; i < s.length; i++) {
-    const c = s[i]!
+    const c = must(s[i])
     if (q === '"' && c === '\\') i++
     else if (q) { if (c === q) q = '' }
     else if (c === '"' || c === "'") q = c
@@ -301,16 +302,16 @@ function heredocs(cmd: string, nested: string[]): string {
   const lines = cmd.split('\n'), out: string[] = []
   let budget = 100000
   for (let i = 0; i < lines.length; i++) {
-    const line = lines[i]!
+    const line = must(lines[i])
     let n = 0, p = i + 1, from = 0, text = ''
     for (const m of line.matchAll(/(?<!<)<<-?[ \t]*['"]?(\w+)['"]?/gu)) {
       if (++n > 20) break
       const head = line.slice(0, m.index)
       if (inQuote(head) || head.lastIndexOf('((') > head.lastIndexOf('))')) continue
-      const tag = m[1]!
+      const tag = (m[1] ?? '')
       let j = p
       while (j < lines.length && budget-- > 0) {
-        const t = lines[j]!.trim()
+        const t = must(lines[j]).trim()
         if (t.startsWith(tag) && !/\w/u.test(t[tag.length] ?? '')) break
         j++
       }
@@ -351,15 +352,15 @@ function subcommands(cmd: string, ps: boolean, depth = 0, cwd = '', husky = fals
   let idxPs = false, huskyOff = husky // huskyOff: an earlier segment (or the line this one is nested in) exported HUSKY=0
   // A quoted word as the shell hands it on: `"git"`, `& "C:\Program Files\Git\cmd\git.exe"`.
   // Spliced quotes (`st''ash`, `"st"ash`) are one word to the shell.
-  const unq = (w: string): string => w.replace(/\u0001(\d+)\u0001/gu, (_, n) => lits[+n]!)
+  const unq = (w: string): string => w.replace(/\u0001(\d+)\u0001/gu, (_, n) => must(lits[+n]))
   // A word of the subcommand line: unquoted, its inner whitespace kept from splitting it into words.
   const arg = (w: string): string => unq(w).replace(/\s/gu, '\u0002') || '\u0003' // an empty quoted word stays a word
   // Words another command runs as a command line: one quoted word is a command line of its own; unquoted,
   // the words are, their quoted words put back in quotes.
   const handOn = (rest: string[]): void => {
     const from = nested.length
-    if (rest[0] && !MARK.test(rest[0])) nested.push(rest.map((w) => { const m = MARK.exec(w); return m ? `'${lits[+m[1]!]}'` : w }).join(' '))
-    else for (const w of rest) { const m = MARK.exec(w); if (m) nested.push(lits[+m[1]!]!) }
+    if (rest[0] != null && rest[0] !== '' && !MARK.test(rest[0])) nested.push(rest.map((w) => { const m = MARK.exec(w); return m ? `'${lits[+(m[1] ?? '')]}'` : w }).join(' '))
+    else for (const w of rest) { const m = MARK.exec(w); if (m) nested.push(must(lits[+(m[1] ?? '')])) }
     for (let k = from; k < nested.length; k++) nestedDir[k] = cur
   }
   // A brace standing alone opens or closes a block (`% { git stash }`, `try { ... }`); `@{u}` and `-I{}` stay words.
@@ -367,7 +368,7 @@ function subcommands(cmd: string, ps: boolean, depth = 0, cwd = '', husky = fals
     const words = seg.trim().split(/\s+/u)
     // A closing brace glued to the last word (`{git stash}`) or standing alone ends a block, not an argument.
     // `{}` (find -exec's file, xargs -I{}) is a word, not a block.
-    const last = words.pop()!.replace(/(?<!\{)\}$/u, '')
+    const last = must(words.pop()).replace(/(?<!\{)\}$/u, '')
     if (last) words.push(last)
     let at = 0, wrapped = false
     // `export HUSKY=0; git commit`, `$env:HUSKY=0; git commit`: the variable set in a segment before git turns the hooks off for it.
@@ -376,13 +377,13 @@ function subcommands(cmd: string, ps: boolean, depth = 0, cwd = '', husky = fals
     if (ps) {
       const t = words.map(unq).join(' ')
       const m = /^\$env:GIT_INDEX_FILE\s*=\s*([\s\S]*)$/iu.exec(t)
-      if (m) idxPs = SCRATCH(m[1]!.trim())
+      if (m) idxPs = SCRATCH((m[1] ?? '').trim())
       // Any other segment that names the variable (Remove-Item Env:\GIT_INDEX_FILE, SetEnvironmentVariable(..., $null)) ends the exemption.
       else if (/GIT_INDEX_FILE/iu.test(t)) idxPs = false
     }
     // PS call operator, VAR=x prefixes, shell keywords before a command, env/command/sudo and their flags
     while (at < words.length) {
-      const w = words[at]!
+      const w = must(words[at])
       if (/^(&|\{|!|if|then|do|else|elif|while|until|\w+=\S*)$/u.test(w) || (wrapped && w.startsWith('-'))) at++
       // An opening brace glued to the command (`{git stash}`) opens a block.
       else if (w.length > 1 && w.startsWith('{')) words[at] = w.slice(1)
@@ -409,8 +410,8 @@ function subcommands(cmd: string, ps: boolean, depth = 0, cwd = '', husky = fals
     // cd / pushd / Set-Location moves the tree the git commands after it act on.
     if (/^(cd|pushd|chdir|set-location|sl|push-location)$/iu.test(head)) {
       let a = at + 1
-      while (a < words.length && /^--?[a-zA-Z-]*$/u.test(unq(words[a]!)) && unq(words[a]!) !== '-') a++
-      cur = a < words.length && unq(words[a]!) !== '-' ? resolveDir(cur, unq(words[a]!)) : '?'
+      while (a < words.length && /^--?[a-zA-Z-]*$/u.test(unq(must(words[a]))) && unq(must(words[a])) !== '-') a++
+      cur = a < words.length && unq(must(words[a])) !== '-' ? resolveDir(cur, unq(must(words[a]))) : '?'
       continue
     }
     // bash -c "..." / eval "..." / iex "...": the string is a command line of its own.
@@ -424,21 +425,21 @@ function subcommands(cmd: string, ps: boolean, depth = 0, cwd = '', husky = fals
     // A bare variable head (`$g`, `"$DOCKER"`) may stand for git: only the very next word is read, as a subcommand,
     // so `$_ -match 'x'` or `"$d" rm -f web` pass. A path to a tool (`$env:X\dotnet.exe`) is that tool, not git.
     const via = head.startsWith('$') && !GIT.test(head) ? head : undefined
-    if (via ? !/^\$(\{?[\w:]+\}?|\(\.\.\.\))$/u.test(via) : !GIT.test(head)) continue
+    if (via != null && via !== '' ? !/^\$(\{?[\w:]+\}?|\(\.\.\.\))$/u.test(via) : !GIT.test(head)) continue
     // GIT_CONFIG_* in front of git sets config out of sight: hooksPath, gpgsign, aliases.
     let dir = cur
     if (words.slice(0, at).some((w) => /^GIT_(DIR|WORK_TREE)=/u.test(w))) dir = '?'
-    if (!via && words.slice(0, at).some((w) => ENV_CONFIG.test(w))) out.push({ sub: '-c env', dir })
+    if ((via == null || via === '') && words.slice(0, at).some((w) => ENV_CONFIG.test(w))) out.push({ sub: '-c env', dir })
     // HUSKY=0 (or the old HUSKY_SKIP_HOOKS=1) turns the repo's husky hooks off for this one command, as --no-verify does.
-    if (!via && words.slice(0, at).some((w) => /^(HUSKY=(0|false)|HUSKY_SKIP_HOOKS=[^0\s]\S*)$/iu.test(unq(w)))) out.push({ sub: '-c hooks', dir })
+    if ((via == null || via === '') && words.slice(0, at).some((w) => /^(HUSKY=(0|false)|HUSKY_SKIP_HOOKS=[^0\s]\S*)$/iu.test(unq(w)))) out.push({ sub: '-c hooks', dir })
     // A scratch index (`GIT_INDEX_FILE=x git add -A`) is not the tree's index: add -A there stages nobody's files.
     const idx = idxPs || lastIdx(words.slice(0, at).map(unq))
     let i = at + 1
-    if (via) { if (!VIA_GUARDED.test(unq(words[i] ?? ''))) continue }
+    if (via != null && via !== '') { if (!VIA_GUARDED.test(unq(words[i] ?? ''))) continue }
     else {
-      while (i < words.length && unq(words[i]!).startsWith('-')) {
-        const o = unq(words[i]!)
-        if (o === '-C' && i + 1 < words.length) dir = resolveDir(dir, unq(words[i + 1]!))
+      while (i < words.length && unq(must(words[i])).startsWith('-')) {
+        const o = unq(must(words[i]))
+        if (o === '-C' && i + 1 < words.length) dir = resolveDir(dir, unq(must(words[i + 1])))
         else if (/^--(git-dir|work-tree)/u.test(o)) dir = '?'
         i += GLOBAL_WITH_VALUE.test(o) ? 2 : 1
       }
@@ -457,7 +458,7 @@ function subcommands(cmd: string, ps: boolean, depth = 0, cwd = '', husky = fals
     // `git submodule foreach [--recursive] <command>` runs that command in every submodule.
     if (unq(words[i] ?? '') === 'submodule') {
       let f = words.findIndex((w, k) => k > i && unq(w) === 'foreach')
-      if (f > 0) { f++; while (f < words.length && words[f]!.startsWith('-')) f++; handOn(words.slice(f)) }
+      if (f > 0) { f++; while (f < words.length && must(words[f]).startsWith('-')) f++; handOn(words.slice(f)) }
     }
   }
   // A string one shell hands another (`powershell -Command` from Bash) is lexed by the outer shell's
@@ -483,7 +484,7 @@ export function check(cmd: string, tool = 'Bash', where: Where = {}): string | n
   const stageSub = (p: string): string => {
     const w = p.replace(/^[\s({]+/u, '').trim().split(/\s+/u), g = w.findIndex((x) => GIT.test(x)) // `(git push | tail)`: a group opener is no word
     let k = g + 1
-    while (g >= 0 && k < w.length && w[k]!.startsWith('-')) k += GLOBAL_WITH_VALUE.test(w[k]!) ? 2 : 1
+    while (g >= 0 && k < w.length && must(w[k]).startsWith('-')) k += GLOBAL_WITH_VALUE.test(must(w[k])) ? 2 : 1
     return g < 0 ? '' : w[k] ?? ''
   }
   // The exemption counts only live text, `# comments` blanked. $PIPESTATUS is read where the shell expands it, so double-quoted
@@ -491,7 +492,7 @@ export function check(cmd: string, tool = 'Bash', where: Where = {}): string | n
   const nocomment = (t: string) => t.replace(/(^|\s)#.*/gmu, '$1')
   const rawc = nocomment(raw)
   // One left-to-right pass, so a `#` inside a double-quoted string is not a comment; only single-quoted text is blanked.
-  const expands = /\$\{?PIPESTATUS\b/u.test(hd.replace(/'[^']*'|("(?:[^"\\]|\\.)*")|((?:^|\s)#.*)/gmu, (_m, dq?: string, c?: string) => c === undefined ? dq ?? '""' : /^\s/u.test(c) ? c[0]! : ''))
+  const expands = /\$\{?PIPESTATUS\b/u.test(hd.replace(/'[^']*'|("(?:[^"\\]|\\.)*")|((?:^|\s)#.*)/gmu, (_m, dq?: string, c?: string) => c === undefined ? dq ?? '""' : /^\s/u.test(c) ? must(c[0]) : ''))
   const pipefail = (seg: string) => /^\s*(?:[({]\s*)*set\s+(?:\S+\s+)*?-[a-z]*o\s+pipefail\b/u.test(seg) || /^\s*(?:[({]\s*)*shopt\s+((?:-\w+\s+)+)pipefail\b/u.exec(seg)?.[1]?.match(/s.*o|o.*s/u) != null
   const segs = rawc.split(/&&|\|\||[;&\n]/u)
   // pipefail and $PIPESTATUS are Bash: in PowerShell `set` is Set-Variable, so nothing unlocks the pipe there but running git bare.
@@ -502,7 +503,7 @@ export function check(cmd: string, tool = 'Bash', where: Where = {}): string | n
     const st = seg.split(/(?<!\|)\|(?!\|)/u)
     const k = st.findIndex((p, n) => /^(commit|push)$/u.test(stageSub(p)) && st.slice(n + 1).some((q) => /^(tail|head|tee|select-object|select)\b/iu.test(q.trim())))
     if (k >= 0) {
-      const sub = stageSub(st[k]!), into = st.slice(k + 1).map((q) => q.trim().split(/\s+/u)[0]!).find((w) => /^(tail|head|tee|select-object|select)$/iu.test(w))
+      const sub = stageSub(must(st[k])), into = st.slice(k + 1).map((q) => must(q.trim().split(/\s+/u)[0])).find((w) => /^(tail|head|tee|select-object|select)$/iu.test(w))
       pipe = { head: `git ${sub} piped into ${into}: ${PIPE}, so a failed hook looks like success`, part: `git ${sub} ... | ${into}`,
         fix: ps ? 're-send it bare, then read $LASTEXITCODE (git push; if ($LASTEXITCODE) { ... })' : 're-send it bare, or with `set -o pipefail;` in front of it' }
       break
@@ -511,28 +512,28 @@ export function check(cmd: string, tool = 'Bash', where: Where = {}): string | n
   // Every other part is checked too, so the pipe message never says the rest of the line is fine when it is not.
   const other = ((): string | null => {
   for (const { sub, via, dir, idx } of subs) {
-    const name = sub.split(' ')[0]!
+    const name = must(sub.split(' ')[0])
     // A folder this line creates: `init <path>`, or `clone <url> [dir]`. A bare `git init` in an existing tree makes nothing.
     const mk = /^(init|clone)(\s|$)/u.exec(sub)?.[1]
-    if (mk) {
+    if (mk != null && mk !== '') {
       const o = operands(noValues(sub, '-b', '--branch', '--depth', '-o', '--origin', '--template', '-c', '--config', '--reference', '-j', '--jobs', '--separate-git-dir', '--initial-branch'))
       const t = mk === 'init' ? o[0] : o[1] ?? o[0]?.replace(/\/+$/u, '').replace(/^.*[/:]/u, '').replace(/\.git$/u, '')
       const d = t && resolveDir(dir, t)
       // The starting folder or one above it (`init .`, `clone u ..`) is an existing tree, not a new one.
-      if (d && d !== '?' && norm(d) !== norm(dir) && !norm(dir).startsWith(norm(d).replace(/\/?$/u, '/'))) made.add(norm(d))
+      if (d != null && d !== '' && d !== '?' && norm(d) !== norm(dir) && !norm(dir).startsWith(norm(d).replace(/\/?$/u, '/'))) made.add(norm(d))
     }
     // `-h`/`--help` before any `--` only prints usage, whatever the subcommand (`stash -h`, `worktree remove -h`) [M53].
     // A `-h` that is the value of a short option (`commit -m -h`) is not told apart from help beyond -m/-F/-C/-c/-t; `--message -h` slips through.
-    if (/(?<!\s-[a-zA-Z]*[mFCct])\s(-h|--help)(\s|$)/u.test(sub.split(/\s--(?:\s|$)/u)[0]!)) continue
+    if (/(?<!\s-[a-zA-Z]*[mFCct])\s(-h|--help)(\s|$)/u.test(must(sub.split(/\s--(?:\s|$)/u)[0]))) continue
     const own = isPrivate(dir, where.tmp)
-    if (!via && name.includes('$')) return `git ${name}: ${VARIABLE}`
+    if ((via == null || via === '') && name.includes('$')) return `git ${name}: ${VARIABLE}`
     // A bare `$var` before a guarded subcommand word is read as git, so `$pkg restore` is refused too.
-    for (const [rule, why, discard] of RULES) if (!(discard === 'sweep' ? own || isWt(dir) || made.has(norm(dir)) || idx : discard === 'tree' ? own || isWt(dir) || made.has(norm(dir)) : own && discard) && (typeof rule === 'function' ? rule(sub) : rule.test(sub))) return via ? `${via} ${name}: ${VARIABLE}` : `git ${name}: ${why}`
+    for (const [rule, why, discard] of RULES) if (!(discard === 'sweep' ? own || isWt(dir) || made.has(norm(dir)) || idx : discard === 'tree' ? own || isWt(dir) || made.has(norm(dir)) : own && discard === true) && (typeof rule === 'function' ? rule(sub) : rule.test(sub))) return via != null && via !== '' ? `${via} ${name}: ${VARIABLE}` : `git ${name}: ${why}`
   }
   return null
   })()
   if (!pipe) return other
-  return other ? `${other}. Also refused: ${pipe.part}, because ${PIPE} and a failed hook looks like success: ${pipe.fix}`
+  return other != null && other !== '' ? `${other}. Also refused: ${pipe.part}, because ${PIPE} and a failed hook looks like success: ${pipe.fix}`
     : `${pipe.head}. Only that part (${pipe.part}) is refused: ${pipe.fix}. The other parts of the line need no change`
 }
 // The git subcommands a shell line runs (`push origin main`), with the same lexer the guard uses: quotes, chains,
@@ -547,7 +548,7 @@ const MAYBE = /\bgit\b|\$/iu
 export function denial(command: string, off: boolean, tool = 'Bash', where: Where = {}): string | null {
   if (off || !MAYBE.test(command)) return null
   const why = check(command, tool, where)
-  if (why && /^git \S+ piped into /u.test(why)) return `Blocked by makarasty-tools git-guard: ${why}.`
+  if (why != null && why !== '' && /^git \S+ piped into /u.test(why)) return `Blocked by makarasty-tools git-guard: ${why}.`
   // No command is named as a way round: a discard by another route (`git show HEAD:f > f`) loses the same work.
   return why && `Blocked by makarasty-tools git-guard: ${why}. It is refused because it cannot be undone and other chats' uncommitted work may share this tree. ` +
     'Safe ways: commit your own change or copy the file aside first; undo your own edit by changing only the lines you edited; ' +
@@ -565,7 +566,7 @@ export const register: Register = on => {
     let deny = MAYBE.test(command) && first()
     // Only a refused command needs to know whether its tree is private.
     if (deny) {
-      const tmp = [await $.env.get('TMPDIR'), await $.env.get('TEMP'), await $.env.get('TMP')].filter((t): t is string => !!t)
+      const tmp = [await $.env.get('TMPDIR'), await $.env.get('TEMP'), await $.env.get('TMP')].filter((t): t is string => t != null && t !== '')
       deny = first({ cwd: await $.session.cwd(), tmp })
     }
     return deny ? { deny } : next(e)

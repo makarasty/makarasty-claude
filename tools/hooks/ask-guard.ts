@@ -1,4 +1,5 @@
 import type { Register } from 'claude-code'
+import { must } from './narrow.mjs'
 
 // Refuses a question that only asks whether to go on with work the person already asked for ("Продолжать?",
 // "Довести до конца?", "Continue with the remaining tasks?"). People answer it yes, and an open ask blocks the chat's
@@ -125,7 +126,7 @@ export function behaviour(questions: readonly Q[]): boolean {
 export function investigated(meta: unknown): boolean {
   const m = meta && typeof meta === 'object' ? (meta as Record<string, unknown>) : {}
   const src = /^\s*investigated\s*:([\s\S]*)$/iu.exec(str(m['source']))
-  const t = [str(m['investigated']), src ? src[1]! : ''].sort((a, b) => b.length - a.length)[0]!
+  const t = must([str(m['investigated']), src ? must(src[1]) : ''].sort((a, b) => b.length - a.length)[0])
   return t.trim().length >= 80 && /(caller|вызыва|вызов|кто зов|callers|menu|меню)/iu.test(t) && /(git|histor|истори|коммит|commit)/iu.test(t) && /(usage|count|посчит|prod|прод|used|использ)/iu.test(t)
 }
 
@@ -175,7 +176,7 @@ function lastSentence(s: string): string {
   const q = s.lastIndexOf('?')
   if (q < 0) return s
   let i = q - 1
-  while (i >= 0 && !('.!?\n'.includes(s[i]!) && (s[i] === '\n' || /\s/u.test(s[i + 1] ?? ' ')))) i--
+  while (i >= 0 && !('.!?\n'.includes(must(s[i])) && (s[i] === '\n' || /\s/u.test(s[i + 1] ?? ' ')))) i--
   return s.slice(i + 1, q + 1)
 }
 
@@ -183,7 +184,7 @@ function lastSentence(s: string): string {
 function reply(label: string): 'yes' | 'no' | null {
   const w = words(label).filter((x) => !NOTE.has(x))
   if (!w.length) return null
-  const kind = YESW.has(w[0]!) || GO.test(w[0]!) ? 'yes' : NOW.has(w[0]!) ? 'no' : null
+  const kind = YESW.has(must(w[0])) || GO.test(must(w[0])) ? 'yes' : NOW.has(must(w[0])) ? 'no' : null
   return kind && w.every((x) => YESW.has(x) || NOW.has(x) || GO.test(x) || filler(x)) ? kind : null
 }
 
@@ -251,7 +252,7 @@ export function costless(questions: readonly Q[]): number[] {
 // The person has seen a term when the recap, a button or one of his last messages holds it; the rest is the chat's own.
 const COMMON = new Set(['git', 'github', 'commit', 'push', 'claude', 'the', 'and', 'for', 'yes', 'ask'])
 export function unseenTerms(ask: string, seen: string): string[] {
-  const ticked = [...ask.matchAll(/`([^`\n]{1,60})`/gu)].map((m) => m[1]!.trim())
+  const ticked = [...ask.matchAll(/`([^`\n]{1,60})`/gu)].map((m) => (m[1] ?? '').trim())
   const rest = ask.replace(/`[^`\n]*`/gu, ' ')
   const bare = [...rest.matchAll(/(?<![A-Za-z0-9_])[A-Za-z][A-Za-z0-9_]*(?:[.-][A-Za-z0-9_]+)*/gu)].map((m) => m[0]).filter((t) => t.length >= 3 && !COMMON.has(t.toLowerCase()))
   const hay = seen.toLowerCase()
@@ -319,7 +320,7 @@ const same = (a: string, b: string): boolean => {
   return both > 0 && both / (x.size + y.length - both) >= RETRY
 }
 export function noteRefusal(st: Ledger, questions: readonly string[], deny: string, id = '', turn = 0, session = ''): void {
-  const why = deny.replace(/^Not asked( yet)?: /u, '').split(/(?<=[.!?])\s/u)[0]!.slice(0, 160)
+  const why = must(deny.replace(/^Not asked( yet)?: /u, '').split(/(?<=[.!?])\s/u)[0]).slice(0, 160)
   // A re-worded retry (an earlier call, most stems shared) replaces its earlier wording; one dialog's questions never
   // replace each other, and two questions that only share a prefix ("5056_life_lines-app · Флит отчётов: ...") both stay.
   const fresh = questions.filter((q) => q.trim())
@@ -356,7 +357,7 @@ export function openReminder(left: readonly Open[]): string {
 // At a Stop: this turn's refusals that nothing after their call covered. A refusal from an earlier prompt (an aborted or
 // failed turn) or another conversation (/clear) is dropped: the person was there or the turn is gone. The ledger empties.
 export function leftAtStop(st: Ledger, msgs: readonly Msg[], last = '', turn = 0, session = ''): Refusal[] {
-  const at = (id: string): number => (id ? msgs.findIndex((m) => m.toolUses?.some((u) => u.tool_use_id === id)) : -1)
+  const at = (id: string): number => (id ? msgs.findIndex((m) => m.toolUses?.some((u) => u.tool_use_id === id) === true) : -1)
   const left = st.refused.filter((r) => {
     if (r.turn !== turn || r.session !== session) return false
     const i = at(r.id)
@@ -381,7 +382,7 @@ async function where($: Session): Promise<[number, string]> {
 // that keeps re-wording into new refusals cannot loop. gates.ts calls askStopSeen on every Stop, before the checks that may
 // send the turn back first, so the mark never outlives its turn and a Stop sent back by another check still gets this one.
 export function askStopSeen(e: { stop_hook_active?: boolean }): void {
-  if (!e.stop_hook_active) ledgerNow.sentBack = false
+  if (e.stop_hook_active !== true) ledgerNow.sentBack = false
 }
 export async function askStop($: { env: { get(k: string): Promise<string | undefined> } } & Session, e: { last_assistant_message?: string }): Promise<string | undefined> {
   if (!ledgerNow.refused.length && !ledgerNow.open.length) return undefined
@@ -398,7 +399,7 @@ const askTexts = (qs: readonly Q[]): string[] => [...qs.map((q) => str(q?.questi
 // Everything after next(e): a throw there must not run the dialog twice, so nothing here may throw.
 async function record($: Session, r: { deny?: string | undefined; isError?: boolean | undefined }, id: unknown, refused: () => string[], shown: () => string[], said = ''): Promise<void> {
   try {
-    if (r.deny === undefined) { if (!r.isError) notePassed(ledgerNow, shown(), said); return }
+    if (r.deny === undefined) { if (r.isError !== true) notePassed(ledgerNow, shown(), said); return }
     const [turn, session] = await where($)
     noteRefusal(ledgerNow, refused(), r.deny, str(id), turn, session)
   } catch { /* the ledger is advice: a failure leaves the call's own result alone */ }

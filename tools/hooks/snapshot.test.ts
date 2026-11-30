@@ -1,5 +1,6 @@
 import { expect, mock, test } from 'claude-code/testing'
 import { risky, snapshot } from './snapshot.ts'
+import { must } from './narrow.mjs'
 
 test('risky: lines that may overwrite or delete a file, and not reads, appends or /dev/null', () => {
   const yes = ['echo x > README.md', 'cat a 2> err.log', ': > src/a.ts', 'mv a b', 'cp x src/a.ts', 'sed -i s/a/b/ f', 'sed -E -i.bak s/a/b/ f',
@@ -40,12 +41,12 @@ test('a dirty tree is saved through a temporary index, with no optional locks, a
     return { size: p.endsWith('big.bin') ? 50 * 1024 * 1024 : 10, mtimeMs: mtime }
   }
   expect(await snapshot(g.run, stat, '/dirty', '/tmp/i', 'echo x > src/a.ts')).toBe('commit-tree-hash')
-  const add = g.calls.find((c) => c.argv[1] === 'add')!
+  const add = must(g.calls.find((c) => c.argv[1] === 'add'))
   // The changed, the new and the deleted file; the 50 MB new file is left out.
-  expect(add.stdin!.split('\0')).toEqual(['src/a.ts', 'new.txt', 'gone.ts'])
+  expect(must(add.stdin).split('\0')).toEqual(['src/a.ts', 'new.txt', 'gone.ts'])
   expect(add.env).toMatchObject({ GIT_INDEX_FILE: '/tmp/i', GIT_OPTIONAL_LOCKS: '0', GIT_LITERAL_PATHSPECS: '1' })
   expect(g.calls.every((c) => c.env?.['GIT_OPTIONAL_LOCKS'] === '0' && c.cwd === '/repo' || c.argv[1] === 'rev-parse')).toBe(true)
-  expect(g.calls.find((c) => c.argv[1] === 'update-ref')!.argv).toEqual(['git', 'update-ref', '--create-reflog', '-m', 'echo x > src/a.ts', 'refs/makarasty/snapshot', 'commit-tree-hash'])
+  expect(must(g.calls.find((c) => c.argv[1] === 'update-ref')).argv).toEqual(['git', 'update-ref', '--create-reflog', '-m', 'echo x > src/a.ts', 'refs/makarasty/snapshot', 'commit-tree-hash'])
   // Nothing changed on disk: one status, no save. A file touched again: saved again.
   const n = g.calls.length
   expect(await snapshot(g.run, stat, '/dirty', '/tmp/i', 'mv a b')).toBeUndefined()
@@ -73,7 +74,7 @@ test('hook: a risky line is saved for before it runs, a safe one is not, and a f
   let broken = false
   on('process.run', (_$, e) => {
     const argv = (e as unknown as { argv: string[] }).argv
-    order.push(argv[1]!)
+    order.push(must(argv[1]))
     if (broken) return { deny: 'spawn git ENOENT' }
     return { value: { exitCode: 0, stdout: argv[1] === 'status' ? ' M a.ts\0' : argv[1] === 'rev-parse' ? '/hookrepo\n' : 'h\n', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
   })

@@ -1,4 +1,5 @@
 import type { Register } from 'claude-code'
+import { filled } from './narrow.mjs'
 
 // Saves the project's uncommitted files before a shell line that may overwrite or delete what no guard can read: `> file`,
 // `mv`, `cp`, `sed -i`, `Set-Content`, an interpreter's code, a delete delete-guard let through. Several chats share one
@@ -83,7 +84,7 @@ export const register: Register = on => {
     if (!risky(command)) return next(e)
     try {
       if ((await $.env.get('MAKARASTY_SNAPSHOT')) !== 'off') {
-        const tmp = (await $.env.get('TEMP')) || (await $.env.get('TMPDIR')) || (await $.env.get('TMP')) || '/tmp'
+        const tmp = filled(await $.env.get('TEMP')) ?? filled(await $.env.get('TMPDIR')) ?? filled(await $.env.get('TMP')) ?? '/tmp'
         const index = `${tmp.replace(/[\\/]$/u, '')}/makarasty-snapshot-${await $.session.id()}.index`
         await snapshot((a, i) => $.process.run(a, i), (p) => $.fs.stat(p), await $.session.cwd(), index, command)
       }

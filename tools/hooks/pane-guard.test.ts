@@ -14,7 +14,7 @@ function app(on: On, results: (string | null)[], clock: { now: number }, env: Re
   on('tool.call', (_$, e) => {
     log.push(e.tool)
     const err = results.shift()
-    return err ? { result: err } : { result: 'ok', text: 'ok' }
+    return err != null && err !== '' ? { result: err } : { result: 'ok', text: 'ok' }
   })
   return log
 }

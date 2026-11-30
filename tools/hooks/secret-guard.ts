@@ -1,4 +1,5 @@
 import type { Register } from 'claude-code'
+import { filled } from './narrow.mjs'
 
 // Refuses a Write/Edit/MultiEdit/NotebookEdit that puts a live-looking secret (API key, bot token, webhook URL,
 // private key) into a file inside the project. A file in the project is committed, pasted into chats and read by
@@ -139,8 +140,8 @@ export const register: Register = on => {
       const { path, text, old } = fields(e)
       // Cheap first: no hit even under the strictest reading (not a test path), no env or cwd call.
       if (path && find(text, false, old) && (await $.env.get('MAKARASTY_SECRET_GUARD')) !== 'off') {
-        const home = (await $.env.get('USERPROFILE')) || (await $.env.get('HOME')) || ''
-        const cfg = (await $.env.get('CLAUDE_CONFIG_DIR')) || (home && `${home}/.claude`) || ''
+        const home = filled(await $.env.get('USERPROFILE')) ?? filled(await $.env.get('HOME')) ?? ''
+        const cfg = filled(await $.env.get('CLAUDE_CONFIG_DIR')) ?? (home === '' ? '' : `${home}/.claude`)
         const file = path.startsWith('~') && home ? home + path.slice(1) : path
         // A Write or notebook edit over a file that already holds the token adds nothing new.
         const was = e.tool === 'Write' || e.tool === 'NotebookEdit' ? await $.fs.read(file).catch(() => '') : ''
@@ -149,6 +150,6 @@ export const register: Register = on => {
     } catch {
       // A bug in this guard (not a refusal) lets the write through rather than blocking every edit.
     }
-    return deny ? { deny } : next(e)
+    return deny != null && deny !== '' ? { deny } : next(e)
   }).catch((_$, e, next) => next(e))
 }

@@ -1,6 +1,7 @@
 import { expect, mock, test } from 'claude-code/testing'
 import type { Engine } from 'claude-code/testing'
 import type { On } from 'claude-code'
+import { must } from './narrow.mjs'
 
 const plain = (p: string): string => p.replace(/^[A-Za-z]:/u, '').replaceAll('\\', '/')
 const UNSLOP = 'UNSLOP MODE ON, in every reply until /unslop off.\nAnswer first.\n'
@@ -35,7 +36,7 @@ test('antislop.on: the root line with forward slashes, then the text of antislop
     const [text, ...rest] = await ctx($, source)
     expect(rest).toEqual([])
     expect(text).toMatch(ROOT_LINE)
-    expect(text!.replace(ROOT_LINE, '')).toBe(ANTISLOP)
+    expect(must(text).replace(ROOT_LINE, '')).toBe(ANTISLOP)
   }
 })
 

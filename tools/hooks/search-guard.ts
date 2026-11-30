@@ -1,4 +1,5 @@
 import type { Register } from 'claude-code'
+import { must, filled } from './narrow.mjs'
 
 // Refuses a Glob or Grep rooted at a drive root, the home folder or its Desktop (the path, or the working folder when the
 // path is left out): ripgrep walks every project's node_modules and times out after 20 s, whatever the pattern. In 14 days
@@ -19,7 +20,7 @@ const ABSOLUTE = /^([A-Za-z]:(?:[\\/]|$)|[\\/]|~(?:[\\/]|$)|\$\{?(?:env:)?(?:HOM
 // The folder the search starts in, as norm() spells it: `~`, `$HOME`, `%USERPROFILE%` are the home, a relative path is
 // under the working folder, `.` and `..` are resolved, and with no path an absolute pattern starts where its first glob does.
 function start(s: Search, cwd: string, home: string): string {
-  let p = s.path || ''
+  let p = filled(s.path) ?? ''
   if (!p && ABSOLUTE.test(s.pattern ?? '')) {
     const segs = (s.pattern ?? '').split(/[\\/]/u), glob = segs.findIndex((x) => /[*?[\]{}]/u.test(x))
     p = (glob < 0 ? segs.slice(0, -1) : segs.slice(0, glob)).join('/') || '/'
@@ -27,7 +28,7 @@ function start(s: Search, cwd: string, home: string): string {
   p = p.replace(/^~(?=[\\/]|$)|^\$\{?(?:env:)?(?:HOME|USERPROFILE)\}?|^%USERPROFILE%/iu, () => home)
   const full = norm(ABSOLUTE.test(p) ? p : `${cwd}/${p}`), out: string[] = []
   for (const seg of full.split('/')) {
-    if (seg === '..') { if (out.length > 1 || (out.length === 1 && !/^[a-z]:$/u.test(out[0]!))) out.pop() }
+    if (seg === '..') { if (out.length > 1 || (out.length === 1 && !/^[a-z]:$/u.test(must(out[0])))) out.pop() }
     else if (seg && seg !== '.') out.push(seg)
   }
   return (full.startsWith('/') ? '/' : '') + out.join('/') || '/'
@@ -38,7 +39,7 @@ export function check(s: Search, cwd: string, home: string): string | null {
   const p = norm(start(s, cwd, home)), h = norm(home)
   if (/^([a-z]:)?\/$/u.test(p) || /^[a-z]:$/u.test(p) || (h && (p === h || h.startsWith(`${p}/`) || p === `${h}/desktop`))) return MESSAGE
   if (h && p === `${h}/desktop/liveprojects`) {
-    const narrow = s.tool === 'Grep' ? !!(s.glob || s.type) : !(s.pattern ?? '').includes('**')
+    const narrow = s.tool === 'Grep' ? !!(filled(s.glob) ?? (s.type != null && s.type !== '')) : !(s.pattern ?? '').includes('**')
     if (!narrow) return MESSAGE
   }
   return null
@@ -56,6 +57,6 @@ export const register: Register = on => {
     } catch {
       // A bug in this guard, not a refusal: the search runs.
     }
-    return deny ? { deny } : next(e)
+    return deny != null && deny !== '' ? { deny } : next(e)
   }).catch((_$, e, next) => next(e))
 }

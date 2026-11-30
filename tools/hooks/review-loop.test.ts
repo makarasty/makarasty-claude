@@ -1,5 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 import { note, observe, scoringBrief } from './review-loop.ts'
+import { must } from './narrow.mjs'
 
 const SKILL = 'C:/plugins/makarasty-tools/skills/review/SKILL.md'
 // The opening and bar lines of a real hand-run reviewer brief (Pulse, 2026-11-20, review 27).
@@ -25,7 +26,7 @@ test('the note comes on scoring briefs 1, 2, 4 and 8, names the skill file, and 
   const got = Array.from({ length: 9 }, () => observe(st, PULSE, SKILL))
   expect(got.map(g => g !== null)).toEqual([true, true, false, true, false, false, false, true, false])
   expect(got[0]).toBe(note(1, SKILL))
-  expect(got[0]!.includes(SKILL)).toBe(true)
+  expect(must(got[0]).includes(SKILL)).toBe(true)
   expect(observe(st, 'Coder brief: fix the three findings in pulseTask.ts. Done when the tests pass.', SKILL)).toBe(null)
   expect(st.count).toBe(9)
 })

@@ -8,7 +8,7 @@ const DETACH = 'mcp__ccd_session_mgmt__detach_session'
 export const startedId = (text: string): string | undefined => /session_id: (local_[0-9a-f-]{36})/u.exec(text)?.[1]
 // A card the person clicked starts with no tool call here; the app says so in the next turn, naming the card's title.
 export const clickedTitles = (text: string): string[] =>
-  [...text.matchAll(/The user started your suggested background task task_\w+ \("([^"]+)"\)/gu)].map((m) => m[1]!)
+  [...text.matchAll(/The user started your suggested background task task_\w+ \("([^"]+)"\)/gu)].map((m) => (m[1] ?? ''))
 export const DETACHED = (id: string) =>
   `Detached ${id} to the top level (the operator's default): its turn ends will not wake this chat. Start a session with wake_when_done: true when this turn needs its result.`
 export const REFUSED = (id: string, why: string) => `Detach of ${id} refused (${why.slice(0, 160)}): it stays linked and wakes this chat at each turn it ends.`
@@ -24,9 +24,9 @@ export const register: Register = (on) => {
     const r = await next(e)
     if (r.deny !== undefined || r.isError || (e as unknown as { wake_when_done?: boolean }).wake_when_done === true || (await off($))) return r
     const id = startedId(r.text ?? (typeof r.result === 'string' ? r.result : JSON.stringify(r.result ?? '')))
-    if (!id) return r // a proposal card or an offer: nothing started yet
+    if ((id == null || id === '')) return r // a proposal card or an offer: nothing started yet
     const d = await $.tool.call({ tool: DETACH, session_id: id } as never).catch((err: unknown): ToolCallResult => ({ deny: String(err) }))
-    const line = d.deny || d.isError ? REFUSED(id, d.deny ?? String(d.text ?? '')) : DETACHED(id)
+    const line = (d.deny != null && d.deny !== '') || d.isError ? REFUSED(id, d.deny ?? String(d.text ?? '')) : DETACHED(id)
     return { ...r, context: [...(r.context ?? []), line] }
   }).catch((_$, e, next) => next(e))
 
@@ -38,7 +38,7 @@ export const register: Register = (on) => {
     const me = (await $.env.get('CLAUDE_CODE_HOST_SESSION_ID')) ?? ''
     let rows: Row[] = []
     try { rows = JSON.parse(String(list?.text ?? list?.result ?? '[]')) as Row[] } catch { rows = [] }
-    for (const row of rows) if (row.sessionId && row.startedBy === me && titles.includes(row.title ?? '')) await $.tool.call({ tool: DETACH, session_id: row.sessionId } as never).catch(() => undefined)
+    for (const row of rows) if (row.sessionId != null && row.sessionId !== '' && row.startedBy === me && titles.includes(row.title ?? '')) await $.tool.call({ tool: DETACH, session_id: row.sessionId } as never).catch(() => undefined)
     return next(e)
   }).catch((_$, e, next) => next(e))
 }

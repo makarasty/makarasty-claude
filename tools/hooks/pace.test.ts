@@ -10,7 +10,7 @@ function app(on: On, o: { refuse?: boolean; env?: Record<string, string> } = {})
   on('fs.exists', () => ({ value: false }))
   on('fs.read', () => ({ deny: 'ENOENT' }))
   on('fs.write', () => ({ value: undefined }))
-  on('tool.call', (_$, e) => (e.tool === 'ScheduleWakeup' && o.refuse ? { deny: 'no loop' } : { result: 'Scheduled.' }))
+  on('tool.call', (_$, e) => (e.tool === 'ScheduleWakeup' && o.refuse === true ? { deny: 'no loop' } : { result: 'Scheduled.' }))
 }
 const wake = (more: object = {}) => ({ tool: 'ScheduleWakeup', delaySeconds: 1680, reason: 'Fallback if the 16:00 shots never arrive', prompt: 'p', ...more }) as never
 const ctx = (r: unknown) => (r as { context?: string[] }).context ?? []

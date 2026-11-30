@@ -105,6 +105,16 @@ import { homedir, hostname } from 'node:os';
 import { randomBytes } from 'node:crypto';
 import { execFileSync, spawn } from 'node:child_process';
 
+// A value the code knows is there (an index inside its loop bounds, a regex group that always takes part).
+function must<T>(value: T | null | undefined): T {
+  if (value === undefined || value === null) throw new TypeError('a value that has to be there is missing');
+  return value;
+}
+// `a || b` on strings, where an empty string counts as missing: `filled(a) ?? b`.
+function filled(value: string | null | undefined): string | undefined {
+  return value === undefined || value === null || value === '' ? undefined : value;
+}
+
 interface Config {
   telegram?: { token: string; chat_id?: string };
   excerpt?: boolean;
@@ -163,7 +173,7 @@ interface TgUpdate {
 }
 
 
-const home = process.env['CLAUDE_CONFIG_DIR'] || join(homedir(), '.claude');
+const home = filled(process.env['CLAUDE_CONFIG_DIR']) ?? join(homedir(), '.claude');
 const dir = join(home, 'makarasty');
 // Every word the person sees comes from skills/notify/strings.mjs, in the language of his profile (profile.md, its
 // Language: line). Imported at run time by path, so tsc here needs no declaration for it; if the file is missing the
@@ -252,7 +262,7 @@ function normalise(o: RawConfig, warn = (m: string) =>{  console.error(`notify: 
 const config = () => normalise(readJSON<RawConfig>(configFile) || {});
 // Connected means a token and the chat bound at setup. A token alone answers nobody: whoever wrote to the bot last
 // could be a stranger who found it.
-const connected = (cfg: Config) => !!cfg.telegram?.chat_id;
+const connected = (cfg: Config) => cfg.telegram?.chat_id != null && cfg.telegram?.chat_id !== '';
 const withExcerpt = (cfg: Config) => cfg.excerpt ?? process.env['MAKARASTY_NOTIFY_EXCERPT'] === '1';
 const setupHint = () => tr('setupHint');
 // Where the phone's open asks live; the hook engine (tools/hooks/telegram.ts) reads them and the taps.
@@ -288,7 +298,7 @@ async function settle(e: Error, url: string): Promise<Error> {
 // The result of a send that failed: unconfirmed when it may have arrived, else failed.
 const lost = (e: unknown, name: string): Result => {
   const error = redact((e as Error)?.message || e);
-  return (e as { unconfirmed?: boolean }).unconfirmed ? { sent: [], failed: [], unconfirmed: [error] } : { sent: [], failed: [{ name, error }] };
+  return (e as { unconfirmed?: boolean }).unconfirmed === true ? { sent: [], failed: [], unconfirmed: [error] } : { sent: [], failed: [{ name, error }] };
 };
 
 // A transient failure (network, 5xx, 429) is retried up to twice; any other 4xx is the config's fault. A send (once) is
@@ -306,8 +316,8 @@ async function post(url: string, body: string, headers: Record<string, string>, 
       throw Object.assign(new Error(`${r.status} ${why}`), { final: r.status < 500 && r.status !== 429, wait, status: r.status });
     } catch (e) {
       const x = e as { final?: boolean; status?: number };
-      if (!x.final && once && x.status !== 429 && !neverSent(e)) throw Object.assign(await settle(e as Error, url), { final: true });
-      if (x.final || i >= 2 || left() < 1500) throw e;
+      if (x.final !== true && once && x.status !== 429 && !neverSent(e)) throw Object.assign(await settle(e as Error, url), { final: true });
+      if (x.final === true || i >= 2 || left() < 1500) throw e;
       await sleep(((e as { wait?: number }).wait ?? 1) * 1000);
     }
   }
@@ -317,7 +327,7 @@ async function telegram<T = unknown>(token: string, method: string, body?: objec
   const once = /^send(?!ChatAction)/u.test(method); // a chat action repeats harmlessly
   const r = await post(`${API()}/bot${token}/${method}`, JSON.stringify(body || {}), { 'content-type': 'application/json' }, ms, once);
   const o = await r.json().catch((e: Error) => { throw once ? Object.assign(e, { unconfirmed: true }) : e; }) as { ok: boolean; description?: string; result: T };
-  if (!o.ok) throw new Error(o.description || `${r.status}`);
+  if (!o.ok) throw new Error(filled(o.description) ?? `${r.status}`);
   return o.result;
 }
 
@@ -332,20 +342,20 @@ async function sendWith(cfg: Config, html: string, excerpt = '', kind?: Kind, ex
   const body = (kind ? MARK[kind] : '') + html + (excerpt && withExcerpt(cfg) ? `\n<blockquote expandable>${esc(cut(excerpt, 3000))}</blockquote>` : '');
   extra = { ...(kind === 'done' ? { disable_notification: true } : {}), ...extra };
   const dry = process.env['NOTIFY_DRY_RUN'];
-  if (dry) {
+  if (dry != null && dry !== '') {
     try { appendFileSync(dry, body.replace(/\n/gu, ' | ') + '\n'); logOut(0, body, 'text'); return { sent: ['dry-run'], failed: [], message_id: 0 }; }
     catch (e) { return { sent: [], failed: [{ name: 'dry-run', error: (e as Error).message }] }; }
   }
   if (!connected(cfg)) return { sent: [], failed: [{ name: 'config', error: `${setupHint()} (${configFile})` }] };
   if (typeof fetch !== 'function') return { sent: [], failed: [{ name: 'node', error: 'node 18 or newer is needed' }] };
   try {
-    const msg = { chat_id: cfg.telegram!.chat_id, text: body, parse_mode: 'HTML', link_preview_options: { is_disabled: true }, ...extra };
+    const msg = { chat_id: must(cfg.telegram).chat_id, text: body, parse_mode: 'HTML', link_preview_options: { is_disabled: true }, ...extra };
     let m: { message_id: number };
-    try { m = await telegram<{ message_id: number }>(cfg.telegram!.token, 'sendMessage', msg); }
+    try { m = await telegram<{ message_id: number }>(must(cfg.telegram).token, 'sendMessage', msg); }
     catch (e) {
       // HTML Telegram cannot parse (a cut in the wrong place, a stray tag): the same words once as plain text.
       if (!/parse entities/iu.test((e as Error).message)) throw e;
-      m = await telegram<{ message_id: number }>(cfg.telegram!.token, 'sendMessage', { ...msg, parse_mode: undefined, text: body.replace(/<[^>]+>/gu, '').replace(/&lt;/gu, '<').replace(/&gt;/gu, '>').replace(/&amp;/gu, '&') });
+      m = await telegram<{ message_id: number }>(must(cfg.telegram).token, 'sendMessage', { ...msg, parse_mode: undefined, text: body.replace(/<[^>]+>/gu, '').replace(/&lt;/gu, '<').replace(/&gt;/gu, '>').replace(/&amp;/gu, '&') });
     }
     logOut(m.message_id, body, 'text');
     return { sent: ['telegram'], failed: [], message_id: m.message_id };
@@ -361,31 +371,31 @@ const AS: Record<string, string> = { png: 'photo', jpg: 'photo', jpeg: 'photo', 
 const METHOD: Record<string, string> = { photo: 'sendPhoto', video: 'sendVideo', animation: 'sendAnimation', voice: 'sendVoice', audio: 'sendAudio', document: 'sendDocument' };
 async function sendFile(cfg: Config, path: string, as0: string | null, caption: string, replyTo: number): Promise<Result> {
   const failed = (error: string): Result => ({ sent: [], failed: [{ name: 'file', error }] });
-  if (as0 && !METHOD[as0]) return failed(`--as ${as0}: one of ${Object.keys(METHOD).join(', ')}`);
+  if (as0 != null && as0 !== '' && (METHOD[as0] ?? '') === '') return failed(`--as ${as0}: one of ${Object.keys(METHOD).join(', ')}`);
   let size = 0; try { size = statSync(path).size; } catch { return failed(`no such file: ${path}`); }
   if (size > 50 * 1048576) return failed(`${Math.round(size / 1048576)} MB: a bot sends 50 MB at most`);
   let as = as0 ?? AS[(/\.(\w+)$/u.exec(path)?.[1] ?? '').toLowerCase()] ?? 'document';
   if (as === 'photo' && size > 10 * 1048576) as = 'document';
   const capt = cut(redactExcerpt(caption).replace(/<(redacted|url|token)>/gu, tr('hidden')), 1000);
   const dry = process.env['NOTIFY_DRY_RUN'];
-  if (dry) {
+  if (dry != null && dry !== '') {
     try { appendFileSync(dry, `[${as}] ${basename(path)}${capt ? ` | ${capt.replace(/\n/gu, ' | ')}` : ''}\n`); logOut(0, `[${as}] ${basename(path)} ${capt}`, as); return { sent: ['dry-run'], failed: [] }; }
     catch (e) { return { sent: [], failed: [{ name: 'dry-run', error: (e as Error).message }] }; }
   }
   if (!connected(cfg)) return { sent: [], failed: [{ name: 'config', error: `${setupHint()} (${configFile})` }] };
   const once = async (kind: string) => {
     const form = new FormData();
-    form.set('chat_id', cfg.telegram!.chat_id);
+    form.set('chat_id', must(cfg.telegram).chat_id);
     form.set(kind, new Blob([readFileSync(path)]), basename(path));
     if (capt) form.set('caption', capt);
     if (replyTo) form.set('reply_parameters', JSON.stringify({ message_id: replyTo, allow_sending_without_reply: true }));
-    const sendUrl = `${API()}/bot${cfg.telegram!.token}/${METHOD[kind]}`;
+    const sendUrl = `${API()}/bot${must(cfg.telegram).token}/${METHOD[kind]}`;
     let r: Response;
     try { r = await fetch(sendUrl, { method: 'POST', body: form, signal: AbortSignal.timeout(180000) }); }
     catch (e) { throw neverSent(e) ? e : await settle(e as Error, sendUrl); }
     const o = await r.json().catch(() => null) as { ok: boolean; description?: string; result?: { message_id: number } } | null;
-    if (!o?.ok) { const err = new Error(o?.description || `${r.status}`); throw r.ok || r.status >= 500 ? await settle(err, sendUrl) : err; }
-    return o.result!.message_id;
+    if (o?.ok !== true) { const err = new Error(filled(o?.description) ?? `${r.status}`); throw r.ok || r.status >= 500 ? await settle(err, sendUrl) : err; }
+    return must(o.result).message_id;
   };
   try {
     let id: number;
@@ -400,7 +410,7 @@ async function sendFile(cfg: Config, path: string, as0: string | null, caption: 
 
 // The whole desktop (every monitor), DPI-aware so a scaled screen is not cropped, as a PNG in the temp folder.
 function screenshot(): string {
-  const out = join(process.env['TEMP'] || process.env['TMP'] || homedir(), `screen-${Date.now()}.png`);
+  const out = join(filled(process.env['TEMP']) ?? filled(process.env['TMP']) ?? homedir(), `screen-${Date.now()}.png`);
   const ps = [
     "Add-Type -MemberDefinition '[DllImport(\"user32.dll\")] public static extern bool SetProcessDPIAware();' -Name U -Namespace W",
     '[void][W.U]::SetProcessDPIAware()',
@@ -427,7 +437,7 @@ async function flushUnsent(cfg: Config, own?: string) {
   for (const f of all) {
     const c = /^(.*\.json)\.flushing-(\d+)$/u.exec(f);
     if (!c || Date.now() - Number(c[2]) < 60e3) continue;
-    try { if (existsSync(join(markerDir, c[1]!))) {rmSync(join(markerDir, f), { force: true });} else {renameSync(join(markerDir, f), join(markerDir, c[1]!));} } catch { /* taken meanwhile */ }
+    try { if (existsSync(join(markerDir, must(c[1])))) {rmSync(join(markerDir, f), { force: true });} else {renameSync(join(markerDir, f), join(markerDir, must(c[1])));} } catch { /* taken meanwhile */ }
   }
   const putBack = (claim: string, file: string) => { try { if (existsSync(file)) {rmSync(claim, { force: true });} else {renameSync(claim, file);} } catch { /* gone meanwhile */ } };
   let files: string[] = []; try { files = readdirSync(markerDir).filter((f) => f.endsWith('.json')); } catch { return 0; }
@@ -435,7 +445,7 @@ async function flushUnsent(cfg: Config, own?: string) {
   for (const f of files) {
     const file = join(markerDir, f);
     const m = readJSON<Marker>(file);
-    if (!m?.done) continue;
+    if ((m?.done == null || m?.done === '')) continue;
     if (file !== own && !m.unsent && Date.now() - Date.parse(m.done) < 60e3) continue;
     const claim = `${file}.flushing-${Date.now()}`;
     try { renameSync(file, claim); } catch { continue; } // another chat claimed it
@@ -454,10 +464,10 @@ const still = (file: string, m: Marker) => { const cur = readJSON<Marker>(file);
 // " after 12 min" since the work began: the resume of a reopened chat (the closed time is not work), else the
 // prompt that made a --next marker live, else the arming. Under a minute it says nothing.
 function elapsed(m: Marker) {
-  const min = Math.round((Date.now() - Date.parse(m.resumed || m.started || m.armed)) / 60e3);
+  const min = Math.round((Date.now() - Date.parse(filled(m.resumed) ?? filled(m.started) ?? m.armed)) / 60e3);
   return min < 1 ? '' : ` · ${min >= 60 ? tr('elapsedHM', { h: Math.floor(min / 60), m: min % 60 }) : tr('elapsedM', { m: min })}`;
 }
-const recent = (ts: string | undefined) => !!ts && Date.now() - Date.parse(ts) < 5 * 60 * 1000;
+const recent = (ts: string | undefined) => ts != null && ts !== '' && Date.now() - Date.parse(ts) < 5 * 60 * 1000;
 
 // A marker older than seven days belongs to a chat that died unreopened. Left alone it keeps the guard in gates.ts
 // open, and node starting, on every hook of that session.
@@ -488,7 +498,7 @@ const transcript = (file: string) => {
 // The transcript is the fallback when the event carries no last_assistant_message. It is written
 // asynchronously, so it may lag; the field is preferred.
 function lastFromTranscript(file: string | undefined) {
-  if (!file) return '';
+  if ((file == null || file === '')) return '';
   const lines = transcript(file);
   for (let i = lines.length - 1; i >= 0; i--) {
     let o; try { o = JSON.parse(lines[i] ?? ''); } catch { continue; }
@@ -509,7 +519,7 @@ function lastFromTranscript(file: string | undefined) {
 // text and trusts the transcript to be written within the wait; if it ever lags past that after an earlier block
 // in the same turn, the finish reads as blocked and is not sent.
 function blockedBy(file: string | undefined, last: string) {
-  if (!file || !last) return false;
+  if ((file == null || file === '') || !last) return false;
   const lines = transcript(file);
   for (let i = lines.length - 1; i >= 0; i--) {
     let o; try { o = JSON.parse(lines[i] ?? ''); } catch { continue; }
@@ -525,10 +535,10 @@ function blockedBy(file: string | undefined, last: string) {
 
 // quiet: hook mode, where stdout is context the chat reads; there failures go to stderr and success is silent.
 function report(r: Result, quiet?: boolean) {
-  if (r.sent.length && !quiet) console.log(`notify: sent to ${r.sent.join(', ')}`);
+  if (r.sent.length && quiet !== true) console.log(`notify: sent to ${r.sent.join(', ')}`);
   for (const f of r.failed) console.error(`notify: ${f.name} failed: ${f.error}`);
   for (const u of r.unconfirmed ?? []) console.error(`notify: telegram did not confirm (${u}): it may have arrived, so it is not sent again`);
-  return r.sent.length || r.unconfirmed?.length ? 0 : 1;
+  return r.sent.length || (r.unconfirmed?.length ?? 0) !== 0 ? 0 : 1;
 }
 
 async function hook() {
@@ -542,34 +552,34 @@ async function hook() {
   if (!m) return;
   deadline = Date.now() + (p.hook_event_name === 'SessionStart' ? 4000 : 15000);
   // "<b>project</b> · label", escaped: every line below is HTML.
-  const who = `<b>${esc(basename(m.cwd || p.cwd || process.cwd()))}</b>${m.label ? ` · ${esc(cut(m.label, 120))}` : ''}`;
+  const who = `<b>${esc(basename(filled(m.cwd) ?? filled(p.cwd) ?? process.cwd()))}</b>${m.label ? ` · ${esc(cut(m.label, 120))}` : ''}`;
 
   switch (p.hook_event_name) {
     case 'UserPromptSubmit':
-      if (m.pending && /^(user|sdk)?$/u.test(p.source || '')) { delete m.pending; m.started = now(); writeJSON(file, m); }
+      if (m.pending === true && /^(user|sdk)?$/u.test(filled(p.source) ?? '')) { delete m.pending; m.started = now(); writeJSON(file, m); }
       return;
     case 'Stop': {
-      if (m.pending) return;
+      if (m.pending === true) return;
       // Paused, not finished: a background job or a loop will wake the chat, and that turn is the finish.
       // The person hears about the pause once, so a job that never ends (a dev server) is not silence.
       // A later Stop whose jobs were all already there at the pause is the finish: the chat has had its
       // turn since, and nothing new is left to wake it.
       const ids = [...(p.background_tasks || []), ...(p.session_crons || [])].map((j) => String(j?.id ?? JSON.stringify(j)));
-      if (ids.length && !(m.paused && ids.every((id) => m!.pausedJobs?.includes(id)))) {
-        if (m.paused) { m.pausedJobs = [...new Set([...m.pausedJobs!, ...ids])]; writeJSON(file, m); return; }
+      if (ids.length && !(m.paused != null && m.paused !== '' && ids.every((id) => must(m).pausedJobs?.includes(id) === true))) {
+        if (m.paused != null && m.paused !== '') { m.pausedJobs = [...new Set([...must(m.pausedJobs), ...ids])]; writeJSON(file, m); return; }
         m.paused = now();
         m.pausedJobs = ids;
         writeJSON(file, m);
         await send(`${who} · ${esc(tr('paused', { n: ids.length }))}`, '', 'done');
         return;
       }
-      if (p.transcript_path) { await sleep(1500); m = still(file, m); if (!m) return; }
-      const last = (p.last_assistant_message || lastFromTranscript(p.transcript_path) || '').trim();
+      if (p.transcript_path != null && p.transcript_path !== '') { await sleep(1500); m = still(file, m); if (!m) return; }
+      const last = (filled(p.last_assistant_message) ?? filled(lastFromTranscript(p.transcript_path)) ?? '').trim();
       if (blockedBy(p.transcript_path, last)) return;
       // A trailing question still finishes the arming: see the header. Markdown or a bracket after the
       // question mark does not hide it.
       const question = /[?？][^\p{L}\p{N}]*$/u.test(last);
-      const note = m.resumed ? ` · ${esc(tr('resumed'))}` : '';
+      const note = m.resumed != null && m.resumed !== '' ? ` · ${esc(tr('resumed'))}` : '';
       m.text = `${who} · ${esc(tr(question ? 'doneQ' : 'done'))}${elapsed(m)}${note}`;
       m.excerpt = tail(redactExcerpt(last));
       m.done = now();
@@ -582,24 +592,24 @@ async function hook() {
       return;
     }
     case 'StopFailure':
-      if (m.pending || recent(m.failed)) return;
+      if (m.pending === true || recent(m.failed)) return;
       m.failed = now(); writeJSON(file, m);
-      report(await send(`${who} · ${tr('failed', { elapsed: elapsed(m), error: esc(cut(redactExcerpt(p.error || tr('unknown')), 300)) })}`, undefined, 'fail'), true);
+      report(await send(`${who} · ${tr('failed', { elapsed: elapsed(m), error: esc(cut(redactExcerpt(filled(p.error) ?? tr('unknown')), 300)) })}`, undefined, 'fail'), true);
       return;
     case 'Notification': {
-      if (m.pending) return;
-      if (!/^(permission_prompt|agent_needs_input|elicitation_dialog|elicitation_url_dialog)$/u.test(p.notification_type || '')) return;
+      if (m.pending === true) return;
+      if (!/^(permission_prompt|agent_needs_input|elicitation_dialog|elicitation_url_dialog)$/u.test(filled(p.notification_type) ?? '')) return;
       if (recent(m.waited)) return;
       m.waited = now(); writeJSON(file, m);
-      report(await send(`${who} · ${tr('waiting', { elapsed: elapsed(m), message: esc(cut(redactExcerpt(p.message || p.notification_type || ''), 300)) })}`, undefined, 'wait'), true);
+      report(await send(`${who} · ${tr('waiting', { elapsed: elapsed(m), message: esc(cut(redactExcerpt(filled(p.message) ?? filled(p.notification_type) ?? ''), 300)) })}`, undefined, 'wait'), true);
       return;
     }
     case 'SessionStart': {
       if (p.source !== 'resume') return;
-      if (m.done) { await flushUnsent(config(), file); return; }
-      if (m.pending) return; // the work has not started: nothing to check
+      if (m.done != null && m.done !== '') { await flushUnsent(config(), file); return; }
+      if (m.pending === true) return; // the work has not started: nothing to check
       m.resumed = now(); writeJSON(file, m);
-      const ago = p.seconds_since_last_response ? ` ${Math.round(p.seconds_since_last_response / 60)} minutes after its last response` : '';
+      const ago = p.seconds_since_last_response !== undefined && p.seconds_since_last_response !== 0 ? ` ${Math.round(p.seconds_since_last_response / 60)} minutes after its last response` : '';
       console.log(`A phone notification is armed for this chat (${who}), and the chat was reopened${ago} before it finished. ` +
         'Before anything else, check whether the task it was on is already complete. If it is, say so in one line and end the turn: ' +
         'the notification fires on that and tells the person the work was done before the restart. If it is not, continue the task; ' +
@@ -636,7 +646,7 @@ async function ask() {
   // is answered "closed". The inbox pushes it again; a repeated question beats one that cannot be answered.
   if (r.unconfirmed) r = { sent: [], failed: [{ name: 'telegram', error: `${r.unconfirmed.join('; ')} (no message id, so the ask is sent again)` }] };
   if (!r.sent.length) return report(r);
-  if (r.message_id) writeJSON(join(tgDir, 'asks', `${r.message_id}.json`), { item: a.item, html, short, options: (a.options ?? []).map(String), reply: !!a.reply, at: Date.now(), ...(typeof a.q === 'string' && Number(a.of) > 1 ? { q: a.q, of: Number(a.of) } : {}), ...(a.multi === true ? { multi: true } : {}), ...(a.later === true ? { later: true } : {}) });
+  if ((r.message_id ?? 0) !== 0) writeJSON(join(tgDir, 'asks', `${r.message_id}.json`), { item: a.item, html, short, options: (a.options ?? []).map(String), reply: a.reply === true, at: Date.now(), ...(typeof a.q === 'string' && Number(a.of) > 1 ? { q: a.q, of: Number(a.of) } : {}), ...(a.multi === true ? { multi: true } : {}), ...(a.later === true ? { later: true } : {}) });
   prunePhone();
   console.log(`notify: asked, message ${r.message_id}`);
   return 0;
@@ -647,7 +657,7 @@ function prunePhone() {
     for (const f of files) {
       const o = readJSON<{ closed?: number; done?: number }>(join(tgDir, sub, f));
       const at = o?.closed ?? o?.done;
-      if (at && Date.now() - at > 2 * 86400e3) rmSync(join(tgDir, sub, f), { force: true });
+      if (at !== undefined && at !== 0 && Date.now() - at > 2 * 86400e3) rmSync(join(tgDir, sub, f), { force: true });
     }
   }
 }
@@ -657,7 +667,7 @@ function prunePhone() {
 // The clipboard as text, or '' where it cannot be read. Windows' Get-Clipboard, macOS pbpaste, else wl-paste or xclip.
 function clipboard(): string {
   const f = process.env['NOTIFY_CLIPBOARD'];
-  if (f) { try { return readFileSync(f, 'utf8'); } catch { return ''; } }
+  if (f != null && f !== '') { try { return readFileSync(f, 'utf8'); } catch { return ''; } }
   const tries: [string, string[]][] = process.platform === 'win32' ? [['powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', 'Get-Clipboard -Raw']]]
     : process.platform === 'darwin' ? [['pbpaste', []]] : [['wl-paste', ['-n']], ['xclip', ['-o', '-selection', 'clipboard']]];
   for (const [cmd, args] of tries) { try { return execFileSync(cmd, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 5000 }); } catch { /* next */ } }
@@ -665,7 +675,7 @@ function clipboard(): string {
 }
 function setClipboard(text: string) {
   const f = process.env['NOTIFY_CLIPBOARD'];
-  if (f) { writeFileSync(f, text); return true; }
+  if (f != null && f !== '') { writeFileSync(f, text); return true; }
   const tries: [string, string[]][] = process.platform === 'win32' ? [['clip.exe', []]] : process.platform === 'darwin' ? [['pbcopy', []]] : [['wl-copy', []], ['xclip', ['-selection', 'clipboard']]];
   for (const [cmd, args] of tries) { try { execFileSync(cmd, args, { input: text, stdio: ['pipe', 'ignore', 'ignore'], timeout: 5000 }); return true; } catch { /* next */ } }
   return false;
@@ -695,7 +705,7 @@ async function setup() {
   const found = (s: string) => (s.match(/\b\d{6,}:[\w-]{30,}\b/u) || [])[0];
   // A person who made the bot first and copied its token before asking for setup keeps it: no BotFather round, and the
   // clipboard is not overwritten with a name.
-  if (found(clipboard())) {say('', 'Telegram notifications - setup', '', '  a bot token is on the clipboard: using it', '');} else {
+  if ((found(clipboard()) ?? '') !== '') {say('', 'Telegram notifications - setup', '', '  a bot token is on the clipboard: using it', '');} else {
     const user = `claude_${randomBytes(3).toString('hex')}_bot`;
     setClipboard(user);
     say('', 'Telegram notifications - setup', '',
@@ -709,8 +719,8 @@ async function setup() {
 
   let me: { username: string } | undefined, token = '';
   await waitFor(async () => {
-    const t = found(lines.splice(0).join(' ')) || found(clipboard());
-    if (!t) return undefined;
+    const t = filled(found(lines.splice(0).join(' '))) ?? found(clipboard());
+    if ((t == null || t === '')) return undefined;
     try { me = await telegram<{ username: string }>(t, 'getMe'); token = t; return true; }
     catch (e) { say(`  that token was refused: ${redact((e as Error).message)}`); return undefined; }
   });
@@ -736,7 +746,7 @@ async function setup() {
     }
     return undefined;
   }, 200);
-  if (!chat) { hold(0); say('', `notify: Start was not pressed within 15 minutes; nothing was saved. Run setup again.`); return done(1); }
+  if ((chat == null || chat === '')) { hold(0); say('', `notify: Start was not pressed within 15 minutes; nothing was saved. Run setup again.`); return done(1); }
   // Confirm the updates read here, so the first poll does not see the Start again.
   await telegram(token, 'getUpdates', { offset, timeout: 0 }).catch(() => undefined);
   hold(0);
@@ -760,7 +770,7 @@ async function main() {
   const has = (flag: string) => { const i = args.indexOf(flag); if (i < 0) return false; args.splice(i, 1); return true; };
   const cmd = args[0];
   await loadStrings();
-  if (!cmd) { await hook(); return 0; }
+  if ((cmd == null || cmd === '')) { await hook(); return 0; }
 
   if (cmd === 'send') {
     // send <text>: plain words, escaped. send --html [--reply-to <id>]: HTML on stdin (the headless inbox's answer).
@@ -778,16 +788,16 @@ async function main() {
       if (process.platform !== 'win32') { console.error('notify: screenshot is Windows only'); return 1; }
       try { path = screenshot(); } catch (e) { console.error(`notify: screenshot failed: ${(e as Error).message.split('\n')[0]}`); return 1; }
     }
-    if (!path) { console.error('notify: usage: file <path> [--as photo|video|voice|audio|animation|document] [--caption <text>] [--reply-to <id>]'); return 2; }
+    if ((path == null || path === '')) { console.error('notify: usage: file <path> [--as photo|video|voice|audio|animation|document] [--caption <text>] [--reply-to <id>]'); return 2; }
     const r = await sendFile(config(), path, as, caption, to);
     if (cmd === 'screenshot') rmSync(path, { force: true });
     return report(r);
   }
   if (cmd === 'typing') {
     // The "typing..." line on the phone lasts about 5 s: the headless inbox repeats it while it works.
-    const cfg = config(), action = args[1] || 'typing';
-    if (process.env['NOTIFY_DRY_RUN'] || !connected(cfg)) return 0;
-    await telegram(cfg.telegram!.token, 'sendChatAction', { chat_id: cfg.telegram!.chat_id, action }, 4000).catch(() => undefined);
+    const cfg = config(), action = filled(args[1]) ?? 'typing';
+    if ((process.env['NOTIFY_DRY_RUN'] != null && process.env['NOTIFY_DRY_RUN'] !== '') || !connected(cfg)) return 0;
+    await telegram(must(cfg.telegram).token, 'sendChatAction', { chat_id: must(cfg.telegram).chat_id, action }, 4000).catch(() => undefined);
     return 0;
   }
   if (cmd === '--test') return report(await send(`<i>${esc(tr('testLine', { host: hostname() }))}</i>`));
@@ -796,14 +806,14 @@ async function main() {
 
   const on = connected(config());
   const other = take('--session');
-  const session = other || process.env['CLAUDE_CODE_SESSION_ID'];
-  if (!session) { console.error('notify: no session id. Run this inside the chat, or pass --session <id>.'); return 1; }
+  const session = filled(other) ?? process.env['CLAUDE_CODE_SESSION_ID'];
+  if ((session == null || session === '')) { console.error('notify: no session id. Run this inside the chat, or pass --session <id>.'); return 1; }
   if (!SESSION_ID.test(session)) { console.error(`notify: "${session}" is not a session id (letters, digits, - and _ only)`); return 1; }
   const file = markerFile(session);
 
   if (cmd === '--status') {
     const m = readJSON<Marker>(file);
-    console.log(m ? `notify: armed${m.pending ? ' for the next turn' : ''} (${m.label || 'no label'}, since ${m.armed})` : 'notify: not armed for this chat');
+    console.log(m ? `notify: armed${m.pending === true ? ' for the next turn' : ''} (${m.label || 'no label'}, since ${m.armed})` : 'notify: not armed for this chat');
     console.log(on ? 'channels: telegram' : `channels: none - ${setupHint()}`);
     return 0;
   }
@@ -813,12 +823,12 @@ async function main() {
     prune();
     const next = has('--next');
     // Git Bash rewrites a label that starts with / (`/deploy` -> `C:/Program Files/Git/deploy`), quoted or not.
-    const gitRoot = process.env['MSYSTEM'] ? (process.env['EXEPATH'] || process.env['SHELL'] || '').replaceAll('\\', '/').replace(/\/(usr\/)?bin(\/[^/]*\.exe)?$/iu, '') : '';
+    const gitRoot = process.env['MSYSTEM'] != null && process.env['MSYSTEM'] !== '' ? (filled(process.env['EXEPATH']) ?? filled(process.env['SHELL']) ?? '').replaceAll('\\', '/').replace(/\/(usr\/)?bin(\/[^/]*\.exe)?$/iu, '') : '';
     const raw = args.join(' ').trim();
     const label = gitRoot && raw.toLowerCase().startsWith(`${gitRoot.toLowerCase()}/`) ? raw.slice(gitRoot.length) : raw;
     // This process runs in the ARMING chat's directory. For another chat that is the wrong project, so the
     // cwd is left out and the hook takes the one in that chat's own events.
-    writeJSON(file, { armed: now(), label, ...(other ? {} : { cwd: process.cwd() }), ...(next ? { pending: true } : {}) });
+    writeJSON(file, { armed: now(), label, ...(other != null && other !== '' ? {} : { cwd: process.cwd() }), ...(next ? { pending: true } : {}) });
     console.log(`notify: armed${next ? ' for the end of the next turn' : ''}${label ? ` - "${label}"` : ''}`);
     if (on) console.log('channels: telegram');
     else console.log('channels: none yet. Run "notify.mjs setup" (a chat can run it in the background); the marker waits, and a finish that happens before that is delivered when Telegram is connected.');
@@ -827,4 +837,4 @@ async function main() {
   console.error(`notify: unknown argument ${cmd}`); return 2;
 }
 
-main().then((code) => process.exit(code || 0), (e) => { console.error(`notify: ${redact(e.message)}`); process.exit(process.argv[2] ? 1 : 0); });
+main().then((code) => process.exit(code || 0), (e) => { console.error(`notify: ${redact(e.message)}`); process.exit(process.argv[2] != null && process.argv[2] !== '' ? 1 : 0); });

@@ -1,4 +1,5 @@
 import type { Register } from 'claude-code'
+import { must, filled } from './narrow.mjs'
 
 // Refuses recursive deletes that reach past a named folder inside the project: `rm -rf ..`, `Remove-Item -Recurse *`,
 // `rd /s C:\`, `find / -delete`. One mistyped or empty path takes the project, the home folder or a drive with it, and
@@ -53,13 +54,13 @@ const SHELL_CMD = /^(-\w*c|-c(o(m(m(a(nd?)?)?)?)?)?|\/{1,2}[ck])$/iu // `cmd //c
 const psStart = (w: string[], from = 0): number[] => {
   const out: number[] = []
   for (let k = from; k < w.length; k++) {
-    if (/^-c(o(m(m(a(nd?)?)?)?)?)?$/iu.test(w[k]!)) return [...out, k + 1] // the options end here; a later -c is the command's own
-    if (/^-(f(ile)?|e(c|nc\w*)?)$/iu.test(w[k]!)) return out
-    if (!w[k]!.startsWith('-')) return [...out, k]
-    if (/^-(no\w*|sta|mta|l(ogin)?)$/iu.test(w[k]!)) continue
-    if (/^-(ex\w*|ep|w\w*|i(f|nputformat)|o(f|utputformat)|v(e\w*)?|conf\w*|settingsfile|psconsolefile|custompipename)$/iu.test(w[k]!)) k++
+    if (/^-c(o(m(m(a(nd?)?)?)?)?)?$/iu.test(must(w[k]))) return [...out, k + 1] // the options end here; a later -c is the command's own
+    if (/^-(f(ile)?|e(c|nc\w*)?)$/iu.test(must(w[k]))) return out
+    if (!must(w[k]).startsWith('-')) return [...out, k]
+    if (/^-(no\w*|sta|mta|l(ogin)?)$/iu.test(must(w[k]))) continue
+    if (/^-(ex\w*|ep|w\w*|i(f|nputformat)|o(f|utputformat)|v(e\w*)?|conf\w*|settingsfile|psconsolefile|custompipename)$/iu.test(must(w[k]))) k++
     // An unknown option: its next word is its value or the command. Both are read; a guard that checks more is safe.
-    else if (w[k + 1] !== undefined && !w[k + 1]!.startsWith('-')) { out.push(k + 1); k++ }
+    else if (w[k + 1] !== undefined && !must(w[k + 1]).startsWith('-')) { out.push(k + 1); k++ }
   }
   return out
 }
@@ -81,7 +82,7 @@ const PATTERN_TEST = /^-(i?name|i?path|i?wholename|i?regex|i?lname)$/u
 function findNarrowed(t: string[]): boolean {
   const andNarrows = (b: string[]): boolean => {
     for (let i = 0; i < b.length; i++) {
-      const w = b[i]!
+      const w = must(b[i])
       if (w === '(') {
         let d = 1, e = i + 1
         for (; e < b.length && d; e++) d += b[e] === '(' ? 1 : b[e] === ')' ? -1 : 0
@@ -98,9 +99,9 @@ function findNarrowed(t: string[]): boolean {
       if (w === '(') d++
       else if (w === ')') d--
       if (!d && /^(-o|-or)$/u.test(w)) branches.push([])
-      else branches.at(-1)!.push(w)
+      else must(branches.at(-1)).push(w)
     }
-    return all ? branches.every(andNarrows) : andNarrows(branches.at(-1)!)
+    return all ? branches.every(andNarrows) : andNarrows(must(branches.at(-1)))
   }
   return orNarrows(t, false)
 }
@@ -117,11 +118,11 @@ function inlineCode(b: string, rest: string[]): string[] {
   const py = /^(python|py|pypy)/u.test(b), js = /^(node|nodejs|bun)$/u.test(b)
   const carries = py ? /^-[A-Za-z]*c$/u : js ? /^(-e|--eval|-p|--print|-pe)$/u : /^-[A-Za-z]*[eE]$/u
   for (let i = 0; i < rest.length; i++) {
-    const a = rest[i]!
+    const a = must(rest[i])
     const eq = js ? /^--(?:eval|print)=([\s\S]*)$/u.exec(a) : null
-    if (eq) return [eq[1]!]
-    if (carries.test(a)) return rest[i + 1] === undefined ? [] : [rest[i + 1]!]
-    if (b === 'deno' && a === 'eval') { const c = rest.slice(i + 1).find((y) => !y.startsWith('-')); return c ? [c] : [] }
+    if (eq) return [must(eq[1])]
+    if (carries.test(a)) return rest[i + 1] === undefined ? [] : [must(rest[i + 1])]
+    if (b === 'deno' && a === 'eval') { const c = rest.slice(i + 1).find((y) => !y.startsWith('-')); return c != null && c !== '' ? [c] : [] }
     // A script or module name ends the interpreter's own options: what follows is its argv.
     if (!a.startsWith('-') || a === '-m') return []
     if (INTERP_VALUE.test(a)) i++
@@ -140,7 +141,7 @@ function literals(s: string, from: number): { vals: string[]; end: number } {
     LIT_RE.lastIndex = end
     const m = LIT_RE.exec(s)
     if (!m) break
-    vals.push(m[4] ? (/home|expanduser/iu.test(m[4]) ? '~' : '.') : (m[1] ?? m[2] ?? m[3] ?? '').replace(/\\\\/gu, '\\'))
+    vals.push(m[4] != null && m[4] !== '' ? (/home|expanduser/iu.test(m[4]) ? '~' : '.') : (m[1] ?? m[2] ?? m[3] ?? '').replace(/\\\\/gu, '\\'))
     end = LIT_RE.lastIndex
     if (s[end] !== ',') break
     end++
@@ -158,13 +159,13 @@ const DELETE_CALLS: [RegExp, boolean | 'opt'][] = [
 // Calls that hand a shell a command line, or a program and its argv list.
 const SHELL_CALLS = /(?<![\w$])(?:os\.(?:system|popen)|subprocess\.(?:run|call|check_call|check_output|Popen)|(?:[\w$]+\.)*(?:execSync|exec|execFileSync|execFile|spawnSync|spawn)|(?:Kernel\.)?system)\s*\(/gu
 function shellLine(s: string, from: number): string | undefined {
-  const at = from + /^\s*/u.exec(s.slice(from))![0].length
+  const at = from + must(/^\s*/u.exec(s.slice(from)))[0].length
   if (s[at] === '[') { const l = literals(s, at + 1).vals; return l.length ? requote(l, false) : undefined }
   const first = literals(s, at)
   if (!first.vals.length) return undefined
   // spawn('rm', ['-rf', '..']): the program, then its argv.
   const list = /^\s*\[/u.exec(s.slice(first.end))
-  return first.vals.length === 1 && list ? requote([first.vals[0]!, ...literals(s, first.end + list[0].length).vals], false) : first.vals[0]
+  return first.vals.length === 1 && list ? requote([must(first.vals[0]), ...literals(s, first.end + list[0].length).vals], false) : first.vals[0]
 }
 // Reads interpreter code for deletes; each found delete is pushed as the `rm` it amounts to.
 function scanCode(code: string, out: Cmd[], depth: number): void {
@@ -174,10 +175,10 @@ function scanCode(code: string, out: Cmd[], depth: number): void {
     const { vals } = literals(code, m.index + m[0].length)
     if (!vals.length) continue
     // shelljs: rm('-rf', path) takes rm's own flags.
-    out.push(mk('rm', vals[0]!.startsWith('-') ? vals : [...((kind === 'opt' ? rec : kind) ? ['-r'] : []), '--', vals[0]!], false))
+    out.push(mk('rm', must(vals[0]).startsWith('-') ? vals : [...((kind === 'opt' ? rec : kind) ? ['-r'] : []), '--', must(vals[0])], false))
   }
-  for (const m of code.matchAll(SHELL_CALLS)) { const line = shellLine(code, m.index + m[0].length); if (line) nest(line, false, out, depth + 1) }
-  for (const m of code.matchAll(/(?<![\w$])(?:Bun\.)?\$`([^`]*)`/gu)) nest(m[1]!, false, out, depth + 1) // Bun shell, zx
+  for (const m of code.matchAll(SHELL_CALLS)) { const line = shellLine(code, m.index + m[0].length); if (line != null && line !== '') nest(line, false, out, depth + 1) }
+  for (const m of code.matchAll(/(?<![\w$])(?:Bun\.)?\$`([^`]*)`/gu)) nest((m[1] ?? ''), false, out, depth + 1) // Bun shell, zx
 }
 // PowerShell's own .NET call: [IO.Directory]::Delete(path, $true) is Remove-Item -Recurse.
 const NET_DELETE = /\[(?:System\.)?IO\.(Directory|File)\]::Delete\(\s*(?:'([^']*)'|"([^"]*)")\s*(,\s*\$true)?/giu
@@ -196,11 +197,11 @@ function special(inner: string): string | undefined {
   // GetTempPath() ends in a separator, so whatever follows it is a name inside the temp folder.
   if (TEMP_PATH.test(t)) return '$env:TEMP/'
   const plus = /^\[(?:system\.)?io\.path\]::gettemppath\(\)\s*\+\s*(.+)$/iu.exec(t)
-  if (plus) return `$env:TEMP/${strip(plus[1]!)}`
+  if (plus) return `$env:TEMP/${strip(must(plus[1]))}`
   const j = /^join-path\s+(?:-path\s+)?(\S+)\s+(?:-childpath\s+)?(\S+)$/iu.exec(t)
   if (j) {
-    const a = strip(j[1]!).replace(/^\((.*)\)$/u, '$1')
-    return `${/^get-location$/iu.test(a) ? '$PWD' : TEMP_PATH.test(a) ? '$env:TEMP' : a}/${strip(j[2]!)}`
+    const a = strip(must(j[1])).replace(/^\((.*)\)$/u, '$1')
+    return `${/^get-location$/iu.test(a) ? '$PWD' : TEMP_PATH.test(a) ? '$env:TEMP' : a}/${strip(must(j[2]))}`
   }
   return undefined
 }
@@ -239,7 +240,7 @@ function heredocs(src: string, code: (body: string) => void, script: (body: stri
   }
   return out + src.slice(pos)
 }
-const base = (w: string): string => w.replace(/\\/gu, '/').split('/').pop()!.toLowerCase().replace(/\.(exe|cmd|bat)$/u, '')
+const base = (w: string): string => must(w.replace(/\\/gu, '/').split('/').pop()).toLowerCase().replace(/\.(exe|cmd|bat)$/u, '')
 
 // Index of the `)` that closes a paren whose body starts at `from`. `esc` is the shell's escape character.
 function closing(s: string, from: number, esc: string): number {
@@ -262,13 +263,13 @@ function lex(src: string, ps: boolean, out: Cmd[], depth = 0): void {
   src = src.replace(ps ? /`\r?\n/gu : /\\\r?\n/gu, ' ')
   if (ps) src = src.replace(/<#[\s\S]*?#>/gu, ' ') // PowerShell block comments
   src = heredocs(src, (body) =>{  nest(body, false, out, depth + 1); }, (body) =>{  scanCode(body, out, depth + 1); }).replace(/@'[\s\S]*?'@|@"[\s\S]*?"@/gu, ' ')
-  if (ps) for (const m of src.matchAll(NET_DELETE)) out.push(mk('rm', [m[1]!.toLowerCase() === 'directory' && m[4] ? '-r' : '-f', '--', m[2] ?? m[3]!], true))
+  if (ps) for (const m of src.matchAll(NET_DELETE)) out.push(mk('rm', [(m[1] ?? '').toLowerCase() === 'directory' && m[4] != null && m[4] !== '' ? '-r' : '-f', '--', m[2] ?? (m[3] ?? '')], true))
   const esc = ps ? '`' : '\\'
   let words: string[] = [], cur = '', has = false
   const word = (): void => { if (has) words.push(cur); cur = ''; has = false }
   const seg = (): void => { word(); if (words.length) command(words, ps, out, depth); words = [] }
   for (let i = 0; i < src.length; i++) {
-    const c = src[i]!
+    const c = must(src[i])
     if (c === esc) {
       // In Bash a backslash before an ordinary character stays, so an unquoted `C:\Users` still reads as a Windows path.
       const n = src[i + 1] ?? ''
@@ -280,7 +281,7 @@ function lex(src: string, ps: boolean, out: Cmd[], depth = 0): void {
     } else if (c === '"') {
       let end = i + 1, body = ''
       while (end < src.length && src[end] !== '"') {
-        const d = src[end]!
+        const d = must(src[end])
         if (d === esc) {
           const n = src[end + 1] ?? ''
           if (ps || '"\\$`'.includes(n)) { body += n; end += 2 } else { body += d; end++ }
@@ -299,7 +300,7 @@ function lex(src: string, ps: boolean, out: Cmd[], depth = 0): void {
     } else if (!ps && c === '`') {
       const e = src.indexOf('`', i + 1), end = e < 0 ? src.length : e, inner = src.slice(i + 1, end)
       nest(inner, ps, out, depth + 1); cur += subst(inner); has = true; i = end
-    } else if (ps && c === '(' && !has && words.length && !/^(if|elseif|while|until|foreach|for|switch|catch)$/iu.test(words[0]!)) {
+    } else if (ps && c === '(' && !has && words.length && !/^(if|elseif|while|until|foreach|for|switch|catch)$/iu.test(must(words[0]))) {
       // A PowerShell (expression) in argument position is an operand whose value only the run knows.
       const e = closing(src, i + 1, esc), inner = src.slice(i + 1, e)
       nest(inner, ps, out, depth + 1); cur += subst(inner); has = true; i = e
@@ -323,24 +324,24 @@ const decode = (b64: string): string => { try { return [...atob(b64)].filter((_,
 function command(w: string[], ps: boolean, out: Cmd[], depth: number): void {
   const words: string[] = []
   for (let i = 0; i < w.length; i++) {
-    const x = w[i]!
+    const x = must(w[i])
     // `>file`, `2>&1`, `> file` are not arguments.
     if (/^[\d*&]*[<>]/u.test(x)) { if (/^[\d*&]*(>>?|<)&?$/u.test(x)) i++; continue }
     words.push(x)
   }
   // A closing brace glued to the last word (`{ rm -rf x}`) ends a block, not an argument; `{}` is find's file.
-  if (words.length && !words.at(-1)!.includes('{')) words[words.length - 1] = words.at(-1)!.replace(/\}$/u, '')
+  if (words.length && !must(words.at(-1)).includes('{')) words[words.length - 1] = must(words.at(-1)).replace(/\}$/u, '')
   let at = 0
   const assigns: Cmd[] = []
   const assign = (name: string, value: string): void => { assigns.push({ name: '=', args: [name, value], ps }) }
   while (at < words.length) {
-    const x = words[at]!
+    const x = must(words[at])
     if (/^(&|\{|\}|!|if|then|do|else|elif|while|until|)$/u.test(x)) at++
     else if (/^\w+=/u.test(x)) { assign(x.slice(0, x.indexOf('=')), x.slice(x.indexOf('=') + 1)); at++ }
     else if (x.length > 1 && x.startsWith('{')) words[at] = x.slice(1)
     // PowerShell captures output with `$x = Remove-Item ...`, which still deletes; `$x = 'dist'` is an assignment.
     else if (/^\$[\w:]+$/u.test(x) && words[at + 1] === '=') {
-      const value = special(words.slice(at + 2).join(' ')) ?? (words.length === at + 3 ? words[at + 2]! : '$()')
+      const value = special(words.slice(at + 2).join(' ')) ?? (words.length === at + 3 ? must(words[at + 2]) : '$()')
       out.push(mk('=', [x.slice(1), value], ps))
       at += 2
     } else if (WRAPPER.test(base(x))) {
@@ -356,20 +357,20 @@ function command(w: string[], ps: boolean, out: Cmd[], depth: number): void {
   const head = words[at] ?? '', b = base(head), rest = words.slice(at + 1)
   // `X=1 rm -rf $X` scopes X to that one command; alone (`X=dist; rm -rf $X`) it lasts, and later words read it.
   if (at >= words.length) out.push(...assigns)
-  if (/^(export|local|declare|typeset|readonly)$/u.test(b)) for (const a of rest) { const m = /^(\w+)=([\s\S]*)$/u.exec(a); if (m) out.push({ name: '=', args: [m[1]!, m[2]!], ps }) }
+  if (/^(export|local|declare|typeset|readonly)$/u.test(b)) for (const a of rest) { const m = /^(\w+)=([\s\S]*)$/u.exec(a); if (m) out.push({ name: '=', args: [(m[1] ?? ''), (m[2] ?? '')], ps }) }
   // `for d in dist build` (bash) and `$d in 'dist','build'` (PowerShell, after `foreach (`) bind d to each literal item.
-  if (!ps && head === 'for' && rest[1] === 'in') out.push(mk('for', [rest[0]!, ...rest.slice(2)], ps))
+  if (!ps && head === 'for' && rest[1] === 'in') out.push(mk('for', [must(rest[0]), ...rest.slice(2)], ps))
   else if (ps && /^\$\w+$/u.test(head) && rest[0] === 'in') out.push(mk('for', [head.slice(1), ...rest.slice(1).flatMap((y) => y.split(','))], ps))
   // A change of folder moves where later relative paths land. popd goes somewhere the line does not say.
   if (/^(cd|chdir|pushd|set-location|sl|push-location)$/u.test(b)) out.push({ name: 'cd', args: [b, ...rest], ps })
   else if (/^(popd|pop-location)$/u.test(b)) out.push({ name: 'cd', args: [b, '$()'], ps })
-  if (b === 'nix-shell') { const r = rest.findIndex((y) => /^--(run|command)$/u.test(y)); if (r >= 0 && rest[r + 1]) nest(rest[r + 1]!, ps, out, depth + 1) }
+  if (b === 'nix-shell') { const r = rest.findIndex((y) => /^--(run|command)$/u.test(y)); if (r >= 0 && (rest[r + 1] ?? '') !== '') nest(must(rest[r + 1]), ps, out, depth + 1) }
   if (SHELL.test(head)) {
     const inner = WINSH.test(head)
     const fs = /(^|[\\/])(pwsh|powershell)(\.exe)?$/iu.test(head) ? psStart(rest) : [((k) => k < 0 ? -1 : k + 1)(rest.findIndex((y) => SHELL_CMD.test(y)))]
     for (const f of fs) if (f >= 0 && rest[f] !== undefined) nest(inner ? rest.slice(f).join(' ') : rest[f], inner, out, depth + 1)
     const e = rest.findIndex((y) => ENCODED.test(y))
-    if (e >= 0 && rest[e + 1] !== undefined) nest(decode(rest[e + 1]!), true, out, depth + 1)
+    if (e >= 0 && rest[e + 1] !== undefined) nest(decode(must(rest[e + 1])), true, out, depth + 1)
   } else if (/^(eval|iex|invoke-expression)$/u.test(b)) lex(rest.join(' '), ps, out, depth + 1)
   else if (b === 'find') {
     // find -exec / -execdir runs the words after it, once per file.
@@ -420,7 +421,7 @@ function expand(typed: string, x: Ctx): string[] {
     let changed = false
     all = all.flatMap((s) => {
       const m = /^\$\{?([A-Za-z_]\w*)\}?(?=$|[\\/])/u.exec(s)
-      const v = m ? x.vars.get(x.ps ? m[1]!.toLowerCase() : m[1]!) : undefined
+      const v = m ? x.vars.get(x.ps ? (m[1] ?? '').toLowerCase() : (m[1] ?? '')) : undefined
       if (!m || v === undefined) return [s]
       changed = true
       return v.map((val) => val + s.slice(m[0].length))
@@ -429,7 +430,7 @@ function expand(typed: string, x: Ctx): string[] {
   }
   return all.map((s) => {
     // After a cd to a computed folder $PWD is unknown and stays a variable.
-    if (x.cur !== undefined) s = s.replace(x.ps ? PWD_P : PWD_B, () => x.cur!)
+    if (x.cur !== undefined) s = s.replace(x.ps ? PWD_P : PWD_B, () => must(x.cur))
     return s.replace(x.ps ? HOME_P : HOME_B, () => x.env.home).replace(x.ps ? TMP_P : TMP_B, () => x.env.tmp)
       .replace(/^\$\(mktemp\)/u, () => `${x.env.tmp}/mktemp.x`).replace(/^\$\(root\)/u, () => x.env.cwd)
       .replace(x.ps ? /^\$psscriptroot|^\$\(inproj\)/iu : /^\$\(inproj\)/u, () => `${x.env.cwd}/\u0001`)
@@ -443,7 +444,7 @@ function expand(typed: string, x: Ctx): string[] {
 function globSource(g: string): string {
   let re = ''
   for (let i = 0; i < g.length; i++) {
-    const c = g[i]!
+    const c = must(g[i])
     if (c === '*') re += '.*'
     else if (c === '?') re += '.'
     else if (c === '[' && g.indexOf(']', i + 2) > 0) {
@@ -466,7 +467,7 @@ function namesDotGit(seg: string): boolean {
 function target(typed: string, x: Ctx, narrowed: boolean, flat = false): string | null {
   for (const s0 of expand(typed, x)) {
     const why = place(s0, x, narrowed, flat)
-    if (why) return why
+    if (why != null && why !== '') return why
   }
   return null
 }
@@ -507,7 +508,7 @@ function place(s0: string, x: Ctx, narrowed: boolean, flat: boolean): string | n
   const git = `${cwd.replace(/\/$/u, '')}/.git`
   // .git/modules and .git/worktrees hold one entry per submodule or worktree: one of those may go, the folders may not.
   const inGit = under(r, git) ? r.slice(git.length + 1).split('/') : []
-  const core = inGit.length && GIT_CORE.has(inGit[0]!.toLowerCase()) && !(inGit.length > 1 && /^(modules|worktrees)$/iu.test(inGit[0]!))
+  const core = inGit.length && GIT_CORE.has(must(inGit[0]).toLowerCase()) && !(inGit.length > 1 && /^(modules|worktrees)$/iu.test(must(inGit[0])))
     ? `deletes .git/${inGit[0]}, which the whole history of the repository lives in` : null
   if (flat) return core ?? (MATCHALL_FILES.test(s0) && !free && same(resolve(s0.replace(/[^\\/]*$/u, '') || '.', base0, win), cwd) ? 'deletes every file in this folder: name the files, or a folder (rm dist/*)' : null)
   const tmps = [env.tmp, ...(win ? [] : ['/tmp']), ...SCRATCH].map((t) => resolve(t, env.cwd, win))
@@ -515,7 +516,7 @@ function place(s0: string, x: Ctx, narrowed: boolean, flat: boolean): string | n
   if (same(r, home) && free) return null
   if (same(r, home) || under(home, r)) return 'deletes your whole home folder (or the folder that holds it)'
   if (same(r, git)) return 'deletes .git, the whole history of the repository'
-  if (core) return core
+  if (core != null && core !== '') return core
   if (same(r, cwd)) return free ? null : glob ? 'deletes everything in this folder' : 'deletes the whole project folder'
   if (under(cwd, r)) return 'deletes everything above this folder'
   if (tmps.some((t) => same(r, t)) && free) return null
@@ -536,24 +537,24 @@ function removal(c: Cmd): { rec: boolean; paths: string[]; narrowed: boolean } {
   let rec = NODE_DEL.has(c.name), dry = false, ended = false, narrowed = false
   const paths: string[] = []
   for (let i = 0; i < c.args.length; i++) {
-    const a = c.args[i]!
+    const a = must(c.args[i])
     if (!ended && a === '--') { ended = true; continue }
     if (!ended && a.length > 1 && a[0] === '-') {
       if (!psy) {
-        if (/^-[a-zA-Z]+$/u.test(a) ? /[rR]/u.test(a) : a.length >= 3 && '--recursive'.startsWith(a.split('=')[0]!)) rec = true
+        if (/^-[a-zA-Z]+$/u.test(a) ? /[rR]/u.test(a) : a.length >= 3 && '--recursive'.startsWith(must(a.split('=')[0]))) rec = true
         continue
       }
-      const n = a.slice(1).split(':')[0]!.toLowerCase(), inline = a.includes(':') ? a.slice(a.indexOf(':') + 1) : undefined
+      const n = must(a.slice(1).split(':')[0]).toLowerCase(), inline = a.includes(':') ? a.slice(a.indexOf(':') + 1) : undefined
       if ('recurse'.startsWith(n)) rec = !/^\$?(false|0)$/iu.test(inline ?? '')
       else if (/^r[fiv]+$/iu.test(n)) rec = true
       else if (n === 'wi' || (n.length >= 2 && 'whatif'.startsWith(n))) dry = !/^\$?(false|0)$/iu.test(inline ?? '')
       else if ('path'.startsWith(n) || 'literalpath'.startsWith(n) || n === 'lp' || n === 'pspath') {
         const v = inline ?? c.args[++i]
-        if (v) paths.push(...v.split(','))
+        if (v != null && v !== '') paths.push(...v.split(','))
       } else if (n.length >= 2 && ('include'.startsWith(n) || 'filter'.startsWith(n))) {
         // -Include/-Filter with a pattern other than `*` limits what goes, as a find test does.
         const v = inline ?? c.args[++i]
-        if (v && !v.split(',').some((p) => /^\*+$/u.test(p))) narrowed = true
+        if (v != null && v !== '' && !v.split(',').some((p) => /^\*+$/u.test(p))) narrowed = true
       } else if (!['force', 'confirm', 'verbose', 'debug', 'usetransaction'].some((l) => l.startsWith(n)) && inline === undefined
         && (['ea', 'wa', 'ia', 'ev', 'wv', 'iv', 'ov', 'ob', 'pv'].includes(n) || ['include', 'exclude', 'filter', 'erroraction', 'warningaction', 'informationaction',
           'errorvariable', 'warningvariable', 'informationvariable', 'outvariable', 'outbuffer', 'pipelinevariable', 'credential', 'stream'].some((l) => l.startsWith(n)))) i++
@@ -571,7 +572,7 @@ function chdir(c: Cmd, x: Ctx): string | undefined {
   const arg = a.find((y) => !y.startsWith('-') && !/^\/d$/iu.test(y))
   if (arg === undefined) return name === 'cd' && !c.ps ? resolve(x.env.home, x.env.cwd, x.win) : x.cur
   const all = expand(arg, x)
-  const s = all[0]!
+  const s = must(all[0])
   if (all.length !== 1 || /[$%`]/u.test(s) || (x.cur === undefined && !/^([A-Za-z]:|[\\/]|~)/u.test(s))) return undefined
   return resolve(s, x.cur ?? x.env.cwd, x.win)
 }
@@ -591,29 +592,29 @@ export function check(cmd: string, tool: string, env: Env, outside?: string[]): 
     x.ps = c.ps
     // Past the nesting limit the rest is not read, only scanned for a word that is a dangerous target on its own.
     if (c.name === 'deep') {
-      for (const w of c.args[0]!.split(/[\s"'`();|&]+/u)) if (w && w[0] !== '-' && target(w, x, false)) return `the command nests too deeply to be read, and its rest names ${w}, which a delete must not reach: split it into separate calls`
+      for (const w of must(c.args[0]).split(/[\s"'`();|&]+/u)) if (w && w[0] !== '-' && (target(w, x, false) ?? '') !== '') return `the command nests too deeply to be read, and its rest names ${w}, which a delete must not reach: split it into separate calls`
       continue
     }
     if (c.name === 'scope') { scopes.push({ cur: x.cur, vars: new Map(x.vars) }); continue }
     if (c.name === 'end') { const s = scopes.pop(); if (s) { x.cur = s.cur; x.vars = s.vars } continue }
     const key = (n: string): string => (c.ps ? n.toLowerCase() : n)
-    if (c.name === '=') { x.vars.set(key(c.args[0]!), [c.args[1]!]); continue }
-    if (c.name === 'for') { x.vars.set(key(c.args[0]!), c.args.slice(1)); continue }
+    if (c.name === '=') { x.vars.set(key(must(c.args[0])), [must(c.args[1])]); continue }
+    if (c.name === 'for') { x.vars.set(key(must(c.args[0])), c.args.slice(1)); continue }
     if (c.name === 'cd') {
       moved = true
       // cd - goes back, pushd/popd keep a stack; a folder the line does not name is unknown (undefined).
       const [n, ...a] = c.args, old = x.cur
-      if (/^(popd|pop-location)$/u.test(n!)) x.cur = stack.pop()
-      else { if (/^(pushd|push-location)$/u.test(n!)) stack.push(old); x.cur = a.includes('-') ? prev : chdir(c, x) }
+      if (/^(popd|pop-location)$/u.test(must(n))) x.cur = stack.pop()
+      else { if (/^(pushd|push-location)$/u.test(must(n))) stack.push(old); x.cur = a.includes('-') ? prev : chdir(c, x) }
       prev = old
       continue
     }
     const shown = `\`${[c.name, ...c.args].join(' ')}\``
     if (c.name === 'find') {
       let i = 0
-      while (i < c.args.length && /^-[HLP]$/u.test(c.args[i]!)) i++
+      while (i < c.args.length && /^-[HLP]$/u.test(must(c.args[i]))) i++
       const roots: string[] = []
-      while (i < c.args.length && !/^(-|\(|!)/u.test(c.args[i]!)) roots.push(c.args[i++]!)
+      while (i < c.args.length && !/^(-|\(|!)/u.test(must(c.args[i]))) roots.push(must(c.args[i++]))
       const rest = c.args.slice(i)
       // What runs the delete: -delete, or an -exec of a delete command. Only what comes before it can narrow it.
       const del = rest.findIndex((y, k) => y === '-delete' || (/^-(exec|execdir|ok|okdir)$/u.test(y) && RM.has(base(rest[k + 1] ?? ''))))
@@ -621,7 +622,7 @@ export function check(cmd: string, tool: string, env: Env, outside?: string[]): 
       const narrowed = findNarrowed(rest.slice(0, del))
       for (const p of roots.length ? roots : ['.']) {
         const why = target(p, x, narrowed)
-        if (why) return `${shown} ${why}`
+        if (why != null && why !== '') return `${shown} ${why}`
       }
       continue
     }
@@ -629,7 +630,7 @@ export function check(cmd: string, tool: string, env: Env, outside?: string[]): 
     for (const p of paths) {
       if (rec && moved && !narrowed && MATCHALL.test(p)) return `${shown} empties the folder it runs in, and after a cd that may have failed or changed nothing that is the project: name the folder (rm -rf build/*)`
       const why = target(p, x, narrowed, !rec)
-      if (why) return `${shown} ${why}`
+      if (why != null && why !== '') return `${shown} ${why}`
     }
   }
   return null
@@ -644,7 +645,7 @@ async function otherRepo($: { fs: { exists: (p: string) => Promise<boolean>; lis
   for (const p of [...new Set(paths)].slice(0, 8)) {
     if (await $.fs.exists(`${p}/.git`)) return p
     const kids = await $.fs.list(p).catch(() => [])
-    for (const k of kids.filter((k) => k.kind === 'dir' && !k.isLink).slice(0, 40)) if (await $.fs.exists(`${p}/${k.name}/.git`)) return `${p}/${k.name}`
+    for (const k of kids.filter((k) => k.kind === 'dir' && k.isLink !== true).slice(0, 40)) if (await $.fs.exists(`${p}/${k.name}/.git`)) return `${p}/${k.name}`
   }
   return undefined
 }
@@ -671,15 +672,15 @@ export const register: Register = on => {
       const cwd = await $.session.cwd()
       const win = /^[A-Za-z]:|^\\\\/u.test(cwd)
       // An unknown home reads as the root, so `~` is refused rather than guessed.
-      const home = (await $.env.get('USERPROFILE')) || (await $.env.get('HOME')) || '/'
-      const tmp = (await $.env.get('TMPDIR')) || (await $.env.get('TEMP')) || (await $.env.get('TMP')) || (win ? 'C:/Windows/Temp' : '/tmp')
+      const home = filled(await $.env.get('USERPROFILE')) ?? filled(await $.env.get('HOME')) ?? '/'
+      const tmp = filled(await $.env.get('TMPDIR')) ?? filled(await $.env.get('TEMP')) ?? filled(await $.env.get('TMP')) ?? (win ? 'C:/Windows/Temp' : '/tmp')
       const outside: string[] = []
       deny = tools.reduce<string | null>((d, t) => d ?? denial(command, t, { cwd, home, tmp }, outside), null)
-      const repo = deny || !outside.length ? undefined : await otherRepo($, outside)
-      if (repo) deny = `Blocked by makarasty-tools delete-guard: this deletes ${repo}, another git repository; its uncommitted work and unpushed commits have no other copy. ${FIX}`
+      const repo = (deny != null && deny !== '') || !outside.length ? undefined : await otherRepo($, outside)
+      if (repo != null && repo !== '') deny = `Blocked by makarasty-tools delete-guard: this deletes ${repo}, another git repository; its uncommitted work and unpushed commits have no other copy. ${FIX}`
     } catch {
       // A bug in this guard (not a refusal) lets the call run rather than blocking every shell call.
     }
-    return deny ? { deny } : next(e)
+    return deny != null && deny !== '' ? { deny } : next(e)
   }).catch((_$, e, next) => next(e))
 }
