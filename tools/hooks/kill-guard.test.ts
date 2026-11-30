@@ -161,3 +161,14 @@ test('hook: the terminal tool is read as Bash and as PowerShell', async ($, on) 
   expect(await call('Stop-Process -Name node')).toEqual({ deny: expect.stringContaining('kill-guard') })
   expect(await call('taskkill /PID 4242 /F')).toEqual({ result: 'ok' })
 })
+
+test('a package launcher, rtk or script in front of a kill by name does not hide it; the same wrappers in front of a kill by PID run', () => {
+  expect(['rtk pkill node', 'rtk.exe taskkill /IM node.exe', 'npx pkill node', 'bunx killall node', 'pnpm exec taskkill /IM node.exe', 'yarn dlx pkill node', 'uv run pkill node', 'uvx pkill node',
+    'bun x pkill node', 'poetry run pkill node', 'pipenv run killall node', 'script -qc "pkill node" /dev/null'].filter((c) => (check(c) ?? '') === '')).toEqual([])
+  expect(['rtk kill 4242', 'npx kill-port 3000', 'pnpm exec taskkill /PID 4242 /F', 'uv run pytest', 'script -qc "kill 4242" /dev/null', 'bun x vitest'].filter((c) => (check(c) ?? '') !== '')).toEqual([])
+})
+
+test('a kill word joined from quotes, backslashes or $IFS is read as the word it makes', () => {
+  expect(["p''kill node", 'pk""ill node', 'p\\kill node', 'pkill${IFS}node', 'pkill$IFS$9node', 'task\\kill /IM node.exe'].filter((c) => (denial(c, false) ?? '') === '')).toEqual([])
+  expect(["p''kill-not", 'echo p\\kill node', 'kill${IFS}4242', 'kill 4242'].filter((c) => (denial(c, false) ?? '') !== '')).toEqual([])
+})

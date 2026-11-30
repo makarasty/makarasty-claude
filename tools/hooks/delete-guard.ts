@@ -1,5 +1,6 @@
 import type { Register } from 'claude-code'
 import { must, filled, asText, field } from './narrow.mjs'
+import { flat as spelled, head as joined, isWrapper, splitIfs } from './shell-words.ts'
 
 // Refuses recursive deletes that reach past a named folder inside the project: `rm -rf ..`, `Remove-Item -Recurse *`,
 // `rd /s C:\`, `find / -delete`. One mistyped or empty path takes the project, the home folder or a drive with it, and
@@ -43,10 +44,9 @@ export type Env = { cwd: string; home: string; tmp: string }
 // without a file-system call to join them.
 type Cmd = { name: string; args: string[]; ps: boolean }
 
-// Same set as git-guard: `su -c "..."` takes its command line like a shell does.
-const SHELL = /(^|[\\/])((ba|z|da|k)?sh|pwsh|powershell|cmd|su)(\.exe)?$/iu
+// Same set as git-guard: `su -c "..."` and `script -qc "..."` take their command line like a shell does.
+const SHELL = /(^|[\\/])((ba|z|da|k)?sh|pwsh|powershell|cmd|su|script)(\.exe)?$/iu
 const WINSH = /(^|[\\/])(pwsh|powershell|cmd)(\.exe)?$/iu
-const WRAPPER = /^(env|command|sudo|nohup|time|exec|builtin|nice|xargs|timeout|watch|coproc|ionice|stdbuf|setsid|wsl(\.exe)?|doas|runuser|flock|taskset|strace|chronic|busybox|npx|bunx|pnpx|pnpm|yarn|uv|poetry|pipenv)$/u
 // bash -c / -lc, powershell -Command (and its prefixes), cmd /c; -EncodedCommand carries base64 UTF-16.
 const SHELL_CMD = /^(-\w*c|-c(o(m(m(a(nd?)?)?)?)?)?|\/{1,2}[ck])$/iu // `cmd //c` is Git Bash's spelling of cmd /c
 // Windows PowerShell runs the first word past its own options as the command (`powershell Remove-Item -Recurse -Force ..`); -c/-Command, any
@@ -261,6 +261,7 @@ function lex(src: string, ps: boolean, out: Cmd[], depth = 0): void {
   // Too deep to read: a delete word still in the text is refused rather than guessed.
   if (depth > 4) { if (DELETISH.test(src)) out.push(mk('deep', [src], ps)); return }
   src = src.replace(ps ? /`\r?\n/gu : /\\\r?\n/gu, ' ')
+  if (!ps) src = splitIfs(src)
   if (ps) src = src.replace(/<#[\s\S]*?#>/gu, ' ') // PowerShell block comments
   src = heredocs(src, (body) =>{  nest(body, false, out, depth + 1); }, (body) =>{  scanCode(body, out, depth + 1); }).replace(/@'[\s\S]*?'@|@"[\s\S]*?"@/gu, ' ')
   if (ps) for (const m of src.matchAll(NET_DELETE)) out.push(mk('rm', [(m[1] ?? '').toLowerCase() === 'directory' && m[4] != null && m[4] !== '' ? '-r' : '-f', '--', m[2] ?? (m[3] ?? '')], true))
@@ -327,7 +328,7 @@ function oneCommand(w: string[], ps: boolean, out: Cmd[], depth: number): void {
     const x = must(w[i])
     // `>file`, `2>&1`, `> file` are not arguments.
     if (/^[\d*&]*[<>]/u.test(x)) { if (/^[\d*&]*(>>?|<)&?$/u.test(x)) i++; continue }
-    words.push(x)
+    words.push(joined(x))
   }
   // A closing brace glued to the last word (`{ rm -rf x}`) ends a block, not an argument; `{}` is find's file.
   if (words.length && !must(words.at(-1)).includes('{')) words[words.length - 1] = must(words.at(-1)).replace(/\}$/u, '')
@@ -344,7 +345,7 @@ function oneCommand(w: string[], ps: boolean, out: Cmd[], depth: number): void {
       const value = special(words.slice(at + 2).join(' ')) ?? (words.length === at + 3 ? must(words[at + 2]) : '$()')
       out.push(mk('=', [x.slice(1), value], ps))
       at += 2
-    } else if (WRAPPER.test(base(x))) {
+    } else if (isWrapper(base(x), base(words[at + 1] ?? ''))) {
       // `env -S "rm -rf .."` splits its one string into a command line.
       if (base(x) === 'env' && /^(-S|--split-string)$/u.test(words[at + 1] ?? '')) nest(words.slice(at + 2).join(' '), ps, out, depth + 1)
       // A wrapper's own arguments (`timeout 60`, `sudo -u bob`) end where the command or a shell starts.
@@ -482,7 +483,8 @@ const HOME_CACHES = ['.cache', '.npm', '.pnpm-store', '.vite', '.turbo', '.expo'
 const SCRATCH = ['/var/tmp', '/dev/shm', '/private/tmp', 'C:/Windows/Temp', 'C:/temp', 'C:/tmp']
 
 // A variable nobody resolved that is the whole target but for a slash or glob: empty, it is `/`, `/*` or the drive root.
-const BARE_VAR = /^(?:[\\/]\$\{?[A-Za-z_]\w*\}?(?:[\\/]\*+)?|\$\{?[A-Za-z_]\w*\}?[\\/]\*?)$/u
+const SYSTEM_DIR = /^\/(?:usr|etc|bin|sbin|lib|lib64|opt|var|proc|mingw(?:32|64)|ucrt64|clang(?:32|64|arm64))\/?$/u
+const BARE_VAR =/^(?:[\\/]\$\{?[A-Za-z_]\w*\}?(?:[\\/]\*+)?|\$\{?[A-Za-z_]\w*\}?[\\/]\*?)$/u
 
 function place(s0: string, x: Ctx, narrowed: boolean, flat: boolean): string | null {
   const { env, win } = x
@@ -504,6 +506,8 @@ function place(s0: string, x: Ctx, narrowed: boolean, flat: boolean): string | n
     return `${last} can match .git and .., so it deletes the repository history and everything above this folder`
   const glob = /(^|[\\/])\*+$/u.test(s0)
   const s = glob ? s0.replace(/[\\/]?\*+$/u, '') || (/^[\\/]/u.test(s0) ? '/' : '.') : s0
+  // Git Bash's /usr, /mingw64 and the like are folders of its install, and resolve() would read them as C:/usr; the same names are the system on Linux.
+  if (!flat && SYSTEM_DIR.test(s.replace(/\\/gu, '/'))) return 'deletes a system folder'
   const r = resolve(s, base0, win)
   // Only the project's own .git: a nested one (vendor/x/.git, node_modules/x/.git) is somebody else's checkout.
   const git = `${cwd.replace(/\/$/u, '')}/.git`
@@ -640,6 +644,9 @@ export function check(cmd: string, tool: string, env: Env, outside?: string[]): 
 // Worth lexing: names a delete command or call, a shell that may carry one, or eval.
 const MAYBE = /\b(rm|rmdir|rd|del|erase|ri|remove-item|rimraf|del-cli|trash|find|eval|iex|invoke-expression|sh|bash|zsh|dash|ksh|su|cmd|pwsh|powershell|nix-shell|rmtree|rmSync|rmdirSync|rm_rf|rm_r|remove_tree|remove_dir|remove_entry\w*|removeSync|remove|unlinkSync|unlink|system|popen|subprocess|execSync|exec|execFileSync|execFile|spawnSync|spawn)\b|\s-e(c|nc)|::Delete\(|\$`/iu
 
+// The hook's cheap test before it lexes; also on the line as the shell joins it (`r''m`, `r\m`, `rm${IFS}-rf`).
+export const worth = (command: string): boolean => MAYBE.test(command) || MAYBE.test(spelled(command))
+
 // A recursive delete outside the project, temp and home that the line settles: the folder, or one directly in it, that is a
 // git repository. Its uncommitted work and unpushed commits have no other copy, and the snapshot covers only this project.
 async function otherRepo($: { fs: { exists: (p: string) => Promise<boolean>; list: (p?: string) => Promise<{ name: string; kind: string; isLink?: boolean }[]> } }, paths: string[]): Promise<string | undefined> {
@@ -668,7 +675,7 @@ export const register: Register = on => {
     const command = asText(field(e, 'command')) // a Monitor on a ws has no command
     // The person's terminal has an unknown shell (often PowerShell on Windows): either reading refuses.
     const tools = e.tool === 'mcp__terminal__run_in_terminal' ? ['Bash', 'PowerShell'] : [e.tool]
-    if (!MAYBE.test(command)) return next(e)
+    if (!worth(command)) return next(e)
     let deny: string | null = null
     // Awaiting next(e) inside the try would send a failure of the tool call to this guard's own catch.
     let off = false

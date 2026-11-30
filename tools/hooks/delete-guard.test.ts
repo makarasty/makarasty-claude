@@ -1,5 +1,5 @@
 import { expect, mock, test } from 'claude-code/testing'
-import { check, denial, type Env, TOOLS } from './delete-guard.ts'
+import { check, denial, type Env, TOOLS, worth } from './delete-guard.ts'
 import { asText, field } from './narrow.mjs'
 
 const WIN: Env = { cwd: 'C:\\Users\\dev\\proj', home: 'C:\\Users\\dev', tmp: 'C:\\Users\\dev\\AppData\\Local\\Temp' }
@@ -491,4 +491,24 @@ test('hook: a recursive delete of another git repository, or a folder holding on
   expect(await call('rm -rf C:/src')).toEqual({ deny: expect.stringContaining('C:/src/app') })
   expect(await call('rm -rf ../plain-folder')).toEqual({ result: 'ok' })
   expect(await call('rm -rf ../neighbour/node_modules')).toEqual({ result: 'ok' })
+})
+
+// Wrappers and pieced words: the first word that runs another command, or one the shell joins from quotes, escapes and $IFS.
+test('a package launcher, rtk or script in front of a delete does not hide it; the same wrappers in front of a safe delete run', () => {
+  expect(['rtk rm -rf ~', 'rtk.exe rm -rf ..', 'npx rm -rf ~', 'bunx rimraf ..', 'pnpx rm -rf ~', 'pnpm exec rm -rf ~', 'pnpm dlx rm -rf ..', 'yarn dlx rm -rf ~', 'uv run rm -rf ~',
+    'uvx rm -rf ~', 'bun x rm -rf ~', 'poetry run rm -rf ~', 'pipenv run rm -rf ~', 'script -qc "rm -rf ~" /dev/null', 'rtk bash -c "rm -rf ~"', 'rtk find . -delete'].filter((c) => (check(c, 'Bash', WIN) ?? '') === '')).toEqual([])
+  expect(['rtk rm -rf dist', 'npx rimraf dist', 'pnpm exec rm -rf node_modules', 'uv run pytest', 'bun -e "1"', 'script -qc "rm -rf dist" /dev/null', 'yarn install'].filter((c) => (check(c, 'Bash', WIN) ?? '') !== '')).toEqual([])
+})
+
+test('a delete word joined from quotes, backslashes, carets or $IFS is read as the word it makes, and the hook lexes the line', () => {
+  const pieced = ["r''m -rf ~", 'r""m -rf ~', "r'm' -rf ~", 'r\\m -rf ~', 'rm${IFS}-rf${IFS}~', 'rm$IFS$9-rf$IFS$9~', "rm -rf'' ~", 'rm -rf "$HOME"']
+  expect(pieced.filter((c) => !worth(c) || (check(c, 'Bash', WIN) ?? '') === '')).toEqual([])
+  expect((check('cmd /c r^d /s /q C:\\', 'PowerShell', WIN) ?? '') !== '' && (check('cmd /c "r^d /s /q %USERPROFILE%"', 'PowerShell', WIN) ?? '') !== '').toBe(true)
+  expect(['r\\m -rf dist', 'echo r\\m -rf ~', 'rm${IFS}-rf${IFS}dist', "r''m -rf dist", 'rm -rf C:\\Users\\dev\\proj\\dist'].filter((c) => (check(c, 'Bash', WIN) ?? '') !== '')).toEqual([])
+})
+
+test('Git Bash /usr, /etc and /mingw64 are system folders, not C:/usr; a file or folder inside one is the person\'s call', () => {
+  expect(['rm -rf /usr', 'rm -rf /usr/', 'rm -rf /etc', 'rm -rf /mingw64', 'rm -rf /usr/*', 'rm -rf /opt', 'rtk rm -rf /usr'].filter((c) => (check(c, 'Bash', WIN) ?? '') === '')).toEqual([])
+  expect(['rm -rf /usr', 'rm -rf /etc'].filter((c) => (check(c, 'Bash', NIX) ?? '') === '')).toEqual([])
+  expect(['rm -rf /usr/local/share/x', 'rm -rf /tmp/x', 'rm /usr/bin/foo', 'rm -rf /mingw64/tmp-x', 'ls /usr'].filter((c) => (check(c, 'Bash', WIN) ?? '') !== '')).toEqual([])
 })

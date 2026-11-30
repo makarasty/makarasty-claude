@@ -1,0 +1,126 @@
+import type { Register } from 'claude-code'
+import { must, asText, field } from './narrow.mjs'
+import { flat, head as joined, isWrapper, splitIfs, wrapperName } from './shell-words.ts'
+
+// Refuses two kinds of command whose effect is far larger than the line shows, and which no file in the project can undo:
+//   - downloaded code run unread: `curl url | bash`, `irm url | iex`, `iex (irm url)`, `bash <(curl url)`, `sh -c "$(curl url)"`.
+//     Download it to a file, read it, then run it.
+//   - Windows commands that wipe or reformat a disk or its restore points: Format-Volume, Clear-Disk, Initialize-Disk,
+//     Remove-Partition, diskpart, `format D:`, `vssadmin delete shadows`, `wmic shadowcopy delete`, `wsl --unregister`
+//     (deletes the whole Linux disk of a distro), and Clear-RecycleBin (a permanent delete: deletes here go to the Recycle Bin).
+// Shape borrowed from kill-guard: a function hook, quotes masked, wrappers and nested shells read, no process spawned. The person
+// can still run anything themselves with `!`. Not read: a script file that does either (`bash install.sh`), `curl | python`.
+const WHY_RUN = 'it runs code nobody has read, and what it does is not in this line. Download it to a file (curl -o install.sh <url>), read it, then run that file'
+const WHY_DISK = 'it wipes or reformats a disk, or its restore points, and no undo exists. Ask the person to run it themselves with `!`'
+const WHY_BIN = 'it empties the Recycle Bin for good, and deletes here go to the Recycle Bin so a mistake can be undone. Ask the person to run it themselves with `!`'
+
+const LIT = '\u0001'
+const LIT_REF = new RegExp(`${LIT}(\\d+)${LIT}`, 'gu')
+const PSUBST = '\u0003' // `<(` of a Bash process substitution, kept apart from the redirection `<`
+const DOWNLOAD = /^(curl|wget|irm|iwr|invoke-webrequest|invoke-restmethod)$/u
+const SHELLS = /^((ba|z|da|k)?sh)$/u
+const EXPR = /^(iex|invoke-expression)$/u
+// A first argument that is itself a download: `$(curl ..)`, `<(curl ..)`, `` `curl ..` ``, `(irm ..)`, `((New-Object Net.WebClient).DownloadString(..))`.
+const DL_ARG = new RegExp(`^(?:\\$?\\(+|${PSUBST}\\(+|\`)\\s*(?:curl|wget|irm|iwr|invoke-webrequest|invoke-restmethod|\\(?\\s*new-object\\s+(?:system\\.)?net\\.webclient)\\b`, 'iu')
+// What the walk below stops at when a wrapper's own words come first.
+const INTEREST = /^(curl|wget|irm|iwr|invoke-webrequest|invoke-restmethod|new-object|(ba|z|da|k)?sh|su|script|pwsh|powershell|cmd|eval|source|iex|invoke-expression|wsl|format-volume|clear-disk|initialize-disk|remove-partition|clear-recyclebin|diskpart|format|vssadmin|wmic)$/u
+const SHELL_CMD = /^-\w*c$|^-command$|^\/{1,2}[ck]$/iu
+const PS_CMD = /^-c(o(m(m(a(nd?)?)?)?)?)?$/iu
+const ENCODED = /^-e(c|nc[a-z]*)?$/iu
+
+// A word as a command name: no path, extension, case or the brackets a group puts on it.
+const named = (w: string): string => wrapperName(w.replace(/^[$({]+/u, '').replace(/[)}]+$/u, ''))
+
+type Stmt = { name: string; args: string[] }
+// The command of one pipe stage past its wrappers and `VAR=x` words, and its arguments.
+function statement(w: string[]): Stmt {
+  let at = 0
+  while (at < w.length) {
+    const x = must(w[at]), n = named(x)
+    if (/^(&|!)$|^\w+=/u.test(x)) at++
+    // `wsl --unregister` is read before wsl is skipped as a wrapper.
+    else if (n === 'wsl' && w.slice(at + 1).includes('--unregister')) return { name: 'wsl', args: ['--unregister'] }
+    else if (isWrapper(n, named(w[at + 1] ?? ''))) {
+      const from = at
+      const g = w.findIndex((y, k) => k > from && INTEREST.test(named(y)))
+      if (g < 0) return { name: '', args: [] }
+      at = g
+    } else break
+  }
+  return { name: named(w[at] ?? ''), args: w.slice(at + 1) }
+}
+
+// A shell that reads the script from its stdin: no -c, and no script file unless -s says to read stdin anyway.
+const readsStdin = (a: string[]): boolean => !a.some((x) => SHELL_CMD.test(x)) && (a.includes('-s') || a.every((x) => x.startsWith('-')))
+const noWhatIf = (a: string[]): boolean => !a.some((x) => /^-wh(a(t(i(f)?)?)?)?(:\$?true)?$/iu.test(x))
+const decode = (b64: string): string => { try { return Array.from(atob(b64)).filter((_, i) => i % 2 === 0).join('') } catch { return '' } }
+
+export function check(cmd: string, tool = 'Bash', depth = 0): string | null {
+  if (depth > 4) return null
+  const ps = tool === 'PowerShell'
+  const lits: string[] = []
+  let text = ps ? cmd : splitIfs(cmd)
+  if (ps) text = text.replace(/@'[\s\S]*?'@/gu, ' ')
+  text = text
+    .replace(ps ? /'([^']*)'|"((?:[^"`]|`.)*)"/gu : /'([^']*)'|"((?:[^"\\]|\\.)*)"/gu, (_, a?: string, b?: string) => `${LIT}${lits.push(a ?? b ?? '') - 1}${LIT}`)
+    .replace(/<\(/gu, `${PSUBST}(`).replace(/\d*[<>]+&?\s*[^\s;&|()<>]+/gu, ' ')
+  const unq = (w: string): string => joined(w.replace(LIT_REF, (_, n) => must(lits[+n])))
+  const nested: [string, string][] = []
+  // Code inside a double-quoted string or a substitution runs too.
+  for (const m of cmd.matchAll(ps ? /\$\(([^()]*)\)/gu : /\$\(([^()]*)\)|`([^`]*)`/gu)) nested.push([m[1] ?? m[2] ?? '', tool])
+  for (const chain of text.split(/&&|\|\||[;&\n]/u)) {
+    const stages = chain.split('|').map((s) => statement(s.trim().split(/\s+/u).filter(Boolean).map(unq)))
+    for (const [k, { name, args }] of stages.entries()) {
+      if (name === 'format' && args.some((a) => /^[a-z]:[\\/]?$/iu.test(a))) return `format <drive>: ${WHY_DISK}`
+      if (/^(format-volume|clear-disk|initialize-disk|remove-partition)$/u.test(name) && noWhatIf(args)) return `${name}: ${WHY_DISK}`
+      if (name === 'diskpart') return `diskpart: ${WHY_DISK}`
+      if (name === 'vssadmin' && args.some((a) => /^delete$/iu.test(a)) && args.some((a) => /^shadows$/iu.test(a))) return `vssadmin delete shadows: ${WHY_DISK}`
+      if (name === 'wmic' && /\bshadowcopy\b.*\bdelete\b/iu.test(args.join(' '))) return `wmic shadowcopy delete: ${WHY_DISK}`
+      if (name === 'wsl') return `wsl --unregister: ${WHY_DISK}`
+      if (name === 'clear-recyclebin' && noWhatIf(args)) return `Clear-RecycleBin: ${WHY_BIN}`
+      // A download piped into a shell that reads stdin, or into iex.
+      const runs = (SHELLS.test(name) && readsStdin(args)) || (EXPR.test(name) && args.every((a) => a.startsWith('-')))
+      if (runs && stages.slice(0, k).some((s) => DOWNLOAD.test(s.name) || (s.name === 'new-object' && s.args.some((a) => /webclient/iu.test(a)))))
+        return `a download piped into ${name}: ${WHY_RUN}`
+      // A download that is the code itself: `iex (irm url)`, `bash <(curl url)`, `sh -c "$(curl url)"`, `eval "$(curl url)"`.
+      if (SHELLS.test(name) || EXPR.test(name) || /^(eval|source)$/u.test(name)) {
+        const first = args.filter((a) => !/^-\w*c?$/u.test(a)).join(' ')
+        if (DL_ARG.test(first)) return `${name} on a download: ${WHY_RUN}`
+      }
+      // A shell handed a command line: its string is read as a command of its own.
+      const ci = args.findIndex((a) => SHELL_CMD.test(a)), pi = args.findIndex((a) => PS_CMD.test(a))
+      if (SHELLS.test(name) || name === 'su' || name === 'script') { if (ci >= 0 && args[ci + 1] !== undefined) nested.push([must(args[ci + 1]), 'Bash']) }
+      else if (name === 'cmd' && ci >= 0) nested.push([args.slice(ci + 1).join(' '), 'PowerShell'])
+      else if (name === 'pwsh' || name === 'powershell') {
+        const e = args.findIndex((a) => ENCODED.test(a))
+        if (e >= 0 && args[e + 1] !== undefined) nested.push([decode(must(args[e + 1])), 'PowerShell'])
+        else nested.push([args.slice(pi >= 0 ? pi + 1 : Math.max(0, args.findIndex((a) => !a.startsWith('-')))).join(' '), 'PowerShell'])
+      } else if (/^(eval|iex|invoke-expression)$/u.test(name)) nested.push([args.join(' '), tool])
+    }
+  }
+  for (const [n, t] of nested) { const why = check(n, t, depth + 1); if (why != null && why !== '') return why }
+  return null
+}
+
+const MAYBE = /curl|wget|\birm\b|\biwr\b|invoke-(webrequest|restmethod|expression)|webclient|format|diskpart|vssadmin|wmic|wsl|clear-disk|initialize-disk|remove-partition|recyclebin|\s-e(c|nc)/iu
+
+export function denial(command: string, off: boolean, tool = 'Bash'): string | null {
+  if (off || !(MAYBE.test(command) || MAYBE.test(flat(command)))) return null
+  const why = check(command, tool)
+  return why == null || why === '' ? why : `Blocked by makarasty-tools system-guard: ${why}. MAKARASTY_SYSTEM_GUARD=off turns this off.`
+}
+
+// The tools it reads the command of.
+export const TOOLS = /^(Bash|PowerShell|Monitor|mcp__terminal__run_in_terminal)$/u
+export const register: Register = on => {
+  on('tool.call', { tool: TOOLS }, async ($, e, next) => {
+    const command = asText(field(e, 'command')) // a Monitor on a ws has no command
+    // The person's terminal has an unknown shell (often PowerShell on Windows): either reading refuses.
+    const tools = e.tool === 'mcp__terminal__run_in_terminal' ? ['Bash', 'PowerShell'] : [e.tool]
+    let deny: string | null = null
+    try { const off = (await $.env.get('MAKARASTY_SYSTEM_GUARD')) === 'off'; deny = tools.reduce<string | null>((d, t) => d ?? denial(command, off, t), null) } catch {
+      // A bug in this guard (not a refusal) lets the call run rather than blocking every shell call.
+    }
+    return deny != null && deny !== '' ? { deny } : next(e)
+  }).catch((_$, e, next) => next(e))
+}

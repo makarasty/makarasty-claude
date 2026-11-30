@@ -1,5 +1,6 @@
 import type { Register } from 'claude-code'
 import { must, asText, field } from './narrow.mjs'
+import { flat, head as joined, isWrapper, splitIfs, wrapperName } from './shell-words.ts'
 
 // Refuses git commands that throw away uncommitted work. Several sessions often share one working tree, so
 // "my changes" is never all the changes: a stash once wiped 171 files of other sessions' work. A function
@@ -132,7 +133,8 @@ const RULES: Rule[] = [
     "git clean -f deletes untracked files, other sessions' new files included", true],
   // A trailing `--` with no path after it (`checkout main --`) only ends the options.
   [/^checkout\b.*\s(--\s+\S|\.(\s|$))/u, 'git checkout -- <path> / . discards uncommitted changes', true],
-  [new RegExp(`^checkout\\b.*\\s(-[a-zA-Z]*f[a-zA-Z]*(?=\\s|$)|${opt('force')})`, 'u'), 'git checkout -f discards uncommitted changes', true],
+  // -b/-B take the rest of their cluster as the branch name (`checkout -bf x` makes branch f), so only letters before them count.
+  [new RegExp(`^checkout\\b.*\\s(-[ac-zAC-Z]*f[a-zA-Z]*(?=\\s|$)|${opt('force')})`, 'u'), 'git checkout -f discards uncommitted changes', true],
   // --ours/--theirs rewrite the conflicted file from one side.
   [new RegExp(`^checkout\\b.*\\s${opt('ours', 'theirs')}`, 'u'), 'git checkout --ours/--theirs overwrites the conflicted file in the tree', true],
   // A tree-ish then a path (`checkout HEAD a.ts`) overwrites the file. One bare name could be a branch or a
@@ -142,7 +144,7 @@ const RULES: Rule[] = [
     'git checkout <tree-ish> <path> discards uncommitted changes', true],
   [(s) => /^checkout\b/u.test(s) && !NEW_BRANCH.test(s) && operands(s).length === 1 && PATHISH.test(must(operands(s)[0])),
     'git checkout <path> (src/, ./, :/) discards uncommitted changes', true],
-  [new RegExp(`^switch\\b.*\\s(-[a-zA-Z]*f[a-zA-Z]*(?=\\s|$)|${opt('force', 'discard-changes')})`, 'u'), 'git switch --discard-changes discards uncommitted changes', true],
+  [new RegExp(`^switch\\b.*\\s(-[abd-zABD-Z]*f[a-zA-Z]*(?=\\s|$)|${opt('force', 'discard-changes')})`, 'u'), 'git switch --discard-changes discards uncommitted changes', true],
   [(s) => /^restore\b/u.test(s) && !(/\s(--staged|-S)\b/u.test(s) && !/\s(--worktree|-W)\b/u.test(s)), 'git restore without --staged discards uncommitted changes', true],
   // Staging or committing "everything" takes the files of every session that shares the tree. `add -A src/` is scoped.
   // -A/-u alone sweep; with paths they are scoped, unless one path is the whole tree (`add -A src .`).
@@ -193,7 +195,7 @@ const RULES: Rule[] = [
   // branch: a fixture script whose cd failed did exactly that in this repo on 2026-11-17. Your own paths by name pass.
   [(s) => /^rm\b/u.test(s) && wholeTree(operands(s)), "git rm on the whole tree (. or :/) unstages or removes every session's files: git rm your own paths by name", 'sweep'],
   // Plain `git rm` refuses a file with local changes; -f removes it anyway.
-  [(s) => /^rm\b/u.test(s) && !new RegExp(`\\s${opt('cached')}`, 'u').test(s) && new RegExp(`\\s(-[a-zA-Z]*f[a-zA-Z]*(\\s|$)|${opt('force')})`, 'u').test(s), 'git rm -f deletes files with uncommitted changes (plain git rm and git rm --cached are allowed)', true],
+  [(s) => /^rm\b/u.test(s) && !new RegExp(`\\s${opt('cached')}`, 'u').test(s) && !new RegExp(`\\s(-[a-zA-Z]*n[a-zA-Z]*|${opt('dry-run')})(\\s|$)`, 'u').test(s) && new RegExp(`\\s(-[a-zA-Z]*f[a-zA-Z]*(\\s|$)|${opt('force')})`, 'u').test(s), 'git rm -f deletes files with uncommitted changes (plain git rm and git rm --cached are allowed)', true],
   // Git's own default is two weeks, so weeks, months, years and absolute dates pass.
   [new RegExp(`^gc\\b.*\\s--${pre('prune')}(=(now|all|0|yesterday|\\d+[.\\u0002](seconds?|minutes?|hours?|days?)[.\\u0002]ago)|\\s+(now|all))(?=\\s|$)`, 'iu'),
     'git gc --prune=now (or a date under a week) deletes unreachable objects at once, the last copy of a dropped stash or reset commit (plain git gc keeps two weeks)'],
@@ -204,9 +206,8 @@ const VARIABLE = 'the command or its subcommand is a variable, so what it runs c
 // Global options that sit between `git` and the subcommand; these take a value.
 // (--exec-path and --list-cmds only take `=value`, so they are one word.)
 const GLOBAL_WITH_VALUE = /^(-C|-c|--git-dir|--work-tree|--namespace|--super-prefix|--attr-source|--config-env)$/u
-// `su -c "..."` takes its command line like a shell does.
-const SHELL = /(^|[\\/])((ba|z|da|k)?sh|pwsh|powershell|cmd|su)(\.exe)?$/iu
-const WRAPPER = /^(env|command|sudo|nohup|time|exec|builtin|nice|xargs|timeout|watch|coproc|ionice|stdbuf|setsid|wsl(\.exe)?|doas|runuser|flock|taskset|strace|chronic)$/u
+// `su -c "..."` and `script -qc "..."` take their command line like a shell does.
+const SHELL = /(^|[\\/])((ba|z|da|k)?sh|pwsh|powershell|cmd|su|script)(\.exe)?$/iu
 // Subcommands a variable head is refused on. Words other tools share stay out (`"$DOCKER" rm -f web`, `$DOTNET restore`,
 // `$SVN checkout url`, `$MAKE clean`): the cost is that `$g checkout -- .` and `$g restore .` through a variable run.
 const VIA_GUARDED = /^(stash|reset|worktree|push|filter-branch|reflog|update-ref|read-tree|gc|submodule)$/u
@@ -340,6 +341,7 @@ function subcommands(cmd: string, ps: boolean, depth = 0, cwd = '', husky = fals
   if (depth > 4) return []
   // A line continuation (PowerShell backtick, Bash backslash before the newline) is one command, not two.
   cmd = cmd.replace(ps ? /`\r?\n/gu : /\\\r?\n/gu, ' ')
+  if (!ps) cmd = splitIfs(cmd)
   const lits: string[] = [], nested: string[] = [], nestedDir: string[] = []
   let cur = cwd = cwd.replace(/\\/gu, '/') // the session directory in Windows spelling too
   // A heredoc on a shell's own stdin (`bash <<EOF`, flags only, or `cat <<EOF | bash`) is code; one fed to a script
@@ -355,7 +357,7 @@ function subcommands(cmd: string, ps: boolean, depth = 0, cwd = '', husky = fals
   let idxPs = false, huskyOff = husky // huskyOff: an earlier segment (or the line this one is nested in) exported HUSKY=0
   // A quoted word as the shell hands it on: `"git"`, `& "C:\Program Files\Git\cmd\git.exe"`.
   // Spliced quotes (`st''ash`, `"st"ash`) are one word to the shell.
-  const unq = (w: string): string => w.replace(new RegExp(`${LIT}(\\d+)${LIT}`, 'gu'), (_, n) => must(lits[+n]))
+  const unq = (w: string): string => joined(w.replace(new RegExp(`${LIT}(\\d+)${LIT}`, 'gu'), (_, n) => must(lits[+n])))
   // A word of the subcommand line: unquoted, its inner whitespace kept from splitting it into words.
   const arg = (w: string): string => unq(w).replace(/\s/gu, '\u0002') || '\u0003' // an empty quoted word stays a word
   // Words another command runs as a command line: one quoted word is a command line of its own; unquoted,
@@ -393,9 +395,9 @@ function subcommands(cmd: string, ps: boolean, depth = 0, cwd = '', husky = fals
       // PowerShell captures output with `$x = git stash`, which still runs git.
       else if (/^\$[\w:]+$/u.test(w) && words[at + 1] === '=') at += 2
       // A wrapper's own arguments (`timeout 60`, `sudo -u bob`, `nice -n 10`) end where git or a shell starts.
-      else if (WRAPPER.test(w)) {
+      else if (isWrapper(wrapperName(unq(w)), unq(words[at + 1] ?? ''))) {
         // `env -S "git stash"` splits its one string into a command line.
-        if (w === 'env' && /^(-S|--split-string)$/u.test(words[at + 1] ?? '')) handOn(words.slice(at + 2))
+        if (wrapperName(unq(w)) === 'env' && /^(-S|--split-string)$/u.test(words[at + 1] ?? '')) handOn(words.slice(at + 2))
         const from = at
         const g = words.findIndex((x, k) => k > from && (GIT.test(unq(x)) || SHELL.test(unq(x))))
         if (g > 0) { at = g; break }
@@ -548,10 +550,12 @@ export function gitSubs(cmd: string, tool = 'Bash'): { sub: string; via?: string
 }
 // Worth lexing: names git, or holds a variable that may stand in for it.
 const MAYBE = /\bgit\b|\$/iu
+// Also on the line as the shell joins it: `g''it` has no `git` word until its quotes go.
+const worth = (command: string): boolean => MAYBE.test(command) || MAYBE.test(flat(command))
 
 // What a shell call is told, or null to let it run.
 export function denial(command: string, off: boolean, tool = 'Bash', where: Where = {}): string | null {
-  if (off || !MAYBE.test(command)) return null
+  if (off || !worth(command)) return null
   const why = check(command, tool, where)
   if (why != null && why !== '' && /^git \S+ piped into /u.test(why)) return `Blocked by makarasty-tools git-guard: ${why}.`
   // No command is named as a way round: a discard by another route (`git show HEAD:f > f`) loses the same work.
@@ -570,7 +574,7 @@ export const register: Register = on => {
     const tools = e.tool === 'mcp__terminal__run_in_terminal' ? ['Bash', 'PowerShell'] : [e.tool]
     const off = (await $.env.get('MAKARASTY_GIT_GUARD')) === 'off'
     const first = (where?: Where): string | null => tools.reduce<string | null>((d, t) => d ?? denial(command, off, t, where), null)
-    let deny = MAYBE.test(command) && first()
+    let deny = worth(command) && first()
     const refused = (d: string | false | null): d is string => d !== false && d !== null && d !== ''
     // Only a refused command needs to know whether its tree is private.
     if (refused(deny)) {

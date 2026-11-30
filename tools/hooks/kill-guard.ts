@@ -1,5 +1,6 @@
 import type { Register } from 'claude-code'
 import { must, asText, field } from './narrow.mjs'
+import { flat, head as joined, isWrapper, splitIfs, wrapperName } from './shell-words.ts'
 
 // Refuses killing a process BY NAME: `taskkill /IM`, `Stop-Process -Name`, `Get-Process x | Stop-Process`, `pkill`,
 // `killall`, `kill $(pgrep x)`. A name matches every process of that name, and on a shared box that includes other
@@ -17,10 +18,13 @@ const TREE = 'taskkill /T kills the whole child tree, which can include other se
 // The lexer swaps each quoted word for this mark and its index.
 const LIT = '\u0001'
 const LIT_REF = new RegExp(`${LIT}(\\d+)${LIT}`, 'gu')
-const SHELL = /^((ba|z|da|k)?sh|pwsh|powershell|cmd)$/u
+const SHELL = /^((ba|z|da|k)?sh|pwsh|powershell|cmd|script)$/u
 const SHELL_CMD = /^-\w*c$|^-command$|^\/{1,2}[ck]$/iu
 // Wrappers whose own options (and the values of some) come before the command they run.
-const WRAP = /^(env|command|sudo|nohup|time|exec|nice|timeout|xargs|doas|stdbuf|setsid|wsl|call|start|ionice|runuser)$/u
+// (the shared list of wrappers, plus the two Windows launchers) and the subcommand word of a package tool that runs one: `pnpm exec`, `uv run`, `bun x`.
+const LAUNCH = /^(call|start)$/u
+const PKG = /^(bun|pnpm|yarn|uv|poetry|pipenv)$/u
+const PKG_SUB = /^(run|exec|dlx|x|tool)$/u
 // The options of each wrapper that take the next word as their value (`xargs -r kill` has none: -r is a flag).
 const VALUED: Record<string, RegExp> = {
   xargs: /^-[adEILnPs]$/u, sudo: /^(-[ughpCrtU]|--user|--group)$/u, doas: /^-[uC]$/u, runuser: /^-[ugc]$/u, timeout: /^(-[sk]|--signal|--kill-after)$/u,
@@ -109,6 +113,7 @@ function psStart(args: string[]): number[] {
 
 export function check(cmd: string, tool = 'Bash', depth = 0): string | null {
   if (depth > 4) return null
+  if (tool !== 'PowerShell') cmd = splitIfs(cmd)
   const lits: string[] = [], nested: [string, string][] = []
   const ps = tool === 'PowerShell'
   // A PowerShell single-quoted here-string (`@'..'@`) is text; `@".."@` still runs its `$(..)`, and in Bash `@'` is a quote after @.
@@ -117,14 +122,15 @@ export function check(cmd: string, tool = 'Bash', depth = 0): string | null {
   for (const m of live(text, ps).matchAll(ps ? /\$\(([^()]*)\)|[<>]\(([^()]*)\)/gu : /\$\(([^()]*)\)|[<>]\(([^()]*)\)|`([^`]*)`/gu)) nested.push([m[1] ?? m[2] ?? (m[3] ?? ''), tool])
   text = text.replace(/'([^']*)'|"((?:[^"\\]|\\.)*)"/gu, (_, a?: string, b?: string) => `${LIT}${lits.push(a ?? b ?? '') - 1}${LIT}`)
     .replace(/\d*[<>]+&?\s*[^\s;&|()<>]+/gu, ' ')
-  const unq = (w: string): string => w.replace(LIT_REF, (_, n) => must(lits[+n]))
+  const unq = (w: string): string => joined(w.replace(LIT_REF, (_, n) => must(lits[+n])))
   // The command word of one statement and its arguments, past wrappers (`sudo -u root`, `timeout -s KILL 5`, `VAR=x`).
   const parse = (s: string): { head: string; args: string[] } => {
     const w = s.trim().split(/\s+/u).filter(Boolean).map(unq)
     let at = 0, wrap = ''
     for (; at < w.length; at++) {
-      const x = must(w[at]).replace(/^\$?[({]+/u, '')
-      if (WRAP.test(x.toLowerCase())) wrap = x.toLowerCase()
+      const x = must(w[at]).replace(/^\$?[({]+/u, ''), name = wrapperName(x)
+      if (isWrapper(name, wrapperName(w[at + 1] ?? '')) || LAUNCH.test(name)) wrap = name
+      else if (PKG.test(wrap) && PKG_SUB.test(x)) continue
       else if (/^(&|!)$|^\w+=/u.test(x)) continue
       else if (wrap && x.startsWith('-')) { if (VALUED[wrap]?.test(x) === true) at++ }
       else if (!(wrap && /^(\d+[smhd]?|\/[a-z])$/iu.test(x))) break
@@ -180,7 +186,7 @@ export function check(cmd: string, tool = 'Bash', depth = 0): string | null {
 const MAYBE = /taskkill|pkill|killall|stop-process|spps|\bkill\b/iu
 
 export function denial(command: string, off: boolean, tool = 'Bash'): string | null {
-  if (off || !MAYBE.test(command)) return null
+  if (off || !(MAYBE.test(command) || MAYBE.test(flat(command)))) return null
   const why = check(command, tool)
   return why == null || why === '' ? why : `Blocked by makarasty-tools kill-guard: ${why}. MAKARASTY_KILL_GUARD=off turns this off, or ask the person to run it themselves with \`!\`.`
 }
