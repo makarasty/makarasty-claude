@@ -742,6 +742,10 @@ function systemReason(p) {
     if (sys !== '' && inside(p, sys)) {
         return 'part of Windows: never offered';
     }
+    // the plugin's own state: consent grants, the log, and the trash that restore reads (old trash is offered by its own rule)
+    if (inside(p, state())) {
+        return 'the cleanup skill\'s own state and trash: never offered here';
+    }
     const name = basename(p).toLowerCase();
     if (dirname(p) === p.slice(0, 3) || dirname(p) === p.slice(0, 2)) {
         if (['pagefile.sys', 'hiberfil.sys', 'swapfile.sys', 'dumpstack.log.tmp', '$recycle.bin', 'system volume information', '$winreagent', 'recovery'].includes(name)) {
