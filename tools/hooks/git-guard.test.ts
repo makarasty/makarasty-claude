@@ -640,3 +640,20 @@ test('${IFS_DIR} is another variable, not the separator', () => {
   expect(denial('git${IFS}stash', false)).not.toBeNull()
   expect(denial('git${IFS%?}stash', false)).not.toBeNull()
 })
+
+// Final red-team round: the depth cap refuses instead of reading nothing; a commit-message heredoc inside "$( )" is text; more wrappers.
+test('past the nesting cap a line that still names git is refused; the same depth without git runs', () => {
+  expect(['eval eval eval eval eval git stash', ': $(: $(: $(: $(: $(git stash)))))']
+    .filter((c) => (check(c) ?? '') === '')).toEqual([])
+  expect(['eval eval eval eval eval echo hi', ': $(: $(: $(: $(: $(date)))))', 'eval eval eval eval eval eval ls'].filter((c) => (check(c) ?? '') !== '')).toEqual([])
+})
+
+test('a heredoc inside a $( ) in a double-quoted commit message is the message text, whatever it quotes; one fed to a shell is code', () => {
+  expect(["git commit -m \"$(cat <<'EOF'\nfix: stop using git stash and pkill node\nEOF\n)\"", "git commit -F - <<'EOF'\nundo git reset --hard\nEOF"].filter((c) => (check(c, 'Bash', MAIN) ?? '') !== '')).toEqual([])
+  expect(["echo \"$(bash <<'EOF'\ngit stash\nEOF\n)\"", "git commit -m \"$(cat <<'EOF'\nx\nEOF\n)\" && git stash"].filter((c) => (check(c, 'Bash', MAIN) ?? '') === '')).toEqual([])
+})
+
+test('winpty, cross-env, dotenv --, call and npm exec run the command after them', () => {
+  expect(['winpty git stash', 'cross-env FOO=1 git stash', 'dotenv -e .env -- git reset --hard', 'call git stash', 'npm exec -- git stash', 'npm x git clean -fd', 'npm exec git stash'].filter((c) => (check(c) ?? '') === '')).toEqual([])
+  expect(['winpty bash', 'cross-env FOO=1 node app.js', 'dotenv -- node app.js', 'call build.bat', 'npm run build -- git', 'npm exec -- tsc', 'npm test git stash'].filter((c) => (check(c) ?? '') !== '')).toEqual([])
+})

@@ -8,13 +8,13 @@ import { must } from './narrow.mjs'
 export const wrapperName = (w: string): string => must(w.replace(/\\/gu, '/').split('/').pop()).toLowerCase().replace(/\.(exe|cmd|bat|ps1)$/u, '')
 
 // Words that run the command after their own arguments: process wrappers, and the launchers of package tools (`npx`, `uv run`,
-// `pnpm exec`, `rtk`). `bun` is one only as `bun x` (see isWrapper): `bun -e` runs code of its own.
-const WRAPPER = /^(env|command|sudo|nohup|time|exec|builtin|nice|xargs|timeout|watch|coproc|ionice|stdbuf|setsid|wsl|doas|runuser|flock|taskset|strace|chronic|busybox|npx|bunx|pnpx|pnpm|yarn|uv|uvx|poetry|pipenv|rtk)$/u
+// `pnpm exec`, `rtk`, `winpty`, `cross-env`, `dotenv --`, cmd's `call`). `bun` is one only as `bun x`, `npm` only as `npm exec` (see isWrapper): `bun -e` runs code of its own.
+const WRAPPER = /^(env|command|sudo|nohup|time|exec|builtin|nice|xargs|timeout|watch|coproc|ionice|stdbuf|setsid|wsl|doas|runuser|flock|taskset|strace|chronic|busybox|npx|bunx|pnpx|pnpm|yarn|uv|uvx|poetry|pipenv|rtk|winpty|cross-env|dotenv|call)$/u
 // `name` is wrapperName(word); `next` the word after it.
-export const isWrapper = (name: string, next?: string): boolean => WRAPPER.test(name) || (name === 'bun' && next === 'x')
+export const isWrapper = (name: string, next?: string): boolean => WRAPPER.test(name) || (name === 'bun' && next === 'x') || (name === 'npm' && (next === 'exec' || next === 'x'))
 
 // The names a guard acts on. A word is rewritten by `head` only into one of them.
-const HEADS = new RegExp(`^(${WRAPPER.source.slice(2, -2)}|bun|git|rm|rmdir|rd|del|erase|remove-item|ri|find|rimraf|(ba|z|da|k)?sh|su|script|pwsh|powershell|cmd|eval|iex|invoke-expression|` +
+const HEADS = new RegExp(`^(${WRAPPER.source.slice(2, -2)}|bun|npm|git|rm|rmdir|rd|del|erase|remove-item|ri|find|rimraf|(ba|z|da|k)?sh|su|script|pwsh|powershell|cmd|eval|iex|invoke-expression|` +
   'taskkill|pkill|killall|stop-process|spps|kill|curl|wget|irm|iwr|invoke-webrequest|invoke-restmethod|format|diskpart|vssadmin|wmic|' +
   'format-volume|clear-disk|initialize-disk|remove-partition|clear-recyclebin)$', 'u')
 
@@ -40,7 +40,7 @@ export const flat = (cmd: string): string => unpiece(splitIfs(cmd).replace(/['"]
 // Package tools and rtk run the command after their own subcommand word and options: `pnpm exec git stash`, `uv run --with x git
 // stash`, `rtk proxy git stash`. Their first other word is a script or tool name (`pnpm vitest run tools/hooks/git`), and no later
 // word is the command: the walk stops there.
-const PKG = /^(bunx?|npx|pnpx|pnpm|yarn|uvx?|poetry|pipenv|rtk)$/u
+const PKG = /^(bunx?|npm|npx|pnpx|pnpm|yarn|uvx?|poetry|pipenv|rtk)$/u
 const PKG_SUB = /^(run|exec|dlx|x|tool|proxy)$/u
 // The index after `from` of the command a wrapper runs, or -1: the first word `hit` accepts. For a package tool only the first word
 // that is not an option or a subcommand counts, or the one after an option that may take it as its value.
@@ -68,4 +68,22 @@ export function failClosed(guard: string, run: () => string | null): string | nu
   try { return run() } catch {
     return `Blocked by makarasty-tools ${guard}: the guard hit an internal error reading this line, and a line it cannot read is not let through. Split it into simpler commands, or ask the person to run it themselves with \`!\`. MAKARASTY_${guard.replaceAll('-', '_').toUpperCase()}=off turns this off.`
   }
+}
+
+// Whether the end of `s` is inside an open quote: a ' inside "..." or a " inside '...' does not count.
+function inQuote(s: string): boolean {
+  let q = ''
+  for (let i = 0; i < s.length; i++) {
+    const c = must(s[i])
+    if (q === '"' && c === '\\') i++
+    else if (q) { if (c === q) q = '' }
+    else if (c === '"' || c === "'") q = c
+  }
+  return q !== ''
+}
+// Whether the end of `before` is inside an open quote of its own command: a `$(` opened inside a double quote starts a command
+// where quotes begin afresh (`git commit -m "$(cat <<'EOF'`), so only what follows that `$(` counts.
+export function inQuoteAt(before: string): boolean {
+  const sub = before.lastIndexOf('$(')
+  return inQuote(sub >= 0 && sub > before.lastIndexOf(')') ? before.slice(sub + 2) : before)
 }

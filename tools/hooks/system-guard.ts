@@ -25,6 +25,8 @@ const DLIN = '\u0005' // stands in the words of a command whose stdin is a downl
 const DOWNLOAD = /^(curl|wget|irm|iwr|invoke-webrequest|invoke-restmethod)$/u
 // A here-string whose word is a quoted string or a substitution.
 const HERE_STRING = new RegExp(`<<<\\s*(${LIT}\\d+${LIT}|\\$\\([^)]*\\)|\`[^\`]*\`)`, 'gu')
+// Names that make a line too deep to read still worth a refusal.
+const DEEP = /curl|wget|\birm\b|\biwr\b|invoke-(webrequest|restmethod)|webclient|diskpart|diskshadow|wbadmin|bcdedit|cipher|vssadmin|wmic|\bwsl\b|clear-disk|format-volume|initialize-disk|remove-partition|recyclebin|\bformat\s+[a-z]:|shadowcopy/iu
 const SHELLS =/^((ba|z|da|k)?sh)$/u
 // Interpreters that run the program they read from stdin when given no script file: `curl x | python3`, `| node -`, `| pwsh`.
 const INTERP = /^(python[\d.]*|py|pypy[\d.]*|node|nodejs|bun|deno|perl|ruby|pwsh|powershell)$/u
@@ -32,7 +34,7 @@ const EXPR = /^(iex|invoke-expression)$/u
 // A first argument that is itself a download: `$(curl ..)`, `<(curl ..)`, `` `curl ..` ``, `(irm ..)`, `((New-Object Net.WebClient).DownloadString(..))`.
 const DL_ARG = new RegExp(`^(?:\\$?\\(+|${PSUBST}\\(+|\`)\\s*(?:curl|wget|irm|iwr|invoke-webrequest|invoke-restmethod|\\(?\\s*new-object\\s+(?:system\\.)?net\\.webclient)\\b`, 'iu')
 // What the walk below stops at when a wrapper's own words come first.
-const INTEREST = /^(curl|wget|irm|iwr|invoke-webrequest|invoke-restmethod|new-object|(ba|z|da|k)?sh|su|script|python[\d.]*|py|pypy[\d.]*|node|nodejs|bun|deno|perl|ruby|pwsh|powershell|cmd|eval|source|iex|invoke-expression|wsl|format-volume|clear-disk|initialize-disk|remove-partition|clear-recyclebin|diskpart|format|vssadmin|wmic)$/u
+const INTEREST = /^(curl|wget|irm|iwr|invoke-webrequest|invoke-restmethod|new-object|(ba|z|da|k)?sh|su|script|python[\d.]*|py|pypy[\d.]*|node|nodejs|bun|deno|perl|ruby|pwsh|powershell|cmd|eval|source|iex|invoke-expression|wsl|diskshadow|wbadmin|bcdedit|cipher|format-volume|clear-disk|initialize-disk|remove-partition|clear-recyclebin|diskpart|format|vssadmin|wmic)$/u
 const SHELL_CMD = /^-\w*c$|^-command$|^\/{1,2}[ck]$/iu
 const PS_CMD = /^-c(o(m(m(a(nd?)?)?)?)?)?$/iu
 const ENCODED = /^-e(c|nc[a-z]*)?$/iu
@@ -72,7 +74,7 @@ const noWhatIf = (a: string[]): boolean => !a.some((x) => /^-wh(a(t(i(f)?)?)?)?(
 const decode = (b64: string): string => { try { return Array.from(atob(b64)).filter((_, i) => i % 2 === 0).join('') } catch { return '' } }
 
 export function check(cmd: string, tool = 'Bash', depth = 0): string | null {
-  if (depth > 4) return null
+  if (depth > 4) return DEEP.test(cmd) ? 'the command nests too deeply to be read and still names a download or a disk command: write it out on its own' : null
   const ps = tool === 'PowerShell'
   const lits: string[] = []
   let src = ps ? cmd : splitIfs(cmd)
@@ -95,13 +97,21 @@ export function check(cmd: string, tool = 'Bash', depth = 0): string | null {
     .replace(HERE_STRING, (m, w: string) => (DL_ARG.test(unlit(w)) ? ` ${DLIN} ` : m))
     .replace(/<\(/gu, `${PSUBST}(`).replace(/\d*[<>]+&?\s*[^\s;&|()<>]+/gu, (m) => (/^\d*</u.test(m) ? ` ${STDIN} ` : ' '))
   const unq = (w: string): string => joined(unlit(w))
+  // The restore points through WMI: `Get-CimInstance Win32_ShadowCopy | Remove-CimInstance`, `(gwmi Win32_ShadowCopy).Delete()`.
+  if (/win32_shadowcopy/iu.test(src) && /\.delete\s*\(|-method\s+delete|remove-(cim|wmi)(instance|object)|invoke-(cim|wmi)method/iu.test(src)) return `Win32_ShadowCopy removed: ${WHY_DISK}`
   for (const chain of text.split(/&&|\|\||[;&\n]|(?:^|\s)[{}](?=\s|$)/u)) {
     const stages = chain.split('|').map((s) => statement(s.trim().split(/\s+/u).filter(Boolean).map(unq)))
     for (const [k, { name, args }] of stages.entries()) {
       if (name === 'format' && args.some((a) => /^[a-z]:[\\/]?$/iu.test(a))) return `format <drive>: ${WHY_DISK}`
       if (/^(format-volume|clear-disk|initialize-disk|remove-partition)$/u.test(name) && noWhatIf(args)) return `${name}: ${WHY_DISK}`
       if (name === 'diskpart') return `diskpart: ${WHY_DISK}`
-      if (name === 'vssadmin' && args.some((a) => /^delete$/iu.test(a)) && args.some((a) => /^shadows$/iu.test(a))) return `vssadmin delete shadows: ${WHY_DISK}`
+      if (name === 'vssadmin' && args.some((a) => /^(delete|resize)$/iu.test(a)) && args.some((a) => /^shadow(s|storage)$/iu.test(a))) return `vssadmin ${args.join(' ')}: ${WHY_DISK}`
+      if (name === 'diskshadow') return `diskshadow: ${WHY_DISK}`
+      if (name === 'wbadmin' && args.some((a) => /^delete$/iu.test(a))) return `wbadmin delete: ${WHY_DISK}`
+      // bcdedit with no write switch only lists the boot entries.
+      if (name === 'bcdedit' && args.some((a) => /^[/-]{1,2}(set|delete|deletevalue|import|create|copy|default|displayorder|bootsequence|timeout|dbgsettings|ems|emssettings)$/iu.test(a))) return `bcdedit ${args.join(' ')}: ${WHY_DISK}`
+      // cipher /w overwrites all the free space of a drive, which takes every deleted file's data with it.
+      if (name === 'cipher' && args.some((a) => /^[/-]{1,2}w(:|$)/iu.test(a))) return `cipher /w: ${WHY_DISK}`
       if (name === 'wmic' && /\bshadowcopy\b.*\bdelete\b/iu.test(args.join(' '))) return `wmic shadowcopy delete: ${WHY_DISK}`
       if (name === 'wsl') return `wsl --unregister: ${WHY_DISK}`
       if (name === 'clear-recyclebin' && noWhatIf(args)) return `Clear-RecycleBin: ${WHY_BIN}`
@@ -131,7 +141,7 @@ export function check(cmd: string, tool = 'Bash', depth = 0): string | null {
   return null
 }
 
-const MAYBE = /curl|wget|\birm\b|\biwr\b|invoke-(webrequest|restmethod|expression)|webclient|format|diskpart|vssadmin|wmic|wsl|clear-disk|initialize-disk|remove-partition|recyclebin|\s-e/iu
+const MAYBE = /curl|wget|\birm\b|\biwr\b|invoke-(webrequest|restmethod|expression)|webclient|format|diskpart|vssadmin|wmic|wsl|diskshadow|wbadmin|bcdedit|cipher|shadowcopy|clear-disk|initialize-disk|remove-partition|recyclebin|\s-e/iu
 
 export function denial(command: string, off: boolean, tool = 'Bash'): string | null {
   if (off || !(MAYBE.test(command) || MAYBE.test(flat(command)))) return null

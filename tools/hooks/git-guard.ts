@@ -1,6 +1,6 @@
 import type { Register } from 'claude-code'
 import { must, asText, field } from './narrow.mjs'
-import { commandIndex, failClosed, flat, head as joined, isWrapper, splitIfs, stripMarks, wrapperName } from './shell-words.ts'
+import { commandIndex, failClosed, flat, head as joined, inQuoteAt, isWrapper, splitIfs, stripMarks, wrapperName } from './shell-words.ts'
 
 // Refuses git commands that throw away uncommitted work. Several sessions often share one working tree, so
 // "my changes" is never all the changes: a stash once wiped 171 files of other sessions' work. A function
@@ -182,6 +182,7 @@ const RULES: Rule[] = [
   [(s) => /^(commit|merge|rebase|cherry-pick|tag|pull|revert)\b/u.test(s) && new RegExp(`\\s${opt('no-gpg-sign')}`, 'u').test(flagsOf(s)), SKIP],
   // The same switches written into the config for good: hooksPath, gpg.program, signing off.
   [skipsConfig, SKIP],
+  [/^-deep$/u, 'the line nests shells or substitutions deeper than this guard reads, and still names git: write the git command out on its own'],
   [/^-c hooks$/u, SKIP],
   [/^-c env$/u, 'GIT_CONFIG_* variables set config (hooksPath, gpgsign, aliases) where this guard cannot read it: ask the person to run it themselves with `!`'],
   [/^-c alias$/u, '-c alias.* defines an alias inline, and aliases hide the real subcommand from this guard'],
@@ -284,18 +285,6 @@ function lex(src: string, lits: string[], nested: string[], ps: boolean): string
   return out
 }
 
-// Whether the end of `s` is inside an open quote: a ' inside "..." or a " inside '...' does not count.
-function inQuote(s: string): boolean {
-  let q = ''
-  for (let i = 0; i < s.length; i++) {
-    const c = must(s[i])
-    if (q === '"' && c === '\\') i++
-    else if (q) { if (c === q) q = '' }
-    else if (c === '"' || c === "'") q = c
-  }
-  return q !== ''
-}
-
 // Heredoc bodies, cut from `cmd`. One fed to a shell's own stdin (`bash <<EOF`, flags only, or `cat <<EOF | bash`) is code and goes to
 // `nested`; one fed to a script (`sh x.sh <<EOF`) or any other command (commit messages) is that command's text and is dropped. Only the body
 // goes: the rest of the opening line (`<<EOF && git push`) is still a command line. A `<<` inside quotes or `$(( ))` is no heredoc, and one
@@ -312,7 +301,7 @@ export function heredocs(cmd: string, nested: string[], opener = ' '): string {
     for (const m of line.matchAll(/(?<!<)<<-?[ \t]*['"]?(\w+)['"]?/gu)) {
       if (++n > 20) break
       const head = line.slice(0, m.index)
-      if (inQuote(head) || head.lastIndexOf('((') > head.lastIndexOf('))')) continue
+      if (inQuoteAt(head) || head.lastIndexOf('((') > head.lastIndexOf('))')) continue
       const tag = (m[1] ?? '')
       let j = p
       while (j < lines.length && budget-- > 0) {
@@ -339,7 +328,8 @@ type Sub = { sub: string; via?: string | undefined; dir: string; idx?: boolean }
 // `cwd` is the tree a command runs in until a `cd`, `pushd` or `Set-Location` before it moves it.
 // A cd inside a subshell `(cd x; git ..)` is read as lasting to the end of the line; upgrade if that bites.
 function subcommands(cmd: string, ps: boolean, depth = 0, cwd = '', husky = false): Sub[] {
-  if (depth > 4) return []
+  // Too deep to read: a line that still names git is refused rather than guessed (`eval eval eval eval eval git stash`).
+  if (depth > 4) return /\bgit\b/iu.test(cmd) ? [{ sub: '-deep', dir: cwd }] : []
   // A line continuation (PowerShell backtick, Bash backslash before the newline) is one command, not two.
   cmd = cmd.replace(ps ? /`\r?\n/gu : /\\\r?\n/gu, ' ')
   if (!ps) cmd = splitIfs(cmd)

@@ -178,3 +178,19 @@ test('a kill after then, do, else or while is read; the same words around a kill
   expect(['if pgrep node; then kill 4242; fi', 'while true; do kill 4242; done'].filter((c) => (check(c) ?? '') !== '')).toEqual([])
   expect(['pkill\u00010\u0001 node', '\u00019\u0001; pkill node'].filter((c) => (check(c) ?? '') === '')).toEqual([])
 })
+
+// Final red-team round: the depth cap, a heredoc in a commit message, npm exec, kill -1.
+test('past the nesting cap a line that still names a kill command is refused; the same depth without one runs', () => {
+  expect(['eval eval eval eval eval pkill node', ': $(: $(: $(: $(: $(pkill node)))))', 'eval eval eval eval eval taskkill /IM node.exe'].filter((c) => (check(c) ?? '') === '')).toEqual([])
+  expect(['eval eval eval eval eval echo hi', ': $(: $(: $(: $(: $(date)))))'].filter((c) => (check(c) ?? '') !== '')).toEqual([])
+})
+
+test('a commit-message heredoc inside "$( )" that quotes a kill is text; the same text in a heredoc fed to a shell is code', () => {
+  expect(["git commit -m \"$(cat <<'EOF'\nfix: no more `taskkill /IM node.exe` or `pkill node`\nEOF\n)\"", "git commit -F - <<'EOF'\n`pkill node`\nEOF"].filter((c) => (check(c) ?? '') !== '')).toEqual([])
+  expect(["echo \"$(bash <<'EOF'\npkill node\nEOF\n)\"", "git commit -m \"$(cat <<'EOF'\nx\nEOF\n)\" && pkill node"].filter((c) => (check(c) ?? '') === '')).toEqual([])
+})
+
+test('npm exec and winpty in front of a kill by name do not hide it; kill -1 is every process', () => {
+  expect(['npm exec -- pkill node', 'npm x pkill node', 'winpty taskkill /IM node.exe', 'cross-env A=1 pkill node', 'dotenv -- killall node', 'kill -9 -1', 'kill -1', 'kill -s KILL -1', 'kill -9 -- -1'].filter((c) => (check(c) ?? '') === '')).toEqual([])
+  expect(['npm exec -- tsc', 'npm run kill-port', 'winpty bash', 'kill 4242', 'kill -9 4242', 'kill -l', 'kill -0 4242'].filter((c) => (check(c) ?? '') !== '')).toEqual([])
+})

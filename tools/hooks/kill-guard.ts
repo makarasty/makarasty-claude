@@ -1,6 +1,6 @@
 import type { Register } from 'claude-code'
 import { must, asText, field } from './narrow.mjs'
-import { failClosed, flat, head as joined, isWrapper, splitIfs, stripMarks, wrapperName } from './shell-words.ts'
+import { failClosed, flat, head as joined, inQuoteAt, isWrapper, splitIfs, stripMarks, wrapperName } from './shell-words.ts'
 
 // Refuses killing a process BY NAME: `taskkill /IM`, `Stop-Process -Name`, `Get-Process x | Stop-Process`, `pkill`,
 // `killall`, `kill $(pgrep x)`. A name matches every process of that name, and on a shared box that includes other
@@ -23,7 +23,7 @@ const SHELL_CMD = /^-\w*c$|^-command$|^\/{1,2}[ck]$/iu
 // Wrappers whose own options (and the values of some) come before the command they run.
 // (the shared list of wrappers, plus the two Windows launchers) and the subcommand word of a package tool that runs one: `pnpm exec`, `uv run`, `bun x`.
 const LAUNCH = /^(call|start)$/u
-const PKG = /^(bun|pnpm|yarn|uv|poetry|pipenv)$/u
+const PKG = /^(bun|npm|pnpm|yarn|uv|poetry|pipenv)$/u
 const PKG_SUB = /^(run|exec|dlx|x|tool)$/u
 // The options of each wrapper that take the next word as their value (`xargs -r kill` has none: -r is a flag).
 const VALUED: Record<string, RegExp> = {
@@ -34,18 +34,6 @@ const ID = /^-id(:|$)/iu
 const GET_PROC = /^(get-process|gps)$/u
 // A word as the tool name: no quote marks, path or extension, lower case.
 const base = (w: string): string => w.replace(/^\$?[({]+/u, '').replace(/^.*[\\/]/u, '').replace(/\.(exe|cmd|bat)$/iu, '').toLowerCase()
-
-// Whether the end of `s` is inside an open quote: a ' inside "..." or a " inside '...' does not count.
-function inQuote(s: string): boolean {
-  let q = ''
-  for (let i = 0; i < s.length; i++) {
-    const c = must(s[i])
-    if (q === '"' && c === '\\') i++
-    else if (q) { if (c === q) q = '' }
-    else if (c === '"' || c === "'") q = c
-  }
-  return q !== ''
-}
 
 // Heredoc bodies. One fed to a shell (`bash <<EOF`, `bash -s <<EOF`, `cat <<EOF | sh`) is code and goes to `nested`; any
 // other (a commit message) is text and is dropped. A `<<` inside quotes or `$(( ))` is no heredoc, and one with no
@@ -59,7 +47,7 @@ function heredocs(cmd: string, nested: [string, string][]): string {
     for (const m of line.matchAll(/(?<!<)<<-?[ \t]*['"]?(\w+)['"]?/gu)) {
       if (++n > 20) break
       const head = line.slice(0, m.index)
-      if (inQuote(head) || head.lastIndexOf('((') > head.lastIndexOf('))')) continue
+      if (inQuoteAt(head) || head.lastIndexOf('((') > head.lastIndexOf('))')) continue
       const tag = (m[1] ?? '')
       let j = p
       while (j < lines.length && budget-- > 0) {
@@ -112,7 +100,8 @@ function psStart(args: string[]): number[] {
 }
 
 export function check(cmd: string, tool = 'Bash', depth = 0): string | null {
-  if (depth > 4) return null
+  // Too deep to read: a line that still names a kill command is refused rather than guessed.
+  if (depth > 4) return /taskkill|pkill|killall|stop-process|spps|\bkill\b/iu.test(cmd) ? 'the command nests too deeply to be read and still names a kill command: write it out on its own' : null
   if (tool !== 'PowerShell') cmd = splitIfs(cmd)
   // The lexer's own marks are control characters 1-5; the line's own copies would be read as marks and throw, which fails open.
   if (depth === 0) cmd = stripMarks(cmd)
@@ -177,7 +166,8 @@ export function check(cmd: string, tool = 'Bash', depth = 0): string | null {
           if (i > 0 && !args.some((w) => ID.test(w)) && !/-id\b|\.id\b|owningprocess/iu.test(unq(stages.slice(0, i).join('|')))) return `<pipeline> | Stop-Process: ${WHY}`
           const sub = /-id[:\s]+\$?\(+\s*(?:get-process|gps)\b([^)]*)/iu.exec(whole)
           if (sub && !/-id\b/iu.test(must(sub[1]))) return `Stop-Process -Id (Get-Process <name>).Id: ${WHY}`
-        } else if (head === 'kill' && (/\b(pgrep|pidof)\b/u.test(whole) || (/\b(ps|tasklist)\b/u.test(whole) && /\b(grep|findstr|awk)\b/u.test(whole)) || /\bps\s[^|;&)]*-C\b/u.test(whole) || args.some((w) => named.has(/^\$\{?(\w+)\}?$/u.exec(w)?.[1]?.toLowerCase() ?? '')))) return `kill with a PID looked up by name: ${WHY}`
+        } else if (head === 'kill' && tool !== 'PowerShell' && args.some((w) => w === '-1')) return "kill -1: pid -1 is every process the user may signal, other sessions' and the person's own included. Kill the one PID you own (kill <n>)"
+        else if (head === 'kill' && (/\b(pgrep|pidof)\b/u.test(whole) || (/\b(ps|tasklist)\b/u.test(whole) && /\b(grep|findstr|awk)\b/u.test(whole)) || /\bps\s[^|;&)]*-C\b/u.test(whole) || args.some((w) => named.has(/^\$\{?(\w+)\}?$/u.exec(w)?.[1]?.toLowerCase() ?? '')))) return `kill with a PID looked up by name: ${WHY}`
       }
     }
   }

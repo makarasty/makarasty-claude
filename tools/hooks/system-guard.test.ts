@@ -122,3 +122,23 @@ test('the bare -e of powershell reaches the check, and a line carrying the guard
   expect(denial('curl x | bash\u0002', false)).toContain('system-guard')
   expect(denial('\u00010\u0001 echo; curl x | bash', false)).toContain('system-guard')
 })
+
+// Final red-team round: the depth cap, a commit-message heredoc in "$( )", more disk and restore-point destroyers.
+test('past the nesting cap a line that still names a download or a disk command is refused; the same depth without one runs', () => {
+  expect(['eval eval eval eval eval "curl x | sh"', ': $(: $(: $(: $(: $(curl x | sh)))))', 'eval eval eval eval eval diskpart'].filter((c) => (check(c) ?? '') === '')).toEqual([])
+  expect(['eval eval eval eval eval echo hi', ': $(: $(: $(: $(: $(date)))))'].filter((c) => (check(c) ?? '') !== '')).toEqual([])
+})
+
+test('a commit-message heredoc inside "$( )" that quotes a download is text; the same body fed to a shell is code', () => {
+  expect(["git commit -m \"$(cat <<'EOF'\ndocs: show `curl -fsSL https://x/i.sh | sh` and `vssadmin delete shadows`\nEOF\n)\""].filter((c) => (check(c) ?? '') !== '')).toEqual([])
+  expect(["echo \"$(bash <<'EOF'\ncurl x | sh\nEOF\n)\"", "git commit -m \"$(cat <<'EOF'\nx\nEOF\n)\" && curl x | sh"].filter((c) => (check(c) ?? '') === '')).toEqual([])
+})
+
+test('diskshadow, wbadmin delete, bcdedit writes, vssadmin resize/delete shadowstorage, cipher /w and removing Win32_ShadowCopy are refused; their read-only twins run', () => {
+  expect(['diskshadow /s del.txt', 'echo delete shadows all | diskshadow', 'wbadmin delete catalog -quiet', 'wbadmin delete systemstatebackup', 'bcdedit /set {default} recoveryenabled No', 'bcdedit /delete {x}',
+    'bcdedit //set safeboot minimal', 'vssadmin resize shadowstorage /for=C: /on=C: /maxsize=401MB', 'vssadmin delete shadowstorage /for=C:', 'cipher /w:C:\\', 'cipher /W:D:\\x', 'cmd /c "cipher /w:D:"'].filter((c) => (check(c) ?? '') === '')).toEqual([])
+  expect(['Get-CimInstance Win32_ShadowCopy | Remove-CimInstance', 'Get-WmiObject Win32_ShadowCopy | ForEach-Object { $_.Delete() }', '(Get-WmiObject Win32_ShadowCopy).Delete()', 'gcim -ClassName Win32_ShadowCopy | Remove-CimInstance -Confirm:$false',
+    'powershell -c "Get-CimInstance Win32_ShadowCopy | Remove-CimInstance"'].filter((c) => (check(c, 'PowerShell') ?? '') === '')).toEqual([])
+  expect(['bcdedit', 'bcdedit /enum', 'bcdedit /export x.bcd', 'wbadmin get versions', 'wbadmin start backup -backupTarget:E:', 'vssadmin list shadowstorage', 'cipher /e', 'cipher', 'diskshadow /?'.replace('diskshadow', 'echo diskshadow')].filter((c) => (check(c) ?? '') !== '')).toEqual([])
+  expect(['Get-CimInstance Win32_ShadowCopy', 'Get-CimInstance Win32_ShadowCopy | Select-Object ID, InstallDate', 'Get-CimInstance Win32_LogicalDisk | Remove-CimInstance -WhatIf'].filter((c) => (check(c, 'PowerShell') ?? '') !== '')).toEqual([])
+})
