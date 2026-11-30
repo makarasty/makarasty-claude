@@ -1,5 +1,25 @@
 # Changelog
 
+## makarasty-tools 1.20.50 — 2026-11-30
+
+- **Disk cleanup finds what takes the space, and says why NOT to delete it** (owner, 2026-11-30: the catalog script
+  missed what took the space — a 227 GB build folder outside any repo on 2026-11-13; cheap agents should walk all
+  folders and write per item its size and why it should not be deleted, the person decides, nothing goes by accident).
+  `machine.mjs map` walks every folder of each local drive read-only (Windows: `walk.ps1` + `Walk.cs`, a whole C: of
+  4.27M entries in 15-25 s and 150 MB, where a Node walk took 50-174 s and 2.9 GB; elsewhere a Node walker), never
+  follows a link, reads sparse files by allocated size, and prints the disjoint folders of 1 GB and more (one level
+  deeper over 20 GB), the 30 biggest files, unreadable folders and a line reconciling with the drive's used space
+  (677.40 walked + 4.60 $MFT of 685.24 GB used). `scan --map` adds what the catalog does not list as owner items picked
+  only by their own number («все» never covers them), always to the local trash or the Recycle Bin, never deleted for
+  good, with the holds checked again when acting (live chat, process, git checkout, top folder, Windows files, the
+  skill's own trash). The disk default is map and catalog scan together, then one cheap scout per big row returning:
+  size (from the map), what it is, why NOT delete (live chat, env var such as CARGO_TARGET_DIR, only copy, uncommitted
+  git, written in 7 days), why it could go, keep / could-go / ask.
+  - **Gap closed:** `machine.mjs trash <path>` ran with no recorded consent; it now needs `machine.mjs offer <path>` and
+    the person's pick through `confirm.mjs select cleanup-hand`, and exits 2 without a grant.
+  - Strict TypeScript: cleanup machine, residents, new paths, map, types and lib confirm, live, msys, new json.
+    Tests: map 12 pass / 1 skip (Node has no allocated size on Windows), machine selftest, 618 hook tests.
+
 ## makarasty-tools 1.20.49 — 2026-11-30
 
 - **Telegram turn: the owner's deny rules and the plugin guards apply again** (security review of 1.20.48). The lean
