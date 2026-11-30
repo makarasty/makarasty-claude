@@ -1,5 +1,13 @@
 # Changelog
 
+## makarasty-tools 1.20.54 — 2026-11-30
+
+- **The cross-chat inbox is strict TypeScript** (last hand-written skill script ported). `inbox.mjs` now comes from
+  `tools/src/skills/inbox/inbox.mts`; file shapes are read through guards, no casts. `tools/hooks/inbox.ts` reads the
+  engine's events through typed helpers and its 28 lint warnings are cleared. Old and new `inbox.mjs` gave identical
+  output, exit codes and files on 81 commands; selftests inbox 199, tg 50, watcher 13, hook tests 640. Malformed item,
+  report, journal or task files are now skipped instead of passed through.
+
 ## makarasty 1.18.23 — 2026-11-30
 
 - **The fleet scripts, hooks, selftests and probes lint with no error and no warning** (owner: «максимальнейшая
