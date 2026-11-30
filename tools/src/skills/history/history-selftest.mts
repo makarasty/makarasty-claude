@@ -191,6 +191,10 @@ check('an index over ten minutes old is updated before answering', slow.stdout.i
 const wide = cli(['search', 'marmot', '--since', 'all'])
 check('a window the index never covered is updated before answering', wide.status === 0, wide.stdout + wide.stderr)
 
+const { accountName } = await import('./profiles.mts')
+check('an account uuid is the profile folder that holds it', accountName('acc') === 'main' && accountName('acc2') === 'dev', `${accountName('acc')} ${accountName('acc2')}`)
+check('an unknown, empty or missing account has no name (never the uuid)', accountName('nope') === undefined && accountName('') === undefined && accountName(undefined) === undefined)
+
 rmSync(tmp, { recursive: true, force: true })
 console.log(`${pass} passed, ${fail} failed`)
 process.exit(fail ? 1 : 0)

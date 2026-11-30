@@ -145,6 +145,18 @@ test('armed: the payload reaches notify.mjs as the command hook got it, on stdin
   expect(must(w.runs[0]).timeoutMs).toBe(5000)
 })
 
+test("armed: the chat's account uuid rides with the payload so notify.mjs can name the account; with none, the payload is as it came", async ($, on) => {
+  const w = world(on, { markers: ['s1.json'], env: { CLAUDE_CODE_ACCOUNT_UUID: 'acc-uuid' } })
+  await $.classic.UserPromptSubmit({ prompt: 'go', session_id: 's1' })
+  expect(parsed(must(must(w.runs[0]).stdin))).toMatchObject({ session_id: 's1', prompt: 'go', account_uuid: 'acc-uuid' })
+})
+
+test('armed, no account in the chat env: the payload goes to notify.mjs without an account', async ($, on) => {
+  const w = world(on, { markers: ['s1.json'] })
+  await $.classic.UserPromptSubmit({ prompt: 'go', session_id: 's1' })
+  expect(JSON.stringify(parsed(must(must(w.runs[0]).stdin)))).not.toContain('account_uuid')
+})
+
 test('Stop, StopFailure and the needs-you Notifications start it; other notifications do not', async ($, on) => {
   const w = world(on, { markers: ['s1.json'] })
   await $.classic.Stop({ stop_hook_active: false, session_id: 's1' })

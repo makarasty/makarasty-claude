@@ -53,9 +53,13 @@ async function armed($: Dollar, sid: unknown): Promise<boolean> {
   return false
 }
 
-// notify.mjs on the hook's own payload; it prints a note for the chat only on a resume.
-const notify = ($: Dollar, e: unknown, timeoutMs: number) =>
-  $.process.run(['node', `${$.plugin.root}/hooks/notify.mjs`], { stdin: JSON.stringify(e), timeoutMs })
+// notify.mjs on the hook's own payload plus the chat's account uuid (its messages name the account; the hook's payload
+// has none); it prints a note for the chat only on a resume.
+const notify = async ($: Dollar, e: unknown, timeoutMs: number) => {
+  const account = filled(await $.env.get('CLAUDE_CODE_ACCOUNT_UUID'))
+  const payload = account !== undefined && typeof e === 'object' && e !== null ? { ...e, account_uuid: account } : e
+  return $.process.run(['node', `${$.plugin.root}/hooks/notify.mjs`], { stdin: JSON.stringify(payload), timeoutMs })
+}
 
 const word = '(hand-?\\s?of{1,2}|х[еэ]нд-?\\s?оф{1,2})'
 // The prompt asks for the handoff already: only the command, an imperative, or the word nearly alone.

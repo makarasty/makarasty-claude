@@ -110,6 +110,7 @@ export type PhoneAsk = {
     short: string;
     options: string[];
     reply: boolean;
+    account?: string;
     q?: string;
     of?: number;
     later?: boolean;
@@ -122,12 +123,12 @@ export type PhoneAsk = {
  * with only the details button. `message` is the channel-neutral text, `html` its Telegram rendering; `short` is the question
  * cut for the one grey line an answered message becomes. `lang` is the person's (strings.mts langOf), en when not given.
  */
-export declare function phoneAsk(item: Item, now?: number, lang?: string): PhoneAsk;
+export declare function phoneAsk(item: Item, now?: number, lang?: string, account?: string): PhoneAsk;
 /** The phone messages for an item: one, or for a dialog of several questions one per question, each with its own
  *  buttons (owner, 2026-11-18: "where are the answer options?"); `q`/`of` let the poller gather the answers into one.
  *  Each of several has "Later" (`later`), so the answers given are not held back by one he cannot answer yet (owner,
  *  2026-11-27: two picked, the third asked him to look at something, and only "looked" was offered). */
-export declare function phoneAsks(item: Item, now?: number, lang?: string): PhoneAsk[];
+export declare function phoneAsks(item: Item, now?: number, lang?: string, account?: string): PhoneAsk[];
 /** What an AskUserQuestion hook returns for an inbox answer: the tool's own result shape, so the model reads it as the dialog's. */
 export declare function toResult(item: Item, answer: Answer): {
     questions: Question[];
@@ -185,8 +186,9 @@ export declare function excerptOf(answer: string): string;
 export declare function overlaps(a: string, b: string, min?: number): boolean;
 /** Whether the text `a` says nothing beyond `b`: most of a's own words (4+ letters) are in b. A recap that adds a finding is not. */
 export declare function covered(a: string, b: string, min?: number): boolean;
-/** Reports grouped by chat, newest chat first: the newest report in full, up to 4 earlier recaps a line each. */
-export declare function renderReports(reports: readonly Report[], now?: number, account?: string): string;
+/** Reports grouped by chat, newest chat first: the newest report in full, up to 4 earlier recaps a line each. `nameOf`: the
+ *  account name of a report's uuid (profiles.mts accountName); the heading names it when known. */
+export declare function renderReports(reports: readonly Report[], now?: number, account?: string, nameOf?: (uuid: string | undefined) => string | undefined): string;
 export declare const TG_PROMPT = "[Telegram]";
 /** Whether a prompt is such a prompt: it must START with the head (the app may put its own plugin frame first). Merely
  *  containing "[Telegram]" is not enough: a chat's question quoted in a wake or a delivered answer could carry it. */

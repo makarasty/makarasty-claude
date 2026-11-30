@@ -110,3 +110,23 @@ export function desktopChats(sinceMs = 0): Map<string, DesktopChat> {
   for (const { prof, rec } of profileRecords(sinceMs)) if (rec.cliSessionId !== undefined) m.set(rec.cliSessionId, { title: rec.title ?? null, account: prof.name, archived: rec.isArchived === true })
   return m
 }
+
+// uuid -> profile name, scanned once a minute per profiles folder: the inbox's long-lived processes see a profile added meanwhile.
+const ACCOUNT_TTL_MS = 60e3
+let accountMap: { dir: string; at: number; names: Map<string, string> } | undefined
+
+/**
+ * The name of the account a chat runs under (its CLAUDE_CODE_ACCOUNT_UUID): the profile folder whose `claude-code-sessions`
+ * holds that uuid. undefined when none does (unknown account, no profiles folder): callers leave the account out, never the uuid.
+ */
+export function accountName(uuid: string | undefined): string | undefined {
+  if (uuid === undefined || uuid === '') return undefined
+  const dir = profilesDir()
+  const now = Date.now()
+  if (accountMap?.dir !== dir || now - accountMap.at > ACCOUNT_TTL_MS) {
+    const names = new Map<string, string>()
+    for (const name of ls(dir)) for (const acc of ls(join(dir, name, 'claude-code-sessions'))) if (!names.has(acc)) names.set(acc, name)
+    accountMap = { dir, at: now, names }
+  }
+  return accountMap.names.get(uuid)
+}

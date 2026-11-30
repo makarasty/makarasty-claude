@@ -53,6 +53,7 @@ import { asList, asRec, errCode, errMsg, isRec, num, parse, str, strList } from 
 import { REPORT_TTL_MS, TTL_MS, UNSEEN_REPORT_TTL_MS, clean, contextOf, expired, itemId, normalizeAnswer, phoneAsks, questionsOf, render, renderReports, safe, sourceTag, toItem, toReport, undeliverable } from './core.mjs';
 import { mdToTg, note, phoneKeyboard } from '../notify/render.mjs';
 import { langOf, t } from '../notify/strings.mjs';
+import { accountName } from '../history/profiles.mjs';
 import { bundledCli, mainCli, mainProf, profilesDir } from './cli.mjs';
 import { accountCmd } from './tg-accounts.mjs';
 import { baseDir, configDir, readJson, readText } from './tg-store.mjs';
@@ -1604,7 +1605,7 @@ function cmdReport({ id, rest }) {
 function cmdReports() {
     const byHost = hosts();
     const all = reports().map((r) => named(r, byHost));
-    say(all.length > 0 ? renderReports(all, Date.now(), process.env['CLAUDE_CODE_ACCOUNT_UUID']) : 'inbox: no finish reports in the last 3 days');
+    say(all.length > 0 ? renderReports(all, Date.now(), process.env['CLAUDE_CODE_ACCOUNT_UUID'], accountName) : 'inbox: no finish reports in the last 3 days');
     return 0;
 }
 function cmdPick({ id }) {
@@ -1769,7 +1770,7 @@ function cmdList({ id, rest }) {
     if (done.length > 0) {
         // Shown once: the next list leaves them out (`reports` shows them again for 3 days).
         say(`## Finished: ${new Set(done.map((r) => r.session)).size} chats, ${done.length} reports\n`);
-        say(`${renderReports(done, Date.now(), process.env['CLAUDE_CODE_ACCOUNT_UUID'])}\n`);
+        say(`${renderReports(done, Date.now(), process.env['CLAUDE_CODE_ACCOUNT_UUID'], accountName)}\n`);
         if (!readOnly)
             for (const r of done)
                 writeFileSync(join(sub(join('reports', 'seen')), r.id), '');
@@ -1884,7 +1885,7 @@ function cmdPush(id) {
         writeFileSync(mark, attempt);
     const L = lang();
     try {
-        for (const phone of phoneAsks(item, Date.now(), L))
+        for (const phone of phoneAsks(item, Date.now(), L, accountName(item.account)))
             execFileSync(process.execPath, [notifyJs, 'ask'], { input: JSON.stringify({ ...phone, keyboard: phoneKeyboard(phone.options, true, L, { multi: phone.multi, later: phone.later }) }), stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, timeout: 20000 });
     }
     catch (e) {

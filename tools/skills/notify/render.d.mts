@@ -27,8 +27,9 @@ export declare function phoneKeyboard(options: readonly string[], more?: boolean
         callback_data: string;
     }[][];
 };
-/** What an answered message becomes: one grey line, no emoji, easy to scroll past and to read back later. */
-export declare const collapsed: (short: string, outcome: string) => string;
+/** What an answered message becomes: one grey line, no emoji, easy to scroll past and to read back later; it starts with
+ *  the chat's account when known ("dev2 · question — answer"). */
+export declare const collapsed: (short: string, outcome: string, account?: string) => string;
 /** One small grey line: a note, an acknowledgement, a hint. */
 export declare const note: (text: string) => string;
 /** The bot's /help: a bold title, one bullet per line, a grey note at the end. */

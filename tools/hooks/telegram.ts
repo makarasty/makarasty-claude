@@ -28,7 +28,7 @@ import { filled, has } from './narrow.mjs'
 
 type D = Pick<EngineInterface, 'env' | 'fs' | 'http' | 'process' | 'plugin' | 'session' | 'clock' | 'model'>
 // multi: a multi-select question (taps tick `sel`, "Done" sends); later: one of several, with a "Later" button.
-type Ask = { item: string; html: string; short: string; options: string[]; reply: boolean; at: number; more?: boolean; closed?: number; q?: string; of?: number; multi?: boolean; sel?: number[]; later?: boolean }
+type Ask = { item: string; html: string; short: string; account?: string; options: string[]; reply: boolean; at: number; more?: boolean; closed?: number; q?: string; of?: number; multi?: boolean; sel?: number[]; later?: boolean }
 type Update = TgUpdate
 export type Inbound = InboundFile
 
@@ -237,7 +237,7 @@ async function handle($: D, dir: string, b: { token: string; me: string }, u: Up
     // Answered in the app meanwhile: say so at once, and the message collapses with it (a tick included).
     if (await $.fs.exists(`${dir}/makarasty/inbox/answers/${a.item}.json`)) {
       await ack(t(L, 'ackAnsweredApp'))
-      await call($, b.token, 'editMessageText', { chat_id: b.me, message_id: msg, text: collapsed(a.short, t(L, 'outAnsweredApp')), parse_mode: 'HTML' }).catch(() => undefined)
+      await call($, b.token, 'editMessageText', { chat_id: b.me, message_id: msg, text: collapsed(a.short, t(L, 'outAnsweredApp'), a.account), parse_mode: 'HTML' }).catch(() => undefined)
       await close($, `${tg}/asks/${msg}.json`, a)
       return 'tap-answered'
     }
@@ -327,7 +327,13 @@ async function status($: D, dir: string, now: number, L: string): Promise<string
   const beat = Number(await $.fs.read(`${root}/beat`).catch(() => "0")) || 0
   const q = (it: Item) => (it.kind === 'ask' ? it.questions?.[0]?.question : it.kind === 'choice' ? it.ask : t(L, 'statusCard', { title: it.title ?? '' })) ?? ''
   const proj = (cwd: string) => cwd.replace(/[\\/]+$/u, '').split(/[\\/]/u).pop() ?? cwd
-  const items = open.sort((x, y) => x.at - y.at).slice(0, 8).map((it) => ({ question: redact(q(it), t(L, 'hidden')).slice(0, 80), where: proj(it.cwd), age: t(L, 'ageMin', { n: Math.max(1, Math.round((now - it.at) / 60000)) }) }))
+  // The account's name is on the item's phone ask (notify.mjs ask stored it; the hooks module cannot read the profiles folder).
+  const accounts = new Map<string, string>()
+  for (const f of await $.fs.list(`${dir}/makarasty/telegram/asks`).catch(() => [])) {
+    const a = /^\d+\.json$/u.test(f.name) ? await readJSON($, `${dir}/makarasty/telegram/asks/${f.name}`) : undefined
+    if (isAsk(a) && a.account !== undefined && a.account !== '') accounts.set(a.item, a.account)
+  }
+  const items = open.sort((x, y) => x.at - y.at).slice(0, 8).map((it) => ({ question: redact(q(it), t(L, 'hidden')).slice(0, 80), where: [proj(it.cwd), accounts.get(it.id)].filter((x) => x !== undefined).join(' · '), age: t(L, 'ageMin', { n: Math.max(1, Math.round((now - it.at) / 60000)) }) }))
   return statusHtml(L, open.length, items, now - beat < ALIVE_MS)
 }
 
@@ -388,7 +394,7 @@ async function answer($: D, dir: string, b: { token: string; me: string }, msg: 
     // Every one "Later": nothing to go on with, so nothing is sent and the dialog waits on the computer as it was.
     const allLater = Object.values(got).every((v) => LATER.includes(v))
     if (Object.keys(got).length < (a.of ?? 1) || allLater) {
-      await call($, b.token, 'editMessageText', { chat_id: b.me, message_id: msg, text: collapsed(a.short, label), parse_mode: 'HTML' }).catch(() => undefined)
+      await call($, b.token, 'editMessageText', { chat_id: b.me, message_id: msg, text: collapsed(a.short, label, a.account), parse_mode: 'HTML' }).catch(() => undefined)
       await close($, `${dir}/makarasty/telegram/asks/${msg}.json`, a)
       return
     }
@@ -400,7 +406,7 @@ async function answer($: D, dir: string, b: { token: string; me: string }, msg: 
   const line = `${r?.stdout ?? ''}\n${r?.stderr ?? ''}`.trim().split('\n').filter(Boolean).pop()?.replace(/^inbox: /u, '') ?? t(L, 'outFailed')
   const sent = r?.exitCode === 0 && !line.includes('NOT SENT')
   const outcome = sent ? label : line.includes('already answered') ? t(L, 'outAlready', { pick: label }) : t(L, 'outNotSent', { pick: label, why: line.replace(/^answered \S+, NOT SENT to the chat: /u, '') })
-  await call($, b.token, 'editMessageText', { chat_id: b.me, message_id: msg, text: collapsed(a.short, outcome), parse_mode: 'HTML' }).catch(() => undefined)
+  await call($, b.token, 'editMessageText', { chat_id: b.me, message_id: msg, text: collapsed(a.short, outcome, a.account), parse_mode: 'HTML' }).catch(() => undefined)
   if (replyId !== undefined && replyId !== 0 && !sent) await send($, b, esc(outcome), replyTo(replyId)).catch(() => undefined)
   await close($, `${dir}/makarasty/telegram/asks/${msg}.json`, a)
 }
@@ -431,7 +437,7 @@ async function sweep($: D, dir: string, b: { token: string; me: string }, now: n
     if (!a) continue
     const why = (await $.fs.exists(`${root}/answers/${a.item}.json`)) ? t(L, 'outAnsweredPc') : (await $.fs.exists(`${root}/items/${a.item}.json`)) ? now - a.at > STALE_MS ? t(L, 'outStale') : '' : t(L, 'outClosed')
     if (!why) continue
-    await call($, b.token, 'editMessageText', { chat_id: b.me, message_id: Number(f.name.slice(0, -5)), text: collapsed(a.short, why), parse_mode: 'HTML' }).catch(() => undefined)
+    await call($, b.token, 'editMessageText', { chat_id: b.me, message_id: Number(f.name.slice(0, -5)), text: collapsed(a.short, why, a.account), parse_mode: 'HTML' }).catch(() => undefined)
     await close($, `${tg}/asks/${f.name}`, a)
   }
 }

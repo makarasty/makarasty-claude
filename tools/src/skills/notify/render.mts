@@ -64,8 +64,9 @@ export function phoneKeyboard(options: readonly string[], more = true, lang = 'e
   return { inline_keyboard: rows }
 }
 
-/** What an answered message becomes: one grey line, no emoji, easy to scroll past and to read back later. */
-export const collapsed = (short: string, outcome: string): string => `<i>${rich(short)} — ${esc(cut(outcome, 200))}</i>`
+/** What an answered message becomes: one grey line, no emoji, easy to scroll past and to read back later; it starts with
+ *  the chat's account when known ("dev2 · question — answer"). */
+export const collapsed = (short: string, outcome: string, account?: string): string => `<i>${account === undefined || account === '' ? '' : `${esc(account)} · `}${rich(short)} — ${esc(cut(outcome, 200))}</i>`
 
 /** One small grey line: a note, an acknowledgement, a hint. */
 export const note = (text: string): string => `<i>${esc(text)}</i>`
