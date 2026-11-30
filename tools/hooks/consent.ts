@@ -49,8 +49,15 @@ export async function readHeard($: D, root: string, id: string): Promise<Heard |
 /** The inbox's answer to item `id`, if the inbox gave one, and his act on record for it. */
 export async function inboxAnswer($: D, id: string): Promise<{ byInbox: boolean; heard?: Heard | undefined }> {
   const dir = await configDir($)
+  // Without the folder the record lives in, nothing can be told: no word (the inbox's answer may be there).
+  if (dir == null || dir === '') return { byInbox: true }
   const root = `${dir}/makarasty/inbox`
-  const ans = fieldsOf(dir != null && dir !== '' ? await readJSON($, `${root}/answers/${fileId(id)}.json`) : undefined)
+  const file = `${root}/answers/${fileId(id)}.json`
+  // No answer file: the question was answered in the dialog here, his own pick. A file that is there and cannot be read says nothing.
+  if (!(await $.fs.exists(file))) return { byInbox: false }
+  const raw = await readJSON($, file)
+  if (!isRecord(raw)) return { byInbox: true }
+  const ans = fieldsOf(raw)
   if (ans['by'] !== 'inbox') return { byInbox: false }
   return { byInbox: true, heard: ans['standing'] === true ? undefined : await readHeard($, root, id) } // a standing rule is not his act
 }

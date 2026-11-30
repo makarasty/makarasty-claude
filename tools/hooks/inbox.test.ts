@@ -788,6 +788,25 @@ test('a delivered text this chat never sent is no word, even with a record of th
   expect(noReason(await $.tool.call(masterPush))).toEqual({ deny: PUSH_MESSAGE })
 })
 
+// Final red team 2026-11-30: a delivered text is looked up once, and an answer file that cannot be read is no word.
+test('a delivered answer counts once: the same text replayed in a later turn is refused', async ($, on) => {
+  const w = await boxAnsweredFromInbox($, on, { via: 'dialog', pairs: [{ question: PUSH_Q, answer: 'Да, пушь' }] })
+  expect(await $.tool.call(masterPush)).not.toEqual({ deny: PUSH_MESSAGE })
+  await $.turn.start({ text: FRAMED(must(w.submitted[0])), turnId: 't-replay' })
+  expect(noReason(await $.tool.call(masterPush))).toEqual({ deny: PUSH_MESSAGE })
+})
+
+test('an inbox answer file that cannot be read is no word for the push dialog it answered', async ($, on) => {
+  const QS = [{ question: 'Пушим 2 коммита в origin/master?', header: 'Пуш', multiSelect: false, options: [{ label: 'Да', description: '' }, { label: 'Нет', description: '' }] }]
+  const w = world(on)
+  const call = $.tool.call({ tool: 'AskUserQuestion', questions: QS, tool_use_id: 'toolu_bad' })
+  await w.until(() => w.items().length === 1)
+  w.disk.set('/cfg/makarasty/inbox/answers/chatA~toolu_bad.json', '{not json')
+  w.answerDialog({ result: { questions: QS, answers: { [must(QS[0]).question]: 'Да' } } })
+  await call
+  expect(noReason(await $.tool.call(masterPush))).toEqual({ deny: PUSH_MESSAGE })
+})
+
 test('a push word of the last turn does not carry into a turn whose prompt push-guard never saw', async ($, on) => {
   world(on)
   on('turn.start', (_$, e) => ({ turnId: e.turnId }))

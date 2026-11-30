@@ -410,7 +410,7 @@ async function answer($: D, dir: string, b: { token: string; me: string }, msg: 
       return
     }
     stdin = JSON.stringify(got)
-    pairs = Object.entries(got).map(([q, v]) => ({ question: q, answer: v, via: ways[q] === 'routed' ? 'routed' : 'phone' }))
+    pairs = Object.entries(got).map(([q, v]) => ({ question: q, answer: v, via: ways[q] === 'phone' ? 'phone' : 'routed' })) // a pick with no way on record is the weaker
     if (pairs.some((x) => x.via === 'routed')) weakest = 'routed'
   }
   await writeHeard($, `${dir}/makarasty/inbox`, a.item, { at: await $.clock.now(), via: weakest, pairs }).catch(() => undefined)

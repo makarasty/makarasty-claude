@@ -1,6 +1,7 @@
 import { expect, mock, test } from 'claude-code/testing'
+import type { Engine } from 'claude-code/testing'
 import type { On } from 'claude-code'
-import { HEARD_MESSAGE, MESSAGE, asksPush, deliveredYes, heardYes, plainPush, pushes } from './push-guard.ts'
+import { HEARD_MESSAGE, MESSAGE, asksPush, deliveredYes, heardYes, plainPush, pushes, verdictOf } from './push-guard.ts'
 import { noReason, promptInput } from './test-events.ts'
 
 // The whole plugin runs; the bottom runs every call it is handed and answers a dialog with the test's answers.
@@ -323,6 +324,89 @@ test('the refusal names why the push was not plain; a line that failed on its sh
     expect([c, d.endsWith(MESSAGE)]).toEqual([c, true])
   }
 })
+
+// Final red team 2026-11-30.
+const denyOf = async ($: Engine, c: string, tool: 'Bash' | 'PowerShell' | 'mcp__terminal__run_in_terminal' = 'Bash'): Promise<string> => {
+  const r = await $.tool.call({ tool, command: c })
+  return 'deny' in r && typeof r.deny === 'string' ? r.deny : ''
+}
+test('a path the shell writes as /c/x goes to git as C:/x; the session\'s own folder needs no -C; a failed read still gives the rerun hint', async ($, on) => {
+  const reads: string[][] = []
+  world(on, { reads, refs: [...WORK, 'refs/heads/feature/export-csv', 'refs/heads/fix/eval-harness', 'refs/heads/alias-names', 'refs/heads/x/xargs'] })
+  await $.prompt.submit(typed('исправь тест'))
+  const ok = ['cd /c/Users/mky/Desktop/LiveProjects/X && git push origin feature', 'cd /c/wtmerge; timeout 2700 git push origin HEAD:Max > "C:/t/push.log" 2>&1; echo "exit=$?"', 'git -C /d/repo push origin Max', 'cd /work && git push origin Max',
+    'git push -u origin feature/export-csv', 'git push origin fix/eval-harness', 'git push origin alias-names', 'git push origin x/xargs']
+  for (const c of ok) expect([c, await $.tool.call(bash(c))]).toEqual([c, { result: 'ok' }])
+  expect(reads.some((r) => r.join(' ').startsWith('git -C /work -C C:/Users/mky/Desktop/LiveProjects/X remote'))).toBe(true)
+  expect(reads.some((r) => r.join(' ') === 'git -C /work -C C:/wtmerge remote')).toBe(true)
+  expect(reads.some((r) => r.join(' ') === 'git -C /work -C D:/repo remote')).toBe(true)
+  expect(reads.some((r) => r.filter((x) => x === '/work').length > 1)).toBe(false) // no -C for the session's own folder
+})
+test('a git read that fails on a push that is plain in form gives the rerun hint', async ($, on) => {
+  world(on, { gitFails: true })
+  await $.prompt.submit(typed('исправь тест'))
+  const d = await denyOf($, 'cd /c/x && git push origin feature')
+  expect(d.startsWith('Not a plain push: git could not read the repository the line names.')).toBe(true)
+  expect(d).toContain('run the push alone')
+})
+test('the refusal does not promise what git-guard never lets through', () => {
+  expect(MESSAGE).not.toContain('--force-with-lease')
+  expect(MESSAGE).toContain('refused outright by git-guard')
+})
+test('a push hidden behind an escaped quote, a split word or a quoted letter is still read', async ($, on) => {
+  world(on)
+  await $.prompt.submit(typed('исправь тест'))
+  const hidden = String.raw`git push origin feature; echo \" ; git push origin v1 ; echo "x" # "`
+  expect(pushes(hidden, 'Bash')).toBe(true)
+  for (const c of [hidden, "g''it push origin main", String.raw`g\it push origin main`, '"g"it push origin main']) {
+    expect([c, pushes(c, 'Bash')]).toEqual([c, true])
+    expect([c, (await denyOf($, c)).includes('push-guard')]).toEqual([c, true])
+  }
+  expect(plainPush(hidden, 'Bash')).toBe(false)
+})
+test('a line that names a push and makes the guard throw is refused, not let through', async () => {
+  const throwing = { session: { cwd: (): Promise<string> => { throw new Error('boom') } }, process: { run: () => Promise.reject(new Error('no git')) } }
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+  expect(await verdictOf(throwing as never, 'git push origin Max', ['Bash'])).toContain('internal error')
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+  expect(await verdictOf(throwing as never, 'git status', ['Bash'])).toBe(true)
+})
+test('the person\'s terminal is read in both shells', async ($, on) => {
+  const reads: string[][] = []
+  const ran = world(on, { reads })
+  await $.prompt.submit(typed('исправь тест'))
+  await $.tool.call({ tool: 'mcp__terminal__run_in_terminal', command: 'git push origin Max' })
+  expect(reads.filter((r) => r.at(-1) === 'remote').length).toBe(2)
+  expect(ran).toEqual(['mcp__terminal__run_in_terminal'])
+})
+test('consent: a noun, a missing apostrophe, a pause, a question mark and a wrong question are no yes', () => {
+  for (const t of ['почему упал пуш в CI', 'fix the push script', 'why does git push hang', 'dont push', 'cant push yet', 'wont push', 'погоди, запушь потом', 'постой', 'отложи пуш', 'притормози, пушим', 'остановись, не пушь', 'отбой, запушь', 'жди, пушим', 'hang on, push it', 'pause the push', 'abort, push', 'nope, push', 'nah push it', "don’t push", 'don’t push', 'Да?', 'ок?'])
+    expect([t, asksPush(t)]).toEqual([t, false])
+  for (const t of ['запушь', 'пушь', 'Да, пушь', 'пушимо', 'запушити', 'yes, push', 'push it', 'and push', 'Да, пуш'])
+    expect([t, asksPush(t)]).toEqual([t, true])
+  const mk = (q: string, a: string) => deliveredYes(`The person answered your question from the inbox (makarasty-tools inbox), in place of the dialog here: ${JSON.stringify(q)}: ${JSON.stringify(a)}. Go on.`)
+  expect(mk('Пушим 3 коммита в Max?', 'Да?')).toBe(false)
+  expect(mk('Пушим 3 коммита в Max?', 'ок?')).toBe(false)
+  expect(mk('Пушим 3 коммита в Max?', 'Да')).toBe(true)
+})
+test('consent: his answer is a yes only to a question that offers a push', () => {
+  const at = 1
+  expect(heardYes('Удалить папку cache?', { at, via: 'dialog', pairs: [{ question: 'Удалить папку cache?', answer: 'запушь' }] })).toBe(false)
+  expect(heardYes('Пушим 3 коммита в Max?', { at, via: 'dialog', pairs: [{ question: 'Удалить папку cache?', answer: 'Да, пушь' }] })).toBe(false)
+  expect(heardYes('Отправить на GitHub два коммита?', { at, via: 'dialog', pairs: [{ question: 'Отправить на GitHub два коммита?', answer: 'Да, пушь' }] })).toBe(true)
+  expect(heardYes('Отправить на GitHub два коммита?', { at, via: 'dialog', pairs: [{ question: 'Отправить на GitHub два коммита?', answer: 'Да' }] })).toBe(false)
+})
+for (const [veto, origin] of [['стоп', { kind: 'composer' }], ['не надо', { kind: 'composer' }], ['wait', { kind: 'composer' }], ['> стоп', { kind: 'plugin', name: 'makarasty-tools' }]] as const) {
+  test(`hook: a bare veto ("${veto}", ${origin.kind}) while the turn runs withdraws his word for it`, async ($, on) => {
+    world(on)
+    await $.prompt.submit(typed('доделай'))
+    await $.prompt.submit(promptInput({ text: 'и запушь в конце', turnId: 't1', origin: { kind: 'composer' } }))
+    expect(await denyOf($, 'git push')).toBe('')
+    const text = origin.kind === 'plugin' ? `[Telegram] The person wrote from Telegram:\n${veto}` : veto
+    await $.prompt.submit(promptInput({ text, turnId: 't1', origin }))
+    expect(noReason(await $.tool.call(bash('git push')))).toEqual({ deny: MESSAGE })
+  })
+}
 
 test('hook: MAKARASTY_PUSH_GUARD=off', async ($, on) => {
   const ran = world(on, { env: { MAKARASTY_PUSH_GUARD: 'off' } })

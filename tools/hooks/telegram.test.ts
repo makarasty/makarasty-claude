@@ -309,6 +309,20 @@ test('a routed «да» on the push question stays routed when he then taps anot
   expect(h?.via).toBe('routed')
   expect(heardYes(PUSH_Q, h)).toBe(false)
 })
+test('a pick with no way on record counts as the weaker one, not as a tap', async () => {
+  const w = world()
+  w.item('chatB~t1', { questions: [{ question: PUSH_Q, header: 'Пуш', multiSelect: false, options: [{ label: 'Да, пушь', description: '' }] }, { question: 'Какой порт?', header: 'Порт', multiSelect: false, options: [{ label: '5432', description: '' }] }] })
+  w.ask(101, { short: PUSH_Q, options: ['Да, пушь', 'Нет'], q: PUSH_Q, of: 2 })
+  w.ask(102, { short: 'Какой порт?', html: '<b>Какой порт?</b>', options: ['5432'], q: 'Какой порт?', of: 2 })
+  w.put(`${TG}/partial/chatB~t1.json`, { [PUSH_Q]: 'Да' }) // a pick whose way was never written
+  w.feed([tap(8, 42, 102, 'a0')])
+  await w.tick()
+  const files = { env: { get: () => done('/cfg') }, fs: { read: (p: string) => done(w.disk.get(p) ?? ''), write: () => done(undefined) } }
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+  const h = await readHeard(files as never, INBOX, 'chatB~t1')
+  expect(h?.pairs.map((p) => [p.question, p.via])).toEqual([[PUSH_Q, 'routed'], ['Какой порт?', 'phone']])
+  expect(heardYes(PUSH_Q, h)).toBe(false)
+})
 test('a plain "да, пушь" the model ties to the push question names the push itself: consent', async () => {
   const { w, heard } = pushWorld(['Да, коммить', 'Нет'])
   w.feed([say(7, 'да, пушь')])

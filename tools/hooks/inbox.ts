@@ -658,7 +658,11 @@ async function deliveredHeard($: D, text: string): Promise<boolean> {
   const pairs = deliveredPairs(text)
   const now = await $.clock.now()
   // The item this very text was delivered from: another item's record is never read for it (no replay across items).
-  const id = deliveredFrom.get(unframe(text).text.trim())
+  // Single use: the text this module itself submitted is looked up once (turn.start carries no origin; the registered text is the
+  // proof the plugin sent it), so a copy of it pasted later finds nothing.
+  const key = unframe(text).text.trim()
+  const id = deliveredFrom.get(key)
+  deliveredFrom.delete(key)
   if (id === undefined || !ownedBy(id, a.session)) return false
   const heardOf = await readHeard($, a.root, id)
   if (!heardOf || now - heardOf.at > STALE_MS) return false
