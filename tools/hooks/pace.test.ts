@@ -1,6 +1,7 @@
 import { expect, mock, test } from 'claude-code/testing'
 import type { On } from 'claude-code'
 import { NEW_FILE, PLAN, WAIT, isNewSourcePath } from './pace.ts'
+import { field, isList } from './narrow.mjs'
 
 // The app beneath the hooks: a wakeup is scheduled, or refused.
 function app(on: On, o: { refuse?: boolean; env?: Record<string, string> } = {}) {
@@ -13,7 +14,7 @@ function app(on: On, o: { refuse?: boolean; env?: Record<string, string> } = {})
   on('tool.call', (_$, e) => (e.tool === 'ScheduleWakeup' && o.refuse === true ? { deny: 'no loop' } : { result: 'Scheduled.' }))
 }
 const wake = (more: Record<string, unknown> = {}) => ({ tool: 'ScheduleWakeup' as const, delaySeconds: 1680, reason: 'Fallback if the 16:00 shots never arrive', prompt: 'p', ...more })
-const ctx = (r: unknown) => (r as { context?: string[] }).context ?? []
+const ctx = (r: unknown): readonly unknown[] => { const c = field(r, 'context'); return isList(c) ? c : [] }
 
 test('a scheduled wait carries the note to start what does not need the wait', async ($, on) => {
   app(on)

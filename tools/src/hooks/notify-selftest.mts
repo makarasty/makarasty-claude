@@ -565,7 +565,7 @@ http.createServer((q, r) => {
 section('setup, against a fake Telegram');
 const tg = server(tgScript, `${tmp}/porttg`);
 const api = `http://127.0.0.1:${tg.port}`;
-const callOf = (l: string): Call => { const f = jsonOf(l); const b = f['body']; return { method: asText(f['method']), url: asText(f['url']), body: isRecord(b) ? b : {} }; };
+const callOf = (l: string): Call => { const f = jsonOf(l); const payload = f['body']; return { method: asText(f['method']), url: asText(f['url']), body: isRecord(payload) ? payload : {} }; };
 const tgLog = () => read(`${tmp}/porttg.log`).split('\n').filter(Boolean).map(callOf);
 const calls = (method: string) => tgLog().filter((c) => c.method === method);
 const resetLog = () =>{  rmSync(`${tmp}/porttg.log`, { force: true }); };

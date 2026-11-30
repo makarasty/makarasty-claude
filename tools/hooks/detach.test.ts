@@ -24,7 +24,7 @@ function app(on: On, o: { refuse?: boolean; env?: Record<string, string>; rows?:
     calls.push({ tool: asText(c['tool']), ...(typeof sid === 'string' ? { session_id: sid } : {}) })
     if (c['tool'] === 'mcp__ccd_session__start_session') return { result: c['initiation'] === 'own_initiative' ? 'Proposed "Probe" (task_id: task_ab12cd34)' : STARTED }
     if (c['tool'] === 'mcp__ccd_session__hand_off_to_session') return { result: STARTED }
-    if (c['tool'] === 'mcp__ccd_session_mgmt__detach_session') return o.refuse === true ? { deny: 'shares this worktree' } : { result: `Session ${c['session_id']} is now a top-level session.` }
+    if (c['tool'] === 'mcp__ccd_session_mgmt__detach_session') return o.refuse === true ? { deny: 'shares this worktree' } : { result: `Session ${asText(c['session_id'])} is now a top-level session.` }
     if (c['tool'] === 'mcp__ccd_session_mgmt__list_sessions') return { result: JSON.stringify(o.rows ?? []) }
     return { result: 'ok' }
   })

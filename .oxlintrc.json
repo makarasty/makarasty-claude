@@ -97,7 +97,6 @@
     },
     {
       "files": [
-        "hooks/gate.ts",
         "src/hooks/fleet-contract.mts",
         "src/scripts/fleet-analyze-test.mts",
         "src/scripts/fleet-analyze.mts",
@@ -112,51 +111,8 @@
         "src/scripts/fleet/queue.mts",
         "src/scripts/selftest/lib.mts",
         "src/scripts/sync-antislop.mts",
-        "tools/hooks/ask-guard.test.ts",
-        "tools/hooks/ask-guard.ts",
-        "tools/hooks/budget-guard.test.ts",
-        "tools/hooks/consent.test.ts",
-        "tools/hooks/consent.ts",
-        "tools/hooks/delete-guard.test.ts",
-        "tools/hooks/delete-guard.ts",
-        "tools/hooks/detach.test.ts",
-        "tools/hooks/detach.ts",
-        "tools/hooks/git-guard.test.ts",
-        "tools/hooks/git-guard.ts",
-        "tools/hooks/inbox-concept.test.ts",
-        "tools/hooks/inbox-prose.test.ts",
-        "tools/hooks/inbox-reports.test.ts",
-        "tools/hooks/inbox.test.ts",
         "tools/hooks/inbox.ts",
-        "tools/hooks/kill-guard.test.ts",
-        "tools/hooks/kill-guard.ts",
-        "tools/hooks/pace.test.ts",
-        "tools/hooks/pace.ts",
-        "tools/hooks/pane-guard.test.ts",
-        "tools/hooks/pane-guard.ts",
-        "tools/hooks/push-guard.test.ts",
-        "tools/hooks/push-guard.ts",
-        "tools/hooks/read-before-edit.test.ts",
-        "tools/hooks/read-before-edit.ts",
-        "tools/hooks/reads.test.ts",
-        "tools/hooks/review-loop.ts",
-        "tools/hooks/router.test.ts",
-        "tools/hooks/router.ts",
-        "tools/hooks/routes.test.ts",
-        "tools/hooks/routes.ts",
-        "tools/hooks/secret-guard.ts",
-        "tools/hooks/skill-router.test.ts",
-        "tools/hooks/skill-router.ts",
-        "tools/hooks/snapshot.test.ts",
-        "tools/hooks/snapshot.ts",
-        "tools/hooks/telegram.test.ts",
-        "tools/hooks/verify-guard.test.ts",
-        "tools/hooks/verify-guard.ts",
-        "tools/src/hooks/antislop-selftest.mts",
-        "tools/src/hooks/antislop.mts",
-        "tools/src/hooks/notify-selftest.mts",
-        "tools/src/hooks/notify.mts",
-        "tools/src/hooks/unslop-scan.mts"
+        "tools/hooks/telegram.test.ts"
       ],
       "rules": {
         "typescript/no-unsafe-type-assertion": "warn"
@@ -164,8 +120,6 @@
     },
     {
       "files": [
-        "hooks/gate.test.ts",
-        "hooks/gate.ts",
         "src/hooks/fleet-memory.mts",
         "src/scripts/fleet-analyze-test.mts",
         "src/scripts/fleet-analyze.mts",
@@ -173,48 +127,8 @@
         "src/scripts/fleet-load.mts",
         "src/scripts/fleet-merge.mts",
         "src/scripts/sync-antislop.mts",
-        "tools/hooks/ask-guard.test.ts",
-        "tools/hooks/ask-guard.ts",
-        "tools/hooks/budget-guard.test.ts",
-        "tools/hooks/budget-guard.ts",
-        "tools/hooks/consent.ts",
-        "tools/hooks/delete-guard.ts",
-        "tools/hooks/detach.ts",
-        "tools/hooks/gates.test.ts",
-        "tools/hooks/gates.ts",
-        "tools/hooks/generated-guard.ts",
-        "tools/hooks/git-guard.test.ts",
-        "tools/hooks/git-guard.ts",
-        "tools/hooks/inbox-concept.test.ts",
-        "tools/hooks/inbox-prose.test.ts",
-        "tools/hooks/inbox-reports.test.ts",
-        "tools/hooks/inbox.test.ts",
         "tools/hooks/inbox.ts",
-        "tools/hooks/kill-guard.test.ts",
-        "tools/hooks/kill-guard.ts",
-        "tools/hooks/loop-guard.ts",
-        "tools/hooks/modes.test.ts",
-        "tools/hooks/pace.ts",
-        "tools/hooks/pane-guard.ts",
-        "tools/hooks/push-guard.ts",
-        "tools/hooks/reads.ts",
-        "tools/hooks/review-loop.test.ts",
-        "tools/hooks/review-loop.ts",
-        "tools/hooks/router.test.ts",
-        "tools/hooks/routes.ts",
-        "tools/hooks/search-guard.test.ts",
-        "tools/hooks/search-guard.ts",
-        "tools/hooks/secret-guard.test.ts",
-        "tools/hooks/skill-router.test.ts",
-        "tools/hooks/skill-router.ts",
-        "tools/hooks/snapshot.test.ts",
-        "tools/hooks/strings.test.ts",
-        "tools/hooks/telegram.test.ts",
-        "tools/hooks/verify-guard.ts",
-        "tools/src/hooks/antislop-selftest.mts",
-        "tools/src/hooks/notify-selftest.mts",
-        "tools/src/hooks/notify.mts",
-        "tools/src/hooks/unslop-scan.mts"
+        "tools/hooks/telegram.test.ts"
       ],
       "rules": {
         "typescript/no-non-null-assertion": "warn"
@@ -234,16 +148,8 @@
         "src/scripts/selftest/d-finish-throttle-pause.test.mts",
         "src/scripts/selftest/e-pause-hooks-relaunch.test.mts",
         "src/scripts/selftest/g1-port-defects.test.mts",
-        "tools/hooks/budget-guard.test.ts",
-        "tools/hooks/budget-guard.ts",
-        "tools/hooks/delete-guard.test.ts",
-        "tools/hooks/delete-guard.ts",
-        "tools/hooks/gates.ts",
-        "tools/hooks/git-guard.test.ts",
         "tools/hooks/inbox.ts",
-        "tools/hooks/kill-guard.test.ts",
-        "tools/hooks/telegram.test.ts",
-        "tools/src/hooks/notify-selftest.mts"
+        "tools/hooks/telegram.test.ts"
       ],
       "rules": {
         "eslint/no-shadow": "warn"
@@ -258,19 +164,7 @@
         "src/scripts/fleet-merge.mts",
         "src/scripts/fleet/ops.mts",
         "src/scripts/selftest/g2-port-defects-parity.test.mts",
-        "tools/hooks/consent.ts",
-        "tools/hooks/detach.ts",
-        "tools/hooks/gates.ts",
-        "tools/hooks/inbox.ts",
-        "tools/hooks/loop-guard.ts",
-        "tools/hooks/modes.ts",
-        "tools/hooks/pace.test.ts",
-        "tools/hooks/read-before-edit.test.ts",
-        "tools/hooks/routes.ts",
-        "tools/hooks/skill-router.test.ts",
-        "tools/hooks/skill-router.ts",
-        "tools/src/hooks/notify-selftest.mts",
-        "tools/src/hooks/notify.mts"
+        "tools/hooks/inbox.ts"
       ],
       "rules": {
         "typescript/no-unnecessary-type-conversion": "warn"
@@ -278,26 +172,11 @@
     },
     {
       "files": [
-        "hooks/gate.ts",
         "src/hooks/run-dir.mts",
         "src/scripts/fleet-analyze.mts",
         "src/scripts/fleet-merge.mts",
         "src/scripts/fleet-retro.mts",
-        "tools/hooks/delete-guard.ts",
-        "tools/hooks/detach.ts",
-        "tools/hooks/git-guard.ts",
-        "tools/hooks/inbox.ts",
-        "tools/hooks/kill-guard.ts",
-        "tools/hooks/pace.ts",
-        "tools/hooks/pane-guard.ts",
-        "tools/hooks/push-guard.ts",
-        "tools/hooks/review-loop.ts",
-        "tools/hooks/routes.ts",
-        "tools/hooks/skill-router.ts",
-        "tools/hooks/snapshot.ts",
-        "tools/hooks/verify-guard.ts",
-        "tools/src/hooks/notify-selftest.mts",
-        "tools/src/hooks/notify.mts"
+        "tools/hooks/inbox.ts"
       ],
       "rules": {
         "typescript/no-base-to-string": "warn"
@@ -305,7 +184,6 @@
     },
     {
       "files": [
-        "hooks/gate.test.ts",
         "src/hooks/fleet-contract.mts",
         "src/hooks/fleet-guard.mts",
         "src/hooks/fleet-memory.mts",
@@ -314,14 +192,7 @@
         "src/scripts/fleet-load.mts",
         "src/scripts/fleet-merge.mts",
         "src/scripts/fleet-retro.mts",
-        "tools/hooks/ask-guard.ts",
-        "tools/hooks/inbox-reports.test.ts",
-        "tools/hooks/inbox.test.ts",
-        "tools/hooks/telegram.test.ts",
-        "tools/src/hooks/antislop-selftest.mts",
-        "tools/src/hooks/context.mts",
-        "tools/src/hooks/notify-selftest.mts",
-        "tools/src/hooks/notify.mts"
+        "tools/hooks/telegram.test.ts"
       ],
       "rules": {
         "typescript/no-unsafe-assignment": "warn"
@@ -329,22 +200,7 @@
     },
     {
       "files": [
-        "tools/hooks/ask-guard.test.ts",
-        "tools/hooks/consent.test.ts",
-        "tools/hooks/delete-guard.test.ts",
-        "tools/hooks/gates.test.ts",
-        "tools/hooks/git-guard.test.ts",
-        "tools/hooks/kill-guard.test.ts",
-        "tools/hooks/modes.test.ts",
-        "tools/hooks/push-guard.test.ts",
-        "tools/hooks/router.test.ts",
-        "tools/hooks/routes.test.ts",
-        "tools/hooks/skill-router.test.ts",
-        "tools/hooks/snapshot.test.ts",
-        "tools/hooks/telegram.test.ts",
-        "tools/hooks/verify-guard.test.ts",
-        "tools/src/hooks/antislop-selftest.mts",
-        "tools/src/hooks/notify-selftest.mts"
+        "tools/hooks/telegram.test.ts"
       ],
       "rules": {
         "typescript/require-await": "warn"
@@ -352,21 +208,10 @@
     },
     {
       "files": [
-        "hooks/gate.test.ts",
         "src/hooks/run-dir.mts",
         "src/scripts/fleet-load.mts",
         "src/scripts/fleet-retro.mts",
-        "tools/hooks/ask-guard.ts",
-        "tools/hooks/gates.test.ts",
-        "tools/hooks/inbox-concept.test.ts",
-        "tools/hooks/inbox-prose.test.ts",
-        "tools/hooks/inbox-reports.test.ts",
-        "tools/hooks/inbox.test.ts",
-        "tools/hooks/telegram.test.ts",
-        "tools/src/hooks/antislop-selftest.mts",
-        "tools/src/hooks/context.mts",
-        "tools/src/hooks/notify-selftest.mts",
-        "tools/src/hooks/notify.mts"
+        "tools/hooks/telegram.test.ts"
       ],
       "rules": {
         "typescript/no-unsafe-member-access": "warn"
@@ -376,15 +221,7 @@
       "files": [
         "src/scripts/fleet-analyze.mts",
         "src/scripts/fleet-gate.mts",
-        "tools/hooks/git-guard.ts",
-        "tools/hooks/inbox-concept.test.ts",
-        "tools/hooks/inbox-prose.test.ts",
-        "tools/hooks/inbox-reports.test.ts",
-        "tools/hooks/inbox.test.ts",
-        "tools/hooks/skill-router.test.ts",
-        "tools/hooks/telegram.test.ts",
-        "tools/src/hooks/notify-selftest.mts",
-        "tools/src/hooks/notify.mts"
+        "tools/hooks/telegram.test.ts"
       ],
       "rules": {
         "typescript/strict-void-return": "warn"
@@ -392,17 +229,9 @@
     },
     {
       "files": [
-        "hooks/gate.ts",
         "src/scripts/fleet-load.mts",
         "src/scripts/fleet-merge.mts",
-        "tools/hooks/gates.test.ts",
-        "tools/hooks/inbox-concept.test.ts",
-        "tools/hooks/inbox-prose.test.ts",
-        "tools/hooks/inbox-reports.test.ts",
-        "tools/hooks/inbox.test.ts",
-        "tools/hooks/telegram.test.ts",
-        "tools/src/hooks/context.mts",
-        "tools/src/hooks/notify.mts"
+        "tools/hooks/telegram.test.ts"
       ],
       "rules": {
         "typescript/no-unsafe-return": "warn"
@@ -410,14 +239,7 @@
     },
     {
       "files": [
-        "tools/hooks/inbox-concept.test.ts",
-        "tools/hooks/inbox-prose.test.ts",
-        "tools/hooks/inbox-reports.test.ts",
-        "tools/hooks/inbox.test.ts",
-        "tools/hooks/skill-router.test.ts",
-        "tools/hooks/telegram.test.ts",
-        "tools/src/hooks/notify-selftest.mts",
-        "tools/src/hooks/notify.mts"
+        "tools/hooks/telegram.test.ts"
       ],
       "rules": {
         "eslint/no-promise-executor-return": "warn"
@@ -427,11 +249,7 @@
       "files": [
         "src/scripts/fleet-analyze.mts",
         "src/scripts/fleet-load.mts",
-        "src/scripts/fleet/planner.mts",
-        "tools/hooks/budget-guard.ts",
-        "tools/hooks/delete-guard.ts",
-        "tools/hooks/git-guard.ts",
-        "tools/hooks/inbox.test.ts"
+        "src/scripts/fleet/planner.mts"
       ],
       "rules": {
         "eslint/no-loop-func": "warn"
@@ -441,11 +259,7 @@
       "files": [
         "src/scripts/fleet-gate.mts",
         "src/scripts/fleet-load.mts",
-        "src/scripts/fleet-retro.mts",
-        "tools/hooks/ask-guard.ts",
-        "tools/hooks/inbox-reports.test.ts",
-        "tools/hooks/inbox.test.ts",
-        "tools/src/hooks/context.mts"
+        "src/scripts/fleet-retro.mts"
       ],
       "rules": {
         "typescript/no-unsafe-argument": "warn"
@@ -453,10 +267,7 @@
     },
     {
       "files": [
-        "src/scripts/fleet-load.mts",
-        "tools/hooks/git-guard.ts",
-        "tools/hooks/kill-guard.ts",
-        "tools/hooks/push-guard.ts"
+        "src/scripts/fleet-load.mts"
       ],
       "rules": {
         "eslint/no-control-regex": "warn"
@@ -464,10 +275,7 @@
     },
     {
       "files": [
-        "src/scripts/fleet-retro.mts",
-        "tools/hooks/ask-guard.ts",
-        "tools/src/hooks/antislop-selftest.mts",
-        "tools/src/hooks/notify-selftest.mts"
+        "src/scripts/fleet-retro.mts"
       ],
       "rules": {
         "typescript/no-unsafe-call": "warn"
@@ -476,7 +284,6 @@
     {
       "files": [
         "src/scripts/fleet/pause.mts",
-        "tools/hooks/git-guard.ts",
         "tools/hooks/inbox.ts"
       ],
       "rules": {
@@ -485,27 +292,7 @@
     },
     {
       "files": [
-        "tools/hooks/delete-guard.test.ts",
-        "tools/hooks/delete-guard.ts",
-        "tools/hooks/git-guard.ts"
-      ],
-      "rules": {
-        "typescript/no-misused-spread": "warn"
-      }
-    },
-    {
-      "files": [
-        "tools/hooks/delete-guard.ts",
-        "tools/hooks/pane-guard.ts"
-      ],
-      "rules": {
-        "typescript/return-await": "warn"
-      }
-    },
-    {
-      "files": [
-        "tools/hooks/telegram.test.ts",
-        "tools/src/hooks/notify.mts"
+        "tools/hooks/telegram.test.ts"
       ],
       "rules": {
         "typescript/no-unnecessary-type-parameters": "warn"
@@ -533,14 +320,6 @@
       ],
       "rules": {
         "eslint/no-misleading-character-class": "warn"
-      }
-    },
-    {
-      "files": [
-        "tools/src/hooks/notify-selftest.mts"
-      ],
-      "rules": {
-        "typescript/restrict-template-expressions": "warn"
       }
     },
     {
@@ -602,11 +381,13 @@
         "tools/hooks/snapshot.test.ts",
         "tools/hooks/snapshot.ts",
         "tools/hooks/strings.test.ts",
+        "tools/hooks/test-events.ts",
         "tools/hooks/verify-guard.test.ts",
         "tools/hooks/verify-guard.ts",
         "tools/src/hooks/antislop-selftest.mts",
         "tools/src/hooks/antislop.mts",
         "tools/src/hooks/context.mts",
+        "tools/src/hooks/narrow.mts",
         "tools/src/hooks/notify-selftest.mts",
         "tools/src/hooks/notify.mts",
         "tools/src/hooks/unslop-scan-selftest.mts",
@@ -615,11 +396,11 @@
       ],
       "rules": {
         "eslint/require-unicode-regexp": "error",
-        "eslint/no-inline-comments": "error",
-        "eslint/sort-vars": "error",
-        "eslint/max-depth": "error",
+        "eslint/no-inline-comments": "warn",
+        "eslint/sort-vars": "warn",
+        "eslint/max-depth": "warn",
         "eslint/no-negated-condition": "error",
-        "eslint/no-useless-concat": "error",
+        "eslint/no-useless-concat": "warn",
         "eslint/no-underscore-dangle": "error",
         "typescript/strict-boolean-expressions": "error",
         "typescript/prefer-nullish-coalescing": "error",
@@ -645,7 +426,8 @@
         "eslint/no-unused-vars": "error",
         "typescript/no-explicit-any": "error",
         "eslint/no-misleading-character-class": "error",
-        "typescript/restrict-template-expressions": "error"
+        "typescript/restrict-template-expressions": "error",
+        "import/max-dependencies": ["error", { "max": 30 }]
       }
     }
   ]

@@ -79,7 +79,8 @@ async function firstPromptAndReply($: EngineInterface, path: string, last?: stri
   try { text = await $.fs.read(path) } catch {
     const out = await $.process.run(['node', '-e', HEAD, path], { timeoutMs: 5000 }).then(r => r.stdout.split('\n'), () => [])
     let hb: string | undefined
-    try { hb = (out[1]?.trim() ?? '') !== '' ? asString(JSON.parse(out[1] ?? '')) : undefined } catch { /* no tail */ }
+    const tail = out[1]?.trim() ?? ''
+    try { hb = tail === '' ? undefined : asString(JSON.parse(tail)) } catch { /* no tail */ }
     return { first: textOf(contentOf(row((out[0] ?? '').trim()))), reply: hb ?? last ?? '', handback: hb !== undefined }
   }
   const lines = text.split('\n').filter(Boolean)
