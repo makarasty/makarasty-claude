@@ -109,7 +109,7 @@ a200a2c47674445882383c3d8b2d11433a71119fa7a513ad1b8ad84adf6a7b1b  tools/skills/i
 24c87f33170ed61e65c2c10af439bf10a59fc42196b990f298d5c05ef9720e01  tools/skills/inbox/tg-normalize.mjs
 5cfbebb2221c347ac710190995927b62d9b4f3c8e440e78381a05bc4c9be85fd  tools/skills/inbox/tg-prompt.mjs
 b6ed96014d921338a6af09757cb04c93d77845408bbe79e14a2f2a52f854d82d  tools/skills/inbox/tg-store.mjs
-5d8bf3397f33efc6867b84fd9edcaf177d5fee888de495acd3528104b13d2ffd  tools/skills/inbox/tg-turn.mjs
+4d8d6a30ea47a8b8995d834049342b38167ad1d7cd90a901534d5b564a9688b4  tools/skills/inbox/tg-turn.mjs
 a738d8810e8fd2f9fb6da4a029b8a713830256c6122f62fbe609539b9504745d  tools/skills/inbox/tg-types.mjs
 7923ea35c251ccff196e29216cb941e09e1c8223c35e7d894ace9362b7ec0cab  tools/skills/inbox/tg-watch.mjs
 94c61f740078292c291a6d14346d29e50301808deebf81c0cd65b2e95127fdac  tools/skills/inbox/watcher.mjs
@@ -175,7 +175,7 @@ e2f96383b5c8e4e6e3a2ce633584f00532e6aa5902e8c6a2d63598862e181e8e  tools/src/skil
 71b382c98b08f7c33de22e99438c937b59e5be4858b6b07cb2a0d1535f2ac864  tools/src/skills/inbox/tg-normalize.mts
 6b9909e3333c4987f7c7578a163fb2cb0673bf5b7906a7d847c02c964bca90a5  tools/src/skills/inbox/tg-prompt.mts
 7f3378c09d484344516052b8b7e8bcc917b9f8bc7c05ecb888199ce43a67f84d  tools/src/skills/inbox/tg-store.mts
-b924f1afcd75a1374896b450cb48a6c1521ebb1da4742d9ae1d86c62b4174ce3  tools/src/skills/inbox/tg-turn.mts
+80266460bc49e92bf81d88ea6832cdab86ee23f3c161fc3313463330626ed905  tools/src/skills/inbox/tg-turn.mts
 f998b972a61087d8414c1c878f04f04e4b7e0855a1171e8148c7be43057dae03  tools/src/skills/inbox/tg-types.mts
 780c892b860dcc8b8016d61f929d7889c9a134873d0e0c7a8b8cbddd7e46edc4  tools/src/skills/inbox/tg-watch.mts
 58f853d6457eeac9cfb210c500a5a09b729460f4006c3ec733aa64c08ff951b3  tools/src/skills/inbox/watcher.mts

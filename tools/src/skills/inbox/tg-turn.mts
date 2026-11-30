@@ -187,7 +187,8 @@ export function classify(ran: Ran, sid: string, now: number): Call {
 function argsFor(sid: string, resume: boolean, tools: string): string[] {
   return [
     '-p', '--output-format', 'json', '--model', process.env['INBOX_TG_MODEL'] ?? 'sonnet', '--permission-mode', 'auto',
-    '--setting-sources', '', '--strict-mcp-config', '--disable-slash-commands', '--system-prompt', systemPrompt(pluginRoot), '--tools', tools,
+    // User settings carry the owner's deny rules and the plugin guard hooks; a turn with Bash and PowerShell needs both.
+    '--setting-sources', 'user', '--strict-mcp-config', '--disable-slash-commands', '--system-prompt', systemPrompt(pluginRoot), '--tools', tools,
     ...(resume ? ['--resume', sid] : ['--session-id', sid, '-n', 'Telegram inbox']),
   ]
 }

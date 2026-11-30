@@ -1,5 +1,15 @@
 # Changelog
 
+## makarasty-tools 1.20.49 — 2026-11-30
+
+- **Telegram turn: the owner's deny rules and the plugin guards apply again** (security review of 1.20.48). The lean
+  headless turn ran with `--setting-sources ""`, which dropped `~/.claude/settings.json`: the owner's `permissions.deny`
+  (prod deploy scripts, cloud logins) and the enabled plugins, so git-guard, push-guard and delete-guard did not run in
+  a turn that has Bash, PowerShell and `--permission-mode auto`. Now `--setting-sources user`. Checked by a real headless
+  run in this repo: `git checkout -- <file>` is refused by git-guard. The other eight review findings (data-line framing,
+  summary seed, re-run side effects on retry, seen-before-save, limit read from the reply text, media budget, forward
+  logged as his words, lock race) are being fixed next.
+
 ## makarasty-tools 1.20.48 — 2026-11-30
 
 - **The Telegram bot sees every kind of message, keeps the chat's context and survives usage limits** (owner,
