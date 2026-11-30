@@ -97,6 +97,8 @@ export async function scanFile(file: string): Promise<Scan | null> {
     prompts: [], sig: [], partial: 0, lastText: null, edited: new Set(), commits: 0, pushes: 0, handoff: false, todos: null,
   }
   const tasks: Tasks = new Map()
+  // a transcript can repeat a line; one tool_use id is one call, or `advance` would apply twice
+  const seen = new Set<string>()
   const rl = createInterface({ input: createReadStream(file, { encoding: 'utf8' }), crlfDelay: Infinity })
   for await (const line of rl) {
     const isUser = line.includes('"type":"user"')
@@ -123,7 +125,11 @@ export async function scanFile(file: string): Promise<Scan | null> {
       for (const b of o['message']['content']) {
         if (!isObj(b)) continue
         if (b['type'] === 'text' && typeof b['text'] === 'string' && b['text'].trim()) s.lastText = b['text']
-        else if (b['type'] === 'tool_use') toolUse(s, tasks, b)
+        else if (b['type'] === 'tool_use') {
+          const id = str(b['id'])
+          if (id !== undefined) { if (seen.has(id)) continue; seen.add(id) }
+          toolUse(s, tasks, b)
+        }
       }
     }
   }
@@ -160,8 +166,9 @@ function bigLine(s: ScanState, tasks: Tasks, line: string): void {
 }
 
 // The desktop app keeps a chat's plan in update_plan calls: `items` replaces the list, `done` and `start` (1-based) mark
-// steps, `advance` completes the running step and starts the next pending one. wrap_up with nothing pending ends the plan
-// (the app then draws no box), handled in toolUse.
+// steps, `advance` completes the running step and starts the next pending one. wrap_up that asks nothing (no `ask`,
+// no `actions`) closes the plan: models set `items` at the start and end the turn without advancing every step. A wrap_up
+// with an ask keeps the steps open. Both are handled in toolUse.
 function updatePlan(s: ScanState, i: Obj): void {
   if (Array.isArray(i['items'])) { s.todos = i['items'].filter(isObj).map((t) => ({ content: str(t['content']), status: str(t['status']) ?? 'pending' })); return }
   const todos = s.todos ?? []
@@ -187,7 +194,7 @@ function toolUse(s: ScanState, tasks: Tasks, b: Obj): void {
     if (/\bgit\s+(?:-C\s+\S+\s+)?push\b/u.test(c)) s.pushes++
   } else if (name === 'TodoWrite' && Array.isArray(i['todos'])) s.todos = i['todos'].filter(isObj).map((t) => ({ content: str(t['content']), subject: str(t['subject']), activeForm: str(t['activeForm']), status: str(t['status']) }))
   else if (name === 'mcp__ccd_turn__update_plan') updatePlan(s, i)
-  else if (name === 'mcp__ccd_turn__wrap_up') { if (s.todos && !s.todos.some((t) => t.status === 'pending')) for (const t of s.todos) if (t.status === 'in_progress') t.status = 'completed' }
+  else if (name === 'mcp__ccd_turn__wrap_up') { if (s.todos && !orElse(str(i['ask']), '') && !(Array.isArray(i['actions']) && i['actions'].length)) for (const t of s.todos) t.status = 'completed' }
   else if (name === 'TaskCreate') tasks.set(String(tasks.size + 1), { content: str(i['subject']) ?? str(i['title']) ?? '', status: 'pending' })
   else if (name === 'TaskUpdate') { const t = tasks.get(String(i['taskId'])); const st = str(i['status']); if (t && st !== undefined) t.status = st }
   else if (name === 'Skill' && (str(i['skill']) ?? '').includes('handoff')) s.handoff = true
@@ -446,24 +453,28 @@ async function selftest(): Promise<void> {
     writeFileSync(join(dir, 'side.jsonl'), U('sub task', '2026-01-03T10:00:00Z', { isSidechain: true }))
     writeFileSync(join(dir, 'me.jsonl'), U('this chat', '2026-01-04T10:00:00Z'))
     // desktop-app plans: update_plan replayed in order, wrap_up closes a finished plan
-    const plan = (n: string, calls: [string, Obj][]): void => {
-      writeFileSync(join(dir, n + '.jsonl'), [U('plan ' + n, '2026-01-05T10:00:00Z'), ...calls.map(([nm, inp], k) => A([T(nm, inp)], `2026-01-05T10:0${k + 1}:00Z`)), A([{ type: 'text', text: 'ok' }], '2026-01-05T10:09:00Z')].join('\n'))
+    const plan = (n: string, calls: [string, Obj][], twice = false): void => {
+      writeFileSync(join(dir, n + '.jsonl'), [U('plan ' + n, '2026-01-05T10:00:00Z'), ...calls.map(([nm, inp], k) => A([{ ...T(nm, inp), id: `${n}-${k}` }], `2026-01-05T10:0${k + 1}:00Z`)), A([{ type: 'text', text: 'ok' }], '2026-01-05T10:09:00Z')].flatMap((l) => twice && l.includes('tool_use') ? [l, l] : [l]).join('\n'))
     }
     const P = 'mcp__ccd_turn__update_plan'; const W = 'mcp__ccd_turn__wrap_up'
     const four = { items: ['a', 'b', 'c', 'd'].map((content, k) => ({ content, status: k ? 'pending' : 'in_progress' })) }
     plan('plan-adv', [[P, four], [P, { advance: true }], [P, { advance: true }]])
     plan('plan-done', [[P, four], [P, { done: [1, 2], start: 3 }]])
     plan('plan-repl', [[P, four], [P, { advance: true }], [P, { items: [{ content: 'x', status: 'in_progress' }, { content: 'y', status: 'pending' }] }]])
-    plan('plan-wrap', [[P, four], [P, { advance: true }], [P, { advance: true }], [P, { advance: true }], [W, { recap: 'r' }]])
-    plan('plan-wrap-open', [[P, four], [W, { recap: 'r', ask: 'q' }]])
+    plan('plan-wrap', [[P, four], [W, { recap: 'r' }]])
+    plan('plan-wrap-open', [[P, four], [P, { advance: true }], [W, { recap: 'r', ask: 'q' }]])
+    plan('plan-wrap-actions', [[P, four], [W, { recap: 'r', ask: '', actions: [{ label: 'go' }] }]])
+    plan('plan-dup', [[P, four], [P, { advance: true }]], true)
     const rp = await collect({ cwd, days: 1e5, cfg, self: 'me' })
     const open = (id: string): string[] | undefined => rp.chats.find((x) => x.id === id)?.openTodos
     assert.deepEqual(open('plan-adv'), ['c', 'd'], 'two advances leave step 3 running and step 4 pending')
     assert.deepEqual(open('plan-done'), ['c', 'd'], 'done and start')
     assert.deepEqual(open('plan-repl'), ['x', 'y'], 'items replace the list mid-way')
-    assert.deepEqual(open('plan-wrap'), [], 'wrap_up after the last advance closes the plan')
-    assert.deepEqual(open('plan-wrap-open'), ['a', 'b', 'c', 'd'], 'wrap_up with pending steps leaves them open')
-    for (const n of ['plan-adv', 'plan-done', 'plan-repl', 'plan-wrap', 'plan-wrap-open']) rmSync(join(dir, n + '.jsonl'))
+    assert.deepEqual(open('plan-wrap'), [], 'wrap_up without an ask closes a plan whose steps were never advanced')
+    assert.deepEqual(open('plan-wrap-open'), ['b', 'c', 'd'], 'wrap_up with an ask leaves the steps open')
+    assert.deepEqual(open('plan-wrap-actions'), ['a', 'b', 'c', 'd'], 'wrap_up with actions leaves the steps open')
+    assert.deepEqual(open('plan-dup'), ['b', 'c', 'd'], 'a repeated tool_use id applies once')
+    for (const n of ['plan-adv', 'plan-done', 'plan-repl', 'plan-wrap', 'plan-wrap-open', 'plan-wrap-actions', 'plan-dup']) rmSync(join(dir, n + '.jsonl'))
     const r = await collect({ cwd, days: 1e5, cfg, self: 'me' })
     assert.equal(r.chats.length, 2, 'clone pair is one, sidechain-only and self are gone')
     assert.equal(r.skipped, 1, 'sidechain-only counted as skipped')
