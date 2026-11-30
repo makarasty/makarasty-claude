@@ -219,7 +219,11 @@ export function parsePlain(cmd: string, tool: string): PlainPush | undefined {
   const r = readPlain(cmd, tool)
   return 'why' in r ? undefined : r
 }
-export const plainPush = (cmd: string, tool: string): boolean => parsePlain(cmd, tool) !== undefined
+// The text half alone: main and master are never plain, so the rule registry's canary holds without a git read.
+export const plainPush = (cmd: string, tool: string): boolean => {
+  const p = parsePlain(cmd, tool)
+  return p !== undefined && p.dst !== 'main' && p.dst !== 'master'
+}
 
 type Git = Pick<EngineInterface, 'process' | 'session'>
 // Whether git agrees that this push is of a work branch (see 2 above): true, or why not.

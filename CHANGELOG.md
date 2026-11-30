@@ -1,5 +1,47 @@
 # Changelog
 
+## makarasty-tools 1.20.57, makarasty 1.18.25 — 2026-11-30
+
+- **Guards: wrappers, pieced words, download-and-run, disk destroyers; a crash refuses.** A shared reader
+  (`tools/hooks/shell-words.ts`) gives every guard the same wrapper list (rtk, npx, pnpm exec/dlx, yarn dlx, uv run, uvx,
+  bun x, npm exec, winpty, cross-env, dotenv, call, script -c) and joins pieced words (`g''it`, `g\it`, `${IFS}`, `r^d`).
+  New `system-guard` (`MAKARASTY_SYSTEM_GUARD=off`) refuses a download piped or fed into any shell or interpreter
+  (`curl|wget|irm|iwr … | bash|sh|python|node|iex`, `bash <(curl …)`, `. <(curl …)`) and Windows disk and shadow-copy
+  destroyers (Format-Volume, Clear-Disk, diskpart, vssadmin delete shadows, wbadmin delete, bcdedit writes, cipher /w,
+  Clear-RecycleBin, wsl --unregister). delete-guard reads `*.*` as match-all in PowerShell and cmd and resolves %CD%,
+  %SystemDrive% and `${PWD%/*}`; `kill -1` is refused. Continuations, if/then, braces and foreach blocks are read; heredoc
+  bodies are text in every guard. Nesting past the cap and any crash on a matched line now refuse instead of passing.
+  Measured: corpus "safe" blocks 14 → 12 of 333; 300 000 real commands and 240 000 fuzzed ones, 0 throws. Documented
+  limits: brace expansion, a command in a variable, Start-Process, obfuscation, download-to-file-then-run.
+- **Push consent.** A plain push without his word is an allowlist checked with git: one `git [-C path] push [-u] <remote>
+  <branch>` (or `HEAD:<branch>`) of an existing local branch that is not a tag, not main/master or the remote default;
+  `/c/x` paths are mapped for git.exe. Everything else needs his word, and the refusal says why and offers the plain
+  rerun. A phone «да» routed by a model is no consent; a veto anywhere (нет, потом, стоп, погоди, don't, wait…) cancels;
+  «пуш» as a noun is no consent; a delivered answer is single-use; a tag push needs his word.
+- **unfinished** reads the desktop plan (`update_plan`, `wrap_up`): a wrap_up with no ask closes the plan unless its
+  recap says work is left. 14-day replay: chats with open plan steps 216 → 71.
+- **history** indexes the model's replies (the adapter missed them), finds Russian word forms both ways, drops stop
+  words, retries without one missing word, masks secrets before indexing, and keeps a versioned index file (an old copy
+  never writes it). 20 real queries: right chat in the top three 8 → 14 (13 with the default window).
+- **cleanup**: a launching shell no longer hides a folder its exe runs from; only this run's shells are marked as self;
+  a path in a command line matches on a boundary (`app2` does not hold `app`; `&&`, `|`, `:` end a path). Read-only git
+  in prune, cleanup, tune, inbox and unfinished runs with `GIT_OPTIONAL_LOCKS=0`.
+- **Telegram**: picks are told after delivery; partial picks are pruned; one wording for "several waiting questions".
+- **Agents without CLAUDE.md** (`omitClaudeMd`): fleet naive-user, triage, profiler, scenario, design-eye, lead, and the
+  new makarasty-tools agents blind-user, blind-reader, doc-reader. One spawn: fleet-triage 18 922 → 10 327 input tokens,
+  a blind reader 50 731 → 6 857. Browser agents file findings through a numbered file, not a heredoc.
+- **review** runs a state-and-guards finder when a diff touches persisted state, marks, consent or a guard (6 of 9
+  known bugs on 7 past commits, vs 2 for the single pass, [M94]) and a silent-failure finder for error handling.
+- **New skill docdrift**: checks a set of docs against the code by voice, quotes both lines, ranks, reports to chat.
+  The docs it and a first pass found out of date are fixed (README, PROTOCOL, GATE, COMMANDS, LANES, PULL, fleet-run).
+- **ship and finish** check for CI, wait for every run of the pushed commit in the background, and say "no CI
+  configured" when there is none.
+- **forge**: a Windows hook traps checklist; bench and eval fixtures are TypeScript (Node 22.18+), runners are .mts.
+- **fleet-analyze** counts advisor iterations, prices the Haiku 5.5 long-prompt tier per request, names unpriced
+  models, and dedupes by message id with requestId splits.
+- **Every hand-written .mjs/.js is now compiled from TypeScript** (inbox selftests, report's ask.js, video examples,
+  forge bench runners): 128 tracked .mjs/.js, 0 without a TS source.
+
 ## makarasty-tools 1.20.56 — 2026-11-30
 
 - **Every phone message about a chat names its account** (owner, 2026-11-30: «здесь нигде не пишет аккаунт, с которого
