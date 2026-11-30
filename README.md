@@ -7,7 +7,7 @@ Two Claude Code plugins in one marketplace. Install one or both; they are versio
   queue on disk and spawns a fresh subagent per task. Every finding goes through an evidence gate, a fix is
   refused without a reproduction that failed first, and a browser check counts frames before it trusts
   the page. Separate worker chats are opt-in.
-- **`makarasty-tools`** is twenty-five everyday skills that need no fleet (commit under your name, ship,
+- **`makarasty-tools`** is twenty-nine everyday skills that need no fleet (commit under your name, ship,
   review, red team, hand off a chat, collect bugs until a codeword, phone notifications, disk cleanup)
   plus guard hooks that refuse commands which lose uncommitted work, kill other chats' processes or
   delete the project.
@@ -225,7 +225,7 @@ The whole list before and after is in [`examples/hold-list.md`](examples/hold-li
 
 **`/makarasty-tools:review [target] [--fix|--loop]`** — "проведи ревью и исправь все находки". Reviews a
 diff, branch, PR number, file or folder for bugs. Each finding is checked by a pass that tries to disprove
-it. `--loop` fixes and re-reviews until a round finds nothing, three rounds at most. **Shape**, one line per
+it. `--loop` fixes and re-reviews until a round finds nothing, eight rounds at most (plateau and redesign rules in the skill). **Shape**, one line per
 finding:
 
 ```
@@ -238,7 +238,7 @@ evidence. **Shape:** confirmed findings one line each with evidence and whether 
 count; open ones with what would settle each; what no attacker looked at.
 
 **`/makarasty-tools:finish [--no-push] [--no-redteam]`** — "доведи до идеала и запушь". Review until a
-round finds nothing (three rounds at most), red team, fix what holds, run the narrow tests, commit under
+round finds nothing (the review loop's eight-round cap), red team, fix what holds, run the narrow tests, commit under
 your name and push, touching only this chat's files. Nothing is committed after a failing test. **Shape:**
 one block with the review rounds, red-team findings, the test command and result, the commit hash and where
 it was pushed, then what was not run.
@@ -295,7 +295,7 @@ not finished and stays armed.
 ### Guards (always on, makarasty-tools)
 
 Function hooks, so no tool call pays a process for them [M40]. Each prints why and a safe way round it, and
-each has an off switch. **Real** refusals from this machine:
+each but `generated` has an off switch. **Real** refusals from this machine:
 
 ```
 Blocked by makarasty-tools git-guard: git add: git add -A / -u / --all / . stages every session's uncommitted files, not only yours: git add your own paths by name. ...
@@ -304,12 +304,15 @@ Blocked by makarasty-tools kill-guard: taskkill /IM (or /FI on a name): it kills
 
 | Guard | Refuses | Off |
 |---|---|---|
-| git | Discarding uncommitted work (`git stash`, `reset --hard`, `clean -f`, `checkout -- <path>`, `restore` without `--staged`, a forced switch), `add -A`, skipping hooks or signing (`--no-verify`, `commit -n`, `-c core.hooksPath=`, `HUSKY=0`, `--no-gpg-sign`), deleting remote refs, `--autostash`, `git worktree remove`. Discards in a chat's own `.claude/worktrees/` tree or a temp clone run [M46] | `MAKARASTY_GIT_GUARD=off` |
+| git | Discarding uncommitted work (`git stash`, `reset --hard`, `clean -f`, `checkout -- <path>`, `restore` without `--staged`, a forced switch), `push --force` (`--force-with-lease` runs), `add -A`, skipping hooks or signing (`--no-verify`, `commit -n`, `-c core.hooksPath=`, `HUSKY=0`, `--no-gpg-sign`), deleting remote refs, `--autostash`, `git worktree remove`. Discards in a chat's own `.claude/worktrees/` tree or a temp clone run [M46] | `MAKARASTY_GIT_GUARD=off` |
 | delete | A recursive delete of the project, its `.git`, your home, a drive root, the temp folder or a folder holding the project, in Bash, cmd and PowerShell. Only what the command line shows: a path in a variable runs. `rm -rf dist` runs [M45] | `MAKARASTY_DELETE_GUARD=off` |
 | kill | Killing by name (`taskkill /IM`, `Stop-Process -Name`, `pkill`, `killall`) and `taskkill /T`. By PID runs | `MAKARASTY_KILL_GUARD=off` |
 | budget | A whole-suite test run or whole-project typecheck while another one is live on the machine, and a heavy run in the background with no `timeout`. Scoped runs always run [M46] | `MAKARASTY_BUDGET_GUARD=off` |
 | secret | A Write or Edit that puts a live-looking token into a project file. `.env`, files outside the project and values marked fake are allowed [M46] | `MAKARASTY_SECRET_GUARD=off` |
 | generated | An edit of a compiled file listed in `src/build.sha256` (only in a repo that has that file) | — |
+| search | A Glob or Grep rooted at a drive root, the home folder or its Desktop (or at a folder that holds every project, when recursive or unfiltered): it walks every `node_modules` and times out after 20 s | `MAKARASTY_SEARCH_GUARD=off` |
+| comment | An edit that adds a `shortcut:` or `ponytail:` comment, a note aimed at an AI tool; old ones that stay pass [M77] | `MAKARASTY_COMMENT_GUARD=off` |
+| pane | A browser script that waits (a timer over 1 s, `requestAnimationFrame`, a polling loop) while the pane is known hidden: it would time out after 45 s | `MAKARASTY_PANE_GUARD=off` |
 | loop | Never refuses. After the same failure three times it tells the chat to change approach | `MAKARASTY_LOOP_GUARD=off` |
 | ask | An `AskUserQuestion` question or end-of-turn box that only asks whether to go on with work you already asked for ("Continue?" with yes/stop answers). A push, delete, budget, relaunch or a real choice is still asked [M67] | `MAKARASTY_ASK_GUARD=off` |
 | push | `git push` with no word of yours in this turn: a typed "push", or a yes to the chat's push question, in the chat itself, in the inbox or on the phone. An inbox or phone answer counts by the record the plugin writes when you answer, never by the message text; a brief, another chat's message or a standing answer is not your word. `--dry-run` runs | `MAKARASTY_PUSH_GUARD=off` |
@@ -323,6 +326,19 @@ commit message that quotes `pkill node` runs. They stop accidents, not someone s
 a backslash inside a word, brace expansion or `Start-Process` gets through.
 
 More hooks change behaviour without refusing:
+
+- **Snapshot.** Before a shell line that may overwrite or delete what no guard can read (`> file`, `mv`, `sed -i`,
+  an interpreter's code), changed and untracked project files are saved as one commit on `refs/makarasty/snapshot`;
+  the tree, index, branches and stash are not touched. `git log -g refs/makarasty/snapshot` lists the saves.
+  `MAKARASTY_SNAPSHOT=off`.
+- **Read before edit.** An Edit the harness refuses with "File has not been read yet" or "modified since read" is retried
+  once after the hook reads the file; a Write is never touched. `MAKARASTY_READ_GUARD=off`.
+- **Detach.** A session this chat starts is detached at once, so its turn ends do not wake the chat and re-read its
+  whole context; `wake_when_done: true` keeps one linked [M81]. `MAKARASTY_DETACH=off`.
+- **Pace.** The first plan of three or more steps, and each wait, carries one note: start the steps that need nothing
+  from each other in parallel, now [M89] [M90]. `MAKARASTY_PACE=off`.
+- **Review loop.** A hand-briefed "review, score, fix, repeat" loop gets a pointer to the review skill's section 10 (ledger,
+  plateau, eight-round cap) at its 1st, 2nd, 4th, 8th and 16th scoring brief [M83]. `MAKARASTY_REVIEW_LOOP=off`.
 
 - **Context.** Past 700k tokens, and every 150k above, the chat is told to state its context size and save
   its notes. A handoff is offered only if you asked. `MAKARASTY_HANDOFF_AT`, `MAKARASTY_HANDOFF_STEP`;
@@ -411,6 +427,7 @@ screenshot per candidate), `fleet-naive-user` (a first-time user with no code ac
 | `unslop` | Strips assistant tics from text; a fact lock keeps numbers, paths and negations |
 | `say` | Simple English for a vendor call, ticket or email |
 | `selfreview` | This month of your chats against the last one |
+| `docdrift` | Checks the docs against the code once per release: each drift quoted on both sides, sorted by what misleads a reader most; edits nothing unasked |
 | `tune` | Which model and effort each role should use, from your transcripts and git |
 | `game` | Tunes the machine for one game; applies nothing without a yes per item |
 | `update` | What is out of date and worth updating; updates only on a yes |

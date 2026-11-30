@@ -194,7 +194,7 @@ one line. A question the person already answered once is not asked again in a la
    `coordinator-pending` exists, `fleet <run-id>: start the card titled "fleet <run-id> coordinator"`; else
    `fleet <run-id> looks stopped: open the coordinator chat and run /makarasty:fleet-resume`. After the 12th line in
    `.pickup-alerts`, remove this scheduled task. Never start or resume anything: the operator does." The watch
-   rewrites `status.txt` on every tick (`docs/PROTOCOL.md`, layout), so a stale one means the coordinator's watch is
+   rewrites `status.txt` about once a minute (`docs/PROTOCOL.md`, layout), so a stale one means the coordinator's watch is
    dead. Write `pickup: <task id>` in `STATE.md`: `fleet-collect` removes the task at the end, with a one-line report
    (the operator consented when they created it). Tell the operator once that "Failed to authenticate" or a 401 in
    that chat is a sign-in problem: a re-login fixes it, `fleet-resume` does not.

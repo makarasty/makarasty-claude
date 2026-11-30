@@ -153,7 +153,7 @@ step 1. Any other wake, a restart message included, runs `whoami` without it.
    or hand it back first (a pane worker may hold one pane and one `repo` task, section 1; `drained`
    refuses the same way). `BUSY` means another `next` of yours is claiming: use the task it prints. `no
    such lane` is a typo in the lane. `next` and `drained` register this session as your chip before any of these
-   exits, so a pause holds you from your first call. By hand: walk `tasks/ready/`
+   exits, so a pause holds you from your first call. Where Node.js is missing `fleet.sh` exits 2 for every command, so tell the operator; a hand claim is not registered and no pause holds it. By hand: walk `tasks/ready/`
    in order, read each file's `needs:` line, `mkdir tasks/claimed/<task-id>` on the first one that matches
    your lane, and write `owner` in the same command, never as a second step.
 2. Read the task file and take the first real action on it **in the same turn as the claim**. If the task's
@@ -218,8 +218,8 @@ to the JSONL yourself: the gate is the only place the schema is enforced, and a 
 `blocker|major|minor|polish`; a `mechanism_status` outside `established|hypothesis|unknown`; an `evidence`
 string under twelve characters; the retired `what` field; an `unreached` line with no `reason`; and a
 finding carrying `rects` whose two rectangles do not intersect or whose `conditions` states no number. It
-stamps `when` and `chip` for you. Where `node` is absent it warns and appends unvalidated, and there the
-schema is yours to hold. Findings accumulate in one `<chip>.jsonl` across every task you take.
+stamps `when` and `chip` for you. It needs Node.js: without it `fleet.sh` exits 2 with "fleet.sh needs Node.js 20.11 or newer", and there is no
+unvalidated fallback, so a finding is never appended by hand. Findings accumulate in one `<chip>.jsonl` across every task you take.
 
 **Never end a turn holding a claim you have not begun, and never end one while you still owe the disk
 something.** A session runs only while something invokes it, and nothing in a fleet types into your chat,

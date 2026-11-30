@@ -24,8 +24,10 @@ chats may have uncommitted work in the same checkout.
    files only, once; a second failure stops here and is reported. Nothing is committed after a failing test.
 4. **Ship**: `makarasty-tools:ship` with `mine` commits only the listed files under the person's name.
    Before it pushes, `git log --oneline @{u}..HEAD`: commits this run did not make would be pushed too, so
-   name them and ask once. Invoking finish without `--no-push` is the request to push, on the default
-   branch too. A protected-branch rejection is reported with ship's pull-request offer, never retried.
+   name them and ask once. Invoking finish is not the person's word to push (the push guard reads only what
+   they typed): ship pushes a work branch by name, and asks once for the default branch unless the request said "push".
+   After the push ship finds the CI run for it, waits for it and reports its result; "CI not visible for this repo"
+   when there is none, never "green"; a red run is fixed in this task. A protected-branch rejection is reported with ship's pull-request offer, never retried.
    With `--no-push` or "без пуша", `makarasty-tools:commit` instead. Also `commit` instead, and report it
    as open, when a confirmed `bug` is still open after step 1's last round or the red team's re-review: nothing
    is pushed with a known bug, on any path, `--no-redteam` included.
@@ -37,7 +39,7 @@ is asked or reported right there; the steps after it do not run on a half-finish
 
 A change to UI files with a pane at hand gets a `/makarasty-tools:proof` report of before and after, linked here.
 One block, in the person's language: review rounds and what they fixed, red-team findings kept and
-fixed, the test command and its result, the commit hash and where it was pushed. Then what was not run.
+fixed, the test command and its result, the commit hash and where it was pushed, the CI run's result. Then what was not run.
 Before it, walk the task's own goal and every item of its plan, not only these steps: each is done, with
 its check, or named open with why and its next step; none is left as a footnote.
 

@@ -89,7 +89,7 @@ Two ceilings, both measured against a 436-finding backlog:
   wide, because they all touched a 5,000-line command file. Gating fifty-one tasks behind one worker
   serialises the run and returns nothing the file-cluster split does not already give. Those are listed as
   hotspots and gate nothing.
-- **A token more than 15% of the run mentions is the project's vocabulary.** With no such cut, `forEach`
+- **A token more than 15% of the blocker and major findings mentions (at least three) is the project's vocabulary.** Minor and polish findings are not clustered. With no such cut, `forEach`
   and `playerData` came out as candidate causes.
 
 Identifiers are read from the mechanism and the observation, never from the evidence: reading the whole
@@ -98,8 +98,8 @@ is explained by. File paths cited at two depths — `Timer.java` and `.../arc/ut
 file, and the longest spelling is the one printed.
 
 What lands in the queue is one `kind: root` task per surviving candidate, and `after: task-root-NNN` on
-each member. That field is the queue's own ordering mechanism and `fleet.sh next` already enforces it, so
-a member cannot be claimed until the root has a done marker.
+each member that has no `after:` of its own. That field is the queue's own ordering mechanism and `fleet.sh next` already enforces it, so
+such a member cannot be claimed until the root has a done marker; a member that already names a predecessor keeps its own order.
 
 **The root task is the one place exclusive file ownership does not apply.** Every task it gates is held
 while it runs, so nothing is editing beside it. Exclusive file ownership everywhere else is why a shared seam went unfixed through three
@@ -114,13 +114,13 @@ mechanism rather than the symptom, so a root that never refuted anything is not 
 ## prove and check — the reproduction, executed
 
 ```bash
-node "$g" prove .fleet/<run-id> <task-id> before -- <the reproduction>   # expected to fail
-# ... make the change ...
+node "$g" prove .fleet/<run-id> <task-id> before -- <the reproduction>   # expected to fail; `dispatch` runs this one when it hands the task out
+# ... make the change ...   (the worker's prompt carries only the `after` line)
 node "$g" prove .fleet/<run-id> <task-id> after  -- <the same command>   # expected to pass
 ```
 
 `prove` runs the command rather than recording a claim about it, and writes the exit code, the commit, and
-a digest of the working tree into the claim. `check` refuses the task unless all five hold:
+a digest of the working tree into the claim. `check` refuses the task unless all five hold (and also when `before` exited 126 or 127, the shell failing to start the command, or when `before`'s commit is not an ancestor of `after`'s):
 
 1. A `before` exists. 2. An `after` exists. 3. `before` failed. 4. `after` passed. 5. The tree moved
 between them, and the command was the same one.
