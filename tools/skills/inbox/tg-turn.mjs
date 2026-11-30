@@ -1,0 +1,508 @@
+// tg-turn.mts - the headless Telegram turn: `inbox.mjs telegram`. The poller (tools/hooks/telegram.ts) saves every message of
+// his as telegram/inbound/<update>.json and starts this; it answers them with one lean `claude -p` turn of one long-lived
+// session per account and sends the answer as a reply.
+//   - nothing is lost: a record is done only once a reply reached Telegram; a limit, a crash, a failed send leave it pending
+//     (retried after the reset, or after a pause), and a failed turn saves no session
+//   - an album (media_group_id) waits ~1.5 s for its last part and goes as one message
+//   - a limit moves the turn to the next account (main, then the accounts in the order they were added); a message that starts
+//     "на dev2:" / "on dev2:" runs on that one
+//   - a session that outgrows INBOX_TG_CTX_MAX tokens writes a short memory and a new one starts from it
+// One run at a time (headless.lock); what arrives during a run is taken by the next round (3 at most), or by a new run.
+import { spawn } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+import { appendFileSync, closeSync, mkdirSync, openSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync, writeSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { langOf, t } from '../notify/strings.mjs';
+import { mdToTg, note } from '../notify/render.mjs';
+import { MAIN, accountEnv, accountsRead, isAuthFailure, isAvailable, isLimit, parseReset } from './tg-accounts.mjs';
+import { botOf, exec, fetchAll } from './tg-media.mjs';
+import { mergeAlbum, normalize } from './tg-normalize.mjs';
+import { SUMMARY_ASK, clock, contextLines, pathsOf, systemPrompt, turnPrompt, wordsOf } from './tg-prompt.mjs';
+import { baseDir, isObj, logAppend, logRead, logTrim, num, readJson, readText, retryClear, retrySet, stateRead, stateWrite, str, tgDir } from './tg-store.mjs';
+import { mainCli } from './cli.mjs';
+const here = dirname(fileURLToPath(import.meta.url));
+const pluginRoot = join(here, '..', '..');
+const notifyJs = join(pluginRoot, 'hooks', 'notify.mjs');
+const LOCK_STALE_MS = 10 * 60e3;
+const TAKEN_STALE_MS = 10 * 60e3;
+// The hook kills this process at 400 s: no claude call starts after the budget is spent.
+const BUDGET_MS = 380e3;
+const CALL_MS = 300e3;
+const ALBUM_MS = 1500;
+const GIVE_UP_MS = 48 * 3600e3;
+const SESSION_IDLE_MS = 3 * 24 * 3600e3;
+const BAD_LOGIN_MS = 6 * 3600e3;
+const TOOLS = 'Read,Glob,Grep,Bash,PowerShell,Write,WebFetch';
+const sleep = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
+const ctxMax = () => Number(process.env['INBOX_TG_CTX_MAX']) || 100000;
+const lang = () => langOf(readText(join(baseDir(), 'profile.md')));
+function isTgMessage(value) {
+    return isObj(value) && typeof value['message_id'] === 'number' && isObj(value['chat']);
+}
+function asRecord(value) {
+    if (!isObj(value))
+        return undefined;
+    const id = num(value['id']);
+    if (id === undefined)
+        return undefined;
+    const raw = value['raw'];
+    const rec = { id, text: str(value['text']) ?? '', message_id: num(value['message_id']) ?? 0, at: num(value['at']) ?? 0 };
+    if (isTgMessage(raw))
+        rec.raw = raw;
+    const kind = value['kind'];
+    if (kind === 'message' || kind === 'edit' || kind === 'reaction')
+        rec.kind = kind;
+    const about = value['about'];
+    if (isObj(about) && str(about['item']) !== undefined)
+        rec.about = { item: str(about['item']) ?? '', short: str(about['short']) ?? '', ...(about['answered'] === true ? { answered: true } : {}) };
+    for (const key of ['taken', 'done', 'fails', 'until']) {
+        const n = num(value[key]);
+        if (n !== undefined)
+            rec[key] = n;
+    }
+    const reaction = value['reaction'];
+    if (isObj(reaction) && isObj(reaction['chat']) && num(reaction['message_id']) !== undefined) {
+        const emoji = Array.isArray(reaction['new_reaction']) ? reaction['new_reaction'].flatMap((r) => (isObj(r) && str(r['emoji']) !== undefined ? [str(r['emoji']) ?? ''] : [])) : [];
+        rec.text = emoji.join(' ');
+        rec.message_id = num(reaction['message_id']) ?? rec.message_id;
+    }
+    return rec;
+}
+const inboundDir = () => join(tgDir(), 'inbound');
+function readPending(now) {
+    const out = [];
+    let files = [];
+    try {
+        files = readdirSync(inboundDir()).filter((f) => f.endsWith('.json'));
+    }
+    catch {
+        return out;
+    }
+    for (const f of files) {
+        const file = join(inboundDir(), f);
+        const rec = asRecord(readJson(file));
+        if (rec === undefined || rec.done !== undefined)
+            continue;
+        if (rec.taken !== undefined && now - rec.taken < TAKEN_STALE_MS)
+            continue;
+        if (rec.until !== undefined && rec.until > now)
+            continue;
+        out.push({ file, rec });
+    }
+    return out.sort((a, b) => a.rec.id - b.rec.id);
+}
+// Written through a temp file: the poller may read it at the same time.
+function save(p) {
+    const tmp = `${p.file}.${process.pid}.tmp`;
+    writeFileSync(tmp, JSON.stringify(p.rec));
+    try {
+        writeFileSync(p.file, readFileSync(tmp));
+    }
+    finally {
+        rmSync(tmp, { force: true });
+    }
+}
+function release(p, patch) {
+    delete p.rec.taken;
+    Object.assign(p.rec, patch);
+    save(p);
+}
+function takeLock(lockFile) {
+    for (let i = 0; i < 2; i++) {
+        try {
+            const fd = openSync(lockFile, 'wx');
+            writeSync(fd, String(Date.now()));
+            closeSync(fd);
+            return true;
+        }
+        catch (e) {
+            if (!(e instanceof Error) || !('code' in e) || e.code !== 'EEXIST')
+                throw e;
+            try {
+                if (Date.now() - statSync(lockFile).mtimeMs < LOCK_STALE_MS)
+                    return false;
+            }
+            catch {
+                // Gone meanwhile: the next try takes it.
+            }
+            rmSync(lockFile, { force: true });
+        }
+    }
+    return false;
+}
+/** Done records older than 3 days and downloads older than a week go. */
+function prune() {
+    const now = Date.now();
+    for (const f of readdirSync(inboundDir())) {
+        if (!f.endsWith('.json'))
+            continue;
+        const rec = asRecord(readJson(join(inboundDir(), f)));
+        if (rec?.done !== undefined && now - rec.done > 3 * 24 * 3600e3)
+            rmSync(join(inboundDir(), f), { force: true });
+    }
+    const media = join(tgDir(), 'media');
+    let dirs = [];
+    try {
+        dirs = readdirSync(media).filter((d) => /^\d+$/u.test(d));
+    }
+    catch {
+        return;
+    }
+    for (const d of dirs) {
+        try {
+            if (now - statSync(join(media, d)).mtimeMs > 7 * 24 * 3600e3)
+                rmSync(join(media, d), { recursive: true, force: true });
+        }
+        catch {
+            // Taken by another run.
+        }
+    }
+    logTrim();
+}
+function usageOf(value) {
+    if (!isObj(value))
+        return 0;
+    return (num(value['input_tokens']) ?? 0) + (num(value['cache_read_input_tokens']) ?? 0) + (num(value['cache_creation_input_tokens']) ?? 0);
+}
+/** What a finished `claude -p --output-format json` run means. */
+export function classify(ran, sid, now) {
+    if (ran.timedOut)
+        return { kind: 'timeout' };
+    if (ran.failed)
+        return { kind: 'crash', why: 'it did not start' };
+    let text = ran.stdout.trim();
+    let failed = ran.code !== 0;
+    let used = 0;
+    let session = sid;
+    try {
+        const parsed = JSON.parse(ran.stdout);
+        if (isObj(parsed)) {
+            text = str(parsed['result']) ?? '';
+            failed = failed || parsed['is_error'] === true;
+            used = usageOf(parsed['usage']);
+            session = str(parsed['session_id']) ?? sid;
+        }
+    }
+    catch {
+        // Not JSON: the plain text stands.
+    }
+    const said = `${text}\n${ran.stderr}`;
+    if (isLimit(said, failed))
+        return { kind: 'limit', until: parseReset(said, now) };
+    if (isAuthFailure(said, failed))
+        return { kind: 'auth' };
+    if (failed)
+        return { kind: 'crash', why: (text === '' ? ran.stderr : text).replace(/\s+/gu, ' ').slice(0, 160) };
+    if (text.trim() === '')
+        return { kind: 'crash', why: 'an empty answer' };
+    return { kind: 'ok', text, sid: session, ctx: used };
+}
+function argsFor(sid, resume, tools) {
+    return [
+        '-p', '--output-format', 'json', '--model', process.env['INBOX_TG_MODEL'] ?? 'sonnet', '--permission-mode', 'auto',
+        '--setting-sources', '', '--strict-mcp-config', '--disable-slash-commands', '--system-prompt', systemPrompt(pluginRoot), '--tools', tools,
+        ...(resume ? ['--resume', sid] : ['--session-id', sid, '-n', 'Telegram inbox']),
+    ];
+}
+const runClaude = (account, args, prompt, timeoutMs) => exec(mainCli(), args, { cwd: homedir(), env: { ...accountEnv(account), CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: '1' }, stdin: prompt, timeoutMs });
+/** The memory a full session leaves for the next: a short note written by the session itself. */
+async function summarize(account, sid, deadline) {
+    const left = deadline - Date.now();
+    if (left < 30e3)
+        return undefined;
+    const call = classify(await runClaude(account, argsFor(sid, true, ''), SUMMARY_ASK, Math.min(120e3, left)), sid, Date.now());
+    return call.kind === 'ok' ? call.text.trim().slice(0, 2000) : undefined;
+}
+async function turnOn(account, turn) {
+    const now = Date.now();
+    let state = stateRead();
+    const sess = state.sessions[account.name];
+    const idle = sess === undefined || now - sess.lastAt > SESSION_IDLE_MS;
+    let resume = false;
+    let sid = randomUUID();
+    if (sess !== undefined && !idle && sess.ctx < ctxMax()) {
+        resume = true;
+        sid = sess.sid;
+    }
+    else if (sess !== undefined && !idle) {
+        const memory = await summarize(account, sess.sid, turn.deadline);
+        if (memory !== undefined) {
+            state.summary = { text: memory, at: now };
+            stateWrite(state);
+        }
+    }
+    const context = contextLines(logRead(), { since: resume && sess !== undefined ? sess.lastAt : 0, skip: turn.ids, now, budget: 6500 });
+    const prompt = turnPrompt(turn.recs, { now, context, ...(resume || state.summary === undefined ? {} : { seed: state.summary.text }) });
+    const left = turn.deadline - Date.now();
+    if (left < 20e3)
+        return { kind: 'timeout' };
+    const call = classify(await runClaude(account, argsFor(sid, resume, TOOLS), prompt, Math.min(CALL_MS, left)), sid, Date.now());
+    state = stateRead();
+    if (call.kind === 'ok') {
+        // The session is kept only when the turn worked; the failure of a first turn leaves nothing behind.
+        state.sessions[account.name] = { sid: call.sid, lastAt: Date.now(), ctx: call.ctx, turns: (resume ? (sess?.turns ?? 0) : 0) + 1 };
+        state.accounts[account.name] = { ...state.accounts[account.name], lastOk: Date.now() };
+    }
+    else if (call.kind === 'limit')
+        state.accounts[account.name] = { ...state.accounts[account.name], limitedUntil: call.until ?? Date.now() + 30 * 60e3 };
+    else if (call.kind === 'auth')
+        state.accounts[account.name] = { ...state.accounts[account.name], badUntil: Date.now() + BAD_LOGIN_MS };
+    stateWrite(state);
+    return call;
+}
+/** "на dev2: ..." names the account for this turn. */
+export function forcedOf(text, names) {
+    const m = /^\s*(?:на|on)\s+([a-z0-9_-]+)\s*[:,—–-]\s*([\s\S]*)$/iu.exec(text);
+    const name = m?.[1]?.toLowerCase();
+    const rest = m?.[2];
+    return name !== undefined && rest !== undefined && names.includes(name) ? { name, rest } : undefined;
+}
+async function runAccounts(turn, forced) {
+    const all = accountsRead();
+    const first = forced === undefined ? undefined : all.find((a) => a.name === forced);
+    const order = first === undefined ? all : [first, ...all.filter((a) => a !== first)];
+    let skipped = undefined;
+    for (const account of order) {
+        const st = stateRead().accounts[account.name];
+        const now = Date.now();
+        if (!isAvailable(st, now)) {
+            skipped ??= { name: account.name, until: Math.max(st?.limitedUntil ?? 0, st?.badUntil ?? 0) };
+            continue;
+        }
+        const call = await turnOn(account, turn);
+        if (call.kind === 'ok')
+            return { kind: 'ok', text: call.text, account: account.name, skipped };
+        if (call.kind === 'timeout' || call.kind === 'crash')
+            return call;
+        const until = call.kind === 'limit' ? (call.until ?? now + 30 * 60e3) : now + BAD_LOGIN_MS;
+        skipped ??= { name: account.name, until };
+    }
+    const state = stateRead();
+    let soonest = undefined;
+    for (const a of all) {
+        const st = state.accounts[a.name];
+        const until = Math.max(st?.limitedUntil ?? 0, st?.badUntil ?? 0);
+        if (soonest === undefined || until < soonest.until)
+            soonest = { name: a.name, until };
+    }
+    return { kind: 'all-limited', name: soonest?.name ?? MAIN, until: soonest?.until ?? Date.now() + 3600e3 };
+}
+// ---- sending ----
+const typing = () => { spawn(process.execPath, [notifyJs, 'typing'], { stdio: 'ignore', windowsHide: true }).on('error', () => undefined); };
+async function deliver(html, replyTo) {
+    const ran = await exec(notifyJs, ['send', '--html', ...(replyTo > 0 ? ['--reply-to', String(replyTo)] : [])], { stdin: html, timeoutMs: 40000 });
+    return !ran.failed && !ran.timedOut && ran.code === 0;
+}
+function footerOf(out) {
+    if (out.skipped !== undefined && out.account !== out.skipped.name)
+        return note(t(lang(), 'viaAccountFallback', { name: out.account, first: out.skipped.name, time: clock(out.skipped.until, Date.now()) }));
+    return out.account === MAIN ? '' : note(t(lang(), 'viaAccount', { name: out.account }));
+}
+// ---- the round ----
+const logText = (i) => [wordsOf(i) === '' ? i.text : wordsOf(i), ...i.media.map((m) => `[${m.kind}${m.transcript === undefined ? '' : `: ${m.transcript}`}]`), ...i.facts].filter((p) => p !== '').join(' ');
+async function ingest(batch) {
+    const bot = botOf();
+    const botId = bot === undefined ? undefined : Number(bot.token.split(':')[0]);
+    const bots = new Set(botId === undefined || Number.isNaN(botId) ? [] : [botId]);
+    const owner = bot === undefined ? undefined : Number(bot.chat);
+    const now = Date.now();
+    const parsed = [];
+    let deferred = false;
+    for (const p of batch) {
+        const rec = p.rec;
+        if (rec.kind === 'reaction') {
+            logAppend({ dir: 'in', id: 0, at: now, text: `he reacted ${rec.text} to #${rec.message_id}`, kind: 'reaction' });
+            rec.done = now;
+            save(p);
+            continue;
+        }
+        const inbound = rec.raw === undefined
+            ? { messageId: rec.message_id, updateId: rec.id, at: rec.at, edited: false, text: rec.text, links: [], media: [], facts: [] }
+            : normalize(rec.raw, rec.id, rec.kind === 'edit', bots, owner);
+        if (inbound.at === 0)
+            inbound.at = rec.at;
+        if (await fetchAll(inbound, bot) && (rec.fails ?? 0) < 2) {
+            // The network failed on a download: a minute later, not "I cannot see the picture".
+            release(p, { fails: (rec.fails ?? 0) + 1, until: now + 60e3 });
+            retrySet(now + 60e3);
+            deferred = true;
+            continue;
+        }
+        parsed.push({ p, inbound });
+    }
+    // An album: the parts of one media group are one message.
+    const items = [];
+    for (const entry of parsed) {
+        const group = entry.inbound.mediaGroupId;
+        const last = items[items.length - 1];
+        if (group !== undefined && last?.inbound.mediaGroupId === group) {
+            last.p.push(entry.p);
+            last.inbound = { ...mergeAlbum([last.inbound, entry.inbound]), messageId: entry.inbound.messageId };
+        }
+        else
+            items.push({ p: [entry.p], inbound: entry.inbound, previous: undefined });
+    }
+    const log = logRead();
+    for (const item of items) {
+        const before = log.find((l) => l.dir === 'in' && l.id === item.inbound.messageId);
+        if (item.inbound.edited && before !== undefined)
+            item.previous = before.text;
+        logAppend({ dir: 'in', id: item.inbound.messageId, at: item.inbound.at > 0 ? item.inbound.at : now, text: logText(item.inbound), files: pathsOf(item.inbound), ...(item.inbound.edited ? { edited: true } : {}) });
+    }
+    return { items, deferred };
+}
+/** His words go to said.jsonl so a chat this turn starts for him has its consent (the poller checked they came from his Telegram id). */
+function remember(items, now) {
+    const dir = join(baseDir(), 'inbox');
+    mkdirSync(dir, { recursive: true });
+    for (const { inbound } of items) {
+        const words = wordsOf(inbound);
+        if (words !== '')
+            appendFileSync(join(dir, 'said.jsonl'), `${JSON.stringify({ at: now, session: 'telegram', via: 'telegram', text: words.slice(0, 4000) })}\n`);
+    }
+}
+/** Settles an album: waits until its last part is older than ALBUM_MS (5 s at most). */
+async function settle(now) {
+    for (let i = 0; i < 12; i++) {
+        const batch = readPending(now());
+        const open = batch.some((p) => p.rec.raw?.media_group_id !== undefined && now() - p.rec.at < ALBUM_MS);
+        if (!open)
+            return batch;
+        await sleep(400);
+    }
+    return readPending(now());
+}
+async function round(t0) {
+    const batch = await settle(Date.now);
+    if (batch.length === 0)
+        return false;
+    const now = Date.now();
+    for (const p of batch) {
+        p.rec.taken = now;
+        save(p);
+    }
+    const { items, deferred } = await ingest(batch);
+    if (items.length === 0)
+        return !deferred && batch.some((p) => p.rec.kind === 'reaction');
+    remember(items, now);
+    const names = accountsRead().map((a) => a.name);
+    const firstWords = wordsOf(items[0]?.inbound ?? { messageId: 0, updateId: 0, at: 0, edited: false, text: '', links: [], media: [], facts: [] });
+    const forced = forcedOf(firstWords, names);
+    if (forced !== undefined && items[0] !== undefined)
+        items[0].inbound.text = items[0].inbound.text.replace(/^\s*(?:на|on)\s+[a-z0-9_-]+\s*[:,—–-]\s*/iu, '');
+    const recs = items.map((i) => ({ inbound: i.inbound, ...(i.p[0]?.rec.about === undefined ? {} : { about: i.p[0].rec.about }), ...(i.previous === undefined ? {} : { previous: i.previous }) }));
+    const turn = { recs, ids: new Set(items.flatMap((i) => [i.inbound.messageId, ...i.p.map((p) => p.rec.message_id)])), deadline: t0 + BUDGET_MS };
+    typing();
+    const beat = setInterval(typing, 4500);
+    let out;
+    try {
+        out = await runAccounts(turn, forced?.name);
+    }
+    finally {
+        clearInterval(beat);
+    }
+    const all = items.flatMap((i) => i.p);
+    const replyTo = items[items.length - 1]?.inbound.messageId ?? 0;
+    const finish = () => { for (const p of all) {
+        p.rec.done = Date.now();
+        save(p);
+    } };
+    if (out.kind === 'ok') {
+        const sent = await deliver(mdToTg(out.text) + (footerOf(out) === '' ? '' : `\n${footerOf(out)}`), replyTo);
+        if (sent) {
+            finish();
+            const state = stateRead();
+            const sess = state.sessions[out.account];
+            // The session has now heard its own answer: what is newer is news to it.
+            if (sess !== undefined) {
+                sess.lastAt = Date.now();
+                stateWrite(state);
+            }
+            return true;
+        }
+        return retryLater(all, 'send');
+    }
+    if (out.kind === 'all-limited') {
+        const state = stateRead();
+        // One honest message per reset time; the messages stay pending and the poller retries after it.
+        if (state.notifiedUntil !== out.until) {
+            const said = await deliver(note(t(lang(), 'limitAll', { name: out.name, time: clock(out.until, Date.now()) })), replyTo);
+            if (said) {
+                state.notifiedUntil = out.until;
+                stateWrite(state);
+            }
+        }
+        for (const p of all)
+            release(p, {});
+        retrySet(out.until + 20e3);
+        return false;
+    }
+    // A timeout or a crash: one quiet retry, then he is told.
+    if (all.every((p) => (p.rec.fails ?? 0) < 1)) {
+        for (const p of all)
+            release(p, { fails: (p.rec.fails ?? 0) + 1, until: Date.now() + 90e3 });
+        retrySet(Date.now() + 90e3);
+        return false;
+    }
+    const text = out.kind === 'timeout' ? t(lang(), 'failTimeout', { min: Math.round(CALL_MS / 60e3) }) : t(lang(), 'failCrash', { why: out.why });
+    if (await deliver(note(text), replyTo)) {
+        finish();
+        return true;
+    }
+    return retryLater(all, 'send');
+}
+/** A reply that did not reach Telegram: the messages stay pending, tried again with a growing pause (never for ever: after 48 h they go). */
+function retryLater(all, _why) {
+    const now = Date.now();
+    let next = Infinity;
+    for (const p of all) {
+        const fails = (p.rec.fails ?? 0) + 1;
+        if (now - p.rec.at > GIVE_UP_MS) {
+            p.rec.done = now;
+            save(p);
+            continue;
+        }
+        const until = now + Math.min(30 * 60e3, 60e3 * 2 ** Math.min(fails, 5));
+        release(p, { fails, until });
+        next = Math.min(next, until);
+    }
+    if (next !== Infinity)
+        retrySet(next);
+    return false;
+}
+/** `inbox.mjs telegram`. */
+export async function telegramTurn() {
+    const tg = tgDir();
+    const lockFile = join(tg, 'headless.lock');
+    mkdirSync(inboundDir(), { recursive: true });
+    if (!takeLock(lockFile))
+        return 0;
+    retryClear();
+    const t0 = Date.now();
+    const touch = () => {
+        try {
+            utimesSync(lockFile, new Date(), new Date());
+        }
+        catch {
+            // The lock is gone: the run ends soon.
+        }
+    };
+    const keep = setInterval(touch, 30e3);
+    try {
+        prune();
+        // A new round only while the run is young: the hook kills it at 400 s, and a round cut off mid-turn would leave its messages taken.
+        for (let r = 0; r < 3 && (r === 0 || Date.now() - t0 < 60e3); r++)
+            if (!(await round(t0)))
+                break;
+        return 0;
+    }
+    finally {
+        clearInterval(keep);
+        rmSync(lockFile, { force: true });
+        // What came during a long round would wait for his next message: a new run takes it now, outside the hook's time limit.
+        if (readPending(Date.now()).length > 0 && process.env['INBOX_TG_NO_RELAUNCH'] === undefined)
+            spawn(process.execPath, [join(here, 'inbox.mjs'), 'telegram'], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
+    }
+}

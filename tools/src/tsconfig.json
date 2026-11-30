@@ -3,6 +3,7 @@
   "compilerOptions": {
     "rootDir": ".",
     "outDir": "..",
+    "declaration": true,
     "typeRoots": ["../../src/node_modules/@types"]
   },
   "include": ["hooks/*.mts", "skills/*/*.mts"],

@@ -2,6 +2,7 @@ import type { EngineInterface } from 'claude-code'
 import { explainPrompt, isTelegramPrompt, STALE_MS, TG_PROMPT, telegramWords, type Item } from '../skills/inbox/core.mjs'
 import { collapsed, esc, explainHtml, helpHtml, note, phoneKeyboard, statusHtml } from '../skills/notify/render.mjs'
 import { STRINGS, langOf, t } from '../skills/notify/strings.mjs'
+import type { InboundFile, TgUpdate } from '../skills/inbox/tg-types.mjs'
 import { writeHeard } from './consent.ts'
 
 // The Telegram side of notify, read inside the hook engine: `$.http.fetch`, so polling starts no process. Every chat with
@@ -17,20 +18,33 @@ import { writeHeard } from './consent.ts'
 //   seen.json       the last 300 update ids, written before an update's effects, so a second poller skips them
 //   log.json        the last 100 handled updates: when the poll returned, how long handling took (the latency record)
 //   asks/<msg>.json an open ask on the phone (notify.mjs ask writes it): item, html, short, options, reply, at
-//   inbound/<update>.json  a message for the headless inbox: text, message_id, at, about (an ask's item), taken, done (ms)
-// Design and edge cases: docs/TELEGRAM.md.
+//   inbound/<update>.json  a message for the headless inbox, saved as Telegram sent it (`raw`: every kind, edits and
+//                   reactions included; the turn downloads the files and tells the model), taken, done (ms), until (retry after)
+//   retry-at        ms: the headless turn left messages pending (a usage limit, a failed send); run it again once past
+//   log.jsonl       everything said in the chat, inbound and outbound (the turn writes his, notify.mjs the bot's)
+// A message is saved before anything else is done with it, and the offset moves past it only after that: an update is
+// never discarded. Design and edge cases: docs/TELEGRAM.md.
 
 type D = Pick<EngineInterface, 'env' | 'fs' | 'http' | 'process' | 'plugin' | 'session' | 'clock' | 'model'>
 // multi: a multi-select question (taps tick `sel`, "Done" sends); later: one of several, with a "Later" button.
 type Ask = { item: string; html: string; short: string; options: string[]; reply: boolean; at: number; more?: boolean; closed?: number; q?: string; of?: number; multi?: boolean; sel?: number[]; later?: boolean }
-type Msg = { message_id: number; chat: { id: number; type?: string }; from?: { id: number }; text?: string; caption?: string; reply_to_message?: { message_id: number }; forward_origin?: unknown; voice?: unknown; photo?: unknown; document?: unknown; sticker?: unknown; video?: unknown }
-type Update = { update_id: number; message?: Msg; callback_query?: { id: string; from: { id: number }; data?: string; message?: Msg } }
-export type Inbound = { id: number; text: string; message_id: number; at: number; about?: { item: string; short: string; answered?: boolean }; taken?: number; done?: number }
+type Update = TgUpdate
+export type Inbound = InboundFile
+
+const isObj = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
+const isNumArr = (value: unknown): value is number[] => Array.isArray(value) && value.every((x) => typeof x === 'number')
+const isAsk = (value: unknown): value is Ask => isObj(value) && typeof value['item'] === 'string' && typeof value['at'] === 'number' && Array.isArray(value['options'])
+const isItem = (value: unknown): value is Item => isObj(value) && typeof value['id'] === 'string' && typeof value['at'] === 'number' && typeof value['cwd'] === 'string'
+const isUpdate = (value: unknown): value is Update => isObj(value) && typeof value['update_id'] === 'number'
+const isStrMap = (value: unknown): value is Record<string, string> => isObj(value) && Object.values(value).every((x) => typeof x === 'string')
 
 // The "Later" answer in every language: a pick that is one of these is no answer of his (inbox.ts phonePicks reads it too).
 export const LATER: string[] = Object.values(STRINGS).map((s) => s['laterAnswer'] ?? '')
 const ALIVE_MS = 60000, HUNG_MS = 60000, LEASE_MS = 30000, LONG_S = 20, SHORT_MS = 2000
 const API = 'https://api.telegram.org'
+// message_reaction: his reactions (a 👍 on a bot message) reach the model as context; edited_message: an edit is told as an edit.
+const ALLOWED = ['message', 'edited_message', 'callback_query', 'message_reaction']
+const failedTries = new Map<number, number>()
 
 async function configDir($: D): Promise<string | undefined> {
   const cfg = await $.env.get('CLAUDE_CONFIG_DIR')
@@ -38,38 +52,51 @@ async function configDir($: D): Promise<string | undefined> {
   const home = (await $.env.get('USERPROFILE')) || (await $.env.get('HOME'))
   return home ? `${home.replace(/[\\/]+$/, '')}/.claude` : undefined
 }
-async function readJSON<T>($: D, p: string): Promise<T | undefined> {
-  try { return JSON.parse(String(await $.fs.read(p)).replace(/^﻿/, '')) as T } catch { return undefined }
+async function readJSON($: D, p: string): Promise<unknown> {
+  try {
+    const parsed: unknown = JSON.parse((await $.fs.read(p)).replace(/^﻿/, ''))
+    return parsed
+  } catch { return undefined }
 }
+async function readItem($: D, p: string): Promise<Item | undefined> { const v = await readJSON($, p); return isItem(v) ? v : undefined }
 // The language of every word sent to the person: the Language: line of his profile, read at most once a minute.
 let langAt = -Infinity, langIs = 'en'
 async function lang($: D, dir: string): Promise<string> {
   const now = await $.clock.now()
   if (now - langAt < 60000) return langIs
-  langIs = langOf(String(await $.fs.read(`${dir}/makarasty/profile.md`).catch(() => '')))
+  langIs = langOf(await $.fs.read(`${dir}/makarasty/profile.md`).catch(() => ''))
   langAt = now
   return langIs
 }
 // The bound chat, or undefined: a token with no chat bound at setup answers nobody.
 export async function bot($: D, dir: string): Promise<{ token: string; me: string } | undefined> {
-  const c = await readJSON<{ telegram?: { token?: unknown; chat_id?: unknown } }>($, `${dir}/makarasty/notify.json`)
-  const token = c?.telegram?.token, me = c?.telegram?.chat_id
-  return typeof token === 'string' && /^\d+:[\w-]{20,}$/.test(token) && (typeof me === 'string' || typeof me === 'number') && String(me) ? { token, me: String(me) } : undefined
+  const c = await readJSON($, `${dir}/makarasty/notify.json`)
+  const tg = isObj(c) ? c['telegram'] : undefined
+  const token = isObj(tg) ? tg['token'] : undefined
+  const me = isObj(tg) ? tg['chat_id'] : undefined
+  return typeof token === 'string' && /^\d+:[\w-]{20,}$/.test(token) && (typeof me === 'string' || typeof me === 'number') && String(me) !== '' ? { token, me: String(me) } : undefined
 }
 
-// One Bot API call. A 429 waits what Telegram asks (up to 5 s); an HTML message Telegram cannot parse goes once as plain text.
-async function call<T = unknown>($: D, token: string, method: string, body: Record<string, unknown>): Promise<T | undefined> {
+// One Bot API call: the `result` as Telegram sent it. A 429 waits what Telegram asks (up to 5 s); an HTML message Telegram
+// cannot parse goes once as plain text.
+async function call($: D, token: string, method: string, body: Record<string, unknown>): Promise<unknown> {
   for (let i = 0; i < 2; i++) {
     const r = await $.http.fetch(`${API}/bot${token}/${method}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
-    let o: { ok?: boolean; result?: T; description?: string; parameters?: { retry_after?: number } } = {}
-    try { o = JSON.parse(r.text) } catch { /* not JSON */ }
-    if (o.ok) return o.result
-    if (r.status === 429 && i === 0) { await $.clock.sleep(Math.min(5, o.parameters?.retry_after ?? 1) * 1000); continue }
-    if (r.status === 400 && /parse entities/i.test(o.description ?? '') && body['parse_mode'] && i === 0) {
+    let o: Record<string, unknown> = {}
+    try {
+      const parsed: unknown = JSON.parse(r.text)
+      if (isObj(parsed)) o = parsed
+    } catch { /* not JSON */ }
+    if (o['ok'] === true) return o['result']
+    const description = typeof o['description'] === 'string' ? o['description'] : ''
+    const params = o['parameters']
+    const retryAfter = isObj(params) && typeof params['retry_after'] === 'number' ? params['retry_after'] : 1
+    if (r.status === 429 && i === 0) { await $.clock.sleep(Math.min(5, retryAfter) * 1000); continue }
+    if (r.status === 400 && /parse entities/i.test(description) && body['parse_mode'] && i === 0) {
       body = { ...body, parse_mode: undefined, text: typeof body['text'] === 'string' ? body['text'].replace(/<[^>]+>/g, '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&') : body['text'] }
       continue
     }
-    throw Object.assign(new Error(`${r.status} ${o.description ?? ''}`.trim()), { status: r.status })
+    throw Object.assign(new Error(`${r.status} ${description}`.trim()), { status: r.status })
   }
   return undefined
 }
@@ -103,20 +130,23 @@ async function pollOnce($: D, now: number): Promise<void> {
   if (!b) { unset = now; return }
   const tg = `${dir}/makarasty/telegram`
   const session = await $.session.id()
-  const [lastS, who] = String(await $.fs.read(`${tg}/polled`).catch(() => '0')).split(' ')
+  const [lastS, who] = (await $.fs.read(`${tg}/polled`).catch(() => '0')).split(' ')
   const last = Number(lastS) || 0
   if (who !== session && now - last < LEASE_MS) return // another chat leads and is alive
   if (!longOk && now >= longRetry) longOk = true
   if (who === session && !longOk && now - last < SHORT_MS) return
   const claim = `${now} ${session}`
   await $.fs.write(`${tg}/polled`, claim)
-  if (String(await $.fs.read(`${tg}/polled`).catch(() => '')) !== claim) return // another chat claimed it at the same moment
-  const offset = Number(String(await $.fs.read(`${tg}/offset`).catch(() => ''))) || Number(String(await $.fs.read(`${tg}/offset.bak`).catch(() => ''))) || 0
+  if ((await $.fs.read(`${tg}/polled`).catch(() => '')) !== claim) return // another chat claimed it at the same moment
+  const offset = Number(await $.fs.read(`${tg}/offset`).catch(() => '')) || Number(await $.fs.read(`${tg}/offset.bak`).catch(() => '')) || 0
   const long = longOk
   let ups: Update[] | undefined
-  try { ups = await call<Update[]>($, b.token, 'getUpdates', { offset, timeout: long ? LONG_S : 0, allowed_updates: ['message', 'callback_query'] }) }
+  try {
+    const got = await call($, b.token, 'getUpdates', { offset, timeout: long ? LONG_S : 0, allowed_updates: ALLOWED })
+    ups = Array.isArray(got) ? got.filter(isUpdate) : []
+  }
   catch (e) {
-    const st = (e as { status?: number }).status ?? 0
+    const st = e instanceof Error && 'status' in e && typeof e.status === 'number' ? e.status : 0
     // A revoked token (401) or a bot the person blocked (403): wait 10 min, never a loop of failures.
     if ([401, 403, 404].includes(st)) pausedUntil = now + 600000
     // 409: another getUpdates is open (a chat on an older version): let the lease lapse to it, try again later.
@@ -127,31 +157,58 @@ async function pollOnce($: D, now: number): Promise<void> {
   }
   const got = await $.clock.now()
   // A chat that took the lease while this long poll waited (it found the lease stale): its batch, not this one's.
-  if (String(await $.fs.read(`${tg}/polled`).catch(() => '')).split(' ')[1] !== session) return
-  const lastOk = Number(String(await $.fs.read(`${tg}/lastok`).catch(() => '0'))) || 0
+  if ((await $.fs.read(`${tg}/polled`).catch(() => '')).split(' ')[1] !== session) return
+  const lastOk = Number(await $.fs.read(`${tg}/lastok`).catch(() => '0')) || 0
   await $.fs.write(`${tg}/lastok`, String(got))
+  // A day off: Telegram kept nothing older. An hour or more: what came meanwhile is answered now, and he is told why it is late.
   if (lastOk && got - lastOk > 23 * 3600e3) await send($, b, note(t(await lang($, dir), 'offline', { h: Math.round((got - lastOk) / 3600e3) })), { disable_notification: true }).catch(() => undefined)
+  else if (lastOk && got - lastOk > 3600e3) await send($, b, note(t(await lang($, dir), 'offlineShort', { h: Math.round((got - lastOk) / 3600e3) })), { disable_notification: true }).catch(() => undefined)
   // $.fs has no delete: the last 300 update ids in one file, read again before each update and written before its effects.
   for (const u of ups ?? []) {
-    const seen = ((await readJSON<number[]>($, `${tg}/seen.json`)) ?? []).filter((x) => typeof x === 'number')
+    const seenRaw = await readJSON($, `${tg}/seen.json`)
+    const seen = isNumArr(seenRaw) ? seenRaw : []
     if (seen.includes(u.update_id)) continue
     seen.push(u.update_id)
     await $.fs.write(`${tg}/seen.json`, JSON.stringify(seen.slice(-300)))
     const start = await $.clock.now()
     let kind = 'other'
-    try { kind = await handle($, dir, b, u, start) } catch { kind = 'error' } // one bad update never blocks the rest
+    try { kind = await handle($, dir, b, u, start) } catch {
+      kind = 'error'
+      // A message that could not even be saved is not let go: the offset stays, and the next poll brings it again (three tries, then it is dropped and logged).
+      const unsaved = (u.message ?? u.edited_message ?? u.message_reaction) !== undefined && !(await $.fs.exists(`${tg}/inbound/${u.update_id}.json`))
+      const tries = (failedTries.get(u.update_id) ?? 0) + 1
+      failedTries.set(u.update_id, tries)
+      if (unsaved && tries < 3) {
+        await $.fs.write(`${tg}/seen.json`, JSON.stringify(seen.filter((x) => x !== u.update_id).slice(-300))).catch(() => undefined)
+        return
+      }
+    }
     await $.fs.write(`${tg}/offset`, String(u.update_id + 1))
     await $.fs.write(`${tg}/offset.bak`, String(u.update_id + 1))
     // The latency record: with a long poll, `got` is within a second of the tap; `ms` is the handling (answer, edit).
-    const log = ((await readJSON<object[]>($, `${tg}/log.json`)) ?? []).slice(-99)
+    const logRaw = await readJSON($, `${tg}/log.json`)
+    const logList: unknown[] = Array.isArray(logRaw) ? logRaw : []
+    const log = logList.slice(-99)
     await $.fs.write(`${tg}/log.json`, JSON.stringify([...log, { at: got, update: u.update_id, kind, poll: long ? 'long' : 'short', ms: (await $.clock.now()) - start }]))
   }
+  await retry($, dir, b, await $.clock.now()).catch(() => undefined)
   await sweep($, dir, b, await $.clock.now()).catch(() => undefined)
+}
+
+// The headless turn left messages pending (a limit, a failed send) and wrote when to come back: run it again then.
+async function retry($: D, dir: string, _b: { token: string; me: string }, now: number): Promise<void> {
+  const tg = `${dir}/makarasty/telegram`
+  const at = Number(await $.fs.read(`${tg}/retry-at`).catch(() => '0')) || 0
+  if (at === 0 || now < at) return
+  const busy = Number(await $.fs.read(`${tg}/headless.lock`).catch(() => '0')) || 0
+  if (now - busy < 10 * 60000) return
+  await $.fs.write(`${tg}/retry-at`, '0')
+  void $.process.run(['node', `${$.plugin.root}/skills/inbox/inbox.mjs`, 'telegram'], { timeoutMs: 400000, env: { CLAUDE_CONFIG_DIR: dir } }).catch(() => undefined)
 }
 
 // Function declarations, not arrows, wherever `$` is passed: the engine follows `$` only into a declaration.
 function send($: D, b: { token: string; me: string }, html: string, extra: Record<string, unknown> = {}) {
-  return call<{ message_id: number }>($, b.token, 'sendMessage', { chat_id: b.me, text: html, parse_mode: 'HTML', link_preview_options: { is_disabled: true }, ...extra })
+  return call($, b.token, 'sendMessage', { chat_id: b.me, text: html, parse_mode: 'HTML', link_preview_options: { is_disabled: true }, ...extra })
 }
 const replyTo = (id: number) => ({ reply_parameters: { message_id: id, allow_sending_without_reply: true } })
 
@@ -190,42 +247,59 @@ async function handle($: D, dir: string, b: { token: string; me: string }, u: Up
     await answer($, dir, b, msg, a, pick, undefined, later ? t(L, 'outLater') : pick)
     return later ? 'later' : 'tap'
   }
-  const m = u.message
-  if (!m || m.chat.type !== 'private' || String(m.chat.id) !== b.me || String(m.from?.id) !== b.me || m.forward_origin) return 'ignored'
+  // His reaction (a 👍 on a message of the bot's): kept for the model as context, no turn of its own.
+  const rx = u.message_reaction
+  if (rx) {
+    if (String(rx.user?.id) !== b.me || String(rx.chat.id) !== b.me) return 'ignored'
+    const rec: Inbound = { id: u.update_id, text: '', message_id: rx.message_id, at: now, kind: 'reaction', reaction: rx }
+    await $.fs.write(`${tg}/inbound/${u.update_id}.json`, JSON.stringify(rec))
+    return 'reaction'
+  }
+  const edited = u.message === undefined && u.edited_message !== undefined
+  const m = u.message ?? u.edited_message
+  if (!m || m.chat.type !== 'private' || String(m.chat.id) !== b.me || String(m.from?.id) !== b.me) return 'ignored'
   const text = (m.text ?? m.caption ?? '').trim()
-  if (!text) { await send($, b, esc(t(L, 'textOnly')), replyTo(m.message_id)).catch(() => undefined); return 'no-text' }
-  const extra = !m.text && (m.photo || m.document || m.video) ? t(L, 'pictureNote') : ''
-  // Plain text only (owner, 2026-11-17): /start says so; /status is a debug view, in no menu. Anything else, a
+  // A forward is his message with someone else's content: it reaches the model as data, never as the commands below or an answer.
+  const typed = m.text !== undefined && m.forward_origin === undefined && !edited
+  // Plain text only for these (owner, 2026-11-17): /start says so; /status is a debug view, in no menu. Anything else, a
   // task in Obsidian or an "idea" included, is the inbox model's to do.
-  const command = /^\/(\w+)(?:@\w+)?\s*$/.exec(text)
-  if (command && ['start', 'help'].includes(command[1]!)) { await send($, b, helpHtml(L)).catch(() => undefined); return 'help' }
+  const command = typed ? /^\/(\w+)(?:@\w+)?\s*$/.exec(text) : null
+  if (command?.[1] !== undefined && ['start', 'help'].includes(command[1])) { await send($, b, helpHtml(L)).catch(() => undefined); return 'help' }
   if (command?.[1] === 'status') { await send($, b, await status($, dir, now, L)).catch(() => undefined); return 'status' }
-  // A reply to an ask: a question about it goes to the inbox; anything else is the answer, where a free answer fits.
-  const about = m.reply_to_message ? await openAsk($, `${tg}/asks/${m.reply_to_message.message_id}.json`) : undefined
-  if (about && m.reply_to_message && !/[?？]\s*$/.test(text) && about.reply) { await answer($, dir, b, m.reply_to_message.message_id, about, text, m.message_id); return 'reply' }
-  // Not a reply, while questions wait on the phone: he often just writes the answer as his next message (owner, 2026-11-27:
-  // the question stayed up after he had answered it that way). The questions it answers are answered with his words.
+  let about: Ask | undefined
   let routedTo: Ask | undefined
-  if (!m.reply_to_message && !text.startsWith('/') && !/[?？]\s*$/.test(text)) {
-    const routed = await routePlain($, tg, `${dir}/makarasty/inbox`, text, now, t(L, 'hidden'))
-    // Questions of two different chats: a "да" could be either's push, so none is answered and he picks by Reply.
-    if (new Set(routed.hits.map((h) => h.a.item)).size > 1) { await send($, b, note(t(L, 'whichQuestion')), replyTo(m.message_id)).catch(() => undefined); return 'plain-ambiguous' }
-    for (const h of routed.hits) await answer($, dir, b, h.msg, h.a, h.pick, m.message_id)
-    if (routed.hits.length && !routed.more) {
-      await call($, b.token, 'setMessageReaction', { chat_id: b.me, message_id: m.message_id, reaction: [{ type: 'emoji', emoji: '👍' }] }).catch(() => undefined)
-      return 'plain-answer'
+  if (typed) {
+    try {
+      // A reply to an ask: a question about it goes to the inbox; anything else is the answer, where a free answer fits.
+      about = m.reply_to_message ? await openAsk($, `${tg}/asks/${m.reply_to_message.message_id}.json`) : undefined
+      if (about && m.reply_to_message && !/[?？]\s*$/.test(text) && about.reply) { await answer($, dir, b, m.reply_to_message.message_id, about, text, m.message_id); return 'reply' }
+      // Not a reply, while questions wait on the phone: he often just writes the answer as his next message (owner, 2026-11-27:
+      // the question stayed up after he had answered it that way). The questions it answers are answered with his words.
+      if (!m.reply_to_message && !text.startsWith('/') && !/[?？]\s*$/.test(text)) {
+        const routed = await routePlain($, tg, `${dir}/makarasty/inbox`, text, now, t(L, 'hidden'))
+        // Questions of two different chats: a "да" could be either's push, so none is answered and he picks by Reply.
+        if (new Set(routed.hits.map((h) => h.a.item)).size > 1) { await send($, b, note(t(L, 'whichQuestion')), replyTo(m.message_id)).catch(() => undefined); return 'plain-ambiguous' }
+        for (const h of routed.hits) await answer($, dir, b, h.msg, h.a, h.pick, m.message_id)
+        if (routed.hits.length && !routed.more) {
+          await call($, b.token, 'setMessageReaction', { chat_id: b.me, message_id: m.message_id, reaction: [{ type: 'emoji', emoji: '👍' }] }).catch(() => undefined)
+          return 'plain-answer'
+        }
+        // It also asks for something: the inbox does that part, told the answer already went to that chat.
+        routedTo = routed.hits[0]?.a
+      }
+    } catch {
+      // A failed routing never costs the message: the inbox gets it as a plain one.
     }
-    // It also asks for something: the inbox does that part, told the answer already went to that chat.
-    routedTo = routed.hits[0]?.a
   }
   const told = routedTo ?? about
-  const inbound: Inbound = { id: u.update_id, text: text + extra, message_id: m.message_id, at: now, ...(told ? { about: { item: told.item, short: told.short, ...(routedTo ? { answered: true } : {}) } } : {}) }
+  // Saved whole, as Telegram sent it, before anything else: the turn reads the kind of message, downloads its files, tells the model.
+  const inbound: Inbound = { id: u.update_id, text, message_id: m.message_id, at: now, kind: edited ? 'edit' : 'message', raw: m, ...(told ? { about: { item: told.item, short: told.short, ...(routedTo ? { answered: true } : {}) } } : {}) }
   await $.fs.write(`${tg}/inbound/${u.update_id}.json`, JSON.stringify(inbound))
-  await call($, b.token, 'setMessageReaction', { chat_id: b.me, message_id: m.message_id, reaction: [{ type: 'emoji', emoji: '👀' }] }).catch(() => undefined)
+  if (!edited) await call($, b.token, 'setMessageReaction', { chat_id: b.me, message_id: m.message_id, reaction: [{ type: 'emoji', emoji: '👀' }] }).catch(() => undefined)
   // Always the headless inbox (a small Sonnet session), never a chat: a working Opus chat paid a whole turn per message and
   // was interrupted by it (2026-11-18: messages landed in five different working chats in two days).
   // A run still busy with an earlier message answers this one after it: say so now rather than leave him guessing.
-  const busy = Number(String(await $.fs.read(`${tg}/headless.lock`).catch(() => '0'))) || 0
+  const busy = Number(await $.fs.read(`${tg}/headless.lock`).catch(() => '0')) || 0
   if (now - busy < 8 * 60000) await send($, b, note(t(L, 'queued')), { ...replyTo(m.message_id), disable_notification: true }).catch(() => undefined)
   void $.process.run(['node', `${$.plugin.root}/skills/inbox/inbox.mjs`, 'telegram'], { timeoutMs: 400000, env: { CLAUDE_CONFIG_DIR: dir } }).catch(() => undefined)
   return 'inbound'
@@ -236,10 +310,10 @@ async function status($: D, dir: string, now: number, L: string): Promise<string
   const open: Item[] = []
   for (const f of await $.fs.list(`${root}/items`).catch(() => [])) {
     if (!f.name.endsWith('.json') || (await $.fs.exists(`${root}/answers/${f.name}`))) continue
-    const it = await readJSON<Item>($, `${root}/items/${f.name}`)
+    const it = await readItem($, `${root}/items/${f.name}`)
     if (it && now - it.at < STALE_MS) open.push(it)
   }
-  const beat = Number(String(await $.fs.read(`${root}/beat`).catch(() => '0'))) || 0
+  const beat = Number(await $.fs.read(`${root}/beat`).catch(() => "0")) || 0
   const q = (it: Item) => (it.kind === 'ask' ? it.questions?.[0]?.question : it.kind === 'choice' ? it.ask : t(L, 'statusCard', { title: it.title ?? '' })) ?? ''
   const proj = (cwd: string) => cwd.replace(/[\\/]+$/, '').split(/[\\/]/).pop() ?? cwd
   const items = open.sort((x, y) => x.at - y.at).slice(0, 8).map((it) => ({ question: redact(q(it), t(L, 'hidden')).slice(0, 80), where: proj(it.cwd), age: t(L, 'ageMin', { n: Math.max(1, Math.round((now - it.at) / 60000)) }) }))
@@ -291,13 +365,14 @@ function keyboardOf(a: Ask, more: boolean, L: string) { return phoneKeyboard(a.o
 async function answer($: D, dir: string, b: { token: string; me: string }, msg: number, a: Ask, pick: string, replyId?: number, label = pick): Promise<void> {
   const L = await lang($, dir)
   // His tap or reply, on record before the answer file (consent.ts Heard): handle() checked it came from his Telegram id.
-  const it = await readJSON<Item>($, `${dir}/makarasty/inbox/items/${a.item}.json`)
+  const it = await readItem($, `${dir}/makarasty/inbox/items/${a.item}.json`)
   const question = (it?.kind === 'choice' ? it.ask : it?.questions?.[0]?.question) ?? a.short
   let stdin = pick, pairs = [{ question, answer: pick }]
   if (a.q) {
     // One of several questions, one message each: the item is answered once every one of them has his pick.
     const p = `${dir}/makarasty/telegram/partial/${a.item}.json`
-    const got = { ...((await readJSON<Record<string, string>>($, p)) ?? {}), [a.q]: pick }
+    const prior = await readJSON($, p)
+    const got = { ...(isStrMap(prior) ? prior : {}), [a.q]: pick }
     await $.fs.write(p, JSON.stringify(got))
     // Every one "Later": nothing to go on with, so nothing is sent and the dialog waits on the computer as it was.
     const allLater = Object.values(got).every((v) => LATER.includes(v))
@@ -323,12 +398,12 @@ async function answer($: D, dir: string, b: { token: string; me: string }, msg: 
 async function explain($: D, dir: string, b: { token: string; me: string }, msg: number, a: Ask): Promise<void> {
   const L = await lang($, dir)
   const file = `${dir}/makarasty/inbox/items/${a.item}.json`
-  const it = await readJSON<Item>($, file)
+  const it = await readItem($, file)
   let text = it?.explain
   if (it && !text) {
     const r = await $.model.complete({ model: 'haiku', prompt: explainPrompt(it), maxTokens: 600, timeoutMs: 60000 }).catch(() => undefined)
     text = r?.isAnswered ? r.text.trim() : undefined
-    const cur = text ? await readJSON<Item>($, file) : undefined
+    const cur = text ? await readItem($, file) : undefined
     if (cur && text) await $.fs.write(file, JSON.stringify({ ...cur, explain: text }))
   }
   const body = explainHtml(L, a.html, text ? redact(text, t(L, 'hidden')).slice(0, 1500) : undefined)
@@ -351,7 +426,7 @@ async function sweep($: D, dir: string, b: { token: string; me: string }, now: n
 }
 
 // $.fs has no delete: a closed ask keeps its file with `closed`, and notify.mjs ask prunes closed files after two days.
-async function openAsk($: D, p: string): Promise<Ask | undefined> { const a = await readJSON<Ask>($, p); return a && !a.closed ? a : undefined }
+async function openAsk($: D, p: string): Promise<Ask | undefined> { const a = await readJSON($, p); return isAsk(a) && !a.closed ? a : undefined }
 async function close($: D, p: string, a: Ask): Promise<void> { await $.fs.write(p, JSON.stringify({ ...a, closed: await $.clock.now() })).catch(() => undefined) }
 
 export { TG_PROMPT, isTelegramPrompt, telegramWords }
