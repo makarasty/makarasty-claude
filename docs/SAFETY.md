@@ -85,6 +85,16 @@ what the command line itself shows and lets the command through when the guard i
   `Stop-Process -Id n`, `kill n`). It refuses `taskkill /T` too: a tree kill takes every child of the PID, other
   chats' included. A name matches other chats' processes too. It does not read `wmic ... terminate`,
   `.Kill()` or a name held in a variable.
+- **system-guard** refuses two things whose effect is larger than the line shows: downloaded code run unread
+  (`curl url | bash`, `| python3`, `| node -`, `irm url | iex`, `iex (irm url)`, `bash <(curl url)`,
+  `sh -c "$(curl url)"`), and Windows commands that wipe or reformat a disk or its restore points
+  (`Format-Volume`, `Clear-Disk`, `Initialize-Disk`, `Remove-Partition`, `diskpart`, `format D:`,
+  `vssadmin delete shadows`, `wmic shadowcopy delete`, `wsl --unregister`) plus `Clear-RecycleBin`, a
+  permanent delete where deletes otherwise go to the Recycle Bin. Saving the download to a file and running
+  that file passes, as do `curl url | jq` and the read-only twins (`vssadmin list shadows`, `wsl --list`,
+  `-WhatIf`). It does not read a script file that does either.
+- All shell guards read through wrappers (`npx`, `uv run`, `pnpm exec`, `rtk`, `script -c`) and join a word
+  split by quotes, a backslash, a caret or `${IFS}`; the list lives in `tools/hooks/shell-words.ts`.
 - **delete-guard** covers the deletes Claude Code runs without asking: `.git`, `find . -delete`,
   `cmd /c rd /s /q .`, `rm -rf "$PWD"`, `cd .. && rm -rf <project>`. Claude Code already refuses `rm -rf .`
   and `..` [M45]. It walks no links: rm, rd and Windows PowerShell 5.1 unlink a junction and leave its target;

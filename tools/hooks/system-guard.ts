@@ -3,27 +3,30 @@ import { must, asText, field } from './narrow.mjs'
 import { flat, head as joined, isWrapper, splitIfs, wrapperName } from './shell-words.ts'
 
 // Refuses two kinds of command whose effect is far larger than the line shows, and which no file in the project can undo:
-//   - downloaded code run unread: `curl url | bash`, `irm url | iex`, `iex (irm url)`, `bash <(curl url)`, `sh -c "$(curl url)"`.
+//   - downloaded code run unread: `curl url | bash`, `curl url | python3`, `wget -qO- url | node -`, `irm url | iex`, `iex (irm url)`, `bash <(curl url)`, `sh -c "$(curl url)"`.
 //     Download it to a file, read it, then run it.
 //   - Windows commands that wipe or reformat a disk or its restore points: Format-Volume, Clear-Disk, Initialize-Disk,
 //     Remove-Partition, diskpart, `format D:`, `vssadmin delete shadows`, `wmic shadowcopy delete`, `wsl --unregister`
 //     (deletes the whole Linux disk of a distro), and Clear-RecycleBin (a permanent delete: deletes here go to the Recycle Bin).
 // Shape borrowed from kill-guard: a function hook, quotes masked, wrappers and nested shells read, no process spawned. The person
-// can still run anything themselves with `!`. Not read: a script file that does either (`bash install.sh`), `curl | python`.
+// can still run anything themselves with `!`. Not read: a script file that does either (`bash install.sh`).
 const WHY_RUN = 'it runs code nobody has read, and what it does is not in this line. Download it to a file (curl -o install.sh <url>), read it, then run that file'
 const WHY_DISK = 'it wipes or reformats a disk, or its restore points, and no undo exists. Ask the person to run it themselves with `!`'
 const WHY_BIN = 'it empties the Recycle Bin for good, and deletes here go to the Recycle Bin so a mistake can be undone. Ask the person to run it themselves with `!`'
 
 const LIT = '\u0001'
 const LIT_REF = new RegExp(`${LIT}(\\d+)${LIT}`, 'gu')
-const PSUBST = '\u0003' // `<(` of a Bash process substitution, kept apart from the redirection `<`
+const STDIN = '\u0004' // stands in the words of a stage whose stdin is redirected
+const PSUBST ='\u0003' // `<(` of a Bash process substitution, kept apart from the redirection `<`
 const DOWNLOAD = /^(curl|wget|irm|iwr|invoke-webrequest|invoke-restmethod)$/u
 const SHELLS = /^((ba|z|da|k)?sh)$/u
+// Interpreters that run the program they read from stdin when given no script file: `curl x | python3`, `| node -`, `| pwsh`.
+const INTERP = /^(python[\d.]*|py|pypy[\d.]*|node|nodejs|bun|deno|perl|ruby|pwsh|powershell)$/u
 const EXPR = /^(iex|invoke-expression)$/u
 // A first argument that is itself a download: `$(curl ..)`, `<(curl ..)`, `` `curl ..` ``, `(irm ..)`, `((New-Object Net.WebClient).DownloadString(..))`.
 const DL_ARG = new RegExp(`^(?:\\$?\\(+|${PSUBST}\\(+|\`)\\s*(?:curl|wget|irm|iwr|invoke-webrequest|invoke-restmethod|\\(?\\s*new-object\\s+(?:system\\.)?net\\.webclient)\\b`, 'iu')
 // What the walk below stops at when a wrapper's own words come first.
-const INTEREST = /^(curl|wget|irm|iwr|invoke-webrequest|invoke-restmethod|new-object|(ba|z|da|k)?sh|su|script|pwsh|powershell|cmd|eval|source|iex|invoke-expression|wsl|format-volume|clear-disk|initialize-disk|remove-partition|clear-recyclebin|diskpart|format|vssadmin|wmic)$/u
+const INTEREST = /^(curl|wget|irm|iwr|invoke-webrequest|invoke-restmethod|new-object|(ba|z|da|k)?sh|su|script|python[\d.]*|py|pypy[\d.]*|node|nodejs|bun|deno|perl|ruby|pwsh|powershell|cmd|eval|source|iex|invoke-expression|wsl|format-volume|clear-disk|initialize-disk|remove-partition|clear-recyclebin|diskpart|format|vssadmin|wmic)$/u
 const SHELL_CMD = /^-\w*c$|^-command$|^\/{1,2}[ck]$/iu
 const PS_CMD = /^-c(o(m(m(a(nd?)?)?)?)?)?$/iu
 const ENCODED = /^-e(c|nc[a-z]*)?$/iu
@@ -52,6 +55,12 @@ function statement(w: string[]): Stmt {
 
 // A shell that reads the script from its stdin: no -c, and no script file unless -s says to read stdin anyway.
 const readsStdin = (a: string[]): boolean => !a.some((x) => SHELL_CMD.test(x)) && (a.includes('-s') || a.every((x) => x.startsWith('-')))
+// An interpreter reads its program from stdin with no script file (or an explicit `-`); a code flag (`-c`, `-e`, `-Command`) gives it the program, unless that is `-`.
+const CODE = /^-[A-Za-z]?[ceEp]$|^--(eval|print)$/u
+const interpStdin = (a: string[]): boolean => {
+  const i = a.findIndex((x) => CODE.test(x) || PS_CMD.test(x))
+  return i >= 0 ? a[i + 1] === '-' : a.includes('-') || a.every((x) => x.startsWith('-'))
+}
 const noWhatIf = (a: string[]): boolean => !a.some((x) => /^-wh(a(t(i(f)?)?)?)?(:\$?true)?$/iu.test(x))
 const decode = (b64: string): string => { try { return Array.from(atob(b64)).filter((_, i) => i % 2 === 0).join('') } catch { return '' } }
 
@@ -63,7 +72,7 @@ export function check(cmd: string, tool = 'Bash', depth = 0): string | null {
   if (ps) text = text.replace(/@'[\s\S]*?'@/gu, ' ')
   text = text
     .replace(ps ? /'([^']*)'|"((?:[^"`]|`.)*)"/gu : /'([^']*)'|"((?:[^"\\]|\\.)*)"/gu, (_, a?: string, b?: string) => `${LIT}${lits.push(a ?? b ?? '') - 1}${LIT}`)
-    .replace(/<\(/gu, `${PSUBST}(`).replace(/\d*[<>]+&?\s*[^\s;&|()<>]+/gu, ' ')
+    .replace(/<\(/gu, `${PSUBST}(`).replace(/\d*[<>]+&?\s*[^\s;&|()<>]+/gu, (m) => (/^\d*</u.test(m) ? ` ${STDIN} ` : ' '))
   const unq = (w: string): string => joined(w.replace(LIT_REF, (_, n) => must(lits[+n])))
   const nested: [string, string][] = []
   // Code inside a double-quoted string or a substitution runs too.
@@ -78,8 +87,10 @@ export function check(cmd: string, tool = 'Bash', depth = 0): string | null {
       if (name === 'wmic' && /\bshadowcopy\b.*\bdelete\b/iu.test(args.join(' '))) return `wmic shadowcopy delete: ${WHY_DISK}`
       if (name === 'wsl') return `wsl --unregister: ${WHY_DISK}`
       if (name === 'clear-recyclebin' && noWhatIf(args)) return `Clear-RecycleBin: ${WHY_BIN}`
-      // A download piped into a shell that reads stdin, or into iex.
-      const runs = (SHELLS.test(name) && readsStdin(args)) || (EXPR.test(name) && args.every((a) => a.startsWith('-')))
+      // A download piped into a shell or interpreter that reads stdin, or into iex.
+      // A heredoc, here-string or `< file` on the stage gives it its own stdin: the pipe's download is not what it reads.
+      const fed = args.includes(STDIN)
+      const runs = !fed && ((SHELLS.test(name) && readsStdin(args)) || (EXPR.test(name) && args.every((a) => a.startsWith('-'))) || (INTERP.test(name) && interpStdin(args)))
       if (runs && stages.slice(0, k).some((s) => DOWNLOAD.test(s.name) || (s.name === 'new-object' && s.args.some((a) => /webclient/iu.test(a)))))
         return `a download piped into ${name}: ${WHY_RUN}`
       // A download that is the code itself: `iex (irm url)`, `bash <(curl url)`, `sh -c "$(curl url)"`, `eval "$(curl url)"`.

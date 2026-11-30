@@ -307,6 +307,7 @@ Blocked by makarasty-tools kill-guard: taskkill /IM (or /FI on a name): it kills
 | git | Discarding uncommitted work (`git stash`, `reset --hard`, `clean -f`, `checkout -- <path>`, `restore` without `--staged`, a forced switch), `push --force` (`--force-with-lease` runs), `add -A`, skipping hooks or signing (`--no-verify`, `commit -n`, `-c core.hooksPath=`, `HUSKY=0`, `--no-gpg-sign`), deleting remote refs, `--autostash`, `git worktree remove`. Discards in a chat's own `.claude/worktrees/` tree or a temp clone run [M46] | `MAKARASTY_GIT_GUARD=off` |
 | delete | A recursive delete of the project, its `.git`, your home, a drive root, the temp folder or a folder holding the project, in Bash, cmd and PowerShell. Only what the command line shows: a path in a variable runs. `rm -rf dist` runs [M45] | `MAKARASTY_DELETE_GUARD=off` |
 | kill | Killing by name (`taskkill /IM`, `Stop-Process -Name`, `pkill`, `killall`) and `taskkill /T`. By PID runs | `MAKARASTY_KILL_GUARD=off` |
+| system | Downloaded code run unread (`curl url \| bash`, `curl url \| python3`, `irm url \| iex`, `iex (irm url)`, `bash <(curl url)`), and Windows commands that wipe a disk or its restore points (`Format-Volume`, `Clear-Disk`, `diskpart`, `format D:`, `vssadmin delete shadows`, `wmic shadowcopy delete`, `wsl --unregister`, `Clear-RecycleBin`). Saving the download to a file and running that file runs | `MAKARASTY_SYSTEM_GUARD=off` |
 | budget | A whole-suite test run or whole-project typecheck while another one is live on the machine, and a heavy run in the background with no `timeout`. Scoped runs always run [M46] | `MAKARASTY_BUDGET_GUARD=off` |
 | secret | A Write or Edit that puts a live-looking token into a project file. `.env`, files outside the project and values marked fake are allowed [M46] | `MAKARASTY_SECRET_GUARD=off` |
 | generated | An edit of a compiled file listed in `src/build.sha256` (only in a repo that has that file) | — |
@@ -321,9 +322,11 @@ Blocked by makarasty-tools kill-guard: taskkill /IM (or /FI on a name): it kills
 Every guard and the complaint behind it: `docs/COMPLAINTS.md`.
 
 The shell guards read the command inside `bash -c`, `cmd /c` (and Git Bash's `cmd //c`), `powershell -Command`
-and a bare `powershell <command>`. Text in single quotes, a heredoc or a PowerShell here-string is text: a
+and a bare `powershell <command>`, and behind a wrapper (`sudo`, `env`, `npx`, `uv run`, `pnpm exec`, `rtk`,
+`script -c`). A word the shell joins from pieces (`g''it`, `g\it`, `rm${IFS}-rf`, cmd's `r^d`) is read as the word
+it makes. Text in single quotes, a heredoc or a PowerShell here-string is text: a
 commit message that quotes `pkill node` runs. They stop accidents, not someone set on getting round them:
-a backslash inside a word, brace expansion or `Start-Process` gets through.
+brace expansion, a variable that holds the command or `Start-Process` gets through.
 
 More hooks change behaviour without refusing:
 
