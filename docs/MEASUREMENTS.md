@@ -2052,6 +2052,21 @@ shared-dev-server cause in the Pulse project is that project's setup, recorded t
   differs: the agent read a demo's progress label about 4 s after pressing Replay, the replay 0.1 s after, before the
   label showed, because a replay has no thinking pauses. The task output file of that background agent was empty; the
   transcript was under the session's `subagents/` folder.
-- **Status:** the real app with an API (open 38-67 % of route time there) was not running, so its before/after is not
-  measured; the static pages have no slow API, so the open saving there is the sleep alone. The replay was not run on
-  the app with a sign-in.
+- **Before/after, the Vue app with its sandbox API (40 routes the full walk had shot cleanly, 8 windows, dev sign-in,
+  alternated old-new-new-old, the app's dev server reloading on other chats' edits):** wall 150 and 205 s before, 164
+  and 179 s after; open median 13.0 and 6.7 s before, 12.5 and 9.3 s after, so the API sets the pace and the run-to-run
+  spread (two old runs agree on 13 of 40 routes) is larger than any difference between the arms. Capture quality per
+  run, routes shot with every light probe at zero (content not there yet): 6 old / 0 new in round one, 16 old / 17 new
+  in round two; hovers 48 / 131 and 43 / 28, clicks 39 / 69 and 11 / 22. No sign the new waits shoot earlier states;
+  no measurable speed gain on this app either, until its API is faster.
+- **Replay on the Vue app (a real 157-call agent scenario from an earlier chat: report builder, 46 coordinate clicks,
+  44 waits the agent put in):** 157 of 157 steps ran, 154 s against 359 s recorded; 150 s of it are the agent's own
+  waits, the other 113 steps took 4.3 s. The first run ended on the app's "couldn't confirm your role" screen: the
+  guard had blocked the hosted database's live-read channel, the sign-in token refresh and the account lookup (all
+  POST). With those three read paths let through, the second run reached the same card builder with the same card
+  title and its first steps; it diverged where the agent copied a template into a new report: that POST and the draft
+  saves (PUT) were blocked, and the app showed "The template was not copied" right where the agent's copy happened,
+  so the scaled coordinate click hit the same control. A scenario that creates records replays to the end only with
+  `--allow-writes` (not run: it writes to a shared sandbox).
+- **Status:** the speed gain is measured on static pages and the walker's own test site; on the app with a slow API it
+  is inside the noise.

@@ -584,6 +584,10 @@ async function replaySteps(browser: PwBrowser, steps: ReplayStep[], o: RunOption
             if (!signed) signInError = `signIn.check was not true within ${SIGN_IN_CAP_MS / 1000} s`;
         }
         const allow = o.cfg.guard.allow === '' ? null : runtimeRegex(o.cfg.guard.allow, 'i');
+        // Reads that travel by POST and keep a signed-in app alive: a hosted database's live-read channel, the sign-in
+        // token refresh and account lookup. Blocking them for a whole replay left a real app on "couldn't confirm your
+        // role" (2026-11-30, M95); its write channel and every other POST stay blocked.
+        const READ_POSTS = /^https:\/\/(firestore\.googleapis\.com\/google\.firestore\.v1\.Firestore\/Listen\/|securetoken\.googleapis\.com\/v1\/token|identitytoolkit\.googleapis\.com\/v1\/accounts:lookup)/u;
         const guard = (r: PwRoute): Promise<void> => {
             const req = r.request();
             // A click can lead off the local app: a page load on another host is stopped unless --allow-remote.
@@ -594,7 +598,7 @@ async function replaySteps(browser: PwBrowser, steps: ReplayStep[], o: RunOption
                 everBlocked.add(key);
                 return r.abort('blockedbyclient');
             }
-            if (o.allowWrites || /^(GET|HEAD|OPTIONS)$/u.test(req.method()) || allow?.test(req.url()) === true) return r.fallback();
+            if (o.allowWrites || /^(GET|HEAD|OPTIONS)$/u.test(req.method()) || allow?.test(req.url()) === true || READ_POSTS.test(req.url())) return r.fallback();
             const key = `${req.method()} ${req.url().slice(0, 160)}`;
             blocked.push(key);
             everBlocked.add(key);

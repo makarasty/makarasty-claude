@@ -113,7 +113,9 @@ A pane scenario costs a model turn per step (about 7-10 s); its replay costs the
    headless window, the project's `signIn.visit` first, then the steps; `result.json` gives each step's time against
    the agent's, shots, saved page text, console errors and failed calls. It stops at the first failed step. Writes are
    blocked in every tab and listed per step (`--allow-writes` lifts it), so a replay never re-sends what the agent sent;
-   a page load on a non-local host stops unless `--allow-remote`.
+   a page load on a non-local host stops unless `--allow-remote`. A scenario that creates or saves something leaves the
+   agent's path at that write (the app shows its own error there); it replays to the end only with `--allow-writes`,
+   which is the person's call on a shared backend [M95].
 
 A replay repeats actions; it does not judge. Compare its shots and text with the agent's findings, or hand the shots to
 a judge as a walk batch. It runs without the agent's thinking pauses, so a page that changes with time (data still

@@ -9,13 +9,15 @@
   820 ms and is called dead. The narrow 1.5 s and the first-row 1.5 s stay fixed (a timer-driven layout, a record page
   writing on a timer), and one write guard now spans the whole click phase plus 1.2 s after the last close. Measured
   [M95]: the walker's end-to-end test 23 s → 16 s; 39 mockup pages of a real project 112-114 s → 74-75 s wall, route
-  median 6.7-6.8 s → 4.1-4.2 s, with every shot, click result, hover count and probe count unchanged. Not measured on
-  an app with a slow API.
+  median 6.7-6.8 s → 4.1-4.2 s, with every shot, click result, hover count and probe count unchanged. On the app with
+  its slow sandbox API (40 routes, 8 windows) the difference is inside the run-to-run noise (150-205 s either way) and
+  capture quality did not drop.
 - **walk replay:** `replay.mjs record <transcript> <scenario.ts>` turns the browser calls of an agent's pane scenario into
   a plain Playwright script (ref clicks by role, name and position, coordinates scaled, untranslatable calls fail
   loudly); `run` replays it headless with the project's sign-in, writes blocked in every tab, page loads on another
   host stopped, and `result.json` with each step's time against the agent's. A 20-call scenario: 36 s by the agent,
-  0.7 s replayed [M95].
+  0.7 s replayed; a real 157-call app scenario: 359 s → 154 s, of which 150 s are the agent's own waits [M95]. Read
+  paths a signed-in app needs by POST (live-read channel, token refresh, account lookup) pass the write guard.
 - Cheaper per-route modes were checked against the findings of two earlier walks: skipping dark/narrow probes or tile
   hovers loses no finding but saves at most 0.4-2.8 %, and hover dedupe that saves more loses unique tooltip findings;
   none was built [M95].
