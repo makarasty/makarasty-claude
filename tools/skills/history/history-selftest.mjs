@@ -5,7 +5,8 @@
 //
 //   node tools/skills/history/history-selftest.mjs
 import { spawnSync } from 'node:child_process';
-import { appendFileSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import * as zlib from 'node:zlib';
@@ -204,6 +205,27 @@ const slow = cli(['search', 'lemur']);
 check('an index over ten minutes old is updated before answering', slow.stdout.includes('[lemur]') && !slow.stdout.includes('отстаёт'), slow.stdout);
 const wide = cli(['search', 'marmot', '--since', 'all']);
 check('a window the index never covered is updated before answering', wide.status === 0, wide.stdout + wide.stderr);
+// An index written before model replies were read: the stamp is old and the file looks fully read, yet holds no rows.
+const S9 = '99999999-9999-4999-8999-999999999999';
+const f9 = join(proj, `${S9}.jsonl`);
+writeFileSync(f9, user('v1', 'question about an okapi', now - DAY) + asstReal('v2', [{ type: 'text', text: 'the okapi verdict was positive' }], now - DAY + 1000));
+{
+    const prev = new Store();
+    const st = statSync(f9);
+    prev.upsertFile('claude', f9, { sizeDone: st.size, mtimeMs: st.mtimeMs, offset: st.size, head: createHash('sha1').update(readFileSync(f9).subarray(0, 512)).digest('hex') });
+    prev.setMeta('index_version', '1');
+    prev.run("delete from meta where k = 'requeued_version'");
+    prev.close();
+}
+const rb1 = cli(['search', 'okapi']);
+check('prev index stamp: a search answers from what is there, says it is rebuilding, and waits for nothing', rb1.status === 0 && rb1.stdout.includes('индекс перестраивается') && rb1.stdout.startsWith('0 chats'), rb1.stdout + rb1.stderr);
+const rb2 = cli(['update', '--since', '30d']);
+const rb3 = cli(['search', 'okapi']);
+check('the detached update reads every Claude file again: the reply is in the index now', rb2.status === 0 && rb3.stdout.includes('[okapi]') && !rb3.stdout.includes('перестраивается') && cli(['search', 'verdict']).stdout.includes('[verdict]'), rb2.stdout + rb3.stdout);
+const after = new Store();
+check('the stamp is current and the rows read before are kept', after.getMeta('index_version') === '2' && cli(['search', 'quokka', '--since', '90d']).stdout.includes('[quokka]') && after.one("select count(*) n from msgs where sid='" + S9 + "' and role='assistant'")?.['n'] === 1);
+after.close();
+check('a current index is not read again', /0 new messages, 0 re-read/u.test(cli(['update', '--since', '30d']).stdout));
 rmSync(tmp, { recursive: true, force: true });
 console.log(`${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

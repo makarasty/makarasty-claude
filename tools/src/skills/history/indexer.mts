@@ -2,7 +2,7 @@
 import { closeSync, existsSync, openSync, readFileSync, readSync, unlinkSync, writeFileSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { join } from 'node:path'
-import { historyDir, type FileState, type Store } from './store.mts'
+import { historyDir, INDEX_VERSION, REREAD_AGENTS, type FileState, type Store } from './store.mts'
 import type { Adapter, ParseResult, SourceFile } from './types.mts'
 import { num, parseJson, isObj } from './util.mts'
 
@@ -21,6 +21,8 @@ export interface UpdateResult {
   rowsAdded: number
   filesReset: number
   filesDropped: number
+  /** This run was reading the index again because its version was old. */
+  rebuilding: boolean
   ms: number
 }
 
@@ -76,13 +78,36 @@ function headOf(path: string): string {
   } finally { closeSync(fd) }
 }
 
+/** True when the index was written by older adapters and still has to be read again (an empty one is just stamped). */
+export function needsRebuild(store: Store): boolean {
+  return store.getMeta('index_version') !== INDEX_VERSION && store.hasFiles()
+}
+
+/**
+ * The earliest file time the re-read must reach, or undefined when the index is current. The files are queued once per
+ * version, so a run cut short by its time budget goes on where it stopped instead of starting over.
+ */
+function startRebuild(store: Store): number | undefined {
+  if (store.getMeta('index_version') === INDEX_VERSION) return undefined
+  if (!store.hasFiles()) { store.setMeta('index_version', INDEX_VERSION); return undefined }
+  if (store.getMeta('requeued_version') !== INDEX_VERSION) {
+    const oldest = REREAD_AGENTS.map((a) => store.requeue(a)).filter((m): m is number => m !== undefined)
+    store.setMeta('rebuild_since_ms', String(oldest.length ? Math.min(...oldest) : 0))
+    store.setMeta('requeued_version', INDEX_VERSION)
+  }
+  return Number(store.getMeta('rebuild_since_ms') ?? 0)
+}
+
 export function update(store: Store, adapters: Adapter[], opts: UpdateOpts): UpdateResult {
   const t0 = Date.now()
   const deadline = t0 + opts.budgetMs
-  const res: UpdateResult = { locked: false, filesSeen: 0, filesPending: 0, rowsAdded: 0, filesReset: 0, filesDropped: 0, ms: 0 }
+  const res: UpdateResult = { locked: false, filesSeen: 0, filesPending: 0, rowsAdded: 0, filesReset: 0, filesDropped: 0, rebuilding: false, ms: 0 }
   const unlock = takeLock()
   if (!unlock) { res.locked = true; res.ms = Date.now() - t0; return res }
   try {
+    const rebuildSince = startRebuild(store)
+    res.rebuilding = rebuildSince !== undefined
+    const sinceMs = rebuildSince === undefined ? opts.sinceMs : Math.min(opts.sinceMs, rebuildSince)
     const use = adapters.filter((a) => opts.agents === undefined || opts.agents.length === 0 || opts.agents.includes(a.agent))
     // Chat records are read again only when they changed since the last refresh (a minute of slack for clock skew).
     for (const a of use) {
@@ -93,7 +118,7 @@ export function update(store: Store, adapters: Adapter[], opts: UpdateOpts): Upd
       store.setMeta(key, String(t0))
     }
     const found = new Map<string, { a: Adapter; f: SourceFile }>()
-    for (const a of use) for (const f of a.discover(opts.sinceMs)) found.set(f.path, { a, f })
+    for (const a of use) for (const f of a.discover(sinceMs)) found.set(f.path, { a, f })
     res.filesSeen = found.size
     // Files outside the window are not "deleted"; only a stored path that is gone from disk loses its rows.
     const stored = new Map(store.files().map((s) => [s.path, s]))
@@ -113,12 +138,14 @@ export function update(store: Store, adapters: Adapter[], opts: UpdateOpts): Upd
     }
     for (const a of use) store.setMeta(`skipped_${a.agent}`, JSON.stringify(a.skipped()))
     store.setMeta('updated_ms', String(Date.now()))
-    store.setMeta('window_since_ms', String(opts.sinceMs))
+    store.setMeta('window_since_ms', String(sinceMs))
     // The oldest start of any complete all-agent pass: the span a search can trust without updating first.
     if (res.filesPending === 0 && (opts.agents === undefined || opts.agents.length === 0)) {
       const was = store.getMeta('covered_since_ms')
-      store.setMeta('covered_since_ms', String(was === undefined ? opts.sinceMs : Math.min(Number(was), opts.sinceMs)))
+      store.setMeta('covered_since_ms', String(was === undefined ? sinceMs : Math.min(Number(was), sinceMs)))
     }
+    // Only a pass that read every file again (and the Claude adapter ran) ends the rebuild.
+    if (rebuildSince !== undefined && res.filesPending === 0 && REREAD_AGENTS.every((g) => use.some((a) => a.agent === g))) store.setMeta('index_version', INDEX_VERSION)
     return res
   } finally { unlock(); res.ms = Date.now() - t0 }
 }

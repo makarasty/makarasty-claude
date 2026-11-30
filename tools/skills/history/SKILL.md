@@ -29,7 +29,9 @@ node "${CLAUDE_SKILL_DIR}/history.mjs" session <id> [--grep <word>] [--tail 40] 
 - The index updates itself: a search first reads what is new for about 3 seconds, newest files first. When it
   stops early it says how much is not read yet and finishes in the background; repeat the search after a minute
   if the first answer looks thin. `node "${CLAUDE_SKILL_DIR}/history.mjs" update --since all` indexes everything
-  old once (about 15 seconds on top of the 30 days); `stats` shows what is in the index.
+  old once (about 15 seconds on top of the 30 days); `stats` shows what is in the index. After an upgrade that changes
+  what is indexed, the first search says the index is rebuilding and results are partial; it reads every file again in
+  the background (a few minutes), and the same search a minute later is complete.
 
 ## What to say
 

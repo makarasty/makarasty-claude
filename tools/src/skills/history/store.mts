@@ -9,6 +9,15 @@ import { envFirst, num, str } from './util.mts'
 export const historyDir = (): string => join(envFirst(['CLAUDE_CONFIG_DIR'], join(homedir(), '.claude')), 'makarasty', 'history')
 export const dbPath = (): string => join(historyDir(), 'index.db')
 
+/**
+ * What the index holds is only right for the adapters that wrote it. Raise this when an adapter starts keeping what it used
+ * to skip (2: Claude model replies, which 1 never read): an index with another number is read again from the start of every
+ * Claude file, in the background, while searches go on using the old rows.
+ */
+export const INDEX_VERSION = '2'
+/** Agents whose files are read again when the version changes; the rows of the others are unchanged by it. */
+export const REREAD_AGENTS = ['claude']
+
 export interface FileState { id: number; path: string; agent: string; sizeDone: number; mtimeMs: number; offset: number; head: string }
 export interface SessionRow { agent: string; sid: string; desktopId: string; account: string; cwd: string; title: string; createdMs: number; lastMs: number; archived: boolean }
 
@@ -51,6 +60,22 @@ export class Store {
   tx<T>(f: () => T): T {
     this.db.exec('begin')
     try { const r = f(); this.db.exec('commit'); return r } catch (e) { this.db.exec('rollback'); throw e }
+  }
+
+  hasFiles(): boolean { return this.one('select 1 x from files limit 1') !== undefined }
+
+  /**
+   * Makes every file of `agent` look unread, so the next update parses it from the first line (rows already stored are
+   * skipped by their message id). Rows with no id would be stored twice, so they go first. Returns the oldest file time
+   * among them, the window the re-read has to cover; undefined when there is none.
+   */
+  requeue(agent: string): number | undefined {
+    return this.tx(() => {
+      const oldest = num(this.one('select min(mtime_ms) m from files where agent=? and mtime_ms > 0', agent)?.['m'])
+      this.run('delete from msgs where agent=? and uid is null', agent)
+      this.run('update files set size_done=0, mtime_ms=0, offset=0 where agent=?', agent)
+      return oldest
+    })
   }
 
   getMeta(k: string): string | undefined { return str(this.one('select v from meta where k=?', k)?.['v']) }

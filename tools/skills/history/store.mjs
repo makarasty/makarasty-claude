@@ -6,6 +6,14 @@ import { DatabaseSync } from 'node:sqlite';
 import { envFirst, num, str } from './util.mjs';
 export const historyDir = () => join(envFirst(['CLAUDE_CONFIG_DIR'], join(homedir(), '.claude')), 'makarasty', 'history');
 export const dbPath = () => join(historyDir(), 'index.db');
+/**
+ * What the index holds is only right for the adapters that wrote it. Raise this when an adapter starts keeping what it used
+ * to skip (2: Claude model replies, which 1 never read): an index with another number is read again from the start of every
+ * Claude file, in the background, while searches go on using the old rows.
+ */
+export const INDEX_VERSION = '2';
+/** Agents whose files are read again when the version changes; the rows of the others are unchanged by it. */
+export const REREAD_AGENTS = ['claude'];
 const SCHEMA = `
 create table if not exists files(id integer primary key, agent text not null, path text not null unique,
   size_done integer not null default 0, mtime_ms integer not null default 0, offset integer not null default 0, head text not null default '');
@@ -46,6 +54,20 @@ export class Store {
             this.db.exec('rollback');
             throw e;
         }
+    }
+    hasFiles() { return this.one('select 1 x from files limit 1') !== undefined; }
+    /**
+     * Makes every file of `agent` look unread, so the next update parses it from the first line (rows already stored are
+     * skipped by their message id). Rows with no id would be stored twice, so they go first. Returns the oldest file time
+     * among them, the window the re-read has to cover; undefined when there is none.
+     */
+    requeue(agent) {
+        return this.tx(() => {
+            const oldest = num(this.one('select min(mtime_ms) m from files where agent=? and mtime_ms > 0', agent)?.['m']);
+            this.run('delete from msgs where agent=? and uid is null', agent);
+            this.run('update files set size_done=0, mtime_ms=0, offset=0 where agent=?', agent);
+            return oldest;
+        });
     }
     getMeta(k) { return str(this.one('select v from meta where k=?', k)?.['v']); }
     setMeta(k, v) { this.run('insert into meta(k, v) values(?, ?) on conflict(k) do update set v=excluded.v', k, v); }
