@@ -55,7 +55,7 @@ function run(file: string, args: string[], o: Opts = {}): Out {
   const env: Env = { ...process.env, ...o.env };
   for (const k of Object.keys(env)) if (env[k] === undefined) delete env[k];
   const r = spawnSync(file, args, { input: o.input ?? '', env, cwd: o.cwd, encoding: 'utf8', maxBuffer: 64 << 20 });
-  const cut = (s: string | null) => (s ?? '').replace(/\n+$/, '');
+  const cut = (s: string | null) => (s ?? '').replace(/\n+$/u, '');
   // No status means it never ran or a signal killed it: 128, so no "exits 1" check passes by accident.
   return { out: cut(r.stdout), err: cut(r.stderr || (r.error ? String(r.error) : '')), code: r.status ?? 128 };
 }
@@ -74,7 +74,7 @@ function check(name: string, want: string, got: string) { if (got.includes(want)
 function code(name: string, want: number, got: number) { if (want === got) ok(name); else bad(name, `exit ${got}, wanted ${want}`); }
 const lines = () => read(sink).split('\n').filter((l) => l !== '').length;
 function count(name: string, want: number) { const l = lines(); if (l === want) ok(name); else bad(name, `${l} lines in the sink, wanted ${want}`); }
-const last = () => read(sink).replace(/\n+$/, '').split('\n').pop() ?? '';
+const last = () => read(sink).replace(/\n+$/u, '').split('\n').pop() ?? '';
 const hook = (payload: string, env?: Env) => node([n], { input: payload, env });
 const section = (title: string) =>{  console.log(`\n${title}`); };
 
@@ -85,7 +85,7 @@ interface PluginJson { hooks: Record<string, { hooks: { command: string }[] }[]>
 const plugin = JSON.parse(readFileSync(`${here}/../.claude-plugin/plugin.json`, 'utf8')) as PluginJson;
 const cmdOf = (ev: string, has: string): string => {
   const c = (plugin.hooks?.[ev] ?? []).flatMap((g) => g.hooks.map((h) => h.command)).find((c) => c.includes(has));
-  if (c === undefined) return /^(notify|context)\.mjs$/.test(has) ? `node "${here}/${has}"` : '';
+  if (c === undefined) return /^(notify|context)\.mjs$/u.test(has) ? `node "${here}/${has}"` : '';
   return c.split('${CLAUDE_PLUGIN_ROOT}').join(`${here}/..`);
 };
 const notifyCmd = cmdOf('Stop', 'notify.mjs');
@@ -206,12 +206,12 @@ check('and a finish, in hours past 59 minutes', 'long job · готово · 1 �
 node([n, '--arm', '--next', 'late']); armedAgo(30);
 hook('{"hook_event_name":"UserPromptSubmit","session_id":"s1","prompt":"go"}');
 hook('{"hook_event_name":"Stop","session_id":"s1","last_assistant_message":"done"}');
-if (/готово · \d/.test(last())) bad('a --next marker counts from the prompt, not from the arming', last()); else ok('a --next marker counts from the prompt, not from the arming');
+if (/готово · \d/u.test(last())) bad('a --next marker counts from the prompt, not from the arming', last()); else ok('a --next marker counts from the prompt, not from the arming');
 node([n, '--arm', 'weekend']); armedAgo(70 * 60 + 12);
 hook('{"hook_event_name":"SessionStart","session_id":"s1","source":"resume"}');
 hook('{"hook_event_name":"Stop","session_id":"s1","last_assistant_message":"done"}');
 check('a reopened chat counts from the resume, not the closed time', 'weekend · готово', last());
-if (/готово · \d/.test(last())) bad('and not from the arming', last()); else ok('and not from the arming');
+if (/готово · \d/u.test(last())) bad('and not from the arming', last()); else ok('and not from the arming');
 // The mark leads the message: a lock screen shows what kind it is before a word is read.
 const marks = ['✅ ', '⚠️ ', '❌ '];
 const marked = (s: string) => marks.some((m) => s.startsWith(m));
@@ -305,15 +305,15 @@ section('a marker file Windows holds for a moment (EPERM on rename or read)');
 // fail with EPERM a set number of times, the way a second writer or an antivirus scan makes them fail.
 // The child reads the module source from stdin: it is longer than a Windows command line takes.
 function flaky(file: string, renameFails: number, readFails: number): string {
-  const src = readFileSync(n, 'utf8').replace(/^main\(\)\.then.*$/m, '').replaceAll('import.meta.url', JSON.stringify(pathToFileURL(n).href)) // the module runs from a data: URL, which has no directory of its own
-    .replace(/^import \{[^}]*\} from .node:fs.;$/m, (l) => l.replace(/\breadFileSync\b/, 'readFileSync as realRead').replace(/\brenameSync\b/, 'renameSync as realRename'));
+  const src = readFileSync(n, 'utf8').replace(/^main\(\)\.then.*$/mu, '').replaceAll('import.meta.url', JSON.stringify(pathToFileURL(n).href)) // the module runs from a data: URL, which has no directory of its own
+    .replace(/^import \{[^}]*\} from .node:fs.;$/mu, (l) => l.replace(/\breadFileSync\b/u, 'readFileSync as realRead').replace(/\brenameSync\b/u, 'renameSync as realRename'));
   const m = JSON.stringify(file);
   const harness = `let rf = +process.env.RENAME_FAILS, rd = +process.env.READ_FAILS;
 const eperm = () => Object.assign(new Error("busy"), { code: "EPERM" });
 const renameSync = (a, b) => { if (rf-- > 0) throw eperm(); return realRename(a, b); };
 const readFileSync = (f, e) => { if (f === ${m} && rd-- > 0) throw eperm(); return realRead(f, e); };
 `;
-  const mod = src.replace(/^(import [^\n]*\n)+/m, (i) => i + harness) + `
+  const mod = src.replace(/^(import [^\n]*\n)+/mu, (i) => i + harness) + `
 writeJSON(${m}, { armed: "x" });
 console.log(JSON.stringify(readJSON(${m})));`;
   return both(node(['--input-type=module', '-e', 'const { readFileSync } = await import("node:fs"); await import("data:text/javascript," + encodeURIComponent(readFileSync(0, "utf8")));'],
@@ -395,7 +395,7 @@ writeFileSync(conf, confPlain);
 node([n, '--arm', 'first']);
 const errText = hook('{"hook_event_name":"Stop","session_id":"s1","last_assistant_message":"done"}', { NOTIFY_DRY_RUN: '', NOTIFY_TELEGRAM_API: `http://127.0.0.1:${s2.port}` }).err;
 check('a failed send says what failed', 'telegram failed: 400 no such hook <url> <token>', errText);
-if (/SECRETSECRET|ABCDEFGHIJ/.test(errText + read(marker))) bad('with no URL or token in the error or the marker'); else ok('with no URL or token in the error or the marker');
+if (/SECRETSECRET|ABCDEFGHIJ/u.test(errText + read(marker))) bad('with no URL or token in the error or the marker'); else ok('with no URL or token in the error or the marker');
 node([n, '--arm', 'first']);
 // Its stdin is a file, not a pipe: a pipe write would wait for the event loop the blocking sleep holds.
 writeFileSync(`${tmp}/slow-in`, '{"hook_event_name":"Stop","session_id":"s1","last_assistant_message":"done"}');
@@ -575,10 +575,10 @@ const clip = `${tmp}/clipboard`, setupLog = `${tmp}/setup.out`, botTok = '987654
 const setupFd = openSync(setupLog, 'w');
 const setupProc = spawn(process.execPath, [n, 'setup'], { env: { ...process.env, NOTIFY_DRY_RUN: '', NOTIFY_TELEGRAM_API: api, NOTIFY_CLIPBOARD: clip, NOTIFY_NO_OPEN: '1' }, stdio: ['ignore', setupFd, setupFd] });
 const setupDone = new Promise<number>((res) => setupProc.on('close', (c) =>{  res(c ?? 128); }));
-if (await until(() => /^claude_[0-9a-f]{6}_bot$/.test(read(clip).trim()))) ok('setup puts a bot username on the clipboard'); else bad('setup puts a bot username on the clipboard', read(clip));
+if (await until(() => /^claude_[0-9a-f]{6}_bot$/u.test(read(clip).trim()))) ok('setup puts a bot username on the clipboard'); else bad('setup puts a bot username on the clipboard', read(clip));
 writeFileSync(clip, botTok); // what tapping the token in BotFather copies
-await until(() => /\?start=[0-9a-f]+\)/.test(read(setupLog)));
-const startCode = /\?start=([0-9a-f]+)\)/.exec(read(setupLog))?.[1] ?? '';
+await until(() => /\?start=[0-9a-f]+\)/u.test(read(setupLog)));
+const startCode = /\?start=([0-9a-f]+)\)/u.exec(read(setupLog))?.[1] ?? '';
 if (startCode) ok('it picks the token up and prints a Start link with a one-time code'); else bad('it prints a Start link with a code', read(setupLog));
 if (calls('getMe')[0]?.url.includes(`/bot${botTok}/`)) ok('getMe was asked with the token from the clipboard'); else bad('getMe was asked with the clipboard token', JSON.stringify(calls('getMe')));
 // A stranger's Start with the wrong code comes first; only the one with this code binds.
@@ -615,7 +615,7 @@ resetLog();
 const a1 = node([n, 'ask'], { input: JSON.stringify(askIn), env: liveTg });
 code('ask exits 0', 0, a1.code);
 check('and prints the message id', 'asked, message', a1.out);
-const askId = /message (\d+)/.exec(a1.out)?.[1] ?? '';
+const askId = /message (\d+)/u.exec(a1.out)?.[1] ?? '';
 const sm = calls('sendMessage')[0]?.body ?? {};
 if (sm['text'] === askIn.html && sm['parse_mode'] === 'HTML' && sm['chat_id'] === '42') ok('the question goes out as the inbox made it, HTML, to the bound chat'); else bad('the question goes out as the inbox made it', JSON.stringify(sm));
 if (JSON.stringify(sm['reply_markup']) === JSON.stringify(kbd)) ok('with its keyboard as given'); else bad('with its keyboard as given', JSON.stringify(sm['reply_markup']));
@@ -624,7 +624,7 @@ const saved1 = JSON.parse(read(`${askDir}/${askId}.json`) || '{}');
 if (saved1.item === 'i1' && saved1.short === askIn.short && saved1.html === askIn.html && String(saved1.options) === 'Да,Нет' && saved1.reply === true && typeof saved1.at === 'number') ok('the ask is saved under its message id for the hook engine'); else bad('the ask is saved under its message id', JSON.stringify(saved1));
 if (saved1.multi === undefined && saved1.later === undefined) ok('a plain ask saves no multi-select or "Later" flag'); else bad('a plain ask saves no multi-select or "Later" flag', JSON.stringify(saved1));
 const a1b = node([n, 'ask'], { input: JSON.stringify({ ...askIn, item: 'i1b', q: 'Q', of: 2, multi: true, later: true }), env: liveTg });
-const saved1b = JSON.parse(read(`${askDir}/${/message (\d+)/.exec(a1b.out)?.[1]}.json`) || '{}');
+const saved1b = JSON.parse(read(`${askDir}/${/message (\d+)/u.exec(a1b.out)?.[1]}.json`) || '{}');
 if (saved1b.multi === true && saved1b.later === true && saved1b.of === 2) ok('one of several, multi-select: both flags are saved for the poller'); else bad('multi-select and "Later" flags are saved', JSON.stringify(saved1b));
 
 // A question can carry what a chat printed: no secret leaves, in the message or in the saved copy.
@@ -633,7 +633,7 @@ const leak = 'sk-' + body;
 const a2 = node([n, 'ask'], { input: JSON.stringify({ item: 'i2', html: `<b>Ключ ${leak} верен?</b>`, short: 'Ключ?', options: [], reply: false }), env: liveTg });
 const sm2 = String(calls('sendMessage')[0]?.body['text'] ?? '');
 if (!sm2.includes(leak.slice(-12)) && sm2.includes('[скрыто]')) ok('a secret in the question is blanked before it is sent'); else bad('a secret in the question is blanked', sm2);
-if (read(`${askDir}/${/message (\d+)/.exec(a2.out)?.[1]}.json`).includes(leak.slice(-12))) bad('and in the saved ask'); else ok('and in the saved ask');
+if (read(`${askDir}/${/message (\d+)/u.exec(a2.out)?.[1]}.json`).includes(leak.slice(-12))) bad('and in the saved ask'); else ok('and in the saved ask');
 resetLog();
 r = node([n, 'ask'], { input: 'not json', env: liveTg });
 code('ask with input that is not JSON exits 2', 2, r.code);
@@ -846,7 +846,7 @@ writeFileSync(conf, confExcerpt);
 node([n, '--arm', 'lang']);
 hook('{"hook_event_name":"Stop","session_id":"s1","last_assistant_message":"Ship it?"}');
 check('with no profile a finish with a question is English', '· done, with a question for you', last());
-if (/готово|вопрос/.test(last())) bad('and has no Russian in it', last()); else ok('and has no Russian in it');
+if (/готово|вопрос/u.test(last())) bad('and has no Russian in it', last()); else ok('and has no Russian in it');
 node([n, '--arm', 'lang']);
 hook('{"hook_event_name":"StopFailure","session_id":"s1","error":"overloaded"}');
 check('an error is English too', 'failed on an error: overloaded. Open the chat to continue.', last());

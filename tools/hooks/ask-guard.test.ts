@@ -486,7 +486,7 @@ test('a stake question with no word on its cost is refused with the shape; one t
   expect(costless(DEPLOY_OLD)).toEqual([1])
   expect(costless(DEPLOY_NEW)).toEqual([])
   expect(await ask($, DEPLOY_OLD)).toEqual({ deny: `${NO_COST} (question 1)` })
-  expect(NO_COST).toMatch(/downtime and for how long/)
+  expect(NO_COST).toMatch(/downtime and for how long/u)
   expect(NO_COST).toContain(NOT_DROPPED)
   await ask($, DEPLOY_NEW)
   await ask($, PLAIN)
@@ -643,5 +643,5 @@ test('ledger: an open answer counts only with a deploy command in the same turn 
 })
 
 test('asking text: the shape every stake question follows, the history line', () => {
-  for (const w of [/for someone who opens this task for the first time/, /what you have or know that they may not remember/, /what you want to do and why, one sentence/, /downtime and for how long/, /a second copy, no downtime/, /One decision per question, never a side task/, /No label, file, branch, flag or name they have not seen/, /free text and\s+none of the options/, /no yes to a deploy, a merge to main, a restart or a delete/, /history skill/, /never ask the person which account/]) expect(asking).toMatch(w)
+  for (const w of [/for someone who opens this task for the first time/u, /what you have or know that they may not remember/u, /what you want to do and why, one sentence/u, /downtime and for how long/u, /a second copy, no downtime/u, /One decision per question, never a side task/u, /No label, file, branch, flag or name they have not seen/u, /free text and\s+none of the options/u, /no yes to a deploy, a merge to main, a restart or a delete/u, /history skill/u, /never ask the person which account/u]) expect(asking).toMatch(w)
 })

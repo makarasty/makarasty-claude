@@ -29,18 +29,18 @@ const read = (p: string): string => readFileSync(p, 'utf8').split('\r\n').join('
 const sha = (p: string): string => createHash('sha256').update(read(p)).digest('hex');
 const run = (file: string, args: string[]) => {
   const r = spawnSync(file, args, { env, encoding: 'utf8' });
-  return { out: (r.stdout ?? '').replace(/\n+$/, ''), err: r.stderr ?? '', code: r.status ?? 128 };
+  return { out: (r.stdout ?? '').replace(/\n+$/u, ''), err: r.stderr ?? '', code: r.status ?? 128 };
 };
 const node = (arg?: string) => run(process.execPath, [`${hooks}/antislop.mjs`, ...(arg ? [arg] : [])]);
 
 interface Upstream { tag: string; commit: string; rules: { count: number; ids: string }; files: Record<string, { sha256: string }> }
 const upstream = JSON.parse(read(`${vendored}/UPSTREAM.json`)) as Upstream;
 const pointer = read(`${hooks}/antislop.txt`);
-const BANNER = /^antislop: ON - rules v\d+\.\d+\.\d+ - UI work runs the hard gate - off: \/makarasty-tools:antislop off$/;
+const BANNER = /^antislop: ON - rules v\d+\.\d+\.\d+ - UI work runs the hard gate - off: \/makarasty-tools:antislop off$/u;
 
 test('enable, status, disable print the state lines and move the flag', () => {
   rmSync(flag, { force: true });
-  assert.match(node('--status').out, /^antislop: off - rules v\d+\.\d+\.\d+ \([0-9a-f]{7}\) - files ok$/);
+  assert.match(node('--status').out, /^antislop: off - rules v\d+\.\d+\.\d+ \([0-9a-f]{7}\) - files ok$/u);
   assert.equal(node().out, '', 'off: the bare call prints nothing');
 
   const on = node('--enable');
@@ -49,9 +49,9 @@ test('enable, status, disable print the state lines and move the flag', () => {
   assert.match(lines[0]!, BANNER);
   assert.equal(lines[0]!.includes(upstream.tag), true, 'the banner names the pinned tag');
   assert.ok(lines.includes(`antislop root: ${dirname(hooks).split('\\').join('/')}`), 'the root line is printed');
-  assert.ok(on.out.endsWith(pointer.replace(/\n+$/, '')), 'the pointer follows the root line');
+  assert.ok(on.out.endsWith(pointer.replace(/\n+$/u, '')), 'the pointer follows the root line');
   assert.ok(existsSync(flag));
-  assert.match(node('--status').out, /^antislop: on - rules v\d+\.\d+\.\d+ \([0-9a-f]{7}\) - files ok$/);
+  assert.match(node('--status').out, /^antislop: on - rules v\d+\.\d+\.\d+ \([0-9a-f]{7}\) - files ok$/u);
   assert.ok(node().out.startsWith('antislop root: '), 'on: the bare call prints the root line and the pointer');
 
   assert.equal(node('--disable').out, 'antislop: off');
@@ -80,18 +80,18 @@ test('plugin.json has no SessionStart hook; the in-engine hooks/modes.ts injects
     node('--enable');
     const ctx = await modesContext(tools, cfg);
     assert.equal(ctx.length, 1);
-    assert.equal(ctx[0]!.split('\r\n').join('\n').replace(/\n+$/, ''), `antislop root: ${tools}\n${pointer.replace(/\n+$/, '')}`);
+    assert.equal(ctx[0]!.split('\r\n').join('\n').replace(/\n+$/u, ''), `antislop root: ${tools}\n${pointer.replace(/\n+$/u, '')}`);
     node('--disable');
     assert.deepEqual(await modesContext(tools, cfg), []);
 });
 test('the pointer is short and every file it names exists', () => {
-  assert.ok(pointer.replace(/\n+$/, '').split('\n').length <= 8, 'at most 8 lines');
+  assert.ok(pointer.replace(/\n+$/u, '').split('\n').length <= 8, 'at most 8 lines');
   assert.ok(Buffer.byteLength(pointer) <= 1200, 'at most 1,200 bytes');
   assert.ok(!pointer.includes('\u2014'), 'no em dash in our own text');
-  const names = [...pointer.matchAll(/\b([a-z][a-z-]*\.md)\b/g)].map((m) => m[1]!);
+  const names = [...pointer.matchAll(/\b([a-z][a-z-]*\.md)\b/gu)].map((m) => m[1]!);
   assert.ok(names.includes('gate-hard.md'));
   for (const n of names) assert.ok(existsSync(`${vendored}/${n}`), `${n} is named by the pointer but not vendored`);
-  const ids = [...pointer.matchAll(/\bR-\d\d\b/g)].map((m) => m[0]);
+  const ids = [...pointer.matchAll(/\bR-\d\d\b/gu)].map((m) => m[0]);
   const index = read(`${vendored}/rule-index.md`);
   for (const id of ids) assert.ok(index.includes(`\n${id} |`), `${id} is named by the pointer but not in rule-index.md`);
 });
@@ -106,29 +106,29 @@ test('UPSTREAM.json hashes match the vendored files, and nothing else sits in th
       assert.ok(first.includes('scripts/sync-antislop.mjs'), `${name}: header line`);
     }
   }
-  assert.match(read(`${vendored}/LICENSE-antislop`), /Copyright \(c\) 20\d\d \S/);
-  assert.match(upstream.commit, /^[0-9a-f]{40}$/);
+  assert.match(read(`${vendored}/LICENSE-antislop`), /Copyright \(c\) 20\d\d \S/u);
+  assert.match(upstream.commit, /^[0-9a-f]{40}$/u);
 });
 
 test('rule-index.md lists exactly the R-IDs that rules.md defines', () => {
-  const defined = [...read(`${vendored}/rules.md`).matchAll(/^#### (R-\d\d) /gm)].map((m) => m[1]!).sort();
-  const indexed = [...read(`${vendored}/rule-index.md`).matchAll(/^(R-\d\d) \| (hard|purpose|quality) \| /gm)].map((m) => m[1]!);
+  const defined = [...read(`${vendored}/rules.md`).matchAll(/^#### (R-\d\d) /gmu)].map((m) => m[1]!).sort();
+  const indexed = [...read(`${vendored}/rule-index.md`).matchAll(/^(R-\d\d) \| (hard|purpose|quality) \| /gmu)].map((m) => m[1]!);
   assert.equal(defined.length, upstream.rules.count);
   assert.deepEqual(indexed, defined);
   assert.equal(defined.join(','), upstream.rules.ids);
   const known = new Set(defined);
   for (const f of ['gate-hard.md', 'gate.md', 'ui.md', 'layoutmobile.md', 'human.md']) {
-    for (const m of read(`${vendored}/${f}`).matchAll(/\bR-\d\d\b/g)) assert.ok(known.has(m[0]), `${f} cites ${m[0]}, which rules.md does not define`);
+    for (const m of read(`${vendored}/${f}`).matchAll(/\bR-\d\d\b/gu)) assert.ok(known.has(m[0]), `${f} cites ${m[0]}, which rules.md does not define`);
   }
 });
 
 test('the skill points at files that exist', () => {
   const skill = read(`${tools}/skills/antislop/SKILL.md`);
-  for (const m of skill.matchAll(/\$\{CLAUDE_PLUGIN_ROOT\}\/(hooks\/[\w./-]+)/g)) {
-    const p = m[1]!.replace(/[.,]+$/, '');
+  for (const m of skill.matchAll(/\$\{CLAUDE_PLUGIN_ROOT\}\/(hooks\/[\w./-]+)/gu)) {
+    const p = m[1]!.replace(/[.,]+$/u, '');
     assert.ok(existsSync(`${tools}/${p}`), `SKILL.md names ${p}`);
   }
-  assert.match(skill, /^description: .{40,400}$/m);
+  assert.match(skill, /^description: .{40,400}$/mu);
 });
 
 after(() =>{  rmSync(cfg, { recursive: true, force: true }); });

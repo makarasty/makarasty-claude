@@ -14,8 +14,8 @@ test('MAKARASTY_READS=off, or no Read tool, leaves the prompt alone', () => {
 
 test('it names only the tools the agent has', () => {
   const read = readsFor(['Read', 'Edit'])
-  expect(read).toMatch(/^Read files with the Read tool, not with/)
-  expect(read).not.toMatch(/Grep|Glob/)
-  expect(readsFor(['Read', 'Grep'])).toMatch(/^Read and search files with the Read and Grep tools, not with/)
+  expect(read).toMatch(/^Read files with the Read tool, not with/u)
+  expect(read).not.toMatch(/Grep|Glob/u)
+  expect(readsFor(['Read', 'Grep'])).toMatch(/^Read and search files with the Read and Grep tools, not with/u)
   expect((withReads(core, ['Read', 'Edit'], false).at(-1) as { text: string }).text).toBe(read)
 })

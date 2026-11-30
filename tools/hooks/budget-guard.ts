@@ -35,14 +35,14 @@ export type { Proc }
 // "npm test passes" in it is no run. Cut only when the terminator is found; after 50 openers the rest is left in place.
 // A heredoc fed to a shell (`bash <<EOF`) is code and is skipped too; upgrade if a run hides there.
 function noDocs(src: string, ps: boolean): string {
-  if (ps) return src.replace(/@'[\s\S]*?'@|@"[\s\S]*?"@/g, ' ')
+  if (ps) return src.replace(/@'[\s\S]*?'@|@"[\s\S]*?"@/gu, ' ')
   let out = '', pos = 0, tries = 0
-  const re = /(?<!<)<<(?!<)-?[ \t]*['"]?(\w+)['"]?/g
+  const re = /(?<!<)<<(?!<)-?[ \t]*['"]?(\w+)['"]?/gu
   for (let m = re.exec(src); m && tries < 50; m = re.exec(src)) {
     tries++
     const nl = src.indexOf('\n', re.lastIndex)
     if (nl < 0) break
-    const end = new RegExp(`\\n[ \\t]*${m[1]}[ \\t]*(?=\\r?\\n|$)`, 'g')
+    const end = new RegExp(`\\n[ \\t]*${m[1]}[ \\t]*(?=\\r?\\n|$)`, 'gu')
     end.lastIndex = nl
     const t = end.exec(src)
     if (!t) continue
@@ -66,18 +66,18 @@ function segments(src: string, ps: boolean): Seg[] {
   // Redirections are no arguments: `2>&1`, `> out.log`, `&>f`, `< in`.
   const noRedirect = (ws: string[]): string[] => {
     const r: string[] = []
-    for (let k = 0; k < ws.length; k++) if (/^(&|\d*)(>>?|<)/.test(ws[k]!)) { if (/^(&|\d*)(>>?|<)&?$/.test(ws[k]!)) k++ } else r.push(ws[k]!)
+    for (let k = 0; k < ws.length; k++) if (/^(&|\d*)(>>?|<)/u.test(ws[k]!)) { if (/^(&|\d*)(>>?|<)&?$/u.test(ws[k]!)) k++ } else r.push(ws[k]!)
     return r
   }
   const seg = (bg = false): void => { word(); words = noRedirect(words); if (words.length) out.push({ words, bg }); words = [] }
   for (let i = 0; i < src.length; i++) {
     const c = src[i]!, n = src[i + 1] ?? ''
-    if (c === esc && /[\r\n]/.test(n)) { word(); i += n === '\r' && src[i + 2] === '\n' ? 2 : 1 } // a line continuation
+    if (c === esc && /[\r\n]/u.test(n)) { word(); i += n === '\r' && src[i + 2] === '\n' ? 2 : 1 } // a line continuation
     else if (c === esc) {
       // In Bash a backslash before an ordinary character stays, so an unquoted `C:\x` still reads as a Windows path.
       if (ps || '"\'\\;&|()<>$` *?~#'.includes(n)) { cur += n; i++ } else cur += c
       has = true
-    } else if (c === "'" && (!has || /[=:]/.test(src[i - 1] ?? ''))) {
+    } else if (c === "'" && (!has || /[=:]/u.test(src[i - 1] ?? ''))) {
       // A quote opens at the start of a word or after `=`; inside a word (`don't`) it is a letter and swallows nothing.
       const e = src.indexOf("'", i + 1), end = e < 0 ? src.length : e; cur += src.slice(i + 1, end); has = true; i = end
     } else if (c === '"') {
@@ -92,10 +92,10 @@ function segments(src: string, ps: boolean): Seg[] {
         seg(true)
         if (closed && closed.at === out.length) for (let k = closed.from; k < out.length; k++) out[k]!.bg = true
       }
-    } else if (c === '(' || (c === '{' && !has && /\s/.test(n))) { seg(); open.push(out.length) }
-    else if (c === ')' || (c === '}' && !has && /^[\s;&|)]?$/.test(n))) { seg(); closed = { from: open.pop() ?? out.length, at: out.length } }
+    } else if (c === '(' || (c === '{' && !has && /\s/u.test(n))) { seg(); open.push(out.length) }
+    else if (c === ')' || (c === '}' && !has && /^[\s;&|)]?$/u.test(n))) { seg(); closed = { from: open.pop() ?? out.length, at: out.length } }
     else if (c === '\n' || c === ';' || c === '|') seg()
-    else if (/\s/.test(c)) word()
+    else if (/\s/u.test(c)) word()
     else if (c === '#' && !has) { const e = src.indexOf('\n', i); i = e < 0 ? src.length : e - 1 }
     else { cur += c; has = true }
   }
@@ -104,37 +104,37 @@ function segments(src: string, ps: boolean): Seg[] {
 }
 
 // A process command line as words: double quotes group, nothing else is read.
-const argv = (cmd: string): string[] => [...cmd.matchAll(/"([^"]*)"|(\S+)/g)].map((m) => m[1] ?? m[2]!)
+const argv = (cmd: string): string[] => [...cmd.matchAll(/"([^"]*)"|(\S+)/gu)].map((m) => m[1] ?? m[2]!)
 
 const ALIAS: Record<string, string> = { 'npm-cli': 'npm', 'npx-cli': 'npx' }
 // The tool a word names: the file name of a path, lower case, without its launcher suffix. Flags stay as written.
 // `playwright` anywhere in a path is the test runner's cli (`@playwright/test/cli.js`).
 function tok(w: string): string {
   if (w.startsWith('-')) return w
-  if (/playwright/i.test(w) && /[\\/]/.test(w)) return 'playwright'
-  const t = w.replace(/\\/g, '/').split('/').pop()!.toLowerCase().replace(/(?<=\w)@[^@]*$/, '').replace(/\.(exe|cmd|bat|ps1|mjs|cjs|js)$/, '') // `vitest@latest` is vitest
+  if (/playwright/iu.test(w) && /[\\/]/u.test(w)) return 'playwright'
+  const t = w.replace(/\\/gu, '/').split('/').pop()!.toLowerCase().replace(/(?<=\w)@[^@]*$/u, '').replace(/\.(exe|cmd|bat|ps1|mjs|cjs|js)$/u, '') // `vitest@latest` is vitest
   return t.endsWith('gradlewrappermain') ? 'gradlew' : (ALIAS[t] ?? t)
 }
 
 // Flags that take the next word as their value, so it is not mistaken for a file or a filter.
-const VALUE = /^(-c|--config|--root|-r|--reporter|--outputfile|--pool|--max-?workers|--min-?workers|-j|--jobs|--test-?timeout|--hook-?timeout|--environment|--mode|--dir|--shard|--timeout|--require|--import|-p|--project|--filter|-F|-t|-g|-k|-m|-n|--grep|--tests|--package|--test-?name-?pattern|--test-?path-?pattern|--cov|--rootdir|--maxfail|--tb|--ignore|--target|--module|--lib|--outdir|--jsx|--types|--outfile|--declarationdir|--moduleresolution|--prefix|--cwd|-C|--workspace)$/i
-const PM_VALUE = /^(--filter|-F|--prefix|--cwd|-C|--dir|--workspace|-w)$/
-const INFO = /^(--version|-h|--help|--listtests|--list|--collect-only|--co|--showconfig|--init|--listfilesonly|--dry-run)$/i
+const VALUE = /^(-c|--config|--root|-r|--reporter|--outputfile|--pool|--max-?workers|--min-?workers|-j|--jobs|--test-?timeout|--hook-?timeout|--environment|--mode|--dir|--shard|--timeout|--require|--import|-p|--project|--filter|-F|-t|-g|-k|-m|-n|--grep|--tests|--package|--test-?name-?pattern|--test-?path-?pattern|--cov|--rootdir|--maxfail|--tb|--ignore|--target|--module|--lib|--outdir|--jsx|--types|--outfile|--declarationdir|--moduleresolution|--prefix|--cwd|-C|--workspace)$/iu
+const PM_VALUE = /^(--filter|-F|--prefix|--cwd|-C|--dir|--workspace|-w)$/u
+const INFO = /^(--version|-h|--help|--listtests|--list|--collect-only|--co|--showconfig|--init|--listfilesonly|--dry-run)$/iu
 // A filter that narrows what runs: by test name, by related files, by project. Not `--changed`: vitest walks the import graph
 // from the changed files and can run most of the suite (owner rule), so it stays a heavy run.
-const SCOPE = /^(-t|-g|-k|--grep|--testnamepattern|--testpathpattern|--test-name-pattern|--onlychanged|--only-changed|--related|--findrelatedtests|--project|--filter|-F|--workspace|--prefix|--cwd|--lf|--last-failed)(=|$)/i
+const SCOPE = /^(-t|-g|-k|--grep|--testnamepattern|--testpathpattern|--test-name-pattern|--onlychanged|--only-changed|--related|--findrelatedtests|--project|--filter|-F|--workspace|--prefix|--cwd|--lf|--last-failed)(=|$)/iu
 // Not a verify run: a watcher, vitest's UI server, gradle's continuous build.
-const WATCH = /^(--watch|--watchall|--watch=true|--ui|--continuous)$/i
+const WATCH = /^(--watch|--watchall|--watch=true|--ui|--continuous)$/iu
 // The package scripts that are surely the whole suite or the whole typecheck. Any other `test:<x>` (`test:changed`, `test:dom`,
 // `test:rules`) is a project's own scoped or small script, and `check` means lint in one repo and everything in the next.
-const SCRIPT = /^(t|tst|tests?|typecheck|type-check|test:all|test:ci)$/i
-const TARGET = /^(test|typecheck|type-check)$/i
+const SCRIPT = /^(t|tst|tests?|typecheck|type-check|test:all|test:ci)$/iu
+const TARGET = /^(test|typecheck|type-check)$/iu
 // `command` and `builtin` are not wrappers: `command -v tsc` looks a tool up, it does not run it.
 const WRAP = new Set(['time', 'nice', 'nohup', 'env', 'cross-env', 'npx', 'bunx', 'pnpx', 'exec', 'sudo', 'stdbuf', 'call', 'xvfb-run', 'dotenv'])
 
 // `--changed [<git ref>]`: a following word is the ref (`HEAD~1`, `main`, `origin/main`), not a file operand, unless it looks like a
 // path (a file extension or a trailing slash).
-const GIT_REF = /^(?!-)(?!.*(\.[A-Za-z]\w*|\/)$).+$/
+const GIT_REF = /^(?!-)(?!.*(\.[A-Za-z]\w*|\/)$).+$/u
 
 // The words that are not flags, each flag's value skipped, up to `--`.
 function pos(args: string[]): string[] {
@@ -150,41 +150,41 @@ function pos(args: string[]): string[] {
 const flag = (args: string[], re: RegExp): boolean => args.some((a) => re.test(a))
 // `tsc -p packages/a` is one package; `-p .` and `-p tsconfig.json` (or `tsconfig.app.json`) are the repo's own project.
 function project(args: string[]): string | undefined {
-  const i = args.findIndex((a) => /^(-p|--project)$/i.test(a))
-  return i >= 0 ? args[i + 1] : args.find((a) => /^(-p|--project)=/i.test(a))?.split('=')[1]
+  const i = args.findIndex((a) => /^(-p|--project)$/iu.test(a))
+  return i >= 0 ? args[i + 1] : args.find((a) => /^(-p|--project)=/iu.test(a))?.split('=')[1]
 }
-const ROOT_PROJECT = /^(\.|\.\/|(\.\/)?tsconfig(\.[\w-]+)*\.json)$/i
+const ROOT_PROJECT = /^(\.|\.\/|(\.\/)?tsconfig(\.[\w-]+)*\.json)$/iu
 
 // Is this tool, with these arguments, a heavy verify run? `live` reads a process's command line: its rules are the same,
 // except that a run that may be a watcher does not count.
 function heavyTool(t: string, args: string[], live: boolean): boolean {
   // `-v` is a version flag for these tools; for pytest and cargo it is verbose.
-  if (flag(args, INFO) || flag(args, /^-V$/) || (flag(args, /^-v$/) && /^(vitest|jest|mocha|ava|tsc|vue-tsc)$/.test(t))) return false
+  if (flag(args, INFO) || flag(args, /^-V$/u) || (flag(args, /^-v$/u) && /^(vitest|jest|mocha|ava|tsc|vue-tsc)$/u.test(t))) return false
   const ps = pos(args)
   switch (t) {
     case 'vitest': case 'jest': case 'mocha': case 'ava': {
-      if (flag(args, WATCH) || (t === 'mocha' && flag(args, /^-w$/))) return false
+      if (flag(args, WATCH) || (t === 'mocha' && flag(args, /^-w$/u))) return false
       // A bare `vitest` is a watcher on a terminal; only `run` is surely a one-shot.
-      if (/^(dev|serve|watch)$/.test(ps[0] ?? '')) return false
-      if (t === 'vitest' && (ps[0] === 'list' || (live && ps[0] !== 'run' && !flag(args, /^--run$/)))) return false
-      const rest = t === 'vitest' && /^(run|watch|dev|related|bench|typecheck)$/.test(ps[0] ?? '') ? ps.slice(1) : ps
+      if (/^(dev|serve|watch)$/u.test(ps[0] ?? '')) return false
+      if (t === 'vitest' && (ps[0] === 'list' || (live && ps[0] !== 'run' && !flag(args, /^--run$/u)))) return false
+      const rest = t === 'vitest' && /^(run|watch|dev|related|bench|typecheck)$/u.test(ps[0] ?? '') ? ps.slice(1) : ps
       return !(flag(args, SCOPE) || rest.length || ps[0] === 'related')
     }
     case 'tsc': case 'vue-tsc': {
       // `--noCheck` emits without typechecking: seconds, not gigabytes.
-      if (flag(args, /^(-w|--watch)$/i) || flag(args, /^--noCheck$/i)) return false
+      if (flag(args, /^(-w|--watch)$/iu) || flag(args, /^--noCheck$/iu)) return false
       const p = project(args)
       return !(ps.length || (p !== undefined && !ROOT_PROJECT.test(p)))
     }
     case 'playwright': return ps[0] === 'test' && !(ps.length > 1 || flag(args, SCOPE))
-    case 'pytest': return !(ps.length || flag(args, SCOPE) || flag(args, /^-(k|m)$/))
-    case 'nx': return ps[0] === 'run-many' && !flag(args, /^(--projects|--exclude)(=|$)/)
+    case 'pytest': return !(ps.length || flag(args, SCOPE) || flag(args, /^-(k|m)$/u))
+    case 'nx': return ps[0] === 'run-many' && !flag(args, /^(--projects|--exclude)(=|$)/u)
     case 'turbo': return (ps[0] === 'run' ? ps.slice(1) : ps).some((s) => TARGET.test(s)) && !flag(args, SCOPE)
-    case 'gradlew': case 'gradle': return !flag(args, /^(--tests(=|$)|-t$)/) && !flag(args, WATCH) && ps.some((s) => /^(test|check|build)$/i.test(s))
+    case 'gradlew': case 'gradle': return !flag(args, /^(--tests(=|$)|-t$)/u) && !flag(args, WATCH) && ps.some((s) => /^(test|check|build)$/iu.test(s))
     case 'cargo': {
       const own = args.includes('--') ? args.slice(0, args.indexOf('--')) : args
       const sub = pos(own).filter((s) => !s.startsWith('+'))
-      return (sub[0] === 'test' || sub[0] === 't') && !(sub.length > 1 || flag(own, /^(-p|--package|--test|--lib|--bin|--doc|--example)(=|$)/))
+      return (sub[0] === 'test' || sub[0] === 't') && !(sub.length > 1 || flag(own, /^(-p|--package|--test|--lib|--bin|--doc|--example)(=|$)/u))
     }
     case 'fleet-selftest': return true
     default: return false
@@ -196,11 +196,11 @@ function heavyTool(t: string, args: string[], live: boolean): boolean {
 const psStart = (w: string[], from = 0): number[] => {
   const out: number[] = []
   for (let k = from; k < w.length; k++) {
-    if (/^-c(o(m(m(a(nd?)?)?)?)?)?$/i.test(w[k]!)) return [...out, k + 1] // the options end here; a later -c is the command's own
-    if (/^-(f(ile)?|e(c|nc\w*)?)$/i.test(w[k]!)) return out
+    if (/^-c(o(m(m(a(nd?)?)?)?)?)?$/iu.test(w[k]!)) return [...out, k + 1] // the options end here; a later -c is the command's own
+    if (/^-(f(ile)?|e(c|nc\w*)?)$/iu.test(w[k]!)) return out
     if (!w[k]!.startsWith('-')) return [...out, k]
-    if (/^-(no\w*|sta|mta|l(ogin)?)$/i.test(w[k]!)) continue
-    if (/^-(ex\w*|ep|w\w*|i(f|nputformat)|o(f|utputformat)|v(e\w*)?|conf\w*|settingsfile|psconsolefile|custompipename)$/i.test(w[k]!)) k++
+    if (/^-(no\w*|sta|mta|l(ogin)?)$/iu.test(w[k]!)) continue
+    if (/^-(ex\w*|ep|w\w*|i(f|nputformat)|o(f|utputformat)|v(e\w*)?|conf\w*|settingsfile|psconsolefile|custompipename)$/iu.test(w[k]!)) k++
     // An unknown option: its next word is its value or the command. Both are read; a guard that checks more is safe.
     else if (w[k + 1] !== undefined && !w[k + 1]!.startsWith('-')) { out.push(k + 1); k++ }
   }
@@ -213,56 +213,56 @@ function analyze(W: string[], live: boolean, ps: boolean, depth = 0, timeout = f
   const no = { heavy: false, timeout }
   for (let i = 0; i < W.length; i++) {
     const w = W[i]!, t = tok(w)
-    if (w.startsWith('-') || /^\$?(env:)?[A-Za-z_]\w*=/.test(w) || WRAP.has(t) || /^([{}!]|then|do|else|elif)$/.test(w)) continue
+    if (w.startsWith('-') || /^\$?(env:)?[A-Za-z_]\w*=/u.test(w) || WRAP.has(t) || /^([{}!]|then|do|else|elif)$/u.test(w)) continue
     if (t === 'timeout' || t === 'gtimeout') {
       timeout ||= !ps // PowerShell's own `timeout` is a sleep, no limit; its arguments are still skipped
-      for (i++; W[i]?.startsWith('-'); ) i += /^(-k|-s|--kill-after|--signal)$/.test(W[i]!) ? 2 : 1 // W[i] is now the duration
+      for (i++; W[i]?.startsWith('-'); ) i += /^(-k|-s|--kill-after|--signal)$/u.test(W[i]!) ? 2 : 1 // W[i] is now the duration
       continue
     }
     if (t === 'node' || t === 'nodejs') {
       let j = i + 1, test = false
       for (; W[j]?.startsWith('-'); j++) {
         const f = W[j]!.toLowerCase()
-        if (/^(-e|--eval|-p|--print|-v|--version|-h|--help|-c|--check)$/.test(f)) return no
+        if (/^(-e|--eval|-p|--print|-v|--version|-h|--help|-c|--check)$/u.test(f)) return no
         if (f === '--test') test = true
-        if (/^(--import|-r|--require|--loader|--experimental-loader|--env-file|-C|--conditions|--input-type|--stack-size|--test-reporter|--test-name-pattern|--test-concurrency|--test-timeout|--test-reporter-destination)$/.test(f)) j++
+        if (/^(--import|-r|--require|--loader|--experimental-loader|--env-file|-C|--conditions|--input-type|--stack-size|--test-reporter|--test-name-pattern|--test-concurrency|--test-timeout|--test-reporter-destination)$/u.test(f)) j++
       }
       // `node --test` alone runs every test file it finds; a file operand or a name pattern scopes it.
-      if (test) { const bare = !W[j]; return { heavy: bare && !flag(W, /^--test-name-pattern/) && !flag(W, WATCH), timeout, nodeTest: bare } }
+      if (test) { const bare = !W[j]; return { heavy: bare && !flag(W, /^--test-name-pattern/u) && !flag(W, WATCH), timeout, nodeTest: bare } }
       i = j - 1; continue // the script is the next tool
     }
-    if (/^(python[\d.]*|py)$/.test(t)) {
+    if (/^(python[\d.]*|py)$/u.test(t)) {
       let j = i + 1
       while (W[j]?.startsWith('-') && W[j] !== '-m') j++
       i = W[j] === '-m' ? j : j - 1; continue
     }
     if (t === 'java') {
       let j = i + 1
-      for (; W[j]?.startsWith('-'); j++) if (/^(-cp|-classpath|--class-path|-jar)$/.test(W[j]!)) j++
+      for (; W[j]?.startsWith('-'); j++) if (/^(-cp|-classpath|--class-path|-jar)$/u.test(W[j]!)) j++
       i = j - 1; continue
     }
-    if (!live && depth < 3 && /^(bash|sh|zsh|dash|cmd|powershell|pwsh)$/.test(t)) {
+    if (!live && depth < 3 && /^(bash|sh|zsh|dash|cmd|powershell|pwsh)$/u.test(t)) {
       // A command handed to a nested shell is read as its own line, with the limit that stands before it.
       // `cmd //c` is Git Bash's cmd /c; Windows PowerShell also takes its command as the first bare word (`powershell "npm test"`).
-      const isPs = /^(powershell|pwsh)$/.test(t)
-      const ss = isPs ? psStart(W, i + 1) : [((k) => k < 0 ? -1 : k + 1)(W.findIndex((a, n) => n > i && /^(-[a-z]*c|\/{1,2}[ck]|-command)$/i.test(a)))]
+      const isPs = /^(powershell|pwsh)$/u.test(t)
+      const ss = isPs ? psStart(W, i + 1) : [((k) => k < 0 ? -1 : k + 1)(W.findIndex((a, n) => n > i && /^(-[a-z]*c|\/{1,2}[ck]|-command)$/iu.test(a)))]
       const found = ss.filter((s) => s >= 0 && W[s] !== undefined).flatMap((s) => {
-        const inner = /^(cmd|powershell|pwsh)$/.test(t) ? W.slice(s).join(' ') : W[s]!
-        return segments(inner, /^(powershell|pwsh)$/.test(t)).map((g) => analyze(g.words, live, /^(powershell|pwsh)$/.test(t), depth + 1, timeout))
+        const inner = /^(cmd|powershell|pwsh)$/u.test(t) ? W.slice(s).join(' ') : W[s]!
+        return segments(inner, /^(powershell|pwsh)$/u.test(t)).map((g) => analyze(g.words, live, /^(powershell|pwsh)$/u.test(t), depth + 1, timeout))
       }).find((r) => r.heavy)
       return found ?? no
     }
-    if (/^(npm|pnpm|yarn|bun)$/.test(t)) {
+    if (/^(npm|pnpm|yarn|bun)$/u.test(t)) {
       let p = i + 1
       for (; W[p]?.startsWith('-') && W[p] !== '--'; p++) if (PM_VALUE.test(W[p]!)) p++
       const sub = W[p]?.toLowerCase()
       if (sub === undefined) return no
       if (sub === 'exec' || sub === 'dlx' || sub === 'x') { i = p; continue } // `pnpm exec vitest`, `npm x vitest`: the tool follows
       // yarn, pnpm and bun run a package's bin by its bare name: `pnpm vitest run`, `yarn tsc`.
-      if (t !== 'npm' && /^(vitest|jest|mocha|ava|tsc|vue-tsc|playwright|pytest|nx|turbo)$/.test(tok(W[p]!))) { i = p - 1; continue }
+      if (t !== 'npm' && /^(vitest|jest|mocha|ava|tsc|vue-tsc|playwright|pytest|nx|turbo)$/u.test(tok(W[p]!))) { i = p - 1; continue }
       const args = W.slice(i + 1)
       if (flag(args, INFO) || flag(args, WATCH)) return no
-      if (t === 'bun' && sub === 'test') return { heavy: !(pos(W.slice(p + 1)).length || flag(args, /^(-t|--test-name-pattern)(=|$)/)), timeout }
+      if (t === 'bun' && sub === 'test') return { heavy: !(pos(W.slice(p + 1)).length || flag(args, /^(-t|--test-name-pattern)(=|$)/u)), timeout }
       let at = p
       if (sub === 'run' || sub === 'run-script') { at = p + 1; while (W[at]?.startsWith('-')) at++ }
       const script = W[at]?.toLowerCase()
@@ -280,24 +280,24 @@ function analyze(W: string[], live: boolean, ps: boolean, depth = 0, timeout = f
 }
 
 // PowerShell has no `timeout` prefix; these are the ways to wait on a process or job with a limit.
-const PS_LIMIT = /\b(Wait-Process|Wait-Job|Receive-Job)\b[^\n;|]*-Timeout|\.WaitForExit\(\s*\d|-TimeoutSec/i
+const PS_LIMIT = /\b(Wait-Process|Wait-Job|Receive-Job)\b[^\n;|]*-Timeout|\.WaitForExit\(\s*\d|-TimeoutSec/iu
 // Cheap first look: the words a heavy run is made of, so the lexer and the process listing never run for `git status`.
-const MAYBE = /\b(vitest|jest|mocha|ava|playwright|tsc|vue-tsc|pytest|run-many|turbo|gradlew?|cargo|fleet-selftest|tests?|tst|typecheck|type-check|check|check-types)\b|--test\b|\b(npm|pnpm|yarn|bun)\s+t\b/i
+const MAYBE = /\b(vitest|jest|mocha|ava|playwright|tsc|vue-tsc|pytest|run-many|turbo|gradlew?|cargo|fleet-selftest|tests?|tst|typecheck|type-check|check|check-types)\b|--test\b|\b(npm|pnpm|yarn|bun)\s+t\b/iu
 
 // The files a command writes by heredoc (`> f <<EOF`, `<<EOF > f`) that are test files, with where in the line they are written.
-const HEREDOC_TARGET = /(?<!<)>>?[ \t]*(\S+)[ \t]*<<-?[ \t]*['"]?\w+|(?<!<)<<-?[ \t]*['"]?\w+['"]?[ \t]*>>?[ \t]*([^\s&]+)/g
+const HEREDOC_TARGET = /(?<!<)>>?[ \t]*(\S+)[ \t]*<<-?[ \t]*['"]?\w+|(?<!<)<<-?[ \t]*['"]?\w+['"]?[ \t]*>>?[ \t]*([^\s&]+)/gu
 function testFiles(command: string): { path: string; at: number }[] {
   return [...command.matchAll(HEREDOC_TARGET)]
-    .map((m) => ({ path: (m[1] ?? m[2] ?? '').replace(/^['"]|['"]$/g, ''), at: m.index ?? 0 }))
-    .filter((t) => /\.(test|spec)\.\w+$/.test(t.path))
+    .map((m) => ({ path: (m[1] ?? m[2] ?? '').replace(/^['"]|['"]$/gu, ''), at: m.index ?? 0 }))
+    .filter((t) => /\.(test|spec)\.\w+$/u.test(t.path))
 }
 // Is `dir` a folder this command made and wrote a test file into? Only a run inside it is that small fixture.
 function fixtureDir(dir: string | undefined, command: string, made: string[], tests: { path: string; at: number }[]): boolean {
-  if (!dir || /^(\.|\.\.|~|\/|\$HOME|[A-Za-z]:\\?)$/.test(dir)) return false
+  if (!dir || /^(\.|\.\.|~|\/|\$HOME|[A-Za-z]:\\?)$/u.test(dir)) return false
   const under = (p: string): boolean => p === dir || p.startsWith(dir + '/')
-  const created = made.some(under) || (dir.startsWith('$') && /\bmktemp\b/.test(command))
-  const cdAt = command.search(new RegExp(String.raw`\bcd\s+['"]?${dir.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\w/.-])`))
-  const written = tests.some((t) => t.path.startsWith(dir + '/') || (t.at > cdAt && cdAt >= 0 && !/^([/~$.]|[A-Za-z]:)/.test(t.path)))
+  const created = made.some(under) || (dir.startsWith('$') && /\bmktemp\b/u.test(command))
+  const cdAt = command.search(new RegExp(String.raw`\bcd\s+['"]?${dir.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&')}(?![\w/.-])`, 'u'))
+  const written = tests.some((t) => t.path.startsWith(dir + '/') || (t.at > cdAt && cdAt >= 0 && !/^([/~$.]|[A-Za-z]:)/u.test(t.path)))
   return created && written
 }
 // The heavy verify runs a command line starts, each with whether it is backgrounded and whether a limit stands before it.
@@ -320,7 +320,7 @@ export function heavy(command: string, tool = 'Bash'): Run[] {
 
 // A process's command line cut to what tells runs apart: paths reduced to file names, 90 characters.
 function short(cmd: string): string {
-  const s = argv(cmd).map((w) => (w.startsWith('-') ? w : w.replace(/^.*[\\/]/, ''))).join(' ')
+  const s = argv(cmd).map((w) => (w.startsWith('-') ? w : w.replace(/^.*[\\/]/u, ''))).join(' ')
   return s.length > 90 ? `${s.slice(0, 87)}...` : s
 }
 
@@ -358,18 +358,18 @@ export function check(command: string, tool: string, input: { run_in_background?
 // ps's `etime` (`[[dd-]hh:]mm:ss`) in seconds.
 const ETIME = '(?:\\d+-)?(?:\\d+:)?\\d+:\\d+'
 function seconds(etime: string): number {
-  const m = /^(?:(\d+)-)?(?:(\d+):)?(\d+):(\d+)$/.exec(etime)!
+  const m = /^(?:(\d+)-)?(?:(\d+):)?(\d+):(\d+)$/u.exec(etime)!
   return ((Number(m[1] ?? 0) * 24 + Number(m[2] ?? 0)) * 60 + Number(m[3])) * 60 + Number(m[4])
 }
 // The listing as Proc: Windows rows are `pid<TAB>seconds<TAB>command line` (seconds empty when CIM gave no start time), ps rows
 // are `pid etime args`. A row without the age column is read as `pid command line`, age unknown.
 export function parse(out: string, win = true): Proc[] {
   const procs: Proc[] = []
-  const aged = win ? /^\s*(\d+)\t(\d*)\t(\S.*)$/ : new RegExp(`^\\s*(\\d+)\\s+(${ETIME})\\s+(\\S.*)$`)
-  for (const line of out.split(/\r?\n/)) {
+  const aged = win ? /^\s*(\d+)\t(\d*)\t(\S.*)$/u : new RegExp(`^\\s*(\\d+)\\s+(${ETIME})\\s+(\\S.*)$`, 'u')
+  for (const line of out.split(/\r?\n/u)) {
     let m = aged.exec(line)
     if (m) procs.push({ pid: Number(m[1]), cmd: m[3]!, ...(m[2] ? { age: win ? Number(m[2]) : seconds(m[2]) } : {}) })
-    else if ((m = /^\s*(\d+)[\t ]+(\S.*)$/.exec(line))) procs.push({ pid: Number(m[1]), cmd: m[2]! })
+    else if ((m = /^\s*(\d+)[\t ]+(\S.*)$/u.exec(line))) procs.push({ pid: Number(m[1]), cmd: m[2]! })
   }
   return procs
 }
@@ -387,7 +387,7 @@ export const isWindows = (os?: string, comspec?: string, sysroot?: string): bool
 export const WIN_LIST = "Get-CimInstance Win32_Process -Property ProcessId,CommandLine,CreationDate -Filter 'Name=''node.exe'' OR Name=''bun.exe'' OR Name=''python.exe'' OR Name=''java.exe'' OR Name=''cargo.exe'' OR Name=''pytest.exe''' | ForEach-Object { '' + $_.ProcessId + [char]9 + $(if ($_.CreationDate) { [int]((Get-Date) - $_.CreationDate).TotalSeconds } else { '' }) + [char]9 + $_.CommandLine }"
 
 export const register: Register = on => {
-  on('tool.call', { tool: /^(Bash|PowerShell|Monitor)$/ }, async ($, e, next) => {
+  on('tool.call', { tool: /^(Bash|PowerShell|Monitor)$/u }, async ($, e, next) => {
     const command = (e.tool === 'Bash' || e.tool === 'PowerShell' || e.tool === 'Monitor' ? e.command : '') ?? '' // a Monitor on a ws has no command
     // Cheap look first (the lexer), the process listing only for a line that is a heavy verify run.
     if (!heavy(command, e.tool).length) return next(e)

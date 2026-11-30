@@ -7,7 +7,7 @@ import { MESSAGE as PUSH_MESSAGE } from './push-guard.ts'
 // The world beneath the inbox hook: one disk shared by chat A and the inbox (the CLI's answer and done are played on it),
 // a dialog that answers only when the test says so, and every prompt the hook submits.
 declare const setTimeout: (f: (v?: unknown) => void, ms: number) => unknown // the test runtime has it; the hook types do not
-const plain = (p: string): string => p.replace(/^[A-Za-z]:/, '').replaceAll('\\', '/')
+const plain = (p: string): string => p.replace(/^[A-Za-z]:/u, '').replaceAll('\\', '/')
 const Q = 'Какую базу взять для отчётов?'
 const QUESTIONS = [{ question: Q, header: 'База', multiSelect: false, options: [{ label: 'Postgres', description: 'та, что уже в проекте' }, { label: 'SQLite', description: 'файл рядом с отчётом' }] }]
 
@@ -42,7 +42,7 @@ function world(on: On, o: { on?: boolean; session?: string; self?: string; child
   on('process.run', async (_$, e) => {
     const [, script, cmd, id] = e.argv
     cli.push(e.argv.slice(2))
-    expect(script).toMatch(/skills\/inbox\/inbox\.mjs$|hooks\/notify\.mjs$/)
+    expect(script).toMatch(/skills\/inbox\/inbox\.mjs$|hooks\/notify\.mjs$/u)
     const ans = `/cfg/makarasty/inbox/answers/${id}.json`
     const ok = (stdout = '') => ({ value: { exitCode: 0, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } })
     if (cmd === 'wait') {
@@ -202,7 +202,7 @@ test('no notify channel: the explanation is still written, but no push is tried 
   await new Promise((r) => setTimeout(r, 50))
   expect(w.cli.filter((c) => c[0] === 'push').length).toBe(0)
   expect(w.disk.has('/cfg/makarasty/inbox/pushed/chatA~toolu_nc')).toBe(false)
-  expect(JSON.stringify([...w.disk.values(), ...w.submitted])).not.toMatch(/pushed|sent to (the )?phone/i)
+  expect(JSON.stringify([...w.disk.values(), ...w.submitted])).not.toMatch(/pushed|sent to (the )?phone/iu)
 })
 
 // pushed/<id> is empty once pushed, or {fails, at} after a failed try: tried again after 5 min, 3 times at most.
@@ -577,7 +577,7 @@ for (const rule of ['Continue questions: never answer yes for me, ask me.', 'П�
 const SAID = '/cfg/makarasty/inbox/said.jsonl'
 const NL = String.fromCharCode(10)
 const SPACED = ['  Не трогай   прод', ''].join(NL) // whitespace is kept
-const said = (w: ReturnType<typeof world>) => (w.disk.get(SAID) ?? '').split(/\r?\n/).filter(Boolean).map((l) => JSON.parse(l))
+const said = (w: ReturnType<typeof world>) => (w.disk.get(SAID) ?? '').split(/\r?\n/u).filter(Boolean).map((l) => JSON.parse(l))
 
 test('what the person types in a chat with the inbox on is kept, his own words only', async ($, on) => {
   const w = world(on)

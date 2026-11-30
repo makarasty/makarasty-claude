@@ -63,10 +63,10 @@ const rules: Rule[] = [
 ];
 
 type Stripped = { prose: string; blocks: string[]; spans: string[] };
-const blank = (s: string): string => s.replace(/[^\r\n]/g, ' ');
-const LIST = /^[ \t]*(?:[-*+]|\d+[.)])[ \t]/;
+const blank = (s: string): string => s.replace(/[^\r\n]/gu, ' ');
+const LIST = /^[ \t]*(?:[-*+]|\d+[.)])[ \t]/u;
 // quote markers, indent and a list marker in front of a line: a fence can sit behind any of them
-const LEAD = /^(?:[ \t]*>)*[ \t]*(?:(?:[-*+]|\d+[.)])[ \t]+)?/;
+const LEAD = /^(?:[ \t]*>)*[ \t]*(?:(?:[-*+]|\d+[.)])[ \t]+)?/u;
 
 // Same length as the input, code replaced by spaces, so offsets in `prose` are offsets in the text.
 // An indented line is code unless it follows a list item, as CommonMark has it; lazy continuation is not modelled.
@@ -75,17 +75,17 @@ function strip(text: string): Stripped {
   let fence = '', cur: string[] = [], inList = false;
   const prose = text.split('\n').map((line): string => {
     const rest = line.slice(LEAD.exec(line)![0].length);
-    const m = /^(`{3,}|~{3,})/.exec(rest);
+    const m = /^(`{3,}|~{3,})/u.exec(rest);
     const mark = m?.[1] ?? '';
     if (fence) {
-      if (m && mark[0] === fence[0] && mark.length >= fence.length && /^[`~]+\s*$/.test(rest)) { blocks.push(cur.join('\n').trim()); fence = ''; cur = []; } else cur.push(line.trimEnd());
+      if (m && mark[0] === fence[0] && mark.length >= fence.length && /^[`~]+\s*$/u.test(rest)) { blocks.push(cur.join('\n').trim()); fence = ''; cur = []; } else cur.push(line.trimEnd());
       return blank(line);
     }
     if (m) { fence = mark; return blank(line); }
-    if (line.trim()) { if (LIST.test(line)) inList = true; else if (!/^\s/.test(line)) inList = false; }
-    if (/^(?: {4}|\t)/.test(line) && line.trim() && !inList) { blocks.push(line.trim()); return blank(line); }
-    return line.replace(/(`+)(.+?)\1/g, (s, _t: string, inner: string) => { spans.push(inner.trim()); return ' '.repeat(s.length); });
-  }).join('\n').replace(/<code>([\s\S]*?)<\/code>/gi, (s, inner: string) => { spans.push(inner.trim()); return blank(s); });
+    if (line.trim()) { if (LIST.test(line)) inList = true; else if (!/^\s/u.test(line)) inList = false; }
+    if (/^(?: {4}|\t)/u.test(line) && line.trim() && !inList) { blocks.push(line.trim()); return blank(line); }
+    return line.replace(/(`+)(.+?)\1/gu, (s, _t: string, inner: string) => { spans.push(inner.trim()); return ' '.repeat(s.length); });
+  }).join('\n').replace(/<code>([\s\S]*?)<\/code>/giu, (s, inner: string) => { spans.push(inner.trim()); return blank(s); });
   if (fence) blocks.push(cur.join('\n').trim());
   return { prose, blocks, spans };
 }
@@ -95,7 +95,7 @@ const countWords = (prose: string): number => prose.match(/[\p{L}\p{N}][\p{L}\p{
 // URLs, link targets, file names and table rows hold names and data, not prose: blanked before the tic rules run.
 const FILE = /(?<![\p{L}\p{N}_/\\.@-])[\p{L}\p{N}_-]+\.(?:mts|mjs|cjs|tsx?|jsx?|json|md|txt|py|sh|ya?ml|toml|css|html|vue|lock)(?![\p{L}\p{N}_])/giu;
 const forScan = (prose: string): string => prose
-  .replace(/https?:\/\/[^\s<>"')\]]+/g, blank).replace(/\]\([^)\s]*\)/g, blank).replace(FILE, blank).replace(/^[ \t]*\|.*$/gm, blank);
+  .replace(/https?:\/\/[^\s<>"')\]]+/gu, blank).replace(/\]\([^)\s]*\)/gu, blank).replace(FILE, blank).replace(/^[ \t]*\|.*$/gmu, blank);
 
 function scan(prose: string): Hit[] {
   const hits: Hit[] = [];
@@ -105,12 +105,12 @@ function scan(prose: string): Hit[] {
   let off = 0, unit: { at: number; text: string } | null = null;
   for (const line of prose.split('\n')) {
     if (!line.trim()) unit = null;
-    else if (!unit || LIST.test(line) || /^[ \t]*\|/.test(line)) { unit = { at: off, text: line }; units.push(unit); } else unit.text += `\n${line}`;
+    else if (!unit || LIST.test(line) || /^[ \t]*\|/u.test(line)) { unit = { at: off, text: line }; units.push(unit); } else unit.text += `\n${line}`;
     off += line.length + 1;
   }
   // English dashes: more than one per unit. A dash near Cyrillic is Russian/Ukrainian punctuation, never flagged.
   for (const p of units) {
-    const dashes = [...p.text.matchAll(/—|(?<=\s)(?:--|–)(?=\s)/g)]
+    const dashes = [...p.text.matchAll(/—|(?<=\s)(?:--|–)(?=\s)/gu)]
       .map(d => ({ at: p.at + d.index, text: d[0] }))
       .filter(d => !/\p{Script=Cyrillic}/u.test(prose.slice(Math.max(0, d.at - 25), d.at + 26)));
     for (const d of dashes.slice(1)) hits.push({ at: d.at, id: 'em-dash-density', tier: 'weak', text: d.text });
@@ -129,7 +129,7 @@ function report(text: string): { lines: string[]; strong: number; weak: number }
   const lines = hits.map(h => {
     let l = starts.length - 1;
     while ((starts[l] ?? Number.NEGATIVE_INFINITY) > h.at) l--;
-    return `${l + 1}:${h.at - (starts[l] ?? 0) + 1} ${h.id} "${h.text.replace(/\s+/g, ' ')}"`;
+    return `${l + 1}:${h.at - (starts[l] ?? 0) + 1} ${h.id} "${h.text.replace(/\s+/gu, ' ')}"`;
   });
   const words = countWords(prose), { strong, weak } = tally(hits);
   lines.push(`words ${words}, hits ${hits.length}, ${words ? ((hits.length * 1000) / words).toFixed(1) : '0.0'} per 1000 words, strong ${strong}, weak ${weak}`);
@@ -164,23 +164,23 @@ function facts(text: string): Facts {
   let { prose } = strip(text);
   const items = new Map<string, string>();
   const add = (kind: string, key: string, shown = key): void => { items.set(`${kind}\0${key}`, shown.length > 70 ? `${shown.slice(0, 67)}...` : shown); };
-  for (const b of blocks) if (b) add('code block', b.replace(/\s+/g, ' '));
+  for (const b of blocks) if (b) add('code block', b.replace(/\s+/gu, ' '));
   for (const s of spans) if (s) add('code', s);
-  prose = prose.replace(/https?:\/\/[^\s<>"')\]]+/g, m => { add('url', m.replace(/[.,;:!?]+$/, '')); return ' '.repeat(m.length); });
+  prose = prose.replace(/https?:\/\/[^\s<>"')\]]+/gu, m => { add('url', m.replace(/[.,;:!?]+$/u, '')); return ' '.repeat(m.length); });
   prose = prose.replace(PATH, m => {
-    const p = m.replace(/[.,]+$/, '');
+    const p = m.replace(/[.,]+$/u, '');
     // a path leads with ./ ~ / \ or a drive and has a letter, or ends in a name with an extension; "yes/no", "10/20/30", "05/01/2024" are not paths
-    if (!((/^(?:[.~\\/]|[A-Za-z]:)/.test(p) && /\p{L}/u.test(p.slice(1))) || /(?:^|[\\/])\p{L}[^\\/]*\.\p{L}[\p{L}\p{N}]{0,4}$/u.test(p))) return m;
+    if (!((/^(?:[.~\\/]|[A-Za-z]:)/u.test(p) && /\p{L}/u.test(p.slice(1))) || /(?:^|[\\/])\p{L}[^\\/]*\.\p{L}[\p{L}\p{N}]{0,4}$/u.test(p))) return m;
     add('path', p);
     return ' '.repeat(m.length);
   });
   prose = prose.replace(FILE, m => { add('path', m); return ' '.repeat(m.length); });
   prose = prose.replace(VERSION, m => { add('version', m.toLowerCase(), m); return ' '.repeat(m.length); });
   prose = prose.replace(IDTOKEN, m => { add('id', m.toLowerCase(), m); return ' '.repeat(m.length); });
-  prose = prose.replace(/^[ \t]*\d+[.)](?=[ \t])/gm, s => ' '.repeat(s.length)); // list numbering is not a number
+  prose = prose.replace(/^[ \t]*\d+[.)](?=[ \t])/gmu, s => ' '.repeat(s.length)); // list numbering is not a number
   for (const m of prose.matchAll(NUMBER)) {
     const cur = (m[2] ?? '').trim(), unit = unitKey((m[4] ?? '').toLowerCase()) || (cur ? CURRENCY[cur] : '');
-    add('number', `${m[1] ? '-' : ''}${(m[3] ?? '').replace(/,/g, '.')}${unit}`, m[0].trim());
+    add('number', `${m[1] ? '-' : ''}${(m[3] ?? '').replace(/,/gu, '.')}${unit}`, m[0].trim());
   }
   // the negation of "not just X, but Y" goes with the tell when a rewrite fixes it
   prose = prose.replace(rules.find(r => r.id === 'not-just-but')!.re, blank);
@@ -201,7 +201,7 @@ function compare(orig: string, next: string): { lines: string[]; lost: number } 
   return { lines, lost };
 }
 
-const read = (p: string): string => readFileSync(p === '-' ? 0 : p, 'utf8').replace(/^\uFEFF/, '');
+const read = (p: string): string => readFileSync(p === '-' ? 0 : p, 'utf8').replace(/^\uFEFF/u, '');
 const args = process.argv.slice(2);
 const check = args.includes('--check');
 const rest = args.filter(a => a !== '--check');

@@ -6,7 +6,7 @@ import type { Register } from 'claude-code'
 // refusal the hook reads the file itself and runs the Edit once more. A Write is never touched: overwriting an unread file stays refused.
 
 export const MAX_BYTES = 256 * 1024
-export const STALE = /has not been read yet|has been modified since read/i
+export const STALE = /has not been read yet|has been modified since read/iu
 export const NOTE = 'The file was re-read just before this edit because the harness had no current read of it, so your earlier view of it may be out of date; the edit applied to what is on disk now.'
 
 // What the model read: core's `text`, or a string result (a hook's own answer has no `text`).

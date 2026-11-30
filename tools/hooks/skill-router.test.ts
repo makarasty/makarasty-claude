@@ -63,7 +63,7 @@ function world(on: On, reply: string | undefined, env: Record<string, string> = 
   on('session.cwd', () => ({ value: '/work' }))
   on('fs.exists', () => ({ value: false }))
   // The engine may hand a path on with the drive and backslashes of Windows.
-  const at = (e: unknown) => (e as { path: string }).path.replace(/^[A-Za-z]:/, '').replaceAll('\\', '/')
+  const at = (e: unknown) => (e as { path: string }).path.replace(/^[A-Za-z]:/u, '').replaceAll('\\', '/')
   on('fs.list', (_$, e) => ({ value: at(e).endsWith('/skills') ? [{ name: 'commit', kind: 'dir', size: 0, mtimeMs: 0, isLink: false }, { name: 'tune', kind: 'dir', size: 0, mtimeMs: 0, isLink: false }] : [] }) as never)
   on('fs.read', (_$, e) => {
     const p = at(e)

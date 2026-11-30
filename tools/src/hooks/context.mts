@@ -93,12 +93,12 @@ try {
   const p = String(ev.prompt || '').trim();
   const word = '(hand-?\\s?of{1,2}|х[еэ]нд-?\\s?оф{1,2})';
   if (
-    /^\/(makarasty-tools:)?handoff\b/i.test(p) ||
-    new RegExp(`^(сделай|давай|do|make)\\s.{0,40}${word}`, 'i').test(p) ||
-    new RegExp(`^(\\S+\\s+)?${word}(\\s+\\S+)?[.!?]*$`, 'i').test(p)
+    /^\/(makarasty-tools:)?handoff\b/iu.test(p) ||
+    new RegExp(`^(сделай|давай|do|make)\\s.{0,40}${word}`, 'iu').test(p) ||
+    new RegExp(`^(\\S+\\s+)?${word}(\\s+\\S+)?[.!?]*$`, 'iu').test(p)
   ) process.exit(0);
   const base = join(process.env['CLAUDE_CONFIG_DIR'] || join(homedir(), '.claude'), 'makarasty');
-  const sid = String(ev.session_id).replace(/[^\w.-]/g, '_');
+  const sid = String(ev.session_id).replace(/[^\w.-]/gu, '_');
   // A fleet coordinator or worker (makarasty's fleet.sh records it here): the run's own marks watch its
   // context and the coordinator asks the operator once. This reminder there only produced handoff offers,
   // twelve from one coordinator on 2026-10-05, and one handoff nobody asked for. A record outlives its run
@@ -119,12 +119,12 @@ try {
   if (tokens >= at) {
     for (const hold of [join(base, 'hold', sid, 'index.md'), join(base, 'hold', `${sid}.md`)]) {
       try {
-        if (readFileSync(hold, 'utf8').replace(/^\uFEFF/, '').startsWith('collecting') && Date.now() - statSync(hold).mtimeMs < 86400000) process.exit(0);
+        if (readFileSync(hold, 'utf8').replace(/^\uFEFF/u, '').startsWith('collecting') && Date.now() - statSync(hold).mtimeMs < 86400000) process.exit(0);
       } catch { }
     }
   }
   const dir = join(base, 'context');
-  const file = join(dir, String(ev.session_id).replace(/[^\w.-]/g, '_'));
+  const file = join(dir, String(ev.session_id).replace(/[^\w.-]/gu, '_'));
   if (tokens < at) {
     rmSync(file, { force: true }); // back under after a /compact: the next crossing reminds again
     process.exit(0);

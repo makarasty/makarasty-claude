@@ -26,7 +26,7 @@ export const ELSEWHERE =
   'Not asked: the question points at a link or chat "above", which the person does not see when the dialog is relayed. ' +
   'Name the place in the question itself (the chat title and its account, or the exact path or command) and the exact action, ' +
   'put the chat link [title](#local_<id>) in the text right above the call, then ask again.' + NOT_DROPPED
-const ABOVE = /(ссылк[аеиуой]*|чат[еау]?|окн[еоа]|link|chat|window)\s+(выше|сверху|above)|(выше|above)\s+(по ссылке|ссылк|link)|по ссылке (выше|сверху)|linked above/i
+const ABOVE = /(ссылк[аеиуой]*|чат[еау]?|окн[еоа]|link|chat|window)\s+(выше|сверху|above)|(выше|above)\s+(по ссылке|ссылк|link)|по ссылке (выше|сверху)|linked above/iu
 // A step in another chat (press its card, answer there, check there) is not a dialog: while a dialog is open the person
 // cannot use the link above it, a link cannot go inside it, and opening the chat for them does not help (the dialog
 // stays in this chat). It goes in the turn's last message: one line on what to do, the chat's link and its account.
@@ -34,7 +34,7 @@ export const OTHER_CHAT =
   'Not asked: a step in another chat is not a dialog, since the person cannot click a link while one is open. End the ' +
   'turn instead with one line on what to do there and the chat link [title](#local_<id>) with its account; their ' +
   '"done" comes as the next message.'
-const IN_CHAT = /(в|во|из)\s+(том\s+|другом\s+|соседнем\s+)?чат[еау]?\s*[«"'“([]|(in|from)\s+(the\s+|that\s+|another\s+)?chat\s*[«"'“([]|карточк[уиае]\s+(в|во)\s+(чат|другом)|the card in/i
+const IN_CHAT = /(в|во|из)\s+(том\s+|другом\s+|соседнем\s+)?чат[еау]?\s*[«"'“([]|(in|from)\s+(the\s+|that\s+|another\s+)?chat\s*[«"'“([]|карточк[уиае]\s+(в|во)\s+(чат|другом)|the card in/iu
 export function sendsToChat(questions: readonly Q[]): boolean {
   if (!Array.isArray(questions)) return false
   return questions.some((q) => IN_CHAT.test(str(q?.question)))
@@ -48,7 +48,7 @@ export const COMMAND =
 // Up to eight command-like words (or quoted strings) between the tool and its flag or path: an unbounded gap read prose
 // ("12 процессов node из C:\Program Files", "Python в 17 чатах ... -X") as a command [M85].
 const TOOLS = '(?:npm|npx|pnpm|yarn|bun|bunx|node|deno|git|gh|python3?|pip|uv|cargo|dotnet|docker|claude|powershell|pwsh|cmd|bash|sh|curl|wget|winget|choco|scoop)'
-const CMD = new RegExp(`&&|\\|\\||(?:^|[\\s\`(«"'])cd\\s+["']?(?:[A-Za-z]:[\\\\/]|[~./\\\\])|(?:^|[\\s\`(«"'])${TOOLS}\\s+(?:(?:"[^"\\n]*"|'[^'\\n]*'|[^\\s,;а-яё"']+)\\s+){0,8}?(?:-{1,2}[A-Za-z]|[A-Za-z]:[\\\\/]|\\.{0,2}[\\\\/]\\S|\\S+\\.(?:m?[jt]s|json|ps1|sh|py)\\b)`, 'i')
+const CMD = new RegExp(`&&|\\|\\||(?:^|[\\s\`(«"'])cd\\s+["']?(?:[A-Za-z]:[\\\\/]|[~./\\\\])|(?:^|[\\s\`(«"'])${TOOLS}\\s+(?:(?:"[^"\\n]*"|'[^'\\n]*'|[^\\s,;а-яё"']+)\\s+){0,8}?(?:-{1,2}[A-Za-z]|[A-Za-z]:[\\\\/]|\\.{0,2}[\\\\/]\\S|\\S+\\.(?:m?[jt]s|json|ps1|sh|py)\\b)`, 'iu')
 export function holdsCommand(questions: readonly Q[]): boolean {
   if (!Array.isArray(questions)) return false
   return questions.some((q) => [str(q?.question), ...(Array.isArray(q?.options) ? q.options : []).flatMap((o: Opt) => [str(o?.label), str(o?.description)])].some((t) => CMD.test(t)))
@@ -69,22 +69,22 @@ const ENV = '\\b[A-Z][A-Z0-9_]*_(?:PASS|PASSWORD|TOKEN|SECRET|KEY)\\b'
 const GIVE = '(?:(?:дай|пришли|скинь|кинь|введи|вставь|вбей|напиши|подскажи|сообщи|скажи|продиктуй|отправь|укажи|назови|передай|выдай|предоставь)(?:те)?|дашь|дадите|пришлёшь|пришлешь|пришлёте|пришлете|скинешь|скинете|напишешь|подскажешь|введёшь|введешь|сообщишь|скажешь|передашь|отправишь|укажешь|назовёшь|назовешь|выдашь|вставишь|поделись|поделитесь|прислать|ввести|вставить|скинуть|назвать|написать|подсказать|(?:можешь|можете|сможешь|сможете)\\s+(?:мне\\s+)?(?:дать|выдать|передать|сообщить|отправить)|send|give|paste|share|provide|enter|supply|tell me|what(?:\'s|’s| is| are)(?: the| your))'
 // The gap stops at a sentence end (". ") but not at a dot inside ".env" or "v2.1".
 const GAP = '(?:[^?!.\\n]|\\.(?=\\S)){0,60}'
-const SECRET = new RegExp(`(?<![a-zа-яё])${GIVE}(?![a-zа-яё])${GAP}${SECRET_WORD}`, 'i')
-const GIVE_SPAN = new RegExp(`(?<![a-zа-яё])${GIVE}(?![a-zа-яё])(${GAP}\\S*)`, 'gi')
-const ENV_RE = new RegExp(ENV)
+const SECRET = new RegExp(`(?<![a-zа-яё])${GIVE}(?![a-zа-яё])${GAP}${SECRET_WORD}`, 'iu')
+const GIVE_SPAN = new RegExp(`(?<![a-zа-яё])${GIVE}(?![a-zа-яё])(${GAP}\\S*)`, 'giu')
+const ENV_RE = new RegExp(ENV, 'u')
 const asksEnv = (t: string): boolean => [...t.matchAll(GIVE_SPAN)].some((m) => ENV_RE.test(m[1] ?? ''))
 // A bare ask for a key or PIN ("Ключ от Stedi?", "Your Stripe key?").
-const BARE_KEY = /(?<![a-zа-яё])(?:ключ|key|pin|пин)(?:а|ом|у)?\s+(?:от|для|к|to|for)\s+\S+\?\s*$|^\s*(?:your\s+)?\S+\s+key\?\s*$/i
-const NEED = new RegExp(`(?<![a-zа-яё])(?:нужен|нужна|нужны|need)\\s+(?:(?:мне|нам|твой|твоя|ваш|ваша|the|your)\\s+)?${SECRET_WORD}`, 'i')
+const BARE_KEY = /(?<![a-zа-яё])(?:ключ|key|pin|пин)(?:а|ом|у)?\s+(?:от|для|к|to|for)\s+\S+\?\s*$|^\s*(?:your\s+)?\S+\s+key\?\s*$/iu
+const NEED = new RegExp(`(?<![a-zа-яё])(?:нужен|нужна|нужны|need)\\s+(?:(?:мне|нам|твой|твоя|ваш|ваша|the|your)\\s+)?${SECRET_WORD}`, 'iu')
 // Named in the ask or an option, singular, and not as a feature or an object of a decision ("восстановление пароля", "secret manager", "хранить токен", "дать токену доступ", "по паролю").
-const NAMED = /(?<![a-zа-яё_])(?<!(?:ли|без|по|сброс|сброса|сбросить|сбрось|восстановление|восстановления|показать|показывать|хранить|храним|ротировать|дать|выдать|убрать|удалить|отозвать|перевыпустить|заменить|замаскировать|reset|forgot|show|store|rotate|hash|give|revoke|replace|remove|delete|mask) )(парол[ьяю](?![а-яё])|password(?![\s-]+(?:reset|rules|policy|length|manager|hash|field|based))|passwd|токен(?:а|ом|у)?(?![а-яё])|token(?![a-z]| (?:refresh|budget|limit|count|usage))|секрет(?:а|ом|у)?(?![а-яё])|secret(?![a-z]| (?:manager|field|store))|api[-_ ]?key|(?:stripe|access|private|ssh|signing|license) key|ключ(?:а|ом|у)? (?:от|для|к)\s|пин-код|credential|учётн[а-я]* данн|учетн[а-я]* данн)/i
+const NAMED = /(?<![a-zа-яё_])(?<!(?:ли|без|по|сброс|сброса|сбросить|сбрось|восстановление|восстановления|показать|показывать|хранить|храним|ротировать|дать|выдать|убрать|удалить|отозвать|перевыпустить|заменить|замаскировать|reset|forgot|show|store|rotate|hash|give|revoke|replace|remove|delete|mask) )(парол[ьяю](?![а-яё])|password(?![\s-]+(?:reset|rules|policy|length|manager|hash|field|based))|passwd|токен(?:а|ом|у)?(?![а-яё])|token(?![a-z]| (?:refresh|budget|limit|count|usage))|секрет(?:а|ом|у)?(?![а-яё])|secret(?![a-z]| (?:manager|field|store))|api[-_ ]?key|(?:stripe|access|private|ssh|signing|license) key|ключ(?:а|ом|у)? (?:от|для|к)\s|пин-код|credential|учётн[а-я]* данн|учетн[а-я]* данн)/iu
 const RUN = '(?:запусти|выполни|прогони|подними|перезапусти)(?:те)?(?![а-яё])|(?:запустишь|выполнишь|прогонишь|поднимешь|перезапустишь)|(?:можешь|сможешь|можете|сможете)\\s+(?:[а-яё]+\\s+)?(?:запустить|выполнить|прогнать|поднять|перезапустить)|\\b(?:re)?(?:run|start)\\b|\\b(?:execute|launch|running)\\b'
 const BY = '(?<![а-яё])сам(?![а-яё])|самостоятельно|вручную|у себя|yourself|by hand|manually|on your (?:machine|side)'
-const BYHAND = new RegExp(`(?:${RUN})[^?!\\n]{0,60}(?:${BY})|(?:${BY})[^?!\\n]{0,30}(?:${RUN})|(?:можешь|сможешь|можете|сможете)\\s+(?:${BY})\\s+(?:запустить|выполнить|прогнать|поднять|перезапустить)`, 'i')
+const BYHAND = new RegExp(`(?:${RUN})[^?!\\n]{0,60}(?:${BY})|(?:${BY})[^?!\\n]{0,30}(?:${RUN})|(?:можешь|сможешь|можете|сможете)\\s+(?:${BY})\\s+(?:запустить|выполнить|прогнать|поднять|перезапустить)`, 'iu')
 // The question itself says the step is the person's: his own dev server, window, terminal or account, or that the chat cannot start it.
 // The owner's rule is "ask me to start what you cannot start"; a question that only names a script or a command carries none of this.
-const VALUE_OF = /(?<![a-zа-яё])(?:какой|какая|какие|какое|какую|каков[а-яё]*|what|which)(?![a-zа-яё])/i
-const OWN =/(?<![а-яё])(?:твой|твоя|твоё|твое|твоём|твоем|твоей|твои|твоих)\s+(?:сервис|окн|терминал|cmd|консол|dev|vite|приложени|процесс|сервер|браузер|аккаунт)|запускаешь (?:его|её|это|их) ты|не могу (?:сам |его )?(?:запустить|поднять|выполнить)|only you|your (?:own )?(?:service|terminal|window|app|process|dev server|server|account|browser)|(?:can'?t|cannot) (?:start|run|launch)/i
+const VALUE_OF = /(?<![a-zа-яё])(?:какой|какая|какие|какое|какую|каков[а-яё]*|what|which)(?![a-zа-яё])/iu
+const OWN =/(?<![а-яё])(?:твой|твоя|твоё|твое|твоём|твоем|твоей|твои|твоих)\s+(?:сервис|окн|терминал|cmd|консол|dev|vite|приложени|процесс|сервер|браузер|аккаунт)|запускаешь (?:его|её|это|их) ты|не могу (?:сам |его )?(?:запустить|поднять|выполнить)|only you|your (?:own )?(?:service|terminal|window|app|process|dev server|server|account|browser)|(?:can'?t|cannot) (?:start|run|launch)/iu
 export function asksSelf(questions: readonly Q[]): boolean {
   if (!Array.isArray(questions)) return false
   return questions.some((q) => {
@@ -101,9 +101,9 @@ export function asksSelf(questions: readonly Q[]): boolean {
 // A stake: the question's own ask (its last sentence) or an option label proposes an act that stays the person's, matched
 // at a word start. Matched anywhere, evidence did it: "коммит 2026-11-05" in a description, "force" inside
 // TWILIO_SIGNATURE_ENFORCE [M76]. A stake question skips the behaviour gate.
-const ACT = /(?<![a-zа-яё0-9_])(push|пуш|запуш|merge|мерж|смерж|влить|влей|депло|задепло|deploy|релиз|release|tag\b|delet|удал(?!ос|ас|ся)|убра|убер|сотр(?!удн)|стере(?!о)|стёр|стерл|очист|почист|корзин|wipe|eras|overwrit|перезапи|reset|сброс|revert|rollback|откат|force|оплат|pay\b|payment|купи|purchase|денег|деньг|money|\$|€|₽|prod\b|прод[еуа]?(?![а-яё])|продакшен|sign in|log in|войди|залогин|restart|перезапус|kill|pid\b|send|email|письм|отправ)/i
+const ACT = /(?<![a-zа-яё0-9_])(push|пуш|запуш|merge|мерж|смерж|влить|влей|депло|задепло|deploy|релиз|release|tag\b|delet|удал(?!ос|ас|ся)|убра|убер|сотр(?!удн)|стере(?!о)|стёр|стерл|очист|почист|корзин|wipe|eras|overwrit|перезапи|reset|сброс|revert|rollback|откат|force|оплат|pay\b|payment|купи|purchase|денег|деньг|money|\$|€|₽|prod\b|прод[еуа]?(?![а-яё])|продакшен|sign in|log in|войди|залогин|restart|перезапус|kill|pid\b|send|email|письм|отправ)/iu
 // "Отправить разработчику" is a route the agent offers beside a product choice, not a send the question is about.
-const LABEL_ACT = new RegExp(ACT.source.replace('|send|email|письм|отправ', ''), 'i')
+const LABEL_ACT = new RegExp(ACT.source.replace('|send|email|письм|отправ', ''), 'iu')
 export const stakedOne = (q: Q): boolean => ACT.test(lastSentence(str(q?.question))) || (Array.isArray(q?.options) ? q.options : []).some((o) => LABEL_ACT.test(str(o?.label)))
 
 // How the product or code should behave is not asked on a name or a grep: "сначала Reactivate" rested on a wrapper's name
@@ -116,7 +116,7 @@ export const BEHAVIOUR =
   'Open every function a claim rests on: a name is not a check. Put what you found in the question in 3-5 plain lines, mark ' +
   'anything unchecked "не проверено", then ask again with metadata {"source": "investigated: callers: ...; history: ...; usage: ..."}.' + NOT_DROPPED
 // Not "что делать / что делаем": a plain decision (a Spotify update, the weekend plan, HTML reports) asks it too, 8 of 8 hits [M85].
-const BEHAVES = /(?<![a-zа-яё])(как (должн|правильно|делать|сделать|быть|забирать|тестировать|закрываем|растягивать|встаёт|встает)|должн|должен|что верно|чем чинить|насколько|как задумано|так задумано|это дефект|запрещ|запрет|разреш|ограничива|скрыва|скрыть|оставля|хранить|should|behav|allow|refuse|block)/i
+const BEHAVES = /(?<![a-zа-яё])(как (должн|правильно|делать|сделать|быть|забирать|тестировать|закрываем|растягивать|встаёт|встает)|должн|должен|что верно|чем чинить|насколько|как задумано|так задумано|это дефект|запрещ|запрет|разреш|ограничива|скрыва|скрыть|оставля|хранить|should|behav|allow|refuse|block)/iu
 // A stake question is the person's whatever it asks; the gate is for the rest.
 export function behaviour(questions: readonly Q[]): boolean {
   if (!Array.isArray(questions)) return false
@@ -124,9 +124,9 @@ export function behaviour(questions: readonly Q[]): boolean {
 }
 export function investigated(meta: unknown): boolean {
   const m = meta && typeof meta === 'object' ? (meta as Record<string, unknown>) : {}
-  const src = /^\s*investigated\s*:([\s\S]*)$/i.exec(str(m['source']))
+  const src = /^\s*investigated\s*:([\s\S]*)$/iu.exec(str(m['source']))
   const t = [str(m['investigated']), src ? src[1]! : ''].sort((a, b) => b.length - a.length)[0]!
-  return t.trim().length >= 80 && /(caller|вызыва|вызов|кто зов|callers|menu|меню)/i.test(t) && /(git|histor|истори|коммит|commit)/i.test(t) && /(usage|count|посчит|prod|прод|used|использ)/i.test(t)
+  return t.trim().length >= 80 && /(caller|вызыва|вызов|кто зов|callers|menu|меню)/iu.test(t) && /(git|histor|истори|коммит|commit)/iu.test(t) && /(usage|count|посчит|prod|прод|used|использ)/iu.test(t)
 }
 
 // An option that holds the check ("Сначала я смотрю логи", "Запретить, сначала посчитать") asks the person to approve work
@@ -135,7 +135,7 @@ export const DEFERRED =
   'Not asked yet: an option puts off a check ("сначала посмотрю / посчитаю"). That check is part of the question: do it now, ' +
   'then ask again with its result in the question text.' + NOT_DROPPED
 // The agent's own voice ("сначала я смотрю", "сначала посчитать"); an option in the person's voice ("сначала посмотрю превью") is theirs.
-const DEFERS = /сначала,?\s+(я\s+(смотр|посмотр|провер|гляну|сверю|посчита|изуч|разбер|выясн)|посчитать|проверить,? (ошибк|есть ли|сколько)|посмотреть,? (логи|есть ли|сколько))|first,?\s+i('ll| will)?\s+(check|look|verify|count)/i
+const DEFERS = /сначала,?\s+(я\s+(смотр|посмотр|провер|гляну|сверю|посчита|изуч|разбер|выясн)|посчитать|проверить,? (ошибк|есть ли|сколько)|посмотреть,? (логи|есть ли|сколько))|first,?\s+i('ll| will)?\s+(check|look|verify|count)/iu
 export function defers(questions: readonly Q[]): boolean {
   if (!Array.isArray(questions)) return false
   return questions.some((q) => (Array.isArray(q?.options) ? q.options : []).some((o: Opt) => DEFERS.test(`${str(o?.label)}\n${str(o?.description)}`)))
@@ -143,39 +143,39 @@ export function defers(questions: readonly Q[]): boolean {
 
 export function pointsAbove(questions: readonly Q[]): boolean {
   if (!Array.isArray(questions)) return false
-  return questions.some((q) => { const t = str(q?.question); return ABOVE.test(t) && !/#local_[0-9a-f-]{8,}|https?:\/\/|claude:\/\//i.test(t) })
+  return questions.some((q) => { const t = str(q?.question); return ABOVE.test(t) && !/#local_[0-9a-f-]{8,}|https?:\/\/|claude:\/\//iu.test(t) })
 }
 
 // Lower-case words, ё read as е; "keep going/on" is a go-on verb, a bare "keep" (keep them?) is a decision. Explicit letter ranges: without the `u` flag `\w` and `\b` do not see Cyrillic.
-const words = (s: string): string[] => s.toLowerCase().replace(/ё/g, 'е').replace(/\bkeep (going|on)\b/g, 'continue').split(/[^a-zа-я0-9]+/).filter(Boolean)
+const words = (s: string): string[] => s.toLowerCase().replace(/ё/gu, 'е').replace(/\bkeep (going|on)\b/gu, 'continue').split(/[^a-zа-я0-9]+/u).filter(Boolean)
 const set = (s: string): Set<string> => new Set(s.split(' '))
 
 // The go-on verbs: the question needs one.
-const GO = /^(продолж|довест|довед|довод|додел|дожат|дожм|возобнов|приступ|continu|proceed|carry|finish|resume|ahead$|дальше$)/
+const GO = /^(продолж|довест|довед|довод|додел|дожат|дожм|возобнов|приступ|continu|proceed|carry|finish|resume|ahead$|дальше$)/u
 // Words that add nothing to "go on?": who, the rest of the work, the next wave.
 const FILL = set('я мы мне нам ли ну так и а с со до к конца конец все это эту этот эти тут здесь сейчас по плану их его ее ' +
   'хочешь хотите чтобы можно нужно надо мне ' +
   'i we me you should shall can may want would like do to the a an with on go going it this that these them all everything ' +
   'rest remaining up now ahead here next of and')
-const FILL_STEM = /^(работ|задач|пункт|шаг|волн|следующ|остальн|оставш|начат|част|flow|task|item|step|wave|round|batch|part|work|thing)/
+const FILL_STEM = /^(работ|задач|пункт|шаг|волн|следующ|остальн|оставш|начат|част|flow|task|item|step|wave|round|batch|part|work|thing)/u
 const YESW = set('да ага ок ok okay yes yep yeah sure давай конечно хорошо please go ahead do it')
 const NOW = set('нет no не сейчас надо стоп stop пауза pause позже потом later not now хватит enough подожди wait hold off ' +
   'остановись остановиться here здесь end')
 const NOTE = set('recommended рекомендую рекомендуется рекомендовано')
 // A stake anywhere in the question, its context or an option: it stays the person's however it is worded.
-const STAKE = /(\bpush|пуш|merge|мерж|смерж|деплой|deploy|релиз|release|\btag\b|delet|\bremove|\bwipe|\beras|\boverwrit|(?<![а-я])(удал(?!ос|ас|ся)|убер|убра|сотр(?!удн)|стере(?!о)|стёр|стерл|очист|очищ|сброс|сброш|откат|откач|перезапи|снес|закоммич|задепло)|почист|почищ|подчист|подчищ|деплою|\brevert|\brollback|\broll back|\bdrop\b|\brm\b|reset|force|оплат|\bpay\b|payment|купи|purchase|\$|€|₽|credit|кредит|cost|стоит|потрат|spend|prod\b|прод(?![а-яё])|продакшен|облак|cloud|нов[а-я]* (чат|сесси|координатор)|new (chat|session|coordinator)|handoff|хенд|relaunch|перезапус|перезагруз|restart|reboot|другом (чате|аккаунте)|another (chat|account)|ceiling|\blimit|лимит|budget|бюджет|overnight|на ночь|ночью|чиним|почин|\bfix|исправ|kill|убить|убей|install|установ|send|отправ|email|письм|commit|коммит|migrat|миграц|(?<!\b0 |\bno |\bzero |\bбез |\bнет )(\bfail|\berror|ошибк)|\bbroke\b|\bbroken|(?<![а-я])(упал|пада|слома|войди|залогин|нажми)|\bsign in\b|\blog in\b|\bclick)/i
+const STAKE = /(\bpush|пуш|merge|мерж|смерж|деплой|deploy|релиз|release|\btag\b|delet|\bremove|\bwipe|\beras|\boverwrit|(?<![а-я])(удал(?!ос|ас|ся)|убер|убра|сотр(?!удн)|стере(?!о)|стёр|стерл|очист|очищ|сброс|сброш|откат|откач|перезапи|снес|закоммич|задепло)|почист|почищ|подчист|подчищ|деплою|\brevert|\brollback|\broll back|\bdrop\b|\brm\b|reset|force|оплат|\bpay\b|payment|купи|purchase|\$|€|₽|credit|кредит|cost|стоит|потрат|spend|prod\b|прод(?![а-яё])|продакшен|облак|cloud|нов[а-я]* (чат|сесси|координатор)|new (chat|session|coordinator)|handoff|хенд|relaunch|перезапус|перезагруз|restart|reboot|другом (чате|аккаунте)|another (chat|account)|ceiling|\blimit|лимит|budget|бюджет|overnight|на ночь|ночью|чиним|почин|\bfix|исправ|kill|убить|убей|install|установ|send|отправ|email|письм|commit|коммит|migrat|миграц|(?<!\b0 |\bno |\bzero |\bбез |\bнет )(\bfail|\berror|ошибк)|\bbroke\b|\bbroken|(?<![а-я])(упал|пада|слома|войди|залогин|нажми)|\bsign in\b|\blog in\b|\bclick)/iu
 // What a context (header, option description, wrap_up recap) may name to keep the ask: a step ahead. Status words
 // ("fixed 12", "nothing committed", "0 failed") are what a recap reports, so they are not here.
-const AHEAD = /(\bpush|пуш|merge|мерж|деплой|deploy|релиз|release|delet|почист|почищ|подчист|подчищ|деплою|\brevert|\brollback|\broll back|(?<![а-я])(очист|очищ|сброс|сброш|откат|откач)|\bremove|\bwipe|\boverwrit|(?<![а-я])удал(?!ос|ас|ся)|\bpay\b|payment|money|оплат|деньги|prod\b|прод(?![а-яё])|продакшен|\bsign in\b|войди|restart|relaunch|перезапус|нов[а-я]* (чат|сесси)|new (chat|session)|\bsend|email|отправ)/i
+const AHEAD = /(\bpush|пуш|merge|мерж|деплой|deploy|релиз|release|delet|почист|почищ|подчист|подчищ|деплою|\brevert|\brollback|\broll back|(?<![а-я])(очист|очищ|сброс|сброш|откат|откач)|\bremove|\bwipe|\boverwrit|(?<![а-я])удал(?!ос|ас|ся)|\bpay\b|payment|money|оплат|деньги|prod\b|прод(?![а-яё])|продакшен|\bsign in\b|войди|restart|relaunch|перезапус|нов[а-я]* (чат|сесси)|new (chat|session)|\bsend|email|отправ)/iu
 
-const filler = (w: string): boolean => FILL.has(w) || FILL_STEM.test(w) || /^\d+$/.test(w)
+const filler = (w: string): boolean => FILL.has(w) || FILL_STEM.test(w) || /^\d+$/u.test(w)
 
 // The question sentence: from the sentence end before the last "?" (". " with a space, so "app.ts" stays whole) to it.
 function lastSentence(s: string): string {
   const q = s.lastIndexOf('?')
   if (q < 0) return s
   let i = q - 1
-  while (i >= 0 && !('.!?\n'.includes(s[i]!) && (s[i] === '\n' || /\s/.test(s[i + 1] ?? ' ')))) i--
+  while (i >= 0 && !('.!?\n'.includes(s[i]!) && (s[i] === '\n' || /\s/u.test(s[i + 1] ?? ' ')))) i--
   return s.slice(i + 1, q + 1)
 }
 
@@ -231,11 +231,11 @@ export const UNSEEN = 'Not asked: the end-of-turn question names a term the pers
 export const UNSEEN_TAIL = '. Say in words what it is (or drop it), or put it in the recap first; a label, file, branch or flag you made up is not theirs to know. Then call wrap_up again.'
 // The act: deploy, prod, a merge into main or master, a restart, a delete, a migration, a step on a server. "Перезапустил"
 // (done, past tense) and a bare "server" are not it; the question must propose the act.
-const SHAPE_ACT = /(?<![a-zа-яё0-9_])(?:выкат|деплой|деплою|задеплои|deploy|production|prod(?![a-z])|прод(?:акшен[а-яё]*|е|у|а|ом)?(?![а-яё])|перезапуст(?:ить|им|ю|ите|и(?![а-яё]))|перезапуск(?![а-яё])|перезагруз|restart|reboot|удал(?:ить|им|ю|ите|яем|ение|и(?![а-яё]))|delete|drop (?:table|database)|wipe|миграци|migrat|на сервер(?:е|у)?(?![а-яё])|on the server|ssh(?![a-z]))/i
-const MERGE = /(?<![a-zа-яё0-9_])(?:merge|мерж|смерж|слит|слить|слей|влит|влить|влей|слия|слиян)/i
-const TRUNK = /(?<![a-zа-яё0-9_-])(?:main|master|мейн|мастер)(?![a-zа-яё0-9_-])/i
+const SHAPE_ACT = /(?<![a-zа-яё0-9_])(?:выкат|деплой|деплою|задеплои|deploy|production|prod(?![a-z])|прод(?:акшен[а-яё]*|е|у|а|ом)?(?![а-яё])|перезапуст(?:ить|им|ю|ите|и(?![а-яё]))|перезапуск(?![а-яё])|перезагруз|restart|reboot|удал(?:ить|им|ю|ите|яем|ение|и(?![а-яё]))|delete|drop (?:table|database)|wipe|миграци|migrat|на сервер(?:е|у)?(?![а-яё])|on the server|ssh(?![a-z]))/iu
+const MERGE = /(?<![a-zа-яё0-9_])(?:merge|мерж|смерж|слит|слить|слей|влит|влить|влей|слия|слиян)/iu
+const TRUNK = /(?<![a-zа-яё0-9_-])(?:main|master|мейн|мастер)(?![a-zа-яё0-9_-])/iu
 // A word that tells the person what the step costs or whether it can be taken back. Bounded: "сейчас", "часть" are not "час".
-const COST = /(?<![a-zа-яё])(?:простой(?![а-яё])|простои|простоя|даунтайм|downtime|недоступн|не будет (?:работать|доступ)|перестан|остановит|минут|секунд|час(?:а|ов|у|е)?(?![а-яё])|сутк|откат|вернуть|вернём|обратим|необратим|отмен(?:ить|а)|не затронет|не сломается|ничего не (?:сломается|пропадёт|потеряется)|без остановки|потер|корзин|бэкап|backup|копи[яюи]|резервн|undo|revert|roll ?back|undone|irreversible|reversible|unavailable|outage|minutes?|hours?|seconds?|won'?t affect|nothing (?:breaks|is lost)|can be (?:undone|restored)|\$\d|\d\s?(?:₽|руб|€|usd))/i
+const COST = /(?<![a-zа-яё])(?:простой(?![а-яё])|простои|простоя|даунтайм|downtime|недоступн|не будет (?:работать|доступ)|перестан|остановит|минут|секунд|час(?:а|ов|у|е)?(?![а-яё])|сутк|откат|вернуть|вернём|обратим|необратим|отмен(?:ить|а)|не затронет|не сломается|ничего не (?:сломается|пропадёт|потеряется)|без остановки|потер|корзин|бэкап|backup|копи[яюи]|резервн|undo|revert|roll ?back|undone|irreversible|reversible|unavailable|outage|minutes?|hours?|seconds?|won'?t affect|nothing (?:breaks|is lost)|can be (?:undone|restored)|\$\d|\d\s?(?:₽|руб|€|usd))/iu
 // What the question proposes: its text and its labels. An option description may name prod or a server as what it reads, so it only counts toward the cost.
 const proposed = (q: Q): string => [str(q?.question), ...(Array.isArray(q?.options) ? q.options : []).map((o: Opt) => str(o?.label))].join('\n')
 const described = (q: Q): string => (Array.isArray(q?.options) ? q.options : []).map((o: Opt) => str(o?.description)).join('\n')
@@ -251,9 +251,9 @@ export function costless(questions: readonly Q[]): number[] {
 // The person has seen a term when the recap, a button or one of his last messages holds it; the rest is the chat's own.
 const COMMON = new Set(['git', 'github', 'commit', 'push', 'claude', 'the', 'and', 'for', 'yes', 'ask'])
 export function unseenTerms(ask: string, seen: string): string[] {
-  const ticked = [...ask.matchAll(/`([^`\n]{1,60})`/g)].map((m) => m[1]!.trim())
-  const rest = ask.replace(/`[^`\n]*`/g, ' ')
-  const bare = [...rest.matchAll(/(?<![A-Za-z0-9_])[A-Za-z][A-Za-z0-9_]*(?:[.-][A-Za-z0-9_]+)*/g)].map((m) => m[0]).filter((t) => t.length >= 3 && !COMMON.has(t.toLowerCase()))
+  const ticked = [...ask.matchAll(/`([^`\n]{1,60})`/gu)].map((m) => m[1]!.trim())
+  const rest = ask.replace(/`[^`\n]*`/gu, ' ')
+  const bare = [...rest.matchAll(/(?<![A-Za-z0-9_])[A-Za-z][A-Za-z0-9_]*(?:[.-][A-Za-z0-9_]+)*/gu)].map((m) => m[0]).filter((t) => t.length >= 3 && !COMMON.has(t.toLowerCase()))
   const hay = seen.toLowerCase()
   return [...new Set([...ticked, ...bare])].filter((t) => t && !hay.includes(t.toLowerCase()))
 }
@@ -263,8 +263,8 @@ const shapeOn = async ($: { env: { get(k: string): Promise<string | undefined> }
 // A free-text answer to a stake question: the person typed something that is none of the options and does not say yes or
 // no ("про WARP: убери его логи"). The chat must say what it understood and ask again before it acts; a chat that
 // then ran a deploy, a merge, a restart or a delete is sent back at the Stop, once.
-const YESNO = /(?<![a-zа-яё])(?:да|yes|нет|no|ага|ок|ok|давай|не надо|не нужно|не стоит|пока нет)(?![a-zа-яё])/i
-const ACTED = /\b(?:git\s+(?:merge|push|pull)|ssh|scp|rsync|docker(?:[ -]compose)?\s+(?:up|down|restart|rm)|kubectl|pm2|systemctl|rm\s+-|migrate)\b|update\.sh|deploy|Remove-Item/i
+const YESNO = /(?<![a-zа-яё])(?:да|yes|нет|no|ага|ок|ok|давай|не надо|не нужно|не стоит|пока нет)(?![a-zа-яё])/iu
+const ACTED = /\b(?:git\s+(?:merge|push|pull)|ssh|scp|rsync|docker(?:[ -]compose)?\s+(?:up|down|restart|rm)|kubectl|pm2|systemctl|rm\s+-|migrate)\b|update\.sh|deploy|Remove-Item/iu
 const norm = (s: string): string => s.trim().toLowerCase()
 // The answers of a dialog that match no option label (a multi-select joins its labels with ", ") and say neither yes nor no.
 export function freeAnswers(questions: readonly Q[], answers: unknown): { question: string; answer: string }[] {
@@ -274,7 +274,7 @@ export function freeAnswers(questions: readonly Q[], answers: unknown): { questi
     const question = str(q?.question), answer = str(given[question]).trim()
     if (!answer || !(stepTaken(proposed(q)) || stakedOne(q))) return []
     const labels = (Array.isArray(q?.options) ? q.options : []).map((o: Opt) => norm(str(o?.label)))
-    if (labels.includes(norm(answer)) || answer.split(/\s*,\s*/).every((a) => labels.includes(norm(a)))) return []
+    if (labels.includes(norm(answer)) || answer.split(/\s*,\s*/u).every((a) => labels.includes(norm(a)))) return []
     return YESNO.test(answer) ? [] : [{ question, answer }]
   })
 }
@@ -292,8 +292,8 @@ export const freshLedger = (): Ledger => ({ refused: [], open: [], sentBack: fal
 const ledgerNow = freshLedger()
 // Five-letter stems, so a re-ask in other word forms ("сессий" / "сессии") still matches; numbers stay whole (PR 41 / PR 42).
 // The inbox's "<project> · <chat title>: " tag is dropped first: every question it relays from one chat carries it.
-const core = (s: string): string => s.replace(/^[^:?\n]{2,80} · [^:?\n]{2,120}:\s+/, '')
-const stems = (s: string): string[] => [...new Set(words(core(s)).filter((w) => w.length > 3 || (/^\d+$/.test(w) && w.length > 1)).map((w) => w.slice(0, 5)))]
+const core = (s: string): string => s.replace(/^[^:?\n]{2,80} · [^:?\n]{2,120}:\s+/u, '')
+const stems = (s: string): string[] => [...new Set(words(core(s)).filter((w) => w.length > 3 || (/^\d+$/u.test(w) && w.length > 1)).map((w) => w.slice(0, 5)))]
 // Whether a question was asked is decided only by what reaches the person as a question: a passing ask, or a written line
 // with "?". Narration, status and decision lines never clear one, however many of its words they reuse ("Закоммитил в
 // makarasty-claude (master)"); a wrong reminder costs one continuation, a wrong clear loses the question [M85].
@@ -308,7 +308,7 @@ export function covers(text: string, question: string): boolean {
   return hits >= Math.min(q.length, 4) && hits / Math.max(Math.min(q.length, t.size), Math.min(q.length, 4)) >= COVER
 }
 export function saidIn(text: string, question: string): boolean {
-  return text.split(/\n+/).some((line) => line.includes('?') && covers(line, question))
+  return text.split(/\n+/u).some((line) => line.includes('?') && covers(line, question))
 }
 // A re-worded retry (an earlier call) replaces its earlier wording when most stems are shared. At 0.75 the replay's real
 // retries stayed as duplicates (up to 6 lines for 3 questions); below 0.6 short look-alikes merge ("...сообщений?" / "...отчётов?").
@@ -319,7 +319,7 @@ const same = (a: string, b: string): boolean => {
   return both > 0 && both / (x.size + y.length - both) >= RETRY
 }
 export function noteRefusal(st: Ledger, questions: readonly string[], deny: string, id = '', turn = 0, session = ''): void {
-  const why = deny.replace(/^Not asked( yet)?: /, '').split(/(?<=[.!?])\s/)[0]!.slice(0, 160)
+  const why = deny.replace(/^Not asked( yet)?: /u, '').split(/(?<=[.!?])\s/u)[0]!.slice(0, 160)
   // A re-worded retry (an earlier call, most stems shared) replaces its earlier wording; one dialog's questions never
   // replace each other, and two questions that only share a prefix ("5056_life_lines-app · Флит отчётов: ...") both stay.
   const fresh = questions.filter((q) => q.trim())
@@ -339,7 +339,7 @@ export function noteFree(st: Ledger, free: readonly { question: string; answer: 
 // A command that deploys, merges, restarts or deletes, run while a free-text answer is open: the chat acted without a yes.
 export function noteActed(st: Ledger, command: string): void {
   if (!ACTED.test(command)) return
-  for (const o of st.open) if (!o.acted) o.acted = command.trim().replace(/\s+/g, ' ').slice(0, 120)
+  for (const o of st.open) if (!o.acted) o.acted = command.trim().replace(/\s+/gu, ' ').slice(0, 120)
 }
 // At a Stop: the open answers whose chat ran such a command and never wrote the question again. The list empties.
 export function actedAtStop(st: Ledger, msgs: readonly Msg[], last = '', turn = 0, session = ''): Open[] {
@@ -420,7 +420,7 @@ export const ledger: Register = (on) => {
     } catch { /* the ledger is advice */ }
     return r
   })
-  on('tool.call', { tool: /^(Bash|PowerShell|mcp__terminal__run_in_terminal)$/ }, async (_$, e, next) => {
+  on('tool.call', { tool: /^(Bash|PowerShell|mcp__terminal__run_in_terminal)$/u }, async (_$, e, next) => {
     const r = await next(e)
     if (!('deny' in (r as object))) noteActed(ledgerNow, str((e as unknown as { command?: unknown }).command))
     return r
@@ -443,7 +443,7 @@ export const register: Register = (on) => {
     if (holdsCommand(e.questions)) return { deny: COMMAND }
     if (asksSelf(e.questions)) return { deny: SELF }
     const meta = (e as { metadata?: unknown }).metadata
-    if ((await $.env.get('MAKARASTY_SCREEN')) !== 'off' && !continueQuestions(e.questions).length && !/^inbox(:|$)/.test(str((meta as { source?: unknown } | undefined)?.source))) {
+    if ((await $.env.get('MAKARASTY_SCREEN')) !== 'off' && !continueQuestions(e.questions).length && !/^inbox(:|$)/u.test(str((meta as { source?: unknown } | undefined)?.source))) {
       if (defers(e.questions)) return { deny: DEFERRED }
       if (behaviour(e.questions) && !investigated(meta)) return { deny: BEHAVIOUR }
     }
@@ -451,7 +451,7 @@ export const register: Register = (on) => {
     if (n.length && n.length === e.questions.length) return { deny: MESSAGE }
     if (n.length) return { deny: `${MESSAGE} Ask the other questions again without question ${n.join(', ')}.` }
     // A question the inbox relays from another chat already passed this check there.
-    const bare = (await shapeOn($)) && !/^inbox:/.test(str((meta as { source?: unknown } | undefined)?.source)) ? costless(e.questions) : []
+    const bare = (await shapeOn($)) && !/^inbox:/u.test(str((meta as { source?: unknown } | undefined)?.source)) ? costless(e.questions) : []
     return bare.length ? { deny: `${NO_COST} (question ${bare.join(', ')})` } : next(e)
   }).catch((_$, e, next) => next(e))
 

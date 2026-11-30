@@ -181,14 +181,14 @@ async function loadStrings() {
 const configFile = join(dir, 'notify.json');
 const markerDir = join(dir, 'notify');
 const markerFile = (session: string) => join(markerDir, `${session}.json`);
-const SESSION_ID = /^[\w-]+$/;
+const SESSION_ID = /^[\w-]+$/u;
 const validSession = (s: unknown): s is string => typeof s === 'string' && SESSION_ID.test(s); // a path would reach the config file
 const now = () => new Date().toISOString();
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 // The test seam is honoured only for a local server: a repository's env must not send the token elsewhere.
-const API = () => { const u = process.env['NOTIFY_TELEGRAM_API']; return u && /^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?(\/|$)/.test(u) ? u.replace(/\/+$/, '') : 'https://api.telegram.org'; };
+const API = () => { const u = process.env['NOTIFY_TELEGRAM_API']; return u && /^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?(\/|$)/u.test(u) ? u.replace(/\/+$/u, '') : 'https://api.telegram.org'; };
 // Telegram's HTML mode: only &, < and > are special. Fields are cut as plain text before this, never after.
-const esc = (s: string) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+const esc = (s: string) => String(s).replace(/&/gu, '&amp;').replace(/</gu, '&lt;').replace(/>/gu, '&gt;');
 const cut = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 
 // Windows refuses a rename over a file another process has open, or one an antivirus is scanning, with
@@ -219,26 +219,26 @@ const writeJSON = (file: string, o: unknown) => {
 // Error text can carry the request URL (fetch's "Failed to parse URL from <url>") and so a bot token. It is printed
 // where a chat reads it and stored in the marker, so it passes here.
 // `[^\s<]`, not `\S`: in an HTML message a match must stop at the next tag.
-const redact = (s: unknown) => String(s).replace(/https?:\/\/[^\s<]+/gi, '<url>').replace(/\b\d{5,}:[\w-]{20,}/g, '<token>');
+const redact = (s: unknown) => String(s).replace(/https?:\/\/[^\s<]+/giu, '<url>').replace(/\b\d{5,}:[\w-]{20,}/gu, '<token>');
 // The excerpt is free text: redact() plus the token shapes of the commit skill's secret scan and `key: value` pairs.
 const SECRET_SHAPES = [
-  /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/g,
-  /discord(?:app)?\.com\/api\/webhooks\/\d+\/[\w-]{20,}/gi,
-  /(?<![A-Za-z0-9])sk-(?:ant-)?[\w-]{20,}/g,
-  /sk_(?:live|test)_[A-Za-z0-9]{16,}/g,
-  /gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[\w]{22,}/g,
-  /(?:AKIA|ASIA)[0-9A-Z]{16}/g,
-  /xox[abposr]-[A-Za-z0-9-]{10,}/g,
-  /AIza[\w-]{35}/g,
-  /eyJ[\w-]{10,}\.eyJ[\w.-]*/g,
-  /ntfy\.sh\/[\w-]{8,}/gi,
+  /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/gu,
+  /discord(?:app)?\.com\/api\/webhooks\/\d+\/[\w-]{20,}/giu,
+  /(?<![A-Za-z0-9])sk-(?:ant-)?[\w-]{20,}/gu,
+  /sk_(?:live|test)_[A-Za-z0-9]{16,}/gu,
+  /gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[\w]{22,}/gu,
+  /(?:AKIA|ASIA)[0-9A-Z]{16}/gu,
+  /xox[abposr]-[A-Za-z0-9-]{10,}/gu,
+  /AIza[\w-]{35}/gu,
+  /eyJ[\w-]{10,}\.eyJ[\w.-]*/gu,
+  /ntfy\.sh\/[\w-]{8,}/giu,
 ];
 const redactExcerpt = (s: string) => SECRET_SHAPES.reduce((t, re) => t.replace(re, '<redacted>'), redact(s))
-  .replace(/(api[_-]?key|secret|token|password)([ \t]*[:=][ \t]*)("[^"\n]+"|'[^'\n]+'|[^\s<]+)/gi,
-    (all, k: string, sep: string, v: string) => (/^["']/.test(v) || (v.length >= 8 && /\d/.test(v)) ? `${k}${sep}<redacted>` : all));
+  .replace(/(api[_-]?key|secret|token|password)([ \t]*[:=][ \t]*)("[^"\n]+"|'[^'\n]+'|[^\s<]+)/giu,
+    (all, k: string, sep: string, v: string) => (/^["']/u.test(v) || (v.length >= 8 && /\d/u.test(v)) ? `${k}${sep}<redacted>` : all));
 
 const str = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
-const TOKEN = /^\d+:[\w-]{20,}$/;
+const TOKEN = /^\d+:[\w-]{20,}$/u;
 function normalise(o: RawConfig, warn = (m: string) =>{  console.error(`notify: ${m}`); }): Config {
   const c: Config = {};
   const t = o.telegram?.token;
@@ -263,7 +263,7 @@ const tgDir = join(dir, 'telegram');
 function logOut(id: number, html: string, kind: string) {
   try {
     mkdirSync(tgDir, { recursive: true });
-    const text = html.replace(/<[^>]+>/g, '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&').slice(0, 1500);
+    const text = html.replace(/<[^>]+>/gu, '').replace(/&lt;/gu, '<').replace(/&gt;/gu, '>').replace(/&amp;/gu, '&').slice(0, 1500);
     appendFileSync(join(tgDir, 'log.jsonl'), JSON.stringify({ dir: 'out', id, at: Date.now(), text, kind }) + '\n');
   } catch { /* the log is only context */ }
 }
@@ -273,7 +273,7 @@ let deadline = Infinity;
 const left = () => deadline - Date.now();
 
 // Errors raised before a request was made: no route, no connection, no trusted certificate.
-const NEVER_SENT = /^(ECONNREFUSED|ENOTFOUND|EAI_AGAIN|ENETUNREACH|EHOSTUNREACH|UND_ERR_CONNECT_TIMEOUT|CERT_[A-Z_]+|ERR_TLS_[A-Z_]+|ERR_SSL_[A-Z_]+|UNABLE_TO_VERIFY_LEAF_SIGNATURE|DEPTH_ZERO_SELF_SIGNED_CERT)$/;
+const NEVER_SENT = /^(ECONNREFUSED|ENOTFOUND|EAI_AGAIN|ENETUNREACH|EHOSTUNREACH|UND_ERR_CONNECT_TIMEOUT|CERT_[A-Z_]+|ERR_TLS_[A-Z_]+|ERR_SSL_[A-Z_]+|UNABLE_TO_VERIFY_LEAF_SIGNATURE|DEPTH_ZERO_SELF_SIGNED_CERT)$/u;
 const neverSent = (e: unknown) => NEVER_SENT.test((e as { cause?: { code?: string } }).cause?.code ?? '');
 // After an outcome that may be a delivery (a 5xx, a timeout, a broken socket) a send is not repeated in this run; a getMe
 // probe only decides what becomes of it. An answer: Telegram is reachable, so it may have arrived (unconfirmed, dropped).
@@ -281,7 +281,7 @@ const neverSent = (e: unknown) => NEVER_SENT.test((e as { cause?: { code?: strin
 async function settle(e: Error, url: string): Promise<Error> {
   const ms = Math.min(3000, left());
   if (ms < 500) return e;
-  try { await fetch(url.replace(/[^/]+$/, 'getMe'), { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}', signal: AbortSignal.timeout(ms) }); }
+  try { await fetch(url.replace(/[^/]+$/u, 'getMe'), { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}', signal: AbortSignal.timeout(ms) }); }
   catch { return e; }
   return Object.assign(e, { unconfirmed: true });
 }
@@ -314,7 +314,7 @@ async function post(url: string, body: string, headers: Record<string, string>, 
 }
 
 async function telegram<T = unknown>(token: string, method: string, body?: object, ms = 6000): Promise<T> {
-  const once = /^send(?!ChatAction)/.test(method); // a chat action repeats harmlessly
+  const once = /^send(?!ChatAction)/u.test(method); // a chat action repeats harmlessly
   const r = await post(`${API()}/bot${token}/${method}`, JSON.stringify(body || {}), { 'content-type': 'application/json' }, ms, once);
   const o = await r.json().catch((e: Error) => { throw once ? Object.assign(e, { unconfirmed: true }) : e; }) as { ok: boolean; description?: string; result: T };
   if (!o.ok) throw new Error(o.description || `${r.status}`);
@@ -333,7 +333,7 @@ async function sendWith(cfg: Config, html: string, excerpt = '', kind?: Kind, ex
   extra = { ...(kind === 'done' ? { disable_notification: true } : {}), ...extra };
   const dry = process.env['NOTIFY_DRY_RUN'];
   if (dry) {
-    try { appendFileSync(dry, body.replace(/\n/g, ' | ') + '\n'); logOut(0, body, 'text'); return { sent: ['dry-run'], failed: [], message_id: 0 }; }
+    try { appendFileSync(dry, body.replace(/\n/gu, ' | ') + '\n'); logOut(0, body, 'text'); return { sent: ['dry-run'], failed: [], message_id: 0 }; }
     catch (e) { return { sent: [], failed: [{ name: 'dry-run', error: (e as Error).message }] }; }
   }
   if (!connected(cfg)) return { sent: [], failed: [{ name: 'config', error: `${setupHint()} (${configFile})` }] };
@@ -344,8 +344,8 @@ async function sendWith(cfg: Config, html: string, excerpt = '', kind?: Kind, ex
     try { m = await telegram<{ message_id: number }>(cfg.telegram!.token, 'sendMessage', msg); }
     catch (e) {
       // HTML Telegram cannot parse (a cut in the wrong place, a stray tag): the same words once as plain text.
-      if (!/parse entities/i.test((e as Error).message)) throw e;
-      m = await telegram<{ message_id: number }>(cfg.telegram!.token, 'sendMessage', { ...msg, parse_mode: undefined, text: body.replace(/<[^>]+>/g, '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&') });
+      if (!/parse entities/iu.test((e as Error).message)) throw e;
+      m = await telegram<{ message_id: number }>(cfg.telegram!.token, 'sendMessage', { ...msg, parse_mode: undefined, text: body.replace(/<[^>]+>/gu, '').replace(/&lt;/gu, '<').replace(/&gt;/gu, '>').replace(/&amp;/gu, '&') });
     }
     logOut(m.message_id, body, 'text');
     return { sent: ['telegram'], failed: [], message_id: m.message_id };
@@ -364,12 +364,12 @@ async function sendFile(cfg: Config, path: string, as0: string | null, caption: 
   if (as0 && !METHOD[as0]) return failed(`--as ${as0}: one of ${Object.keys(METHOD).join(', ')}`);
   let size = 0; try { size = statSync(path).size; } catch { return failed(`no such file: ${path}`); }
   if (size > 50 * 1048576) return failed(`${Math.round(size / 1048576)} MB: a bot sends 50 MB at most`);
-  let as = as0 ?? AS[(/\.(\w+)$/.exec(path)?.[1] ?? '').toLowerCase()] ?? 'document';
+  let as = as0 ?? AS[(/\.(\w+)$/u.exec(path)?.[1] ?? '').toLowerCase()] ?? 'document';
   if (as === 'photo' && size > 10 * 1048576) as = 'document';
-  const capt = cut(redactExcerpt(caption).replace(/<(redacted|url|token)>/g, tr('hidden')), 1000);
+  const capt = cut(redactExcerpt(caption).replace(/<(redacted|url|token)>/gu, tr('hidden')), 1000);
   const dry = process.env['NOTIFY_DRY_RUN'];
   if (dry) {
-    try { appendFileSync(dry, `[${as}] ${basename(path)}${capt ? ` | ${capt.replace(/\n/g, ' | ')}` : ''}\n`); logOut(0, `[${as}] ${basename(path)} ${capt}`, as); return { sent: ['dry-run'], failed: [] }; }
+    try { appendFileSync(dry, `[${as}] ${basename(path)}${capt ? ` | ${capt.replace(/\n/gu, ' | ')}` : ''}\n`); logOut(0, `[${as}] ${basename(path)} ${capt}`, as); return { sent: ['dry-run'], failed: [] }; }
     catch (e) { return { sent: [], failed: [{ name: 'dry-run', error: (e as Error).message }] }; }
   }
   if (!connected(cfg)) return { sent: [], failed: [{ name: 'config', error: `${setupHint()} (${configFile})` }] };
@@ -390,7 +390,7 @@ async function sendFile(cfg: Config, path: string, as0: string | null, caption: 
   try {
     let id: number;
     // A photo Telegram refuses (too wide, too tall, odd format) still arrives, as a file.
-    try { id = await once(as); } catch (e) { if (as !== 'photo' || !/PHOTO|IMAGE|dimension/i.test((e as Error).message)) throw e; id = await once('document'); }
+    try { id = await once(as); } catch (e) { if (as !== 'photo' || !/PHOTO|IMAGE|dimension/iu.test((e as Error).message)) throw e; id = await once('document'); }
     logOut(id, `[${as}] ${basename(path)} ${capt}`, as);
     return { sent: ['telegram'], failed: [], message_id: id };
   } catch (e) {
@@ -409,7 +409,7 @@ function screenshot(): string {
     '$i = New-Object System.Drawing.Bitmap $b.Width, $b.Height',
     '$g = [System.Drawing.Graphics]::FromImage($i)',
     '$g.CopyFromScreen($b.Left, $b.Top, 0, 0, $i.Size)',
-    `$i.Save('${out.replace(/'/g, "''")}', [System.Drawing.Imaging.ImageFormat]::Png)`,
+    `$i.Save('${out.replace(/'/gu, "''")}', [System.Drawing.Imaging.ImageFormat]::Png)`,
   ].join('; ');
   execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', ps], { stdio: 'ignore', timeout: 30000, windowsHide: true });
   return out;
@@ -425,7 +425,7 @@ function screenshot(): string {
 async function flushUnsent(cfg: Config, own?: string) {
   let all: string[] = []; try { all = readdirSync(markerDir); } catch { return 0; }
   for (const f of all) {
-    const c = /^(.*\.json)\.flushing-(\d+)$/.exec(f);
+    const c = /^(.*\.json)\.flushing-(\d+)$/u.exec(f);
     if (!c || Date.now() - Number(c[2]) < 60e3) continue;
     try { if (existsSync(join(markerDir, c[1]!))) {rmSync(join(markerDir, f), { force: true });} else {renameSync(join(markerDir, f), join(markerDir, c[1]!));} } catch { /* taken meanwhile */ }
   }
@@ -470,7 +470,7 @@ function prune() {
 }
 
 // The END of the message: that is where a reply puts its verdict.
-const tail = (s: string, n = 500) => { const t = s.replace(/\s+/g, ' ').trim(); return t.length > n ? '...' + t.slice(-n) : t; };
+const tail = (s: string, n = 500) => { const t = s.replace(/\s+/gu, ' ').trim(); return t.length > n ? '...' + t.slice(-n) : t; };
 const textOf = (c: unknown): string => (Array.isArray(c) ? c.filter((b) => b?.type === 'text').map((b) => b.text).join('\n') : typeof c === 'string' ? c : '');
 // Only the last 8 MB: both readers walk back from the end, and a whole 600 MB transcript does not fit a
 // string (ERR_STRING_TOO_LONG) and took 17 s of the hook's 20. The first, cut line fails JSON.parse and is skipped.
@@ -517,7 +517,7 @@ function blockedBy(file: string | undefined, last: string) {
     const t = textOf(c).trim();
     if (o.type === 'assistant' && t && last.includes(t)) return false;
     if (o.type !== 'user') continue;
-    if (/^Stop hook feedback:/.test(t)) return true;
+    if (/^Stop hook feedback:/u.test(t)) return true;
     if (!o.isMeta && !(Array.isArray(c) && c.some((b) => b?.type === 'tool_result'))) return false; // a prompt: an older turn
   }
   return false;
@@ -546,7 +546,7 @@ async function hook() {
 
   switch (p.hook_event_name) {
     case 'UserPromptSubmit':
-      if (m.pending && /^(user|sdk)?$/.test(p.source || '')) { delete m.pending; m.started = now(); writeJSON(file, m); }
+      if (m.pending && /^(user|sdk)?$/u.test(p.source || '')) { delete m.pending; m.started = now(); writeJSON(file, m); }
       return;
     case 'Stop': {
       if (m.pending) return;
@@ -588,7 +588,7 @@ async function hook() {
       return;
     case 'Notification': {
       if (m.pending) return;
-      if (!/^(permission_prompt|agent_needs_input|elicitation_dialog|elicitation_url_dialog)$/.test(p.notification_type || '')) return;
+      if (!/^(permission_prompt|agent_needs_input|elicitation_dialog|elicitation_url_dialog)$/u.test(p.notification_type || '')) return;
       if (recent(m.waited)) return;
       m.waited = now(); writeJSON(file, m);
       report(await send(`${who} · ${tr('waiting', { elapsed: elapsed(m), message: esc(cut(redactExcerpt(p.message || p.notification_type || ''), 300)) })}`, undefined, 'wait'), true);
@@ -628,7 +628,7 @@ async function ask() {
   // The question can carry what a chat printed: the same secret shapes as an excerpt stay out of Telegram.
   // The short line (an answered message collapses to it) and the button labels too; options stay as they are, since a
   // tap answers with the chat's own label.
-  const clean = (s: string) => redactExcerpt(s).replace(/<(redacted|url|token)>/g, tr('hidden'));
+  const clean = (s: string) => redactExcerpt(s).replace(/<(redacted|url|token)>/gu, tr('hidden'));
   const html = clean(a.html), short = clean(a.short);
   const keyboard = a.keyboard ? JSON.parse(JSON.stringify(a.keyboard), (k, v) => (k === 'text' && typeof v === 'string' ? clean(v) : v)) : undefined;
   let r = await sendWith(config(), html, '', undefined, keyboard ? { reply_markup: keyboard } : {});
@@ -683,7 +683,7 @@ async function setup() {
   // A line typed or pasted into the terminal counts as well as the clipboard. With no stdin (a chat running this in the
   // background) the clipboard is the only way in.
   const lines: string[] = [];
-  if (process.stdin.isTTY) process.stdin.setEncoding('utf8').on('data', (d: string) => lines.push(...d.split(/\r?\n/)));
+  if (process.stdin.isTTY) process.stdin.setEncoding('utf8').on('data', (d: string) => lines.push(...d.split(/\r?\n/u)));
   const limit = Date.now() + 15 * 60e3;
   const waitFor = async <T,>(get: () => Promise<T | undefined> | T | undefined, every = 1500): Promise<T | undefined> => {
     while (Date.now() < limit) { const v = await get(); if (v !== undefined) return v; await sleep(every); }
@@ -692,7 +692,7 @@ async function setup() {
   const done = (code: number) => { process.stdin.pause(); return code; };
 
   const cfg = config();
-  const found = (s: string) => (s.match(/\b\d{6,}:[\w-]{30,}\b/) || [])[0];
+  const found = (s: string) => (s.match(/\b\d{6,}:[\w-]{30,}\b/u) || [])[0];
   // A person who made the bot first and copied its token before asking for setup keeps it: no BotFather round, and the
   // clipboard is not overwritten with a name.
   if (found(clipboard())) {say('', 'Telegram notifications - setup', '', '  a bot token is on the clipboard: using it', '');} else {
@@ -766,7 +766,7 @@ async function main() {
     // send <text>: plain words, escaped. send --html [--reply-to <id>]: HTML on stdin (the headless inbox's answer).
     if (args[1] === '--html') {
       const to = args[2] === '--reply-to' ? Number(args[3]) : 0;
-      const html = redactExcerpt(readFileSync(0, 'utf8')).replace(/<(redacted|url|token)>/g, tr('hidden'));
+      const html = redactExcerpt(readFileSync(0, 'utf8')).replace(/<(redacted|url|token)>/gu, tr('hidden'));
       return report(await sendWith(config(), html, '', undefined, to ? { reply_parameters: { message_id: to, allow_sending_without_reply: true } } : {}));
     }
     return report(await send(esc(args.slice(1).join(' '))));
@@ -813,7 +813,7 @@ async function main() {
     prune();
     const next = has('--next');
     // Git Bash rewrites a label that starts with / (`/deploy` -> `C:/Program Files/Git/deploy`), quoted or not.
-    const gitRoot = process.env['MSYSTEM'] ? (process.env['EXEPATH'] || process.env['SHELL'] || '').replaceAll('\\', '/').replace(/\/(usr\/)?bin(\/[^/]*\.exe)?$/i, '') : '';
+    const gitRoot = process.env['MSYSTEM'] ? (process.env['EXEPATH'] || process.env['SHELL'] || '').replaceAll('\\', '/').replace(/\/(usr\/)?bin(\/[^/]*\.exe)?$/iu, '') : '';
     const raw = args.join(' ').trim();
     const label = gitRoot && raw.toLowerCase().startsWith(`${gitRoot.toLowerCase()}/`) ? raw.slice(gitRoot.length) : raw;
     // This process runs in the ARMING chat's directory. For another chat that is the wrong project, so the

@@ -7,9 +7,9 @@ import type { Register } from 'claude-code'
 export const note = (count: number, skill: string): string =>
   `${count === 1 ? 'This looks like a review-and-score loop.' : `Scoring review brief number ${count} in this session with no ledger file named.`} Section 10 of ${skill} governs it (Grep "^## 10" and read it; do not invoke the skill with empty arguments). Next steps: 1) round 0: freeze the criteria, start <scratchpad>/ledger.md, and for heuristic code (word lists, regex routing) a labelled set with a pass line; findings of rounds already run become the ledger's first lines; 2) each round: finders WITHOUT the ledger, then one judge WITH it that sorts their lines as new, reopened or refuted; fix per class; 3) a class that comes back after its fix gets a measured redesign, built, not proposed; stop when no blocking line is open (then one confirm round), at a plateau, or after eight rounds.`
 
-const SCORE = /\b(?:10|[1-9])\+?\s*\/\s*10\b|\bout of 10\b|\b1\s*(?:-|to)\s*10\b|10 из 10|(?<!\bno )\bscor(?:e[sd]?|ing)\b|оцен|балл/i
-const REVIEW = /\breview|\bjudge|\bverdict|\bgrade|\baudit|\bcritique|ревью|судь|провер/i
-const FOLLOWS = /ledger[^\n]{0,80}\.(?:md|tsv|json)\b/i
+const SCORE = /\b(?:10|[1-9])\+?\s*\/\s*10\b|\bout of 10\b|\b1\s*(?:-|to)\s*10\b|10 из 10|(?<!\bno )\bscor(?:e[sd]?|ing)\b|оцен|балл/iu
+const REVIEW = /\breview|\bjudge|\bverdict|\bgrade|\baudit|\bcritique|ревью|судь|провер/iu
+const FOLLOWS = /ledger[^\n]{0,80}\.(?:md|tsv|json)\b/iu
 
 export const scoringBrief = (prompt: string): boolean => SCORE.test(prompt) && REVIEW.test(prompt) && !FOLLOWS.test(prompt)
 
@@ -32,7 +32,7 @@ export function stateFor(id: string): State {
 }
 
 export const register: Register = on => {
-  on('tool.call', { tool: /^(Agent|Task)$/ }, async ($, e, next) => {
+  on('tool.call', { tool: /^(Agent|Task)$/u }, async ($, e, next) => {
     const ran = await next(e)
     if (ran.deny !== undefined || (await $.env.get('MAKARASTY_REVIEW_LOOP')) === 'off') return ran
     const text = observe(stateFor(await $.session.id()), String((e as unknown as { prompt?: unknown }).prompt ?? ''), `${$.plugin.root}/skills/review/SKILL.md`)

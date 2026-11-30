@@ -12,7 +12,7 @@ const H = 3600e3
 function world(on: On, o: { self?: string; session?: string; now?: number; failSubmits?: number; names?: Record<string, string> } = {}) {
   const disk = new Map<string, string>([['/cfg/makarasty/inbox.on', 'x'], [`${R}/reports/on/local_aaaa`, '2026-11-18T00:00:00Z']]) // a watched chat
   if (o.self) disk.set(`${R}/self`, o.self)
-  const plain = (p: string): string => p.replace(/^[A-Za-z]:/, '').replaceAll('\\', '/')
+  const plain = (p: string): string => p.replace(/^[A-Za-z]:/u, '').replaceAll('\\', '/')
   mock.env(on, { CLAUDE_CONFIG_DIR: '/cfg', CLAUDE_CODE_HOST_SESSION_ID: 'local_aaaa', CLAUDE_CODE_ACCOUNT_UUID: 'acc1', MAKARASTY_SCREEN: 'off' })
   const clock = mock.clock(on, { now: o.now ?? 100 * H })
   on('session.id', () => ({ value: o.session ?? 'chatA' }))
@@ -182,7 +182,7 @@ test('7. a dialog asked again replaces its earlier open copy; a recap that resta
   await ask // the call settles inside the test: left running it reaches `next` after the world is gone (no implementation for tool.call)
   const shown = renderReports([{ id: 'r1', at: 1, session: 's', cwd: 'C:/x/proj', chat: 'c', recap: 'Выгрузка готова, тесты зелёные, отчёт лежит в export', excerpt: 'Готово. Выгрузка готова, тесты зелёные; отчёт лежит в export/2026-11.csv.' }], 60e3)
   expect(shown).not.toContain('Recap:')
-  expect(shown.match(/тесты зелёные/g)?.length).toBe(1)
+  expect(shown.match(/тесты зелёные/gu)?.length).toBe(1)
 })
 
 // Review round 1 (2026-11-13)

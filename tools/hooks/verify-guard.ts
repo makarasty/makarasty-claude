@@ -13,18 +13,18 @@ export const MESSAGE =
   'works. Run the cheapest check that would show it false (the scoped test, typecheck or build, the script itself, or ' +
   'open it in the browser pane), or say in the recap plainly what is not checked. Then call wrap_up again.'
 
-const EDIT = /^(Edit|Write|MultiEdit|NotebookEdit)$/
-const NO_RUN = /\.(md|mdx|txt|rst)$|[\\/](scratchpad|Temp|tmp)[\\/]/i
+const EDIT = /^(Edit|Write|MultiEdit|NotebookEdit)$/u
+const NO_RUN = /\.(md|mdx|txt|rst)$|[\\/](scratchpad|Temp|tmp)[\\/]/iu
 // A shell line that edits files in place.
-const EDIT_CMD = /\bsed\s+(-[a-z]*i|--in-place)|\bsg\b[^|;&]*\s-U\b|\b(Set-Content|Add-Content|Out-File)\b|writeFileSync|\bgit\s+apply\b|\bperl\s+-[a-z]*i/i
+const EDIT_CMD = /\bsed\s+(-[a-z]*i|--in-place)|\bsg\b[^|;&]*\s-U\b|\b(Set-Content|Add-Content|Out-File)\b|writeFileSync|\bgit\s+apply\b|\bperl\s+-[a-z]*i/iu
 // A segment that checks: a test, typecheck, build, lint or format check, a script or app run, a request to it.
-const CHECK = /\b(test|tests|spec|vitest|jest|mocha|pytest|pester|phpunit|rspec|tsc|tsx|typecheck|lint|eslint|ruff|prettier|analyze|build|compile|selftest|verify|check|cargo|go|dotnet|gradle|gradlew|mvn|make|msbuild|xcodebuild|node|deno|bun|py|python3?|pwsh|powershell|npm|npx|pnpm|yarn|curl|wget|Invoke-WebRequest|iwr|claude)\b|\.(ps1|sh|py|mjs|js|ts)\b/i
+const CHECK = /\b(test|tests|spec|vitest|jest|mocha|pytest|pester|phpunit|rspec|tsc|tsx|typecheck|lint|eslint|ruff|prettier|analyze|build|compile|selftest|verify|check|cargo|go|dotnet|gradle|gradlew|mvn|make|msbuild|xcodebuild|node|deno|bun|py|python3?|pwsh|powershell|npm|npx|pnpm|yarn|curl|wget|Invoke-WebRequest|iwr|claude)\b|\.(ps1|sh|py|mjs|js|ts)\b/iu
 // A segment that only reads, installs or records: never a check, whatever words it holds.
-const NOT_CHECK = /^\s*(git|cat|type|ls|dir|echo|Get-Content|gc|Get-ChildItem|gci|Select-Object|Select-String|grep|rg|find|head|tail|sed|awk|wc|less|more|stat|tree|cd|mkdir|cp|mv|rm|code|start|npm\s+(i|install|ci)\b|pnpm\s+(i|install|add)\b|yarn\s+(add|install)\b)\b/i
-const isCheck = (cmd: string): boolean => cmd.replace(/'[^']*'|"(?:[^"\\]|\\.)*"/g, '""').split(/&&|\|\||[;|\n]/).some((s) => !NOT_CHECK.test(s) && CHECK.test(s))
+const NOT_CHECK = /^\s*(git|cat|type|ls|dir|echo|Get-Content|gc|Get-ChildItem|gci|Select-Object|Select-String|grep|rg|find|head|tail|sed|awk|wc|less|more|stat|tree|cd|mkdir|cp|mv|rm|code|start|npm\s+(i|install|ci)\b|pnpm\s+(i|install|add)\b|yarn\s+(add|install)\b)\b/iu
+const isCheck = (cmd: string): boolean => cmd.replace(/'[^']*'|"(?:[^"\\]|\\.)*"/gu, '""').split(/&&|\|\||[;|\n]/u).some((s) => !NOT_CHECK.test(s) && CHECK.test(s))
 // A claim of done, not "не готово" / "not done yet".
-const DONE = /(?<!(?:не|ещё не|еще не|not|not yet|n't)\s)(готово|готов(?![а-яё])|исправил|исправлен|исправлено|починил|починен|почин(ено|ил)|работает|работают|сделано|сделал|\bdone\b|\bfixed\b|\bworks\b|\bpass(es|ed)\b|\bready\b|\bresolved\b|\bcompleted?\b)/i
-const ADMITS = /(не провер|не делал провер|провер[а-я]* не делал|not yet|не запуска|не гонял|не прогон|не прогнал|без проверки|не тестир|не смотрел|проверка пропущ|not (checked|verified|tested|run)|unverified|untested|no tests? (were |was )?run|did not (check|run|test|verify)|didn['’]?t (check|run|test|verify)|haven['’]?t (run|checked|tested)|wasn['’]?t (run|checked|tested|verified)|skipped)/i
+const DONE = /(?<!(?:не|ещё не|еще не|not|not yet|n't)\s)(готово|готов(?![а-яё])|исправил|исправлен|исправлено|починил|починен|почин(ено|ил)|работает|работают|сделано|сделал|\bdone\b|\bfixed\b|\bworks\b|\bpass(es|ed)\b|\bready\b|\bresolved\b|\bcompleted?\b)/iu
+const ADMITS = /(не провер|не делал провер|провер[а-я]* не делал|not yet|не запуска|не гонял|не прогон|не прогнал|без проверки|не тестир|не смотрел|проверка пропущ|not (checked|verified|tested|run)|unverified|untested|no tests? (were |was )?run|did not (check|run|test|verify)|didn['’]?t (check|run|test|verify)|haven['’]?t (run|checked|tested)|wasn['’]?t (run|checked|tested|verified)|skipped)/iu
 
 // The same once-only refusal for research: a reply that states numbers, versions or verdicts its subagents handed back
 // with no source check after them. A report of 11-17 (c46c3894) said "такого хука нет" while verify-guard existed and
@@ -39,34 +39,34 @@ export const RESEARCH =
 // A line that claims: a percentage, money, "N из M", a count with "+", a verdict of existence, a cited study. Not a version
 // and not "подтверждено": over 14 days version lines (a release, a dependency bump) and the chat's own "Подтверждено кодом"
 // were most of the false fires.
-const CLAIM = /\d+(?:[.,]\d+)?\s?%|[$€£]\s?\d|\d\s?(?:\$|usd\b|долл)|(?<![\w.])\d+\+?\s+(?:из|of|out of)\s+\d+|(?<![\w.])\d{2,}\+(?!\w)|(?<![a-zа-яё])(?:(?:такого|такой|таких|этого)(?:\s+[а-яё]+)?\s+нет|нет такого|не существует|не найден[оа]?|does(?: not|n['’]t) exist|no such|исследовани[ея] показал|research shows|studies show|по данным|according to)(?![a-zа-яё])/i
+const CLAIM = /\d+(?:[.,]\d+)?\s?%|[$€£]\s?\d|\d\s?(?:\$|usd\b|долл)|(?<![\w.])\d+\+?\s+(?:из|of|out of)\s+\d+|(?<![\w.])\d{2,}\+(?!\w)|(?<![a-zа-яё])(?:(?:такого|такой|таких|этого)(?:\s+[а-яё]+)?\s+нет|нет такого|не существует|не найден[оа]?|does(?: not|n['’]t) exist|no such|исследовани[ея] показал|research shows|studies show|по данным|according to)(?![a-zа-яё])/iu
 // The line says where it stands: unchecked, a guess, or a source named on it.
-const SOURCED = /не провер|не подтвержд|не сверял|unverified|not (verified|checked|confirmed)|догадк|предполож|\bguess|проверил|сверил|посчитал|verified|checked|\[M\d+\]|https?:\/\/|\w\.\w+:\d+/i
+const SOURCED = /не провер|не подтвержд|не сверял|unverified|not (verified|checked|confirmed)|догадк|предполож|\bguess|проверил|сверил|посчитал|verified|checked|\[M\d+\]|https?:\/\/|\w\.\w+:\d+/iu
 // A test result or a run's progress ("773 из 773 проходят", "28 of 54 tasks are done", "Gate reads 3 of 6"): the chat's
 // own run says it, and over 14 days these were most of what fired on a fleet coordinator.
 // The run word must stand next to the count: "не проходит без проверки" two clauses away is no test result.
 const RUN_WORD = String.raw`тест[а-яё]*|tests?|прош(ли|ёл|ло)|проход[а-яё]*|pass[a-z]*|green|зелён[а-яё]*|упал[а-яё]*|fail[a-z]*|задач[а-яё]*|батч[а-яё]*|batch[a-z]*|маркер[а-яё]*|markers?|gate|прогон[а-яё]*|runs?|раунд[а-яё]*|rounds?|круг[а-яё]*|готов[а-яё]*|done|guarded|covered`
-const PROGRESS = new RegExp(String.raw`(?<![a-zа-яё])(${RUN_WORD})(?![a-zа-яё])[^.\n]{0,25}\d+\s*(из|of|/)\s*\d+|\d+\s*(из|of|/)\s*\d+[^.\n]{0,25}(?<![a-zа-яё])(${RUN_WORD})(?![a-zа-яё])`, 'i')
+const PROGRESS = new RegExp(String.raw`(?<![a-zа-яё])(${RUN_WORD})(?![a-zа-яё])[^.\n]{0,25}\d+\s*(из|of|/)\s*\d+|\d+\s*(из|of|/)\s*\d+[^.\n]{0,25}(?<![a-zа-яё])(${RUN_WORD})(?![a-zа-яё])`, 'iu')
 export function claimLines(text: string): string[] {
   if (typeof text !== 'string' || text.length > 200000) return []
-  return text.replace(/```[\s\S]*?```/g, '').split(/\n/).map((l) => l.trim()).filter((l) => CLAIM.test(l) && !SOURCED.test(l) && !PROGRESS.test(l))
+  return text.replace(/```[\s\S]*?```/gu, '').split(/\n/u).map((l) => l.trim()).filter((l) => CLAIM.test(l) && !SOURCED.test(l) && !PROGRESS.test(l))
 }
 // A pass that checks what came back: by its skill, or a subagent sent to verify, recount or red-team.
-const VERIFY_SKILL = /(redteam|review|finish|selfreview)$/
-const VERIFY_AGENT = /red.?team|verif|fact.?check|recount|пересч|перепровер|провер|ревью|review|audit the (claims|report)/i
+const VERIFY_SKILL = /(redteam|review|finish|selfreview)$/u
+const VERIFY_AGENT = /red.?team|verif|fact.?check|recount|пересч|перепровер|провер|ревью|review|audit the (claims|report)/iu
 export type Research = { producers: number; own: number; warned: boolean; recap: string }
 export const freshResearch = (): Research => ({ producers: 0, own: 0, warned: false, recap: '' })
 let research = freshResearch()
 // What a tool call does to the research state; `input` is the call's own fields.
 export function noteTool(st: Research, tool: string, input: Record<string, unknown>): void {
-  if (/^(Agent|Task)$/.test(tool)) {
+  if (/^(Agent|Task)$/u.test(tool)) {
     const kind = String(input['subagent_type'] ?? '')
     // By its description only: a research brief often says "review" or "проверь" in passing (c46c3894's consults did).
-    if (VERIFY_AGENT.test(String(input['description'] ?? '')) || /reviewer$/.test(kind)) { st.producers = 0; st.warned = false }
+    if (VERIFY_AGENT.test(String(input['description'] ?? '')) || /reviewer$/u.test(kind)) { st.producers = 0; st.warned = false }
     // A coder or a fleet lead hands back a change and its test run, not findings to repeat.
-    else if (!/(coder|lead)$/.test(kind)) { st.producers++; st.own = 0 }
+    else if (!/(coder|lead)$/u.test(kind)) { st.producers++; st.own = 0 }
   } else if (tool === 'Skill' && VERIFY_SKILL.test(String(input['skill'] ?? ''))) { st.producers = 0; st.warned = false }
-  else if (/^(Read|Grep|Glob|WebFetch|Bash|PowerShell|mcp__terminal__run_in_terminal)$/.test(tool)) st.own++
+  else if (/^(Read|Grep|Glob|WebFetch|Bash|PowerShell|mcp__terminal__run_in_terminal)$/u.test(tool)) st.own++
 }
 // The lines that refuse this text, or none. A refusal is once: the next ending passes, and a passing ending with claims
 // clears the hand-backs it was about.
@@ -110,7 +110,7 @@ export const register: Register = (on) => {
   state = { edited: false, checked: true, warned: false }
   research = freshResearch()
 
-  on('tool.call', { tool: /^(Agent|Task|Skill|Read|Grep|Glob|WebFetch|Bash|PowerShell|mcp__terminal__run_in_terminal)$/ }, async (_$, e, next) => {
+  on('tool.call', { tool: /^(Agent|Task|Skill|Read|Grep|Glob|WebFetch|Bash|PowerShell|mcp__terminal__run_in_terminal)$/u }, async (_$, e, next) => {
     const r = await next(e)
     if (!('deny' in (r as object))) noteTool(research, e.tool, e)
     return r
@@ -123,7 +123,7 @@ export const register: Register = (on) => {
     return r
   }).catch((_$, e, next) => next(e))
 
-  on('tool.call', { tool: /^(Bash|PowerShell|Monitor|mcp__terminal__run_in_terminal)$/ }, async (_$, e, next) => {
+  on('tool.call', { tool: /^(Bash|PowerShell|Monitor|mcp__terminal__run_in_terminal)$/u }, async (_$, e, next) => {
     const r = await next(e)
     const command = String((e as unknown as { command?: unknown }).command ?? '')
     if (!('deny' in (r as object))) { if (EDIT_CMD.test(command)) edited(); else if (isCheck(command)) state.checked = true }
@@ -131,10 +131,10 @@ export const register: Register = (on) => {
   }).catch((_$, e, next) => next(e))
 
   // A subagent that may have run the checks (not a read-only search), a skill run (review, finish), the browser pane.
-  on('tool.call', { tool: /^(Agent|Task|SendMessage|Skill|mcp__Claude_Browser__.*)$/ }, async (_$, e, next) => {
+  on('tool.call', { tool: /^(Agent|Task|SendMessage|Skill|mcp__Claude_Browser__.*)$/u }, async (_$, e, next) => {
     const r = await next(e)
     const kind = String((e as unknown as { subagent_type?: unknown }).subagent_type ?? '')
-    if (!('deny' in (r as object)) && !/^(Explore|Plan|claude-code-guide)$/.test(kind)) state.checked = true
+    if (!('deny' in (r as object)) && !/^(Explore|Plan|claude-code-guide)$/u.test(kind)) state.checked = true
     return r
   }).catch((_$, e, next) => next(e))
 

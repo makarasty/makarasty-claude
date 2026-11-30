@@ -70,7 +70,7 @@ test('a record whose run folder is gone is not a fleet chat: no hook runs', asyn
 test('an old record with a run folder touched in the last two days is still a fleet chat', async ($, on) => {
   const w = world(on, { fleet: true, age: 3 * DAY, runAge: 1000 })
   await $.tool.call({ tool: 'Bash', command: 'ls' })
-  expect(w.runs[0]!.argv[1]).toMatch(/hooks\/fleet-memory\.mjs$/)
+  expect(w.runs[0]!.argv[1]).toMatch(/hooks\/fleet-memory\.mjs$/u)
 })
 
 test('a record not rewritten for two days is not a fleet chat: no hook runs', async ($, on) => {
@@ -90,7 +90,7 @@ test('a fleet chat reaches the memory hook with the classic payload, and exit 2 
   const w = world(on, { fleet: true, exitCode: 2, stderr: 'RUN PAUSED\n' })
   const r = await $.tool.call({ tool: 'Bash', command: 'npm test' })
   expect(r.deny).toBe('RUN PAUSED')
-  expect(w.runs[0]!.argv[1]).toMatch(/hooks\/fleet-memory\.mjs$/)
+  expect(w.runs[0]!.argv[1]).toMatch(/hooks\/fleet-memory\.mjs$/u)
   const p = JSON.parse(w.runs[0]!.stdin)
   expect(p.hook_event_name).toBe('PreToolUse')
   expect(p.tool_name).toBe('Bash')
@@ -101,7 +101,7 @@ test('an edit in a fleet chat goes to the contract hook, and exit 0 lets it thro
   const w = world(on, { fleet: true })
   const r = await $.tool.call({ tool: 'Write', file_path: '/a', content: 'x' })
   expect(r.isError).not.toBe(true)
-  expect(w.runs[0]!.argv[1]).toMatch(/hooks\/fleet-contract\.mjs$/)
+  expect(w.runs[0]!.argv[1]).toMatch(/hooks\/fleet-contract\.mjs$/u)
 })
 
 test('a hook that cannot start does not block the call', async ($, on) => {
@@ -114,7 +114,7 @@ test('the stop guard blocks a fleet worker and leaves any other chat alone', asy
   const w = world(on, { fleet: true, exitCode: 2, stderr: 'claim still open' })
   const held = await $.classic.Stop({ stop_hook_active: false })
   expect(held.block).toBe('claim still open')
-  expect(w.runs[0]!.argv[1]).toMatch(/hooks\/fleet-guard\.mjs$/)
+  expect(w.runs[0]!.argv[1]).toMatch(/hooks\/fleet-guard\.mjs$/u)
 })
 
 test('outside a fleet the stop guard runs nothing', async ($, on) => {

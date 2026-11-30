@@ -12,7 +12,7 @@ function world(on: On, o: { self?: string; session?: string; failSubmits?: numbe
   const disk = new Map<string, string>([['/cfg/makarasty/inbox.on', 'x']])
   if (o.watched !== false) disk.set(`${R}/reports/on/local_aaaa`, '2026-11-18T00:00:00Z') // a watched chat; his own ones file nothing
   if (o.self) disk.set(`${R}/self`, o.self)
-  const plain = (p: string): string => p.replace(/^[A-Za-z]:/, '').replaceAll('\\', '/')
+  const plain = (p: string): string => p.replace(/^[A-Za-z]:/u, '').replaceAll('\\', '/')
   mock.env(on, { CLAUDE_CONFIG_DIR: '/cfg', CLAUDE_CODE_HOST_SESSION_ID: 'local_aaaa', CLAUDE_CODE_ACCOUNT_UUID: 'acc1', MAKARASTY_SCREEN: 'off' })
   const clock = mock.clock(on, { now: 10_000_000 })
   on('session.id', () => ({ value: o.session ?? 'chatA' }))
@@ -178,11 +178,11 @@ test('the inbox chat: an item wake carries the waiting reports; a typed prompt c
 test('the inbox chat switches on every session it starts, and marks its turns busy and idle for the watchdog', async ($, on) => {
   const w = world(on, { self: 'inbox', session: 'inbox' })
   await $.tool.call({ tool: 'mcp__ccd_session__start_session', initiation: 'user_asked', title: 'Деплой', prompt: 'p', tool_use_id: 's1' } as never)
-  expect(w.disk.get(`${R}/reports/on/local_12345678-aaaa-bbbb-cccc-1234567890ab`)).toMatch(/^started /)
+  expect(w.disk.get(`${R}/reports/on/local_12345678-aaaa-bbbb-cccc-1234567890ab`)).toMatch(/^started /u)
   await $.turn.start({ text: 'x', turnId: 'u1' })
-  expect(w.disk.get(`${R}/turn`)).toMatch(/^busy \d+$/)
+  expect(w.disk.get(`${R}/turn`)).toMatch(/^busy \d+$/u)
   await $.turn.complete(turn('ok', { turnId: 'u1' }))
-  expect(w.disk.get(`${R}/turn`)).toMatch(/^idle \d+$/)
+  expect(w.disk.get(`${R}/turn`)).toMatch(/^idle \d+$/u)
 })
 
 // 2026-11-12: "3 new items" woke the inbox chat after all three had been answered; list said "nothing pending". A wake
@@ -358,7 +358,7 @@ test('a started chat finishing twice 2 min apart: the first wakes at once, the s
   expect(shown).toContain('2 finishes of one chat')
   expect(shown).toContain('Прогон запущен, результата пока нет.')
   expect(shown).toContain('прогон оставлен незаконченным')
-  expect(shown.match(/Last message:/g)).toHaveLength(2) // the earlier finish of a started chat is not folded to a line
+  expect(shown.match(/Last message:/gu)).toHaveLength(2) // the earlier finish of a started chat is not folded to a line
 })
 
 test('at most one urgent wake per chat per 10 min: a second error in the window waits for the batch', async ($, on) => {
@@ -385,8 +385,8 @@ test('a negated or conditional mention of a step is no waiting; a plain one is',
 test('shown: the three newest urgent or started finishes of a chat in full, the rest a line each', () => {
   const at = (n: number) => ({ id: `x~${n}`, at: n * 1000, session: 'x', cwd: 'C:/work/proj', chat: 'c', excerpt: `finish ${n}`, urgent: true })
   const shown = renderReports([1, 2, 3, 4, 5, 6].map(at), 7000)
-  expect(shown.match(/Last message:/g)).toHaveLength(4) // the newest and three more
-  expect(shown.match(/Earlier, /g)).toHaveLength(2)
+  expect(shown.match(/Last message:/gu)).toHaveLength(4) // the newest and three more
+  expect(shown.match(/Earlier, /gu)).toHaveLength(2)
 })
 
 test('a finish that ends on a timeout error: a report, and the inbox chat is woken at once', async ($, on) => {
@@ -580,7 +580,7 @@ test('the turn state is on disk: a plugin reload mid-turn does not let a tick de
   for (let i = 0; i < 6; i++) await w.clock.advance(15000)
   expect(w.submitted).toEqual([])
   await $.turn.complete(turn('Готово, жду ответа.', { turnId: 'rl' }))
-  expect(w.disk.get(`${R}/turns/chatA`)).toMatch(/^idle /)
+  expect(w.disk.get(`${R}/turns/chatA`)).toMatch(/^idle /u)
   await w.until(() => w.submitted.length === 1 && delivered(w, 'chatA~rl1'), 'delivered at the turn end')
 })
 

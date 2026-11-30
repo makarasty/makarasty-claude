@@ -5,10 +5,10 @@ import type { EngineInterface, Register, ToolCallResult } from 'claude-code'
 // 36 sessions and detached almost none [M81]. The operator wants started sessions at the top level («пусть создаёт
 // сразу на топ-уровне», 2026-11-18), so each is detached at once. wake_when_done: true keeps one linked.
 const DETACH = 'mcp__ccd_session_mgmt__detach_session'
-export const startedId = (text: string): string | undefined => /session_id: (local_[0-9a-f-]{36})/.exec(text)?.[1]
+export const startedId = (text: string): string | undefined => /session_id: (local_[0-9a-f-]{36})/u.exec(text)?.[1]
 // A card the person clicked starts with no tool call here; the app says so in the next turn, naming the card's title.
 export const clickedTitles = (text: string): string[] =>
-  [...text.matchAll(/The user started your suggested background task task_\w+ \("([^"]+)"\)/g)].map((m) => m[1]!)
+  [...text.matchAll(/The user started your suggested background task task_\w+ \("([^"]+)"\)/gu)].map((m) => m[1]!)
 export const DETACHED = (id: string) =>
   `Detached ${id} to the top level (the operator's default): its turn ends will not wake this chat. Start a session with wake_when_done: true when this turn needs its result.`
 export const REFUSED = (id: string, why: string) => `Detach of ${id} refused (${why.slice(0, 160)}): it stays linked and wakes this chat at each turn it ends.`
@@ -20,7 +20,7 @@ async function off($: Pick<EngineInterface, 'env'>): Promise<boolean> {
 }
 
 export const register: Register = (on) => {
-  on('tool.call', { tool: /^mcp__ccd_session__(start_session|hand_off_to_session)$/ }, async ($, e, next) => {
+  on('tool.call', { tool: /^mcp__ccd_session__(start_session|hand_off_to_session)$/u }, async ($, e, next) => {
     const r = await next(e)
     if (r.deny !== undefined || r.isError || (e as unknown as { wake_when_done?: boolean }).wake_when_done === true || (await off($))) return r
     const id = startedId(r.text ?? (typeof r.result === 'string' ? r.result : JSON.stringify(r.result ?? '')))
@@ -31,7 +31,7 @@ export const register: Register = (on) => {
   }).catch((_$, e, next) => next(e))
 
   // prompt.submit, not turn.start: the note can also arrive inside a running turn.
-  on('prompt.submit', { text: /The user started your suggested background task/ }, async ($, e, next) => {
+  on('prompt.submit', { text: /The user started your suggested background task/u }, async ($, e, next) => {
     const titles = clickedTitles(e.text)
     if (!titles.length || (await off($))) return next(e)
     const list = await $.tool.call({ tool: 'mcp__ccd_session_mgmt__list_sessions', linked: true, limit: 50 } as never).catch(() => undefined)

@@ -6,23 +6,23 @@ import type { Register } from 'claude-code'
 // on a waiting script is refused with the way out, until a script runs (the pane is shown) or the mark is 10 minutes old.
 
 export const TTL_MS = 10 * 60 * 1000
-export const HIDDEN = /currently hidden/i
+export const HIDDEN = /currently hidden/iu
 export const MESSAGE = 'the Browser pane is hidden, so a script that waits (a timer over 1 s, requestAnimationFrame, a polling loop) times out after 45 s: show the pane first (mcp__ccd_view__show_pane), or read the page instantly (get_page_text, read_page, find).'
 
-const TIMER = /\bsetTimeout\s*\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*?,\s*(\d[\d_]*)\s*\)/g
+const TIMER = /\bsetTimeout\s*\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*?,\s*(\d[\d_]*)\s*\)/gu
 
 // Whether a script sits and waits: such a script is cut off in a hidden pane.
 export function waits(script: string): boolean {
-  if (/\b(?:requestAnimationFrame|setInterval)\s*\(/.test(script)) return true
+  if (/\b(?:requestAnimationFrame|setInterval)\s*\(/u.test(script)) return true
   for (const m of script.matchAll(TIMER)) if (Number(m[1]!.replaceAll('_', '')) > 1000) return true
-  if (/new\s+Promise\b/.test(script) && /\bsetTimeout\s*\(/.test(script) && !/\bsetTimeout\s*\([^;]*?,\s*\d[\d_]*\s*\)/.test(script)) return true
-  return /\bwhile\s*\(|\bfor\s*\(\s*;\s*;/.test(script) && /\bawait\b|Date\.now|performance\.now/.test(script)
+  if (/new\s+Promise\b/u.test(script) && /\bsetTimeout\s*\(/u.test(script) && !/\bsetTimeout\s*\([^;]*?,\s*\d[\d_]*\s*\)/u.test(script)) return true
+  return /\bwhile\s*\(|\bfor\s*\(\s*;\s*;/u.test(script) && /\bawait\b|Date\.now|performance\.now/u.test(script)
 }
 
 const marks = new Map<string, number>()
 
 export const register: Register = on => {
-  on('tool.call', { tool: /^mcp__.+__javascript_tool$/ }, async ($, e, next) => {
+  on('tool.call', { tool: /^mcp__.+__javascript_tool$/u }, async ($, e, next) => {
     let sid = ''
     try {
       if ((await $.env.get('MAKARASTY_PANE_GUARD')) === 'off') return next(e)

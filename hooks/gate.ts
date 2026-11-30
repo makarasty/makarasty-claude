@@ -6,8 +6,8 @@ import type { EngineInterface, Register } from 'claude-code'
 // only a fleet chat reaches the same .mjs hooks with the same stdin and exit-code contract as before.
 
 // The command hooks' two matchers in one literal, so the engine filters before the module runs.
-const WATCHED = /^(Bash|PowerShell|Monitor|Agent|Task|Skill|Edit|Write|MultiEdit|NotebookEdit)$|^mcp__(.*[Bb]rowser|claude-in-chrome)__/
-const EDITS = /^(Edit|Write|MultiEdit|NotebookEdit)$/
+const WATCHED = /^(Bash|PowerShell|Monitor|Agent|Task|Skill|Edit|Write|MultiEdit|NotebookEdit)$|^mcp__(.*[Bb]rowser|claude-in-chrome)__/u
+const EDITS = /^(Edit|Write|MultiEdit|NotebookEdit)$/u
 
 type Ran = { exitCode: number; stderr: string }
 
@@ -18,7 +18,7 @@ async function inFleet($: EngineInterface, sid: string): Promise<boolean> {
   if (!sid) return false
   const cfg = (await $.env.get('CLAUDE_CONFIG_DIR'))
     || `${(await $.env.get('USERPROFILE')) || (await $.env.get('HOME')) || ''}/.claude`
-  const rec = `${cfg.replace(/\\/g, '/').replace(/([^:/])\/+$/, '$1')}/makarasty/fleet-sessions/${sid}`
+  const rec = `${cfg.replace(/\\/gu, '/').replace(/([^:/])\/+$/u, '$1')}/makarasty/fleet-sessions/${sid}`
   let run: string
   try { run = (await $.fs.read(rec)).split('\n')[0]!.trim() } catch { return false }
   try {
@@ -41,7 +41,7 @@ async function hook($: EngineInterface, file: string, payload: object, timeoutMs
 }
 
 // The PROMPT line dispatch prints; a run path may hold a space.
-const DISPATCH = /^Read (.+?)\/tasks\/claimed\/([^/\s]+)\/(prompt|review)\.md and follow it/
+const DISPATCH = /^Read (.+?)\/tasks\/claimed\/([^/\s]+)\/(prompt|review)\.md and follow it/u
 
 type Row = { type?: string; message?: { content?: unknown } }
 const textOf = (c: unknown): string => typeof c === 'string' ? c

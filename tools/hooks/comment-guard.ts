@@ -14,25 +14,25 @@ export const MESSAGE =
   'dates for now: the report page sends nothing else") or leave it out, then write again.'
 
 // A comment marker at the line start, or after code (`x = 1 // shortcut: ...`).
-const LINE = /(^\s*(\*|'|;+)|(^|\s)(\/\/+|#+|<!--|\/\*+|--))\s*(shortcut|ponytail):/i
+const LINE = /(^\s*(\*|'|;+)|(^|\s)(\/\/+|#+|<!--|\/\*+|--))\s*(shortcut|ponytail):/iu
 
 // The comment lines `text` adds that `old` does not already hold.
 export function added(text: string, old = ''): string[] {
-  const kept = new Set(old.split(/\r?\n/).filter((l) => LINE.test(l)).map((l) => l.trim()))
-  return text.split(/\r?\n/).filter((l) => LINE.test(l) && !kept.has(l.trim()))
+  const kept = new Set(old.split(/\r?\n/u).filter((l) => LINE.test(l)).map((l) => l.trim()))
+  return text.split(/\r?\n/u).filter((l) => LINE.test(l) && !kept.has(l.trim()))
 }
 
 // A shell line that writes a file and carries such a comment on one of its lines.
-const WRITES = /(<<-?\s*['"]?\w+|>\s*\S|\b(Set-Content|Add-Content|Out-File|tee|writeFileSync|write_text)\b|\bsed\s+(-\w*i|--in-place)|\bopen\([^)]*['"][wa])/i
+const WRITES = /(<<-?\s*['"]?\w+|>\s*\S|\b(Set-Content|Add-Content|Out-File|tee|writeFileSync|write_text)\b|\bsed\s+(-\w*i|--in-place)|\bopen\([^)]*['"][wa])/iu
 export const shellAdds = (cmd: string): boolean => WRITES.test(cmd) && added(cmd).length > 0
 
 export const register: Register = on => {
-  on('tool.call', { tool: /^(Write|Edit|MultiEdit|NotebookEdit|Bash|PowerShell)$/ }, async ($, e, next) => {
+  on('tool.call', { tool: /^(Write|Edit|MultiEdit|NotebookEdit|Bash|PowerShell)$/u }, async ($, e, next) => {
     let deny = false
     try {
       const i = e as Record<string, unknown>
       const cmd = typeof i['command'] === 'string' ? i['command'] : undefined
-      const hit = cmd === undefined ? (() => { const f = fields(e); return /shortcut:|ponytail:/i.test(f.text) && added(f.text, f.old).length > 0 })() : /shortcut:|ponytail:/i.test(cmd) && shellAdds(cmd)
+      const hit = cmd === undefined ? (() => { const f = fields(e); return /shortcut:|ponytail:/iu.test(f.text) && added(f.text, f.old).length > 0 })() : /shortcut:|ponytail:/iu.test(cmd) && shellAdds(cmd)
       deny = hit && (await $.env.get('MAKARASTY_COMMENT_GUARD')) !== 'off'
     } catch {
       // A bug in this guard lets the write through rather than blocking every edit.

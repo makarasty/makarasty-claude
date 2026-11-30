@@ -27,30 +27,30 @@ export const MESSAGE =
   'commits it sends, options "Да, пушь" / "Нет". His yes (or a typed «запушь») lets the push run. MAKARASTY_PUSH_GUARD=off turns this off.'
 
 // A path into the folder, not the word: a grep or a commit message that names it runs.
-const HEARD = /heard[-_]?answers["']?[\\/]/i
+const HEARD = /heard[-_]?answers["']?[\\/]/iu
 export const HEARD_MESSAGE =
   'Blocked by makarasty-tools push-guard: heard-answers is the inbox\'s record of the person\'s own answers, written only by ' +
   'the plugin at the moment he answers. A chat does not read around it or write it. To get his word, ask him (AskUserQuestion).'
 
 // The verb, not the noun or a name: пушь/пушим/запушь/запушить/пуш, push (not push-guard, pushed, Пушкин, push notifications).
 // An order to the chat, not «пушу сам» (he pushes himself) or «залей файл».
-const PUSH = /(?<![a-zа-яё])(за)?пуш(ь|и|им|ить|ни|нуть|ай|ьте|ите)?(?![a-zа-яё-])|(?<![a-z-])push(?![a-z-])(?!\s+notification)/i
+const PUSH = /(?<![a-zа-яё])(за)?пуш(ь|и|им|ить|ни|нуть|ай|ьте|ите)?(?![a-zа-яё-])|(?<![a-z-])push(?![a-z-])(?!\s+notification)/iu
 // A negation, a put-off or a condition in the same clause («пушить будем завтра», «да, но сначала diff», "push it after review"): not now.
 // («закоммить, потом запушь» is an order of steps in this turn, not a put-off.)
-const NEG = /(?<![a-zа-яё])(не|нет|без|нельзя|никогда|рано|пока не|завтра|позже|но|сначала|только|no|not|never|without|don['’]?t|do not|no need|later|tomorrow|but|first|only)(?![a-zа-яё])/i
-const YES = /^\s*(да|ага|угу|ок|ok|okay|yes|yep|yeah|давай|конечно|го|пушь|пуш|пушим|запушь|push|sure|делай|сделай|подтверждаю|ладно|\+)(?![a-zа-яё])/i
+const NEG = /(?<![a-zа-яё])(не|нет|без|нельзя|никогда|рано|пока не|завтра|позже|но|сначала|только|no|not|never|without|don['’]?t|do not|no need|later|tomorrow|but|first|only)(?![a-zа-яё])/iu
+const YES = /^\s*(да|ага|угу|ок|ok|okay|yes|yep|yeah|давай|конечно|го|пушь|пуш|пушим|запушь|push|sure|делай|сделай|подтверждаю|ладно|\+)(?![a-zа-яё])/iu
 
 // Clauses: «закоммить и запушь, без лишних вопросов» keeps its push; «закоммить, пушить не надо» does not.
-const sentences = (t: string): string[] => t.split(/(?<=[.!?\n;,])\s*/)
+const sentences = (t: string): string[] => t.split(/(?<=[.!?\n;,])\s*/u)
 // A sentence that tells a push: has the verb, is not a question, holds no negation.
-const tells = (s: string): boolean => PUSH.test(s) && !/\?\s*$/.test(s.trim()) && !NEG.test(s)
+const tells = (s: string): boolean => PUSH.test(s) && !/\?\s*$/u.test(s.trim()) && !NEG.test(s)
 export const asksPush = (text: string): boolean => sentences(ownWords(text)).some(tells)
-const withdraws = (text: string): boolean => sentences(ownWords(text)).some((s) => PUSH.test(s) && NEG.test(s) && !/\?\s*$/.test(s.trim()))
+const withdraws = (text: string): boolean => sentences(ownWords(text)).some((s) => PUSH.test(s) && NEG.test(s) && !/\?\s*$/u.test(s.trim()))
 // A yes, or an answer that itself tells the push ("Пушим", "запушь сейчас", typed as the dialog's own answer).
 const yes = (answer: string): boolean => (YES.test(answer) && !NEG.test(answer)) || tells(answer)
 // A question that offers a push («Пушим 3 коммита?»), not one that offers to hold it («Закоммитить локально, не пушить?»).
 // Judged per clause, so «Пушим 3 коммита? Другой чат не активен.» still offers it; «Пушу 3 коммита?» is the chat speaking.
-const pushQ = (q: string): boolean => sentences(q).some((s) => (PUSH.test(s) || /(?<![a-zа-яё])(за)?пушу(?![a-zа-яё])/i.test(s)) && !NEG.test(s))
+const pushQ = (q: string): boolean => sentences(q).some((s) => (PUSH.test(s) || /(?<![a-zа-яё])(за)?пушу(?![a-zа-яё])/iu.test(s)) && !NEG.test(s))
 
 // The text of an inbox-delivered answer says yes to a push (framed by the app or not: consent.ts reads it). Text alone
 // grants nothing: heardYes must hold for the same question.
@@ -64,24 +64,24 @@ export function heardYes(question: string, heard: Heard | undefined): boolean {
 }
 
 export function pushes(cmd: string, tool: string): boolean {
-  if (!/\bgit\b|\$/i.test(cmd)) return false
-  if (/\bgit\b[^;&|\n]*\s-c\s*["']?alias\.\S+=["']?!?(git\s+)?push\b/i.test(cmd)) return true // `git -c alias.p=push p`
+  if (!/\bgit\b|\$/iu.test(cmd)) return false
+  if (/\bgit\b[^;&|\n]*\s-c\s*["']?alias\.\S+=["']?!?(git\s+)?push\b/iu.test(cmd)) return true // `git -c alias.p=push p`
   // A dry run: --dry-run, or -n in a cluster of push's own short flags (not `-onoop`, a push option).
-  return gitSubs(cmd, tool).some(({ sub }) => (/^push(\s|$)/.test(sub) && !/\s(--dry-run|-[fuqvd46]*n[fuqvd46]*)(\s|$)/.test(sub.split(/\s--(\s|$)/)[0]!)) ||
-    /^(subtree\s+push|send-pack)(\s|$)/.test(sub) || /^config\s.*\balias\.\S+\s+["']?!?(git[\s\u0002]+)?push\b/.test(sub)) // the lexer joins a quoted word with \u0002
+  return gitSubs(cmd, tool).some(({ sub }) => (/^push(\s|$)/u.test(sub) && !/\s(--dry-run|-[fuqvd46]*n[fuqvd46]*)(\s|$)/u.test(sub.split(/\s--(\s|$)/u)[0]!)) ||
+    /^(subtree\s+push|send-pack)(\s|$)/u.test(sub) || /^config\s.*\balias\.\S+\s+["']?!?(git[\s\u0002]+)?push\b/u.test(sub)) // the lexer joins a quoted word with \u0002
 }
 
 // A push that needs no word: every push in the line is `push [-u|-q|-v] <remote> <branch>...`, no branch is main,
 // master, HEAD, a tag, forced (+) or deleted (:), and no alias is in play.
-const PLAIN_FLAG = /^(-u|--set-upstream|-q|--quiet|-v|--verbose)$/
-const plainRef = (r: string): boolean => /^[\w./@:-]+$/.test(r) && !/^[:+]|^refs\/tags\/|(^|:)(refs\/heads\/)?(main|master|HEAD)$/.test(r)
+const PLAIN_FLAG = /^(-u|--set-upstream|-q|--quiet|-v|--verbose)$/u
+const plainRef = (r: string): boolean => /^[\w./@:-]+$/u.test(r) && !/^[:+]|^refs\/tags\/|(^|:)(refs\/heads\/)?(main|master|HEAD)$/u.test(r)
 export function plainPush(cmd: string, tool: string): boolean {
-  if (/alias\./i.test(cmd)) return false
-  const subs = gitSubs(cmd, tool).map(({ sub }) => sub).filter((s) => /^(push|subtree\s+push|send-pack)(\s|$)/.test(s))
+  if (/alias\./iu.test(cmd)) return false
+  const subs = gitSubs(cmd, tool).map(({ sub }) => sub).filter((s) => /^(push|subtree\s+push|send-pack)(\s|$)/u.test(s))
   return subs.length > 0 && subs.every((s) => {
-    const words = s.split(/\s+/).slice(1)
+    const words = s.split(/\s+/u).slice(1)
     const args = words.filter((w) => !w.startsWith('-'))
-    return /^push\s/.test(s) && words.every((w) => !w.startsWith('-') || PLAIN_FLAG.test(w)) && args.length >= 2 && args.slice(1).every(plainRef)
+    return /^push\s/u.test(s) && words.every((w) => !w.startsWith('-') || PLAIN_FLAG.test(w)) && args.length >= 2 && args.slice(1).every(plainRef)
   })
 }
 
@@ -144,12 +144,12 @@ export const register: Register = (on) => {
   }).catch((_$, e, next) => next(e))
 
   // The record of his answers (consent.ts Heard) is written by this plugin's hooks only: a chat that writes it itself forges his word.
-  on('tool.call', { tool: /^(Write|Edit|MultiEdit|NotebookEdit)$/ }, async (_$, e, next) => {
+  on('tool.call', { tool: /^(Write|Edit|MultiEdit|NotebookEdit)$/u }, async (_$, e, next) => {
     const p = e as unknown as { file_path?: unknown; notebook_path?: unknown }
     return HEARD.test(String(p.file_path ?? p.notebook_path ?? '')) ? { deny: HEARD_MESSAGE } : next(e)
   }).catch((_$, e, next) => next(e))
 
-  on('tool.call', { tool: /^(Bash|PowerShell|Monitor|mcp__terminal__run_in_terminal)$/ }, async ($, e, next) => {
+  on('tool.call', { tool: /^(Bash|PowerShell|Monitor|mcp__terminal__run_in_terminal)$/u }, async ($, e, next) => {
     const command = String((e as unknown as { command?: unknown }).command ?? '')
     if (HEARD.test(command)) return { deny: HEARD_MESSAGE }
     const tool = e.tool === 'PowerShell' ? 'PowerShell' : 'Bash'

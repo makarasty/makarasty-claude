@@ -29,13 +29,13 @@ export const NEW_FILE =
   'A new source file: before filling it out, find what this codebase already has for the same job (Grep the ' +
   'neighbours for the helper, component or pattern: formatting, validation, data access, UI controls) and reuse or ' +
   'extend it; write new code only for what nothing covers, and say in one line which existing pieces you reused.'
-const SOURCE = /\.(?:[cm]?[jt]sx?|vue|svelte|py|go|rs|java|kt|swift|cs|rb|php)$/i
-const NOT_SOURCE = /(?:^|[\\/])(?:tests?|__tests__|spec|docs?|scratchpad|node_modules|dist|build|\.claude|fixtures?)(?:[\\/]|$)|\.(?:test|spec)\.[a-z]+$|[\\/](?:Temp|tmp)[\\/]/i
+const SOURCE = /\.(?:[cm]?[jt]sx?|vue|svelte|py|go|rs|java|kt|swift|cs|rb|php)$/iu
+const NOT_SOURCE = /(?:^|[\\/])(?:tests?|__tests__|spec|docs?|scratchpad|node_modules|dist|build|\.claude|fixtures?)(?:[\\/]|$)|\.(?:test|spec)\.[a-z]+$|[\\/](?:Temp|tmp)[\\/]/iu
 export const isNewSourcePath = (p: string): boolean => SOURCE.test(p) && !NOT_SOURCE.test(p)
 const noted = new Map<string, number>()
 
 export const register: Register = on => {
-  on('tool.call', { tool: /^(mcp__ccd_turn__update_plan|TodoWrite)$/ }, async ($, e, next) => {
+  on('tool.call', { tool: /^(mcp__ccd_turn__update_plan|TodoWrite)$/u }, async ($, e, next) => {
     const ran = await next(e)
     const n = ((e as unknown as { items?: unknown[]; todos?: unknown[] }).items ?? (e as unknown as { todos?: unknown[] }).todos ?? []).length
     if (ran.deny !== undefined || n < PLAN_MIN || (await $.env.get('MAKARASTY_PACE')) === 'off') return ran

@@ -2,7 +2,7 @@ import { expect, mock, test } from 'claude-code/testing'
 import type { Engine } from 'claude-code/testing'
 import type { On } from 'claude-code'
 
-const plain = (p: string): string => p.replace(/^[A-Za-z]:/, '').replaceAll('\\', '/')
+const plain = (p: string): string => p.replace(/^[A-Za-z]:/u, '').replaceAll('\\', '/')
 const UNSLOP = 'UNSLOP MODE ON, in every reply until /unslop off.\nAnswer first.\n'
 const ANTISLOP = 'Antislop pointer.\nRead hooks/antislop/SKILL.md.\n'
 
@@ -22,7 +22,7 @@ const SOURCES = ['startup', 'resume', 'clear', 'compact'] as const
 // gates.ts adds its own rules to every start: only the mode texts are looked at.
 const ctx = async ($: Engine, source: (typeof SOURCES)[number]) =>
   ((await $.classic.SessionStart({ source })).additionalContext ?? []).filter((s) => s === UNSLOP || s.startsWith('antislop root: '))
-const ROOT_LINE = /^antislop root: [^\\\n]+\n/
+const ROOT_LINE = /^antislop root: [^\\\n]+\n/u
 
 test('unslop.on: every source gets the text of unslop.txt exactly, nothing from antislop', async ($, on) => {
   world(on, ['unslop.on'])

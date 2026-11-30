@@ -9,14 +9,14 @@ import type { Register } from 'claude-code'
 export const MESSAGE = 'compiled output (listed in src/build.sha256): edit the .mts/.ts source, then npm run build --prefix src'
 
 // Forward slashes, a long-path prefix and the Git Bash (/c/...) or WSL (/mnt/c/...) drive spelling read as c:/..., lower-cased.
-const norm = (p: string): string => p.replace(/^\\\\\?\\/, '').replace(/\\/g, '/').replace(/^\/(?:mnt\/)?([A-Za-z])(?=\/|$)/, '$1:').toLowerCase()
+const norm = (p: string): string => p.replace(/^\\\\\?\\/u, '').replace(/\\/gu, '/').replace(/^\/(?:mnt\/)?([A-Za-z])(?=\/|$)/u, '$1:').toLowerCase()
 
 // `path` relative to `cwd`, `..` and `.` resolved; null when it lies outside.
 function rel(path: string, cwd: string): string | null {
-  const c = norm(cwd).replace(/\/+$/, '')
+  const c = norm(cwd).replace(/\/+$/u, '')
   const w = norm(path)
   const out: string[] = []
-  for (const s of (/^(?:[a-z]:)?\//.test(w) ? w : `${c}/${w}`).split('/')) {
+  for (const s of (/^(?:[a-z]:)?\//u.test(w) ? w : `${c}/${w}`).split('/')) {
     if (s === '..') out.pop()
     else if (s && s !== '.') out.push(s)
   }
@@ -26,11 +26,11 @@ function rel(path: string, cwd: string): string | null {
 
 // null = let it be written, otherwise the message the model is told. `manifest`: the file's text, null when there is none.
 export function check(path: string, cwd: string, manifest: string | null): string | null {
-  if (!manifest || !/\.m?js$/i.test(path)) return null
+  if (!manifest || !/\.m?js$/iu.test(path)) return null
   const r = rel(path, cwd)
   if (!r) return null
-  for (const line of manifest.split(/\r?\n/)) {
-    const m = /^[0-9a-f]{64}\s+(.+?)\s*$/i.exec(line)
+  for (const line of manifest.split(/\r?\n/u)) {
+    const m = /^[0-9a-f]{64}\s+(.+?)\s*$/iu.exec(line)
     if (m && norm(m[1]!) === r) return MESSAGE
   }
   return null
@@ -39,12 +39,12 @@ export function check(path: string, cwd: string, manifest: string | null): strin
 const str = (v: unknown): string => (typeof v === 'string' ? v : '')
 
 export const register: Register = on => {
-  on('tool.call', { tool: /^(Write|Edit|MultiEdit|NotebookEdit)$/ }, async ($, e, next) => {
+  on('tool.call', { tool: /^(Write|Edit|MultiEdit|NotebookEdit)$/u }, async ($, e, next) => {
     let deny: string | null = null
     try {
       const i = e as Record<string, unknown>
       const path = str(i['file_path']) || str(i['notebook_path'])
-      if (/\.m?js$/i.test(path)) {
+      if (/\.m?js$/iu.test(path)) {
         const cwd = await $.session.cwd()
         const manifest = await $.fs.read(`${cwd}/src/build.sha256`).catch(() => null)
         deny = check(path, cwd, typeof manifest === 'string' ? manifest : null)

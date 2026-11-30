@@ -14,7 +14,7 @@ const GAP_MS = 10 * 60 * 1000 // a longer pause starts the history over
 const HEAD = 2048 // chars from the start and
 const TAIL = 512 // from the end of the output identify an outcome
 // Calls that never count and never reset: reading and searching are what a stuck agent does between retries.
-const IGNORED = /^(Read|Grep|Glob|LSP|ToolSearch)$/
+const IGNORED = /^(Read|Grep|Glob|LSP|ToolSearch)$/u
 
 type Entry = { key: string; fail: boolean; sig: string; at: number }
 export type State = { calls: Entry[]; noted: Set<string> }
@@ -34,7 +34,7 @@ export const hash = (s: string): string => {
 export function callOf(e: Record<string, unknown>): Call {
   const tool = String(e['tool'])
   const str = (v: unknown): string => (typeof v === 'string' ? v : '')
-  if (tool === 'Bash' || tool === 'PowerShell' || (tool === 'Monitor' && typeof e['command'] === 'string')) return { tool, input: str(e['command']).replace(/\s+/g, ' ').trim() }
+  if (tool === 'Bash' || tool === 'PowerShell' || (tool === 'Monitor' && typeof e['command'] === 'string')) return { tool, input: str(e['command']).replace(/\s+/gu, ' ').trim() }
   if (tool === 'Edit') return { tool, input: `${str(e['file_path'])} ${hash(str(e['old_string']) + '\0' + str(e['new_string']))}` }
   if (tool === 'Write') return { tool, input: `${str(e['file_path'])} ${hash(str(e['content']))}` }
   const { tool_use_id: _a, agentId: _b, tool: _c, ...rest } = e
@@ -46,12 +46,12 @@ export function callOf(e: Record<string, unknown>): Call {
 // Head and tail both count: the cause of a failure is often the last lines.
 export function normalize(text: string): string {
   return (text.length > HEAD + TAIL ? text.slice(0, HEAD) + '\n' + text.slice(-TAIL) : text)
-    .replace(/(?:[A-Za-z]:)?[\\/][^\s'"]*?[\\/](?:Temp|tmp)[\\/][^\s'"]*/gi, '<tmp>')
-    .replace(/\/tmp\/[^\s'"]*/g, '<tmp>')
-    .replace(/\d{4}-\d\d-\d\d[T ]\d\d:\d\d(?::\d\d(?:[.,]\d+)?)?(?:Z|[+-]\d\d:?\d\d)?/g, '<time>')
-    .replace(/\d+(?:\.\d+)?\s?(?:ms|milliseconds?|seconds?|secs?|s|minutes?|mins?|m)\b/gi, '<dur>')
-    .replace(/\b0x[0-9a-f]+\b|\b[0-9a-f]{8,}\b/gi, '<id>')
-    .replace(/\d{5,}/g, '#')
+    .replace(/(?:[A-Za-z]:)?[\\/][^\s'"]*?[\\/](?:Temp|tmp)[\\/][^\s'"]*/giu, '<tmp>')
+    .replace(/\/tmp\/[^\s'"]*/gu, '<tmp>')
+    .replace(/\d{4}-\d\d-\d\d[T ]\d\d:\d\d(?::\d\d(?:[.,]\d+)?)?(?:Z|[+-]\d\d:?\d\d)?/gu, '<time>')
+    .replace(/\d+(?:\.\d+)?\s?(?:ms|milliseconds?|seconds?|secs?|s|minutes?|mins?|m)\b/giu, '<dur>')
+    .replace(/\b0x[0-9a-f]+\b|\b[0-9a-f]{8,}\b/giu, '<id>')
+    .replace(/\d{5,}/gu, '#')
 }
 
 const sigOf = (o: Outcome): string => hash(normalize(o.text))

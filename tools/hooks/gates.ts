@@ -31,7 +31,7 @@ import { holding, skillStop } from './skill-router.ts'
 
 type Dollar = Pick<EngineInterface, 'env' | 'fs' | 'process' | 'plugin' | 'session' | 'clock'>
 
-const PING = /^(permission_prompt|agent_needs_input|elicitation_dialog|elicitation_url_dialog)$/
+const PING = /^(permission_prompt|agent_needs_input|elicitation_dialog|elicitation_url_dialog)$/u
 
 // Armed means THIS chat has a marker, notify/<session>.json. notify.mjs does nothing without its own marker (the resume flush of
 // other chats' unsent messages runs only from the resumed chat's own marker), so another chat's marker is no reason to start
@@ -39,7 +39,7 @@ const PING = /^(permission_prompt|agent_needs_input|elicitation_dialog|elicitati
 // `$.env.get` takes a literal name, so the lookups are spelled out. On Windows node's homedir() is USERPROFILE, and Git
 // Bash's HOME is a /c/... path the file API cannot open, so USERPROFILE goes first and a bad one just misses.
 async function armed($: Dollar, sid: unknown): Promise<boolean> {
-  if (typeof sid !== 'string' || !/^[\w-]+$/.test(sid)) return false
+  if (typeof sid !== 'string' || !/^[\w-]+$/u.test(sid)) return false
   const bases: string[] = []
   const cfg = await $.env.get('CLAUDE_CONFIG_DIR')
   if (cfg) bases.push(cfg)
@@ -60,9 +60,9 @@ const word = '(hand-?\\s?of{1,2}|х[еэ]нд-?\\s?оф{1,2})'
 // The prompt asks for the handoff already: only the command, an imperative, or the word nearly alone.
 export const asksForHandoff = (prompt: string): boolean => {
   const p = prompt.trim()
-  return /^\/(makarasty-tools:)?handoff\b/i.test(p) ||
-    new RegExp(`^(сделай|давай|do|make)\\s.{0,40}${word}`, 'i').test(p) ||
-    new RegExp(`^(\\S+\\s+)?${word}(\\s+\\S+)?[.!?]*$`, 'i').test(p)
+  return /^\/(makarasty-tools:)?handoff\b/iu.test(p) ||
+    new RegExp(`^(сделай|давай|do|make)\\s.{0,40}${word}`, 'iu').test(p) ||
+    new RegExp(`^(\\S+\\s+)?${word}(\\s+\\S+)?[.!?]*$`, 'iu').test(p)
 }
 
 // The level to remind at, or 0 for none: the first threshold crossed, then every step above it, once each.
@@ -74,16 +74,16 @@ export const levelFor = (tokens: number, at: number, step: number, lastIn: numbe
 
 // The person's standing answer for relaunches (an answers.md line naming a relaunch and the context size): with it the
 // reminder must not say "do not hand off unasked", the line he already answered (2026-11-12 «Да, все чаты»).
-export const RELAUNCH_LINE = /(relaunch|перезапус|handoff|хенд|хэнд)[^\n]*\b\d{3}\s?[kк](?![a-zа-я])|\b\d{3}\s?[kк](?![a-zа-я])[^\n]*(relaunch|перезапус|handoff|хенд|хэнд)/i
+export const RELAUNCH_LINE = /(relaunch|перезапус|handoff|хенд|хэнд)[^\n]*\b\d{3}\s?[kк](?![a-zа-я])|\b\d{3}\s?[kк](?![a-zа-я])[^\n]*(relaunch|перезапус|handoff|хенд|хэнд)/iu
 // The last such line wins (a newer answer replaces an older one). Its verdict is the first word of its last quote
 // («Да, не спрашивай» is a yes); a line with no quote needs a yes word and no negation.
-const YES_W = /^\s*(да|yes|ok|ок|always|всегда|конечно|just do it|сразу)(?![a-zа-яё])/i
+const YES_W = /^\s*(да|yes|ok|ок|always|всегда|конечно|just do it|сразу)(?![a-zа-яё])/iu
 export function standingRelaunch(answers: string): string | undefined {
-  const line = answers.split(/\r?\n/).filter((l) => RELAUNCH_LINE.test(l)).at(-1)
+  const line = answers.split(/\r?\n/u).filter((l) => RELAUNCH_LINE.test(l)).at(-1)
   if (!line) return undefined
-  const quote = [...line.matchAll(/[«"“]([^»"”]*)[»"”]/g)].at(-1)?.[1]
-  const yes = quote === undefined ? /(?<![a-zа-яё])(да|yes|always|всегда|without asking|без вопроса|без спроса)(?![a-zа-яё])/i.test(line) && !/(?<![a-zа-яё])(не|нет|никогда|don['’]?t|do not|never|only if|только если|спрашивай|ask)(?![a-zа-яё])/i.test(line) // «да, но спроси сначала» is no standing yes
-    : YES_W.test(quote) && !/(?<![a-zа-яё])(но|but|только если|only if)(?![a-zа-яё])/i.test(quote)
+  const quote = [...line.matchAll(/[«"“]([^»"”]*)[»"”]/gu)].at(-1)?.[1]
+  const yes = quote === undefined ? /(?<![a-zа-яё])(да|yes|always|всегда|without asking|без вопроса|без спроса)(?![a-zа-яё])/iu.test(line) && !/(?<![a-zа-яё])(не|нет|никогда|don['’]?t|do not|never|only if|только если|спрашивай|ask)(?![a-zа-яё])/iu.test(line) // «да, но спроси сначала» is no standing yes
+    : YES_W.test(quote) && !/(?<![a-zа-яё])(но|but|только если|only if)(?![a-zа-яё])/iu.test(quote)
   return yes ? line.trim() : undefined
 }
 
@@ -242,7 +242,7 @@ export const ANSWERS_MAX = 4000
 const near = (n: number, max: number, file: string) => n > max ? ` [cut at ${max} characters: the rest of the file is not read]` : n > max * 0.8 ? ` [warning: ${file} is ${n} of ${max} characters: shorten it]` : ''
 async function profile($: Dollar): Promise<string[]> {
   const dir = await base($)
-  const read = async (f: string) => dir ? String(await $.fs.read(`${dir}/${f}`).catch(() => '')).replace(/^﻿/, '').trim() : ''
+  const read = async (f: string) => dir ? String(await $.fs.read(`${dir}/${f}`).catch(() => '')).replace(/^﻿/u, '').trim() : ''
   const text = await read('profile.md'), answers = await read('answers.md')
   return [
     ...(text ? [`The person's profile (${dir}/profile.md, their own facts and standing answers; they override a skill's defaults): ${text.slice(0, PROFILE_MAX)}${near(text.length, PROFILE_MAX, 'profile.md')}`] : []),
@@ -297,7 +297,7 @@ async function remind($: Dollar, e: { prompt: string; session_id: string; transc
   }
   const dir = await base($)
   if (!dir) return undefined
-  const sid = String(e.session_id).replace(/[^\w.-]/g, '_')
+  const sid = String(e.session_id).replace(/[^\w.-]/gu, '_')
   const file = `${dir}/context/${sid}`
   let lastIn = 0
   try { lastIn = Number(await $.fs.read(file)) || 0 } catch { /* no level yet */ }
@@ -309,7 +309,7 @@ async function remind($: Dollar, e: { prompt: string; session_id: string; transc
   const level = levelFor(tokens, at, step, lastIn)
   if (!level) return undefined
   await $.fs.write(file, String(level))
-  const answers = String(await $.fs.read(`${dir}/answers.md`).catch(() => '')).replace(/^﻿/, '')
+  const answers = String(await $.fs.read(`${dir}/answers.md`).catch(() => '')).replace(/^﻿/u, '')
   return reminder(tokens, standingRelaunch(answers))
 }
 
@@ -370,7 +370,7 @@ export const register: Register = (on, options) => {
   on('classic.SessionStart', async ($, e, next) => {
     try {
       const dir = await base($)
-      const f = `${dir}/ended/${String(e.session_id ?? '').replace(/[^\w.-]/g, '_')}`
+      const f = `${dir}/ended/${String(e.session_id ?? '').replace(/[^\w.-]/gu, '_')}`
       if (dir && e.session_id && (await $.fs.exists(f))) await $.process.run(['node', '-e', 'require("fs").rmSync(process.argv[1],{force:true})', f], { timeoutMs: 3000 }) // The engine has no fs delete event, so node removes it
     } catch { /* a marker that cannot be removed must not cost the session its start */ }
     return next(e)
@@ -381,7 +381,7 @@ export const register: Register = (on, options) => {
   on('classic.SessionEnd', async ($, e, next) => {
     try {
       const dir = await base($)
-      if (dir && e.session_id && e.reason !== 'clear') await $.fs.write(`${dir}/ended/${String(e.session_id).replace(/[^\w.-]/g, '_')}`, new Date(await $.clock.now()).toISOString())
+      if (dir && e.session_id && e.reason !== 'clear') await $.fs.write(`${dir}/ended/${String(e.session_id).replace(/[^\w.-]/gu, '_')}`, new Date(await $.clock.now()).toISOString())
     } catch { /* a marker that cannot be written must not cost the session its end */ }
     return next(e)
   })

@@ -52,7 +52,7 @@ function files(on: On, existing: string[], turn: { n: number }, env: Record<stri
   mock.clock(on, { now: 1_000_000 })
   on('session.id', () => ({ value: 's1' }))
   on('session.turns', () => ({ value: turn.n }))
-  on('fs.exists', (_$, e) => ({ value: existing.includes(String(e.path).replaceAll('\\', '/').replace(/^[A-Za-z]:/, '')) }))
+  on('fs.exists', (_$, e) => ({ value: existing.includes(String(e.path).replaceAll('\\', '/').replace(/^[A-Za-z]:/u, '')) }))
   on('fs.read', () => ({ deny: 'ENOENT' }))
   on('fs.write', () => ({ value: undefined }))
   on('tool.call', () => ({ result: 'ok' }))

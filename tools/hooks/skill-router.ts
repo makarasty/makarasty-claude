@@ -15,24 +15,24 @@ export type Skill = { name: string; description: string }
 
 // One skill file's frontmatter: its description, unless the skill is only for the person to start.
 export function frontmatter(text: string): { description?: string; manual: boolean } {
-  const m = /^---\r?\n([\s\S]*?)\r?\n---/.exec(String(text).replace(/^﻿/, ''))
+  const m = /^---\r?\n([\s\S]*?)\r?\n---/u.exec(String(text).replace(/^﻿/u, ''))
   if (!m) return { manual: false }
-  const d = /^description:[ \t]*(.*)$/m.exec(m[1]!)?.[1]?.trim()
+  const d = /^description:[ \t]*(.*)$/mu.exec(m[1]!)?.[1]?.trim()
   // A block scalar (`>-`, `|`) is not read: no skill here writes one, and its first line alone would mislead.
-  const description = !d || /^[>|]/.test(d) ? undefined : /^["'].*["']$/.test(d) ? d.slice(1, -1).replace(/\\"/g, '"') : d
-  return { ...(description === undefined ? {} : { description }), manual: /^disable-model-invocation:\s*true\s*$/m.test(m[1]!) }
+  const description = !d || /^[>|]/u.test(d) ? undefined : /^["'].*["']$/u.test(d) ? d.slice(1, -1).replace(/\\"/gu, '"') : d
+  return { ...(description === undefined ? {} : { description }), manual: /^disable-model-invocation:\s*true\s*$/mu.test(m[1]!) }
 }
 
 // The newest of the version folders the plugin cache keeps side by side (a folder's mtime reads 0 here).
 export function newest(names: readonly string[]): string | undefined {
-  const key = (v: string) => v.split(/[.-]/).map((p) => p.padStart(8, '0')).join('.')
-  return [...names].filter((v) => /^\d+\.\d+/.test(v)).sort((a, b) => (key(a) < key(b) ? 1 : -1))[0]
+  const key = (v: string) => v.split(/[.-]/u).map((p) => p.padStart(8, '0')).join('.')
+  return [...names].filter((v) => /^\d+\.\d+/u.test(v)).sort((a, b) => (key(a) < key(b) ? 1 : -1))[0]
 }
 
 // This plugin's skills, and the fleet plugin's commands beside it: the repo layout (tools/ under the repo) or the
 // plugin cache (<market>/makarasty-tools/<ver> beside <market>/makarasty/<ver>).
 export async function catalog($: D): Promise<Skill[]> {
-  const root = $.plugin.root.replace(/\\/g, '/')
+  const root = $.plugin.root.replace(/\\/gu, '/')
   const out: Skill[] = []
   const add = async (name: string, file: string) => {
     const f = frontmatter(String(await $.fs.read(file).catch(() => '')))
@@ -58,22 +58,22 @@ export const system = (skills: readonly Skill[]) =>
 
 // The skill the reply names: the first full name in it, or a reply that is a short name alone; "none" anywhere is none.
 export function pick(reply: string | undefined, skills: readonly Skill[]): Skill | undefined {
-  const t = String(reply ?? '').trim().toLowerCase().replace(/[`*"'.]/g, '')
-  if (!t || /\bnone\b/.test(t)) return undefined
+  const t = String(reply ?? '').trim().toLowerCase().replace(/[`*"'.]/gu, '')
+  if (!t || /\bnone\b/u.test(t)) return undefined
   const at = skills.map((s) => ({ s, i: t.indexOf(s.name.toLowerCase()) })).filter((x) => x.i >= 0).sort((a, b) => a.i - b.i)[0]
   return at?.s ?? skills.find((s) => s.name.split(':')[1] === t)
 }
 
 // A prompt worth routing: the person's own words, short enough to be a request, not a slash command, a wrapper or
 // another session's message. A headless prompt is mostly a machine brief: only a short one is routed.
-const SKILL_BODY = /^\s*Base directory for this skill:/
+const SKILL_BODY = /^\s*Base directory for this skill:/u
 export function worth(text: string, origin: string | undefined): boolean {
   // A slash command already chose its skill; ownWords would hand on its arguments as if typed. A skill's own body (the
   // app submits it as a prompt) and another session's message behind a system-reminder block are not typed either.
-  if (PLUGIN_FRAME.test(text) || PLUGIN_FRAME.test(ownWords(text)) || SKILL_BODY.test(text) || /^\s*<command-(name|message)/i.test(text)) return false
+  if (PLUGIN_FRAME.test(text) || PLUGIN_FRAME.test(ownWords(text)) || SKILL_BODY.test(text) || /^\s*<command-(name|message)/iu.test(text)) return false
   const t = ownWords(text).trim()
   const max = origin === 'sdk' ? 1000 : 4000
-  return (origin === undefined || ['composer', 'bridge', 'sdk'].includes(origin)) && t.length >= 3 && t.length <= max && !/^[/<]/.test(t)
+  return (origin === undefined || ['composer', 'bridge', 'sdk'].includes(origin)) && t.length >= 3 && t.length <= max && !/^[/<]/u.test(t)
 }
 
 export const HINT = (s: Skill, end: boolean) =>
@@ -92,15 +92,15 @@ export const OFF_HINT = (s: Skill, end: boolean) =>
 
 // Whether this chat's skill listing carries the fleet's skills: undefined until the first listing is seen.
 let fleetListed: boolean | undefined
-export const hintFor = (s: Skill, end: boolean, fleet = fleetListed) => (/^makarasty:/.test(s.name) && fleet === false ? OFF_HINT : HINT)(s, end)
+export const hintFor = (s: Skill, end: boolean, fleet = fleetListed) => (/^makarasty:/u.test(s.name) && fleet === false ? OFF_HINT : HINT)(s, end)
 export function sawListing(text: string, first: boolean): boolean | undefined {
-  const found = /^- makarasty:fleet-/m.test(String(text))
+  const found = /^- makarasty:fleet-/mu.test(String(text))
   return first || found ? found : undefined
 }
 
 // The calls a hint may send back: they only look around (or run a shell command the skill may want to run its own
 // way), so a call sent back loses nothing. A Write, an Edit or a brief is never sent back.
-const LOOK = /^(Read|Grep|Glob|ToolSearch|Bash|PowerShell|ListAgents)$/
+const LOOK = /^(Read|Grep|Glob|ToolSearch|Bash|PowerShell|ListAgents)$/u
 const FIRST_CALLS = 3
 // A hint older than this is for a message the chat has long since moved past.
 const HINT_TTL_MS = 60000
@@ -109,9 +109,9 @@ const ASKED_CHARS = 600
 // The held call already is the action a skill would end with: one git push, commit or pull (a `cd dir &&` before it and
 // `-C dir` allowed), judged by the command's first line so a commit message in a heredoc does not hide it.
 export function plainAction(tool: string, command: unknown): boolean {
-  if (!/^(Bash|PowerShell)$/.test(tool)) return false
-  const first = String(command ?? '').split('\n')[0]!.replace(/^\s*cd\s+\S+\s*&&\s*/, '')
-  return /^\s*git(?:\s+-C\s+\S+)?\s+(?:push|commit|pull)\b/.test(first) && !/&&|\|\||;|\|/.test(first.replace(/(["'])(?:(?!\1).)*\1/g, ''))
+  if (!/^(Bash|PowerShell)$/u.test(tool)) return false
+  const first = String(command ?? '').split('\n')[0]!.replace(/^\s*cd\s+\S+\s*&&\s*/u, '')
+  return /^\s*git(?:\s+-C\s+\S+)?\s+(?:push|commit|pull)\b/u.test(first) && !/&&|\|\||;|\|/u.test(first.replace(/(["'])(?:(?!\1).)*\1/gu, ''))
 }
 
 // The chat's last words before this message: the question the message may be answering.
@@ -129,7 +129,7 @@ export async function holding($: Pick<D, 'fs' | 'clock'>, dir: string, sid: stri
   for (const f of [`${dir}/hold/${sid}/index.md`, `${dir}/hold/${sid}.md`]) {
     try {
       // PowerShell 5.1 writes a BOM
-      if ((await $.fs.read(f)).replace(/^﻿/, '').startsWith('collecting') && (await $.clock.now()) - (await $.fs.stat(f)).mtimeMs < 86400000) return true
+      if ((await $.fs.read(f)).replace(/^﻿/u, '').startsWith('collecting') && (await $.clock.now()) - (await $.fs.stat(f)).mtimeMs < 86400000) return true
     } catch { /* no such list */ }
   }
   return false
@@ -223,7 +223,7 @@ export async function skillStop($: Pick<D, 'clock'>, e: { stop_hook_active?: boo
 
 export const register: Register = (on) => {
   // A matcher of every name: the module's one unmatched tool.call hook is loop-guard's.
-  on('tool.call', { tool: /./ }, async ($, e, next) => {
+  on('tool.call', { tool: /./u }, async ($, e, next) => {
     const t = turn
     if (t.done || !t.hint || e.agentId) return next(e)
     // The model picked a skill itself: it has the conversation, so its pick stands.
@@ -232,7 +232,7 @@ export const register: Register = (on) => {
     // does the work has run: the chat is already acting on the message.
     if ((await $.clock.now()) - t.at > HINT_TTL_MS) { t.done = true; return next(e) }
     t.calls++
-    if (!LOOK.test(e.tool)) { if (!/plan|todo/i.test(e.tool)) t.done = true; return next(e) }
+    if (!LOOK.test(e.tool)) { if (!/plan|todo/iu.test(e.tool)) t.done = true; return next(e) }
     if (plainAction(e.tool, (e as unknown as { command?: unknown }).command)) { t.done = true; return next(e) }
     // Wait once, on the first look-around call; later calls read the answer only if it has come.
     let s: Skill | undefined | null | 'late' = t.got

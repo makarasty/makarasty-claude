@@ -19,7 +19,7 @@ const run = (args: string[], input = ''): { code: number | null; out: string } =
   const r = spawnSync(process.execPath, [scanner, ...args], { input, encoding: 'utf8' });
   return { code: r.status, out: r.stdout + r.stderr };
 };
-const hitsOf = (text: string): string[] => run(['-'], text).out.split('\n').filter(l => /^\d+:\d+ /.test(l)).map(l => l.split(' ')[1] ?? '');
+const hitsOf = (text: string): string[] => run(['-'], text).out.split('\n').filter(l => /^\d+:\d+ /u.test(l)).map(l => l.split(' ')[1] ?? '');
 // the fact lock reads files, so the pair goes through a temp dir
 function lock(orig: string, next: string): { code: number | null; out: string } {
   const d = mkdtempSync(join(tmpdir(), 'unslop-scan-'));
@@ -53,8 +53,8 @@ test('English slop: strong and weak rules fire', () => {
   assert.equal(r.code, 0);
   for (const id of ['compliment-open', 'announcement', 'not-just-but', 'ai-word', 'transition', 'copula-avoidance', 'chat-residue', 'bold-label-bullet'])
     assert.ok(hitsOf(slopEn).includes(id), `${id} missing in:\n${r.out}`);
-  assert.match(r.out, /^1:1 compliment-open "Great question"/m);
-  assert.match(r.out, /strong \d+, weak \d+$/m);
+  assert.match(r.out, /^1:1 compliment-open "Great question"/mu);
+  assert.match(r.out, /strong \d+, weak \d+$/mu);
 });
 
 test('Russian slop: strong and weak rules fire', () => {
@@ -66,7 +66,7 @@ test('Russian slop: strong and weak rules fire', () => {
 test('clean technical text with code and Russian dashes has zero hits', () => {
   const r = run(['--check', '-'], clean);
   assert.equal(r.code, 0, r.out);
-  assert.match(r.out, /hits 0,/);
+  assert.match(r.out, /hits 0,/u);
 });
 
 test('English em dashes: the second one in a paragraph is flagged, the first is not', () => {
@@ -90,27 +90,27 @@ test('fact lock: lost number, negation, URL, path and code are LOST and exit 1',
 });
 
 test('fact lock: Russian and Ukrainian negation lost', () => {
-  assert.match(lock('Это не работает без ключа.', 'Это работает.').out, /LOST negation \(Russian\/Ukrainian\): original 2, rewrite 0/);
-  assert.match(lock('Це ніколи не працює.', 'Це працює.').out, /LOST negation \(Russian\/Ukrainian\)/);
+  assert.match(lock('Это не работает без ключа.', 'Это работает.').out, /LOST negation \(Russian\/Ukrainian\): original 2, rewrite 0/u);
+  assert.match(lock('Це ніколи не працює.', 'Це працює.').out, /LOST negation \(Russian\/Ukrainian\)/u);
 });
 
 test('fact lock: a fenced block that changed is LOST', () => {
   const r = lock('Run:\n\n```sh\nnpm test\n```\n', 'Run:\n\n```sh\nnpm run test\n```\n');
   assert.equal(r.code, 1);
-  assert.match(r.out, /LOST code block "npm test"/);
+  assert.match(r.out, /LOST code block "npm test"/u);
 });
 
 test('fact lock: an added number is reported but does not fail', () => {
   const r = lock('It is fast.', 'It is fast, 7 ms.');
   assert.equal(r.code, 0);
-  assert.match(r.out, /ADDED number "7 ms"/);
+  assert.match(r.out, /ADDED number "7 ms"/u);
 });
 
 test('fact lock: a clean rewrite loses nothing and shows fewer tells', () => {
   const r = lock('Great question! The job takes 5 seconds and does not retry.', 'The job takes 5 seconds and does not retry.');
   assert.equal(r.code, 0, r.out);
-  assert.doesNotMatch(r.out, /LOST|ADDED/);
-  assert.match(r.out, /was 1 strong \+ 0 weak, now 0 strong \+ 0 weak/);
+  assert.doesNotMatch(r.out, /LOST|ADDED/u);
+  assert.match(r.out, /was 1 strong \+ 0 weak, now 0 strong \+ 0 weak/u);
 });
 
 // red-team items 1-12
@@ -127,13 +127,13 @@ test('2: versions and letter+digit tokens are facts', () => {
 
 test('3: a sign is part of the number; dB is a unit', () => {
   const r = lock('Gain drops by -3 dB.', 'Gain drops by 3 dB.');
-  assert.match(r.out, /LOST number "-3 dB"/);
+  assert.match(r.out, /LOST number "-3 dB"/u);
   assert.equal(lock('Range 10-20 and 2026-10-19.', 'Range 10-20 and 2026-10-19.').code, 0);
 });
 
 test('4: more negation words count', () => {
   for (const [a, b] of [['Nobody knows.', 'Somebody knows.'], ['Nothing works.', 'Something works.'], ['Нельзя так.', 'Можно так.'], ['Ничего не сломано.', 'Всё сломано.'], ['Ніхто не знає.', 'Знає.'], ['Neither fast nor cheap.', 'Fast and cheap.']] as const)
-    assert.match(lock(a, b).out, /LOST negation/, a);
+    assert.match(lock(a, b).out, /LOST negation/u, a);
 });
 
 test('5: fences inside a blockquote or a list item are not scanned', () => {
@@ -154,14 +154,14 @@ test('7: URLs, link targets, <code> and file names are not scanned', () => {
 
 test('8: yes/no, dates and ratios are not paths', () => {
   const r = lock('Answer yes/no/maybe on 05/01/2024 and 10/20/30.', 'Answer.');
-  assert.doesNotMatch(r.out, /LOST path/);
-  assert.match(lock('See src/a/b.mts and ./x and /usr/bin.', 'See.').out, /LOST path "\/usr\/bin"/);
+  assert.doesNotMatch(r.out, /LOST path/u);
+  assert.match(lock('See src/a/b.mts and ./x and /usr/bin.', 'See.').out, /LOST path "\/usr\/bin"/u);
 });
 
 test('9: unit synonyms, decimal comma and currency symbol compare equal', () => {
   const r = lock('Takes 10 ms, 1,5 s, 5 days, 3 минуты, $5.', 'Takes 10 milliseconds, 1.5 seconds, 5 d, 3 мин, 5 USD.');
   assert.equal(r.code, 0, r.out);
-  assert.doesNotMatch(r.out, /ADDED/);
+  assert.doesNotMatch(r.out, /ADDED/u);
 });
 
 test('10: more tells are caught', () => {
@@ -179,10 +179,10 @@ test('11: table rows are skipped; "not just that" is caught', () => {
 });
 
 test('12: a BOM is stripped; --before refuses stdin', () => {
-  assert.match(run(['-'], '﻿Great question.').out, /^1:1 compliment-open/);
+  assert.match(run(['-'], '﻿Great question.').out, /^1:1 compliment-open/u);
   const r = run(['--before', '-', '-']);
   assert.equal(r.code, 2);
-  assert.match(r.out, /stdin/);
+  assert.match(r.out, /stdin/u);
 });
 
 test('normal technical Russian (nominalisations, connectives) has zero hits', () => {

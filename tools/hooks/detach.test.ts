@@ -65,7 +65,7 @@ test('a refused detach keeps the start and says it stays linked', async ($, on) 
   const r = await $.tool.call({ tool: 'mcp__ccd_session__start_session', initiation: 'user_asked', title: 'Probe', prompt: 'p', background: 'b' } as never)
   expect(a.detached()).toEqual([KID])
   expect((r as { result?: string }).result).toBe(STARTED)
-  expect((r as { context?: readonly string[] }).context?.at(-1)).toMatch(/refused \(.*shares this worktree.*\): it stays linked/)
+  expect((r as { context?: readonly string[] }).context?.at(-1)).toMatch(/refused \(.*shares this worktree.*\): it stays linked/u)
 })
 
 test('a card the person clicked is detached when its note arrives; another chat\'s session and other titles are not', async ($, on) => {

@@ -26,14 +26,14 @@ type D = Pick<EngineInterface, 'env' | 'fs'>
 // `$.env.get` takes a literal name. On Windows node's homedir() is USERPROFILE; Git Bash's HOME is a /c/... path.
 export async function configDir($: D): Promise<string | undefined> {
   const cfg = await $.env.get('CLAUDE_CONFIG_DIR')
-  if (cfg) return cfg.replace(/[\\/]+$/, '')
+  if (cfg) return cfg.replace(/[\\/]+$/u, '')
   const home = (await $.env.get('USERPROFILE')) || (await $.env.get('HOME'))
-  return home ? `${home.replace(/[\\/]+$/, '')}/.claude` : undefined
+  return home ? `${home.replace(/[\\/]+$/u, '')}/.claude` : undefined
 }
 
 const fileId = (id: string): string => id.split('~').map(safe).join('~')
 async function readJSON<T>($: D, path: string): Promise<T | undefined> {
-  try { return JSON.parse(String(await $.fs.read(path)).replace(/^﻿/, '')) as T } catch { return undefined }
+  try { return JSON.parse(String(await $.fs.read(path)).replace(/^﻿/u, '')) as T } catch { return undefined }
 }
 export async function writeHeard($: D, root: string, id: string, h: Heard): Promise<void> {
   await $.fs.write(`${root}/heard-answers/${fileId(id)}.json`, JSON.stringify(h))
@@ -51,8 +51,8 @@ export async function inboxAnswer($: D, id: string): Promise<{ byInbox: boolean;
   return { byInbox: true, heard: ans.standing ? undefined : await readHeard($, root, id) } // a standing rule is not his act
 }
 
-const FRAME = /^\s*The ([\w-]+) plugin sent a message:\s*/
-const FRAME_TAIL = /\s*This is how Claude Code surfaces a prompt a plugin submits[\s\S]*$/
+const FRAME = /^\s*The ([\w-]+) plugin sent a message:\s*/u
+const FRAME_TAIL = /\s*This is how Claude Code surfaces a prompt a plugin submits[\s\S]*$/u
 
 /** The text a plugin submitted, without the app's frame around it, and which plugin the frame names. */
 export function unframe(text: string): { plugin?: string | undefined; text: string } {
@@ -71,12 +71,12 @@ const LEAD_BOX = 'The person answered your end-of-turn question '
 export function deliveredPairs(raw: string): Pair[] {
   const text = unframe(raw).text.trimStart()
   if (text.startsWith(LEAD_BOX)) {
-    const m = new RegExp(`^(${STR}) from the inbox \\(makarasty-tools inbox\\): (${STR})`).exec(text.slice(LEAD_BOX.length))
+    const m = new RegExp(`^(${STR}) from the inbox \\(makarasty-tools inbox\\): (${STR})`, 'u').exec(text.slice(LEAD_BOX.length))
     return m ? [{ question: lit(m[1]!), answer: lit(m[2]!) }] : []
   }
   if (text.startsWith(LEAD_ASK)) {
     const body = text.slice(LEAD_ASK.length)
-    return [...body.matchAll(new RegExp(`(${STR}): (${STR})`, 'g'))].map((m) => ({ question: lit(m[1]!), answer: lit(m[2]!) }))
+    return [...body.matchAll(new RegExp(`(${STR}): (${STR})`, 'gu'))].map((m) => ({ question: lit(m[1]!), answer: lit(m[2]!) }))
   }
   return []
 }
