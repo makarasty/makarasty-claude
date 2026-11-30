@@ -46,6 +46,8 @@ export interface RawProc {
     exe?: string;
     cmd?: string;
     start?: string;
+    /** this run or a shell that launched it: it holds no path by naming it, only by running from it */
+    self?: boolean | undefined;
 }
 /** After prep(): k = the executable's normalised path, c = the command line lowercased with backslashes. */
 export interface PProc {
@@ -55,6 +57,7 @@ export interface PProc {
     exe: string;
     cmd: string;
     start: string;
+    self: boolean;
     k: string;
     c: string;
 }

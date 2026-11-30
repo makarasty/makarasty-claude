@@ -48,7 +48,9 @@ const stackOf = (e: unknown): string => (e instanceof Error && has(e.stack) ? e.
 
 interface Run { code: number | null; out: string; err: string }
 function run(args: string[], cwd?: string): Run {
-    const r = spawnSync('git', args, { cwd, encoding: 'utf8', maxBuffer: 256 << 20 });
+    // GIT_OPTIONAL_LOCKS=0: a read-only `git status` otherwise takes index.lock to refresh the index and fails the
+    // commit or checkout another chat runs in the same checkout at that moment. Writes take their locks regardless.
+    const r = spawnSync('git', args, { cwd, encoding: 'utf8', maxBuffer: 256 << 20, env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' } });
     if (r.error !== undefined) {
         throw r.error;
     }

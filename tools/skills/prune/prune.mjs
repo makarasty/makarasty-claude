@@ -40,7 +40,9 @@ const codeOf = (e) => (isRec(e) && typeof e['code'] === 'string' ? e['code'] : u
 const messageOf = (e) => (e instanceof Error ? e.message : String(e));
 const stackOf = (e) => (e instanceof Error && has(e.stack) ? e.stack : String(e));
 function run(args, cwd) {
-    const r = spawnSync('git', args, { cwd, encoding: 'utf8', maxBuffer: 256 << 20 });
+    // GIT_OPTIONAL_LOCKS=0: a read-only `git status` otherwise takes index.lock to refresh the index and fails the
+    // commit or checkout another chat runs in the same checkout at that moment. Writes take their locks regardless.
+    const r = spawnSync('git', args, { cwd, encoding: 'utf8', maxBuffer: 256 << 20, env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' } });
     if (r.error !== undefined) {
         throw r.error;
     }

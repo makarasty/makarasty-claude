@@ -80,15 +80,17 @@ export const prep = (procs: readonly RawProc[]): PProc[] => procs.map((q) => {
         exe,
         cmd,
         start: q.start ?? '',
+        self: q.self === true,
         k: exe === '' ? '' : norm(exe),
         c: WIN ? cmd.replace(/(^|[\s"'=:;,(])\/([a-z])\//giu, '$1$2:/').toLowerCase().replaceAll('/', '\\') : cmd
     };
 });
 
-// This run and the shells that launched it name the paths of `trash <path>` in their command lines: they hold nothing.
-// A parent counts only if it started before its child (pids are reused); the climb stops below a Claude process, whose
-// own running state holds its caches.
-export function withoutSelf<T extends RawProc>(procs: readonly T[], self = process.pid): T[] {
+// This run and the shells that launched it name the paths of `trash <path>` in their command lines: they are marked
+// `self`, and a marked process holds nothing by naming a path. It still holds a folder it runs from (a node.exe or
+// bash.exe inside the folder being trashed). A parent counts only if it started before its child (pids are reused);
+// the climb stops below a Claude process, whose own running state holds its caches.
+export function markSelf<T extends RawProc>(procs: readonly T[], self = process.pid): T[] {
     const by = new Map(procs.map((q) => [q.pid, q]));
     const mine = new Set<number>();
     for (let q = by.get(self); q !== undefined && !mine.has(q.pid) && !/claude/iu.test(q.name ?? '');) {
@@ -97,7 +99,16 @@ export function withoutSelf<T extends RawProc>(procs: readonly T[], self = proce
         const ok = up !== undefined && ((up.start ?? '') === '' || (q.start ?? '') === '' || BigInt(up.start ?? '0') <= BigInt(q.start ?? '0'));
         q = ok ? up : undefined;
     }
-    return procs.filter((q) => !mine.has(q.pid));
+    return procs.map((q) => (mine.has(q.pid) ? { ...q, self: true } : q));
+}
+
+// `ps -axo pid=,ppid=,comm=,args=` lines. ppid lets markSelf find the launching shells here as on Windows; a comm
+// holding spaces (macOS app paths) is cut at the first space, so its exe is not matched.
+export function parsePs(out: string): RawProc[] {
+    return out.split(/\r?\n/u).map((l) => /^\s*(\d+)\s+(\d+)\s+(\S+)\s+(.*)$/u.exec(l)).flatMap((m): RawProc[] => {
+        const comm = m?.[3];
+        return m === null || comm === undefined ? [] : [{ pid: Number(m[1]), ppid: Number(m[2]), name: basename(comm), exe: comm.startsWith('/') ? comm : '', cmd: m[4] ?? '' }];
+    });
 }
 
 const rawProc = (x: unknown): RawProc => {
@@ -133,16 +144,12 @@ export function gather(): Ctx {
         KNOWN.splice(0, KNOWN.length, ...toList(j['known']).map((x) => str(x)).filter((x) => x !== ''));
         VOLS.splice(0, VOLS.length, ...ctx.volumes.filter((v) => v.local).map((v) => v.drive));
     } else {
-        const r = spawnSync('ps', ['-axo', 'pid=,comm=,args='], { encoding: 'utf8', maxBuffer: 64 << 20 });
-        raw = r.stdout.split('\n').map((l) => /^\s*(\d+)\s+(\S+)\s+(.*)$/u.exec(l)).flatMap((m): RawProc[] => {
-            const comm = m?.[2];
-            return m === null || comm === undefined ? [] : [{ pid: Number(m[1]), name: basename(comm), exe: comm.startsWith('/') ? comm : '', cmd: m[3] ?? '' }];
-        });
+        raw = parsePs(spawnSync('ps', ['-axo', 'pid=,ppid=,comm=,args='], { encoding: 'utf8', maxBuffer: 64 << 20 }).stdout);
     }
     if (raw.length === 0) {
         throw new Error('the process list came back empty; nothing was scanned');
     }
-    ctx.procs = prep(withoutSelf(raw));
+    ctx.procs = prep(markSelf(raw));
     ctx.sessions = sessions(ctx);
     return ctx;
 }
@@ -187,7 +194,7 @@ function holdOf1(p: string, ctx: Pick<Ctx, 'sessions' | 'procs'>): string | null
         if (q.k !== '' && (q.k === k || q.k.startsWith(k + sep))) {
             return `${q.name} (pid ${q.pid}) runs from it`;
         }
-        if (q.c.includes(k)) {
+        if (!q.self && q.c.includes(k)) {
             return `${q.name} (pid ${q.pid}) names it in its command line`;
         }
     }
@@ -235,7 +242,7 @@ function projects(ctx: Pick<Ctx, 'sessions'>): Env {
 // A git checkout: a .git file (worktree) or folder at the top, or within three levels below. Its uncommitted work is not junk.
 export const holdsGit = (p: string, depth = 3): boolean => lst(join(p, '.git')) !== null || (depth > 0 && ls(p).some((n) => lst(join(p, n))?.isDirectory() === true && holdsGit(join(p, n), depth - 1)));
 const REPO = 'a git checkout: use /makarasty-tools:prune';
-const git = (cwd: string, args: readonly string[]): SpawnSyncReturns<string> => spawnSync('git', ['-C', cwd, ...args], { encoding: 'utf8', timeout: 60e3, maxBuffer: 64 << 20 });
+const git = (cwd: string, args: readonly string[]): SpawnSyncReturns<string> => spawnSync('git', ['-C', cwd, ...args], { encoding: 'utf8', timeout: 60e3, maxBuffer: 64 << 20, env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' } });
 
 // ---- rule types: each returns candidate groups {slug?, title?, paths, ...} ---------------------------------------
 
@@ -659,11 +666,11 @@ export function running(r: { running?: string[] | undefined; app?: string | unde
         const onCmd = rx.startsWith('cmd:');
         const re = userRegex(onCmd ? rx.slice(4) : rx);
         // not this script, nor the shell that started it with `apply pnpm-store` on its command line
-        const q = procs.find((x) => x.pid !== process.pid && !/machine\.mjs/iu.test(x.cmd) && re.test(onCmd ? x.cmd : x.name));
+        const q = procs.find((x) => x.pid !== process.pid && !x.self && !/machine\.mjs/iu.test(x.cmd) && re.test(onCmd ? x.cmd : x.name));
         return q === undefined ? [] : [`${q.name} (pid ${q.pid}) is running`];
     });
     const a = r.app === undefined || r.app === '' ? '' : r.app.replace(/-updater$/iu, '').replace(/[^a-z0-9]/giu, '').toLowerCase();
-    const q = a === '' ? undefined : procs.find((x) => x.name.replace(/[^a-z0-9]/giu, '').toLowerCase().startsWith(a));
+    const q = a === '' ? undefined : procs.find((x) => !x.self && x.name.replace(/[^a-z0-9]/giu, '').toLowerCase().startsWith(a));
     return q === undefined ? out : [...out, `${q.name} (pid ${q.pid}) is running`];
 }
 
@@ -791,7 +798,7 @@ export function evaluate(rules: readonly Rule[], ctx: Ctx): Summary {
     }
     items.sort((a, b) => TIERS.indexOf(a.tier) - TIERS.indexOf(b.tier) || (b.bytes ?? 0) - (a.bytes ?? 0));
     return { items, heldOnly, omitted, roots: env.roots, repos: env.repos.length, live: ctx.sessions.filter((s) => s.live).length,
-        hidden: WIN ? ctx.procs.filter((q) => q.exe === '' && q.cmd === '' && q.pid > 4).length : 0 };
+        hidden: WIN ? ctx.procs.filter((q) => !q.self && q.exe === '' && q.cmd === '' && q.pid > 4).length : 0 };
 }
 
 // ---- the map's rows as items ---------------------------------------------------------------------------------------

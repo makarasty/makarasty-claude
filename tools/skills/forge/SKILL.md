@@ -74,6 +74,23 @@ there is nothing to say, measure the bytes it adds, give every hook a timeout, a
 pass (the person's prompt matters more). A hook text is a fact, not a command. Windows: no `&&` in
 PowerShell 5.1, LF line endings pinned, paths with spaces quoted, `node` over `sh` when both can do it.
 
+Windows hook traps, for anyone writing a hook or a background process (the person runs many chats on one box):
+
+- Hook commands use forward slashes and quote every path that can hold a space: the shell that runs the command eats
+  backslashes and splits an unquoted `C:/Users/First Last/...` in two.
+- Every child process starts hidden (`windowsHide: true`, `CREATE_NO_WINDOW`): a hook fires on every tool call, and a
+  visible console flashes on the person's screen each time.
+- Before killing a PID, prove it is the process you meant: compare its start time with the one recorded. Windows reuses
+  PIDs within minutes, so a recorded PID alone can name a stranger's process.
+- Read-only git in the background runs with `GIT_OPTIONAL_LOCKS=0`: a plain `git status` takes `index.lock` to refresh
+  the index and makes the commit another chat runs in the same checkout fail.
+- A UserPromptSubmit hook first recognises a prompt a machine sent (an agent's message, a task notification) and
+  returns at once: such text is not the person talking, and it arrives many times a session.
+- A hook never injects text addressed to the model that the person did not write (promotions, hints, "you should"):
+  the model cannot tell it from the person's own instruction and acts on it.
+- A hook answers from a snapshot already on disk, within a soft budget of about 1.5 s, and takes no lock that every
+  chat shares: one slow or stuck hook stalls every open chat at once.
+
 ## 6. Prove it changes behaviour
 
 - `claude plugin validate --strict <dir>`: manifest, paths, names.

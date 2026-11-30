@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { asRec, parse } from '../lib/json.mjs';
 import { HOUR, MB, WIN, canon, expand, forbidden, lst, measure, read, state } from './paths.mjs';
-import { SILENT, TRASH, TYPES, admin, apply, evaluate, holdOf, loadRules, outcomeOf, prep, recycleOne, restore, running, sessions, soft, stampNow, trashPaths, withoutSelf } from './machine.mjs';
+import { SILENT, TRASH, TYPES, admin, apply, evaluate, holdOf, loadRules, outcomeOf, prep, recycleOne, restore, running, sessions, soft, stampNow, markSelf, parsePs, trashPaths } from './machine.mjs';
 const R = (id, o = {}) => ({ id, title: id, tier: 'safe', method: 'delete', ...o });
 export function selftest() {
     const tmp = realpathSync.native(mkdtempSync(join(tmpdir(), 'cleanup-selftest-')));
@@ -201,8 +201,23 @@ export function selftest() {
         // 2026-11-26: `trash <path>` held every path because its own node and launching shell name them
         const chain = [{ pid: 1, ppid: 0, name: 'Claude.exe', start: '1' }, { pid: 2, ppid: 1, name: 'bash.exe', start: '2' }, { pid: 3, ppid: 2, name: 'node.exe', start: '3' },
             { pid: 4, ppid: 9, name: 'bash.exe', start: '4' }, { pid: 5, ppid: 3, name: 'x.exe', start: '0' }];
-        assert.deepEqual(withoutSelf(chain, 3).map((q) => q.pid), [1, 4, 5], 'self and its shell go; a Claude ancestor, a stranger and a child stay');
-        assert.deepEqual(withoutSelf([{ pid: 3, ppid: 2, name: 'node.exe', start: '5' }, { pid: 2, ppid: 0, name: 'bash.exe', start: '9' }], 3).map((q) => q.pid), [2], 'a reused parent pid (younger) stays');
+        const ids = (l) => l.filter((q) => q.self === true).map((q) => q.pid);
+        assert.deepEqual(ids(markSelf(chain, 3)), [2, 3], 'self and its shell are marked; a Claude ancestor, a stranger and a child are not');
+        assert.deepEqual(markSelf(chain, 3).map((q) => q.pid), [1, 2, 3, 4, 5], 'a marked process stays in the list');
+        assert.deepEqual(ids(markSelf([{ pid: 3, ppid: 2, name: 'node.exe', start: '5' }, { pid: 2, ppid: 0, name: 'bash.exe', start: '9' }], 3)), [3], 'a reused parent pid (younger) is not marked');
+        // 2026-11-30: the marked shell must not hold a folder by naming it, but must hold the folder its exe runs from
+        const dir = join(local, 'selfhold');
+        mkdirSync(dir, { recursive: true });
+        const launch = [{ pid: 3, ppid: 2, name: 'node.exe', exe: join(dir, 'node.exe'), cmd: `node trash ${dir}`, start: '3' },
+            { pid: 2, ppid: 0, name: 'bash.exe', cmd: `bash -c "trash ${dir}"`, start: '2' }];
+        const shellOnly = (l) => prep(l).filter((q) => q.pid === 2);
+        assert.match(holdOf(dir, { sessions: [], procs: shellOnly(launch) }) ?? '', /names it in its command line/u, 'an unmarked shell naming the path holds it');
+        assert.equal(holdOf(dir, { sessions: [], procs: shellOnly(markSelf(launch, 3)) }), null, 'a launching shell naming the path holds nothing');
+        assert.match(holdOf(dir, { sessions: [], procs: prep(markSelf(launch, 3)) }) ?? '', /node\.exe \(pid 3\) runs from it/u, 'a launching process whose exe is inside the folder still holds it');
+        assert.equal(running({ app: 'bash' }, prep(markSelf(launch, 3))).length, 0, 'a marked process is not an app running');
+        const ps = parsePs('  10     1 /usr/bin/zsh zsh -l\n 11    10 node node /x/machine.mjs trash /tmp/a\n bad line\n');
+        assert.deepEqual(ps.map((q) => [q.pid, q.ppid, q.name]), [[10, 1, 'zsh'], [11, 10, 'node']], 'ps lines parse with the parent pid');
+        assert.deepEqual(ids(markSelf(ps, 11)), [10, 11], 'ppid from ps lets the launching shell be found');
         mkdirSync(join(tmp, 'claude', 'makarasty', 'hold'), { recursive: true });
         writeFileSync(join(tmp, 'claude', 'makarasty', 'hold', 'n.md'), `see ${join(temp, 'claude', 'C--p', U(2), 'images', '1.png')} and ${join(temp, 'claude', H, U(5), 'x.png')}`);
         assert.ok(evaluate([rule('t-scratch')], ctx).items.length === 0, 'a scratch folder a hold note cites is kept');
