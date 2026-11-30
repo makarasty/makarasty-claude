@@ -1,5 +1,15 @@
 # Changelog
 
+## makarasty-tools 1.20.44 — 2026-11-30
+
+- **report, hold and forge scripts are written in strict TypeScript** (phase B of the port). `report.mjs`, its
+  `selftest.mjs`, `hold.mjs`, `hold-selftest.mjs` and forge `ab`, `release`, `route`, `rules` now come from
+  `tools/src/skills/*/*.mts`; typed lint clean on them as errors. Behaviour unchanged: report page HTML identical on 127
+  inputs x 2 option sets, hold selftest 120 passed, the forge rules table identical. Regexes carry the `u` flag: every
+  pattern in forge registry and evals compiles under it; a future pattern with an escape like `\-` would now throw.
+  Malformed inputs (a header line with U+2028, a flag with no value, a case missing a field) now give a named error or
+  a default instead of a bare TypeError.
+
 ## makarasty-tools 1.20.43 — 2026-11-30
 
 - **prune, scrub and proof are written in strict TypeScript** (owner: the whole plugin in the strictest TypeScript;
