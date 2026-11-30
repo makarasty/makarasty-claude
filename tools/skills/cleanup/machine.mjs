@@ -60,12 +60,12 @@ export function markSelf(procs, self = process.pid) {
     }
     return procs.map((q) => (mine.has(q.pid) ? { ...q, self: true } : q));
 }
-// Whether the command line c names the path k as a whole path: k ends the text or is followed by a separator, a quote
-// or another delimiter, so a process naming C:\proj\app2 does not hold C:\proj\app.
+// Whether the command line c names the path k as a whole path: k ends the text or the next character cannot continue a
+// folder name (a separator, quote, space, `&`, `|`, `>`, `:` ...), so a process naming folder app2 does not hold its sibling app.
 export function namesPath(c, k) {
     for (let i = c.indexOf(k); i !== -1; i = c.indexOf(k, i + 1)) {
         const n = c[i + k.length];
-        if (n === undefined || k.endsWith(sep) || /[\\/"'\s;,)]/u.test(n)) {
+        if (n === undefined || k.endsWith(sep) || !/[A-Za-z0-9._-]/u.test(n)) {
             return true;
         }
     }

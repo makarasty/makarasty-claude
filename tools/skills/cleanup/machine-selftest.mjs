@@ -230,6 +230,13 @@ export function selftest() {
         assert.equal(holdOf(app, { sessions: [], procs: prep([{ pid: 8, name: 'x.exe', cmd: `x ${app}2\\y` }]) }), null, 'app2 does not hold app');
         assert.match(holdOf(app, { sessions: [], procs: prep([{ pid: 8, name: 'x.exe', cmd: `x "${app}\\y" -v` }]) }) ?? '', /names it/u, 'a path inside app holds app');
         assert.match(holdOf(app, { sessions: [], procs: prep([{ pid: 8, name: 'x.exe', cmd: `x ${app}` }]) }) ?? '', /names it/u, 'the path itself, at the end of the line, holds it');
+        // a shell operator or a docker volume colon ends the path as well as a space does
+        for (const tail of ['&&npm run dev', '|more', '>out.txt', '<in.txt', ':/data', ';x', '"', "'"]) {
+            assert.match(holdOf(app, { sessions: [], procs: prep([{ pid: 8, name: 'x.exe', cmd: `cmd /c cd /d ${app}${tail}` }]) }) ?? '', /names it/u, `${tail} ends the path`);
+        }
+        for (const tail of ['2', '.old', '_x', '-b']) {
+            assert.equal(holdOf(app, { sessions: [], procs: prep([{ pid: 8, name: 'x.exe', cmd: `x ${app}${tail}\\y` }]) }), null, `${app}${tail} is another folder`);
+        }
         mkdirSync(join(tmp, 'claude', 'makarasty', 'hold'), { recursive: true });
         writeFileSync(join(tmp, 'claude', 'makarasty', 'hold', 'n.md'), `see ${join(temp, 'claude', 'C--p', U(2), 'images', '1.png')} and ${join(temp, 'claude', H, U(5), 'x.png')}`);
         assert.ok(evaluate([rule('t-scratch')], ctx).items.length === 0, 'a scratch folder a hold note cites is kept');
