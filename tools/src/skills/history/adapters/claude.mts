@@ -1,0 +1,112 @@
+// Claude Code transcripts: ${CLAUDE_CONFIG_DIR:-~/.claude}/projects/<slug>/<sid>.jsonl and the subagent files in
+// <slug>/<sid>/subagents/*.jsonl (70% of the bytes). All accounts of the desktop app write into this one tree;
+// the account, title and folder come from the app's chat records (profiles.mts).
+import { existsSync, readdirSync, statSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { join } from 'node:path'
+import { profileRecords } from '../profiles.mts'
+import type { Adapter, ParseResult, Row, SessionMeta, SourceFile } from '../types.mts'
+import { head, isObj, num, parseJson, scanLines, str, withFile, type Obj } from '../util.mts'
+
+export const configDir = (): string => process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude')
+const MAX_TEXT = 16000
+
+/** The main transcript of a CLI session id, wherever its project folder is; undefined when there is none. */
+export function transcriptPath(cliSessionId: string): string | undefined {
+  const root = join(configDir(), 'projects')
+  for (const d of ls(root)) { const f = join(root, d.name, `${cliSessionId}.jsonl`); if (d.isDirectory() && existsSync(f)) return f }
+  return undefined
+}
+
+const ls = (d: string) => { try { return readdirSync(d, { withFileTypes: true }) } catch { return [] } }
+const mtime = (p: string): number | undefined => { try { return statSync(p).mtimeMs } catch { return undefined } }
+
+/** The text blocks of a message; tool calls, tool results and thinking are not conversation. */
+export function messageText(content: unknown): string {
+  if (typeof content === 'string') return content
+  if (!Array.isArray(content)) return ''
+  const parts: string[] = []
+  for (const b of content) if (isObj(b) && b.type === 'text' && typeof b.text === 'string') parts.push(b.text)
+  return parts.join('\n')
+}
+
+function rowOf(o: Obj, sid: string, sub: boolean): Row | undefined {
+  const role = o.type === 'user' || o.type === 'assistant' ? o.type : undefined
+  if (!role || o.isMeta === true || !isObj(o.message)) return undefined
+  const text = messageText(o.message.content).trim()
+  // The app's own output of a slash command is not something a person or the model said.
+  if (!text || text.startsWith('<local-command-')) return undefined
+  const ts = Date.parse(str(o.timestamp) ?? '')
+  if (!Number.isFinite(ts)) return undefined
+  return { uid: str(o.uuid) ?? null, sid, ts, role, sub, text: text.slice(0, MAX_TEXT) }
+}
+
+export function claudeAdapter(): Adapter {
+  const skipped: Record<string, number> = {}
+  return {
+    agent: 'claude',
+    discover(sinceMs) {
+      const root = join(configDir(), 'projects')
+      const out: SourceFile[] = []
+      const add = (path: string, sid: string, sub: boolean): boolean => {
+        let s
+        try { s = statSync(path) } catch { return false }
+        if (s.mtimeMs < sinceMs) return false
+        out.push({ agent: 'claude', path, size: s.size, mtimeMs: s.mtimeMs, sid, sub })
+        return true
+      }
+      for (const proj of ls(root)) {
+        if (!proj.isDirectory()) continue
+        const pdir = join(root, proj.name)
+        for (const e of ls(pdir)) {
+          if (e.isFile() && e.name.endsWith('.jsonl')) add(join(pdir, e.name), e.name.slice(0, -6), false)
+          // A running subagent makes its chat append to the main file too, so a chat whose main file is older than
+          // the window has no subagent file inside it either: only the chats the window already reached are opened.
+          else if (e.isDirectory()) {
+            const main = mtime(join(pdir, `${e.name}.jsonl`))
+            const sdir = join(pdir, e.name, 'subagents')
+            const sm = mtime(sdir)
+            if (sm === undefined || (main !== undefined && main < sinceMs && sm < sinceMs)) continue
+            for (const f of ls(sdir)) if (f.isFile() && f.name.endsWith('.jsonl')) add(join(sdir, f.name), e.name, true)
+          }
+        }
+      }
+      return out
+    },
+    parse(file, fromOffset, deadlineMs, maxBytes): ParseResult {
+      const rows: Row[] = [], metas = new Map<string, SessionMeta>()
+      const nextOffset = withFile(file.path, (src) => scanLines(src, fromOffset, deadlineMs, maxBytes, (line) => {
+        const h = head(line)
+        const isUser = h.includes('"type":"user"')
+        const isTitle = !isUser && h.includes('"type":"custom-title"')
+        if (!isUser && !isTitle && !h.includes('"type":"assistant"')) return
+        if (isUser && line.includes('"type":"tool_result"')) return
+        const o = parseJson(line)
+        if (!isObj(o)) return false
+        if (isTitle) {
+          const t = str(o.customTitle)
+          if (t && !file.sub) metas.set(file.sid, { ...metas.get(file.sid), sid: file.sid, title: t })
+          return true
+        }
+        const cwd = str(o.cwd)
+        if (cwd && !file.sub && !metas.get(file.sid)?.cwd) metas.set(file.sid, { ...metas.get(file.sid), sid: file.sid, cwd })
+        const r = rowOf(o, file.sid, file.sub)
+        if (r) rows.push(r)
+        return true
+      }))
+      return { rows, metas: [...metas.values()], nextOffset }
+    },
+    sessions() {
+      const out: SessionMeta[] = []
+      for (const { prof, rec } of profileRecords()) {
+        if (!rec.cliSessionId) continue
+        out.push({
+          sid: rec.cliSessionId, desktopId: rec.sessionId, account: prof.name, cwd: rec.cwd, title: rec.title,
+          createdMs: num(rec.createdAt), lastMs: num(rec.lastActivityAt), archived: rec.isArchived === true,
+        })
+      }
+      return out
+    },
+    skipped: () => skipped,
+  }
+}
