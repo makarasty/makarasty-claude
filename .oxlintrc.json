@@ -132,7 +132,6 @@
         "tools/hooks/inbox-prose.test.ts",
         "tools/hooks/inbox-reports.test.ts",
         "tools/hooks/inbox.test.ts",
-        "tools/hooks/inbox.ts",
         "tools/hooks/kill-guard.test.ts",
         "tools/hooks/kill-guard.ts",
         "tools/hooks/pace.test.ts",
@@ -187,7 +186,6 @@
         "tools/hooks/inbox-prose.test.ts",
         "tools/hooks/inbox-reports.test.ts",
         "tools/hooks/inbox.test.ts",
-        "tools/hooks/inbox.ts",
         "tools/hooks/kill-guard.test.ts",
         "tools/hooks/kill-guard.ts",
         "tools/hooks/loop-guard.ts",
@@ -226,7 +224,6 @@
         "tools/hooks/delete-guard.ts",
         "tools/hooks/gates.ts",
         "tools/hooks/git-guard.test.ts",
-        "tools/hooks/inbox.ts",
         "tools/hooks/kill-guard.test.ts",
         "tools/hooks/telegram.test.ts",
         "tools/src/hooks/notify-selftest.mts"
@@ -240,7 +237,6 @@
         "tools/hooks/consent.ts",
         "tools/hooks/detach.ts",
         "tools/hooks/gates.ts",
-        "tools/hooks/inbox.ts",
         "tools/hooks/loop-guard.ts",
         "tools/hooks/modes.ts",
         "tools/hooks/pace.test.ts",
@@ -261,7 +257,6 @@
         "tools/hooks/delete-guard.ts",
         "tools/hooks/detach.ts",
         "tools/hooks/git-guard.ts",
-        "tools/hooks/inbox.ts",
         "tools/hooks/kill-guard.ts",
         "tools/hooks/pace.ts",
         "tools/hooks/pane-guard.ts",
@@ -427,8 +422,7 @@
     },
     {
       "files": [
-        "tools/hooks/git-guard.ts",
-        "tools/hooks/inbox.ts"
+        "tools/hooks/git-guard.ts"
       ],
       "rules": {
         "eslint/no-unmodified-loop-condition": "warn"
@@ -468,14 +462,6 @@
       ],
       "rules": {
         "typescript/no-explicit-any": "warn"
-      }
-    },
-    {
-      "files": [
-        "tools/hooks/inbox.ts"
-      ],
-      "rules": {
-        "eslint/no-misleading-character-class": "warn"
       }
     },
     {
