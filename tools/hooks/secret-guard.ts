@@ -60,7 +60,7 @@ const FAKE_IN_TESTS = /mock|sample|demo|placeholder|abcdef|123456|987654|9f8e7d|
 // Six or more ascending or descending characters in a row (abcdef, 654321).
 function stepped(body: string): boolean {
   const b = body.toLowerCase()
-  for (let i = 1, up = 1, dn = 1; i < b.length; i++) {
+  for (let dn = 1, i = 1, up = 1; i < b.length; i++) {
     const d = b.charCodeAt(i) - b.charCodeAt(i - 1)
     up = d === 1 ? up + 1 : 1
     dn = d === -1 ? dn + 1 : 1
@@ -124,11 +124,11 @@ const str = (v: unknown): string => (typeof v === 'string' ? v : '')
 // MultiEdit edits[].new_string/old_string, NotebookEdit new_source.
 export function fields(e: object): { path: string; text: string; old: string } {
   const i = e as Record<string, unknown>
-  const edits = Array.isArray(i.edits) ? i.edits.map((x) => x as Record<string, unknown> | null) : []
+  const edits = Array.isArray(i['edits']) ? i['edits'].map((x) => x as Record<string, unknown> | null) : []
   return {
-    path: str(i.file_path) || str(i.notebook_path),
-    text: [str(i.content), str(i.new_string), str(i.new_source), ...edits.map((x) => str(x?.new_string))].join('\n'),
-    old: [str(i.old_string), ...edits.map((x) => str(x?.old_string))].join('\n'),
+    path: str(i['file_path']) || str(i['notebook_path']),
+    text: [str(i['content']), str(i['new_string']), str(i['new_source']), ...edits.map((x) => str(x?.['new_string']))].join('\n'),
+    old: [str(i['old_string']), ...edits.map((x) => str(x?.['old_string']))].join('\n'),
   }
 }
 
@@ -150,5 +150,5 @@ export const register: Register = on => {
       // A bug in this guard (not a refusal) lets the write through rather than blocking every edit.
     }
     return deny ? { deny } : next(e)
-  }).catch(($, e, next) => next(e))
+  }).catch((_$, e, next) => next(e))
 }

@@ -44,7 +44,7 @@ test('a dirty tree is saved through a temporary index, with no optional locks, a
   // The changed, the new and the deleted file; the 50 MB new file is left out.
   expect(add.stdin!.split('\0')).toEqual(['src/a.ts', 'new.txt', 'gone.ts'])
   expect(add.env).toMatchObject({ GIT_INDEX_FILE: '/tmp/i', GIT_OPTIONAL_LOCKS: '0', GIT_LITERAL_PATHSPECS: '1' })
-  expect(g.calls.every((c) => c.env?.GIT_OPTIONAL_LOCKS === '0' && c.cwd === '/repo' || c.argv[1] === 'rev-parse')).toBe(true)
+  expect(g.calls.every((c) => c.env?.['GIT_OPTIONAL_LOCKS'] === '0' && c.cwd === '/repo' || c.argv[1] === 'rev-parse')).toBe(true)
   expect(g.calls.find((c) => c.argv[1] === 'update-ref')!.argv).toEqual(['git', 'update-ref', '--create-reflog', '-m', 'echo x > src/a.ts', 'refs/makarasty/snapshot', 'commit-tree-hash'])
   // Nothing changed on disk: one status, no save. A file touched again: saved again.
   const n = g.calls.length

@@ -31,12 +31,12 @@ export const register: Register = on => {
     let deny = false
     try {
       const i = e as Record<string, unknown>
-      const cmd = typeof i.command === 'string' ? i.command : undefined
-      const hit = cmd !== undefined ? /shortcut:|ponytail:/i.test(cmd) && shellAdds(cmd) : (() => { const f = fields(e); return /shortcut:|ponytail:/i.test(f.text) && added(f.text, f.old).length > 0 })()
+      const cmd = typeof i['command'] === 'string' ? i['command'] : undefined
+      const hit = cmd === undefined ? (() => { const f = fields(e); return /shortcut:|ponytail:/i.test(f.text) && added(f.text, f.old).length > 0 })() : /shortcut:|ponytail:/i.test(cmd) && shellAdds(cmd)
       deny = hit && (await $.env.get('MAKARASTY_COMMENT_GUARD')) !== 'off'
     } catch {
       // A bug in this guard lets the write through rather than blocking every edit.
     }
     return deny ? { deny: MESSAGE } : next(e)
-  }).catch(($, e, next) => next(e))
+  }).catch((_$, e, next) => next(e))
 }

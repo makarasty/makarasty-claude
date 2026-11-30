@@ -1,10 +1,10 @@
 // watch.mts - the coordinator's views: status, ctx, contexts. Part of fleet.mjs; see src/scripts/fleet.mts.
 
-import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { basename } from 'node:path';
 import { tmpdir } from 'node:os';
 import type { Command, Ctx } from './lib.mjs';
-import { lf, sub, out, isDir, read, firstLine, names, now, slashes, configDir, cal, calint, pluginVersion, live, claimsOf, laneGaps, cat, noCr, mtimeMs, newer, olderThanMin, chipFinished, started, recordedVersion, versionReadable, versionOlder, installedVersion, claimHolders, openClaims, draining, workerSessions, sessionCtx, coordinatorSid, recordFleetSession, coordCtx, gt, afterIds, operatorOwed, isFile, diskMin } from './lib.mjs';
+import { lf, sub, out, isDir, read, firstLine, names, now, slashes, cal, calint, pluginVersion, live, claimsOf, laneGaps, cat, noCr, mtimeMs, newer, olderThanMin, chipFinished, started, recordedVersion, versionReadable, versionOlder, installedVersion, claimHolders, openClaims, draining, workerSessions, sessionCtx, coordinatorSid, recordFleetSession, coordCtx, gt, afterIds, operatorOwed, isFile, diskMin } from './lib.mjs';
 
 // ---- ctx and contexts ------------------------------------------------------------------------------------
 
@@ -94,7 +94,7 @@ export function ctx(c: Ctx): number {
     }
   }
   // The watch runs this in the coordinator's session: that keeps its fleet-sessions record fresh.
-  const sid = process.env.CLAUDE_CODE_SESSION_ID || '';
+  const sid = process.env['CLAUDE_CODE_SESSION_ID'] || '';
   if (sid && coordinatorSid(c) === sid) recordFleetSession(absrun, sid);
   runawayLogs(c);
   // Every tick, whatever the coordinator is doing: a status the operator or a scheduled check reads without a turn.

@@ -37,5 +37,5 @@ export const register: Register = on => {
     if (ran.deny !== undefined || (await $.env.get('MAKARASTY_REVIEW_LOOP')) === 'off') return ran
     const text = observe(stateFor(await $.session.id()), String((e as unknown as { prompt?: unknown }).prompt ?? ''), `${$.plugin.root}/skills/review/SKILL.md`)
     return text ? { ...ran, context: [...(ran.context ?? []), text] } : ran
-  }).catch(($, e, next) => next(e))
+  }).catch((_$, e, next) => next(e))
 }

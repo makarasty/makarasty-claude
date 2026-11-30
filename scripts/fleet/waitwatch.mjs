@@ -12,7 +12,7 @@ import { err, out, isDir, isFile, read, names, sub, slashes, configDir, calint, 
 import { ctx } from './watch.mjs';
 const secs = () => Math.floor(Date.now() / 1000);
 const pause = (ms) => { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); };
-const say = (l) => out(`${l}\n`);
+const say = (l) => { out(`${l}\n`); };
 // `read -r x < file`: the first line as it stands.
 const head1 = (p) => { const t = read(p), i = t.indexOf('\n'); return i < 0 ? t : t.slice(0, i); };
 const mtimeSecs = (p) => Math.floor(statSync(p).mtimeMs / 1000);
@@ -41,7 +41,7 @@ function sedRange(text, start, end) {
 const lines = (text) => text === '' ? [] : text.replace(/\n$/, '').split('\n');
 // A verb of fleet.sh, run in its own node: its output is filtered here.
 function verb(c, name, stderr = 'inherit') {
-    const r = spawnSync(process.execPath, [process.argv[1], c.sh, name, c.run], { encoding: 'utf8', stdio: ['ignore', 'pipe', stderr] });
+    const r = spawnSync(process.execPath, [process.argv[1] ?? '', c.sh, name, c.run], { encoding: 'utf8', stdio: ['ignore', 'pipe', stderr] });
     return r.stdout ?? '';
 }
 // Every URL on FLEET.md's one `- Services:` line that comes before an item's `(start: ...)` part.
@@ -50,13 +50,13 @@ function services(file) {
     for (const l of read(file).split('\n')) {
         const m = /^- Services: *(.*)$/.exec(l.replace(/\r$/, ''));
         if (m)
-            for (const u of m[1].replace(/\(start:[^)]*\)/g, '').matchAll(/(?:^|; *)(https?:\/\/[^ ;]+)/g))
-                urls.push(u[1]);
+            for (const u of (m[1] ?? '').replace(/\(start:[^)]*\)/g, '').matchAll(/(?:^|; *)(https?:\/\/[^ ;]+)/g))
+                urls.push(u[1] ?? '');
     }
     return urls;
 }
 function thisChatRecord() {
-    const dir = `${configDir()}/sessions`, needle = `"sessionId":"${process.env.CLAUDE_CODE_SESSION_ID || 'none'}"`;
+    const dir = `${configDir()}/sessions`, needle = `"sessionId":"${process.env['CLAUDE_CODE_SESSION_ID'] || 'none'}"`;
     try {
         for (const n of readdirSync(dir).sort())
             if (n.endsWith('.json') && readFileSync(`${dir}/${n}`, 'utf8').includes(needle))
@@ -80,7 +80,7 @@ export function waitWatch(sh, runArg, args) {
     let d = [runArg, `.fleet/${id}`].find(isDir) ?? `${m}/.fleet/${id}`;
     const fleetMd = isFile('FLEET.md') ? 'FLEET.md' : `${m}/FLEET.md`;
     const svc = services(fleetMd);
-    const extra = (process.env.FLEET_WATCH_SERVICES || '').split(/\s+/).filter(Boolean); // the integration checkout's dev server
+    const extra = (process.env['FLEET_WATCH_SERVICES'] || '').split(/\s+/).filter(Boolean); // the integration checkout's dev server
     if (!svc.length)
         say("WATCH: no '- Services:' line in FLEET.md, services are not being checked");
     if (!isDir(d)) {
@@ -89,8 +89,8 @@ export function waitWatch(sh, runArg, args) {
     }
     d = slashes(process.platform === 'win32' ? realpathSync.native(resolve(d)) : resolve(d));
     const c = context(sh, d);
-    const quiet = args[1] !== undefined ? Number(args[1]) : calint(c, 'quiet_interval_seconds', 600);
-    const tickMs = Number(process.env.FLEET_WATCH_TICK || 10) * 1000, expire = Number(process.env.FLEET_WATCH_EXPIRE || 1780);
+    const quiet = args[1] === undefined ? calint(c, 'quiet_interval_seconds', 600) : Number(args[1]);
+    const tickMs = Number(process.env['FLEET_WATCH_TICK'] || 10) * 1000, expire = Number(process.env['FLEET_WATCH_EXPIRE'] || 1780);
     // .watch-seen holds paths relative to the run, wherever a watch was armed from; older watches wrote them
     // from the cwd (.fleet/<run>/...) or absolute, and an entry in another spelling would be announced again.
     // A .waiting is keyed by its mtime, so a worker blind a second time is announced again; an older watch's
@@ -101,17 +101,17 @@ export function waitWatch(sh, runArg, args) {
     const seenNow = () => lines(read(seen));
     const add = (s) => { writeFileSync(seen, read(seen) + `${s}\n`); };
     const t0 = secs();
-    let last = t0, tick = 0, ps = 0, ps0 = 0, pst = 0, stall = 0, pl = false;
+    let last = t0, pl = false, ps = 0, ps0 = 0, pst = 0, stall = 0, tick = 0;
     const down = new Set(), acks = new Set();
     const tok = `${process.pid}.${t0}`;
     writeFileSync(`${d}/.watch-owner`, `${tok}\n`); // one watch per run: arming a new one ends the one before
     const sf = thisChatRecord(); // this chat's record; gone when it ends
-    if (process.env.CLAUDE_CODE_SESSION_ID)
-        writeFileSync(`${d}/coordinator`, `${process.env.CLAUDE_CODE_SESSION_ID}\n`); // whoever watches, coordinates
+    if (process.env['CLAUDE_CODE_SESSION_ID'])
+        writeFileSync(`${d}/coordinator`, `${process.env['CLAUDE_CODE_SESSION_ID']}\n`); // whoever watches, coordinates
     const claimed = `${d}/tasks/claimed`;
     const deadlines = () => names(claimed).map((t) => [t, `${claimed}/${t}/deadline`]).filter(([, f]) => isFile(f));
     // The 150 s `status` header of a pause, the stall report's sections: the lines of a range of `status`.
-    const statusPaused = () => sedRange(verb(c, 'status'), /^== PAUSED/, /^== /).filter((l) => /^== PAUSED/.test(l) || /still working/.test(l));
+    const statusPaused = () => sedRange(verb(c, 'status'), /^== PAUSED/, /^== /).filter((l) => /^== PAUSED/.test(l) || l.includes('still working'));
     const statusStall = () => sedRange(verb(c, 'status'), /^== (markers|lanes with work|waits for ever|bottlenecks|waiting on the operator|task files)/, /^== workers/).filter((l) => !/^== workers/.test(l));
     for (;;) {
         if (pipeClosed())
@@ -297,7 +297,7 @@ export function waitWatch(sh, runArg, args) {
                 break;
             }
         }
-        if (process.env.FLEET_WATCH_TRACE)
+        if (process.env['FLEET_WATCH_TRACE'])
             say(`TICK ${tick}`);
         pause(tickMs);
     }

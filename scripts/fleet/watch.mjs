@@ -102,7 +102,7 @@ export function ctx(c) {
         }
     }
     // The watch runs this in the coordinator's session: that keeps its fleet-sessions record fresh.
-    const sid = process.env.CLAUDE_CODE_SESSION_ID || '';
+    const sid = process.env['CLAUDE_CODE_SESSION_ID'] || '';
     if (sid && coordinatorSid(c) === sid)
         recordFleetSession(absrun, sid);
     runawayLogs(c);

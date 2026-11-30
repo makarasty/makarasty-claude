@@ -30,7 +30,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
-import crypto from 'node:crypto';
 import { execSync, spawnSync } from 'node:child_process';
 import { cal, FILE_RE } from '../hooks/run-dir.mjs';
 import { fmValues, frontmatter, idList, yamlValue } from './fleet/lib.mjs';
@@ -65,7 +64,7 @@ const readJsonl = <T,>(p: string): T[] => {
   }
   return out;
 };
-const append = (p: string, obj: unknown) => fs.appendFileSync(p, JSON.stringify(obj) + '\n');
+const append = (p: string, obj: unknown) =>{  fs.appendFileSync(p, JSON.stringify(obj) + '\n'); };
 const now = () => new Date().toISOString();
 
 
@@ -157,15 +156,15 @@ const STOPWORDS = new Set(('the this that with from into when then than which wh
 // that subsystem shares and which explains none of them.
 const identifiers = (f: Finding) => {
   const text = [f.mechanism, f.observed].filter(Boolean).join(' ');
-  const out = new Set();
+  const out = new Set<string>();
   for (const m of text.matchAll(/\b([a-z][a-z0-9]*(?:[A-Z][a-z0-9]+)+|[a-z][a-z0-9]+(?:_[a-z0-9]+)+)\b/g)) {
-    const t = m[1];
+    const t = m[1] ?? '';
     if (t.length >= 5 && !STOPWORDS.has(t.toLowerCase())) out.add(t);
   }
   return out;
 };
 // FILE_RE lives in hooks/run-dir.mjs, so the fix queue's twins and these clusters read one spelling.
-const filesOf = (f: Finding) => new Set([...String(f.evidence || '').matchAll(FILE_RE)].map((x) => x[1].split('\\').join('/')));
+const filesOf = (f: Finding) => new Set([...String(f.evidence || '').matchAll(FILE_RE)].map((x) => (x[1] ?? '').split('\\').join('/')));
 
 // Two ceilings, both of them the difference between a cause and a neighbourhood.
 //
@@ -182,7 +181,8 @@ function cluster(runDir: string, queueDir: string | null) {
   const backlog = readJsonl<Finding>(path.join(runDir, 'backlog.jsonl'));
   if (!backlog.length) die(`no findings in ${path.join(runDir, 'backlog.jsonl')} - run merge first`, 1);
 
-  const rank: Record<string, number> = { blocker: 0, major: 1, minor: 2, polish: 3 };
+  const ranks: Record<string, number> = { blocker: 0, major: 1, minor: 2, polish: 3 };
+  const rank = (s: string): number => ranks[s] ?? Number.POSITIVE_INFINITY;
   const take = backlog.filter((f) => f.severity === 'blocker' || f.severity === 'major');
 
   // A candidate is a token seen in two or more findings that different areas reported. Same area, same
@@ -225,14 +225,14 @@ function cluster(runDir: string, queueDir: string | null) {
       shared: key.slice(key.indexOf(':') + 1),
       areas: [...areas],
       members: v.members.map((m) => m.id),
-      severity: v.members.map((m) => m.severity).sort((a, b) => rank[a] - rank[b])[0],
+      severity: v.members.map((m) => m.severity).sort((a, b) => rank(a) - rank(b))[0] ?? '',
     };
     if (v.members.length > MAX_ROOT_MEMBERS || v.members.length >= common) { hotspots.push(c); continue; }
     clusters.push(c);
   }
   // A finding belongs to one root, or the queue gates it twice and it can never run. Keep the widest
   // cluster each finding appears in and drop it from the rest.
-  clusters.sort((a, b) => b.members.length - a.members.length || rank[a.severity] - rank[b.severity]);
+  clusters.sort((a, b) => b.members.length - a.members.length || rank(a.severity) - rank(b.severity));
   const claimed = new Set<string>();
   const kept: Cluster[] = [];
   for (const c of clusters) {
@@ -280,7 +280,7 @@ function cluster(runDir: string, queueDir: string | null) {
   if (!fs.existsSync(ready)) die(`no task queue at ${ready} - run fixqueue first`);
   const taskFiles = fs.readdirSync(ready).filter((f) => f.endsWith('.md'));
   const findingOf = (file: string) => (fs.readFileSync(path.join(ready, file), 'utf8').match(/^finding-id:\s*(\S+)/m) || [])[1];
-  const byFinding = new Map(taskFiles.map((f): [string, string] => [findingOf(f), f]).filter(([id]) => id));
+  const byFinding = new Map(taskFiles.flatMap((f): [string, string][] => { const id = findingOf(f); return id ? [[id, f]] : []; }));
 
   let wired = 0;
   for (const c of kept) {
@@ -422,7 +422,7 @@ function treeState(from: string, runDir: string): { head: string; tree: string }
 // runs as written; several are re-quoted, since joining them bare re-split `-t "login flow"` into two words.
 // A POSIX shell expands `$5` and backticks inside double quotes, so there each word is single-quoted (`'` as
 // `'\''`), a `C:\x` path too; cmd.exe has no single quotes and takes double ones.
-const commandLine = (args: string[], posix: boolean) => (args.length === 1 ? args[0]
+const commandLine = (args: string[], posix: boolean) => (args.length === 1 ? (args[0] ?? '')
   : args.map((a) => (posix ? (/^[\w@%+=:,./-]+$/.test(a) ? a : `'${a.replace(/'/g, "'\\''")}'`)
     : /^[\w@%+=:,./\\-]+$/.test(a) ? a : JSON.stringify(a))).join(' '));
 
@@ -433,7 +433,7 @@ function reproShell(): string | true {
   if (process.platform !== 'win32') return true;
   let exec = '';
   try { exec = execSync('git --exec-path', { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim(); } catch { /* no git: prove dies on it later */ }
-  return [process.env.SHELL, exec && path.resolve(exec, '../../../bin/bash.exe')].find((s) => s && fs.existsSync(s)) || true;
+  return [process.env['SHELL'], exec && path.resolve(exec, '../../../bin/bash.exe')].find((s) => s && fs.existsSync(s)) || true;
 }
 
 function prove(runDir: string, taskId: string, phase: string, command: string[]) {
@@ -445,7 +445,7 @@ function prove(runDir: string, taskId: string, phase: string, command: string[])
   // Called as `node fleet-gate.mjs` from Git Bash (not through fleet.sh), a word starting with / arrived as a
   // path under Git's install folder: `/usr/bin/test` became `C:/Program Files/Git/usr/bin/test`, which bash
   // splits at the space and runs as `C:/Program`. Undone, so the recorded command is the one typed.
-  const gitRoot = process.env.MSYSTEM ? (process.env.EXEPATH || process.env.SHELL || '').split('\\').join('/').replace(/\/(usr\/)?bin(\/[^/]*\.exe)?$/i, '') : '';
+  const gitRoot = process.env['MSYSTEM'] ? (process.env['EXEPATH'] || process.env['SHELL'] || '').split('\\').join('/').replace(/\/(usr\/)?bin(\/[^/]*\.exe)?$/i, '') : '';
   const unmsys = (a: string) => (gitRoot && a.toLowerCase().startsWith(`${gitRoot.toLowerCase()}/`) ? a.slice(gitRoot.length) : a);
   const line = commandLine(command.map(unmsys), shell !== true || process.platform !== 'win32');
   // One prove at a time per claim: a second one running inside the first's window put its own output in a
@@ -454,7 +454,7 @@ function prove(runDir: string, taskId: string, phase: string, command: string[])
   const lock = path.join(claim, 'proof.lock');
   const alive = (pid: number): boolean => { try { process.kill(pid, 0); return true; } catch (e) { return (e as NodeJS.ErrnoException).code === 'EPERM'; } };
   try { fs.mkdirSync(lock); } catch {
-    let pid = 0, age = 0;
+    let age = 0, pid = 0;
     try { pid = Number(fs.readFileSync(path.join(lock, 'pid'), 'utf8')); } catch { /* being written, or none */ }
     try { age = Date.now() - fs.statSync(lock).mtimeMs; } catch { /* gone meanwhile */ }
     // No pid yet: a prove in its first instant, or one killed in it (taken over after a minute).
@@ -608,11 +608,11 @@ function asks(runDir: string) {
   const askDir = path.join(runDir, 'ask');
   const ansDir = path.join(runDir, 'answers');
   // The decisions are printed whatever the questions are: `decide` promises they show here.
-  const open = !fs.existsSync(askDir) ? [] : fs.readdirSync(askDir).filter((f) => f.endsWith('.md'))
-    .filter((f) => !fs.existsSync(path.join(ansDir, f)));
+  const open = fs.existsSync(askDir) ? fs.readdirSync(askDir).filter((f) => f.endsWith('.md'))
+    .filter((f) => !fs.existsSync(path.join(ansDir, f))) : [];
   if (!fs.existsSync(askDir)) console.log('no questions have been filed');
-  else if (!open.length) console.log('every question filed has an answer beside it');
-  else console.log(`${open.length} open question(s). Answer them in one round; each answer goes to answers/<same name>.\n`);
+  else if (open.length) {console.log(`${open.length} open question(s). Answer them in one round; each answer goes to answers/<same name>.\n`);}
+  else {console.log('every question filed has an answer beside it');}
   for (const [i, f] of open.entries()) {
     const body = fs.readFileSync(path.join(askDir, f), 'utf8').trim();
     const rec = body.match(/^recommend(?:ed|ation)?:\s*(.+)$/im);
@@ -655,23 +655,24 @@ function decide(runDir: string, chip: string) {
 }
 
 // ---------------------------------------------------------------------------------------------------
-const runDirOf = (a: string) => { if (!a) usage(); if (!fs.existsSync(a)) die(`no such run directory: ${a}`); return a; };
+const runDirOf = (a: string | undefined): string => { if (!a) usage(); if (!fs.existsSync(a)) die(`no such run directory: ${a}`); return a; };
 
 switch (cmd) {
   case 'surface': surface(args[1] || process.cwd()); break;
   case 'cluster': {
     const q = args.indexOf('--queue');
-    cluster(runDirOf(args[1]), q === -1 ? null : args[q + 1]);
+    cluster(runDirOf(args[1]), q === -1 ? null : (args[q + 1] ?? null));
     break;
   }
   case 'prove': {
     const sep = args.indexOf('--');
     if (sep === -1) usage();
-    prove(runDirOf(args[1]), args[2], args[3], args.slice(sep + 1));
+    prove(runDirOf(args[1]), args[2] ?? usage(), args[3] ?? usage(), args.slice(sep + 1));
     break;
   }
   case 'check': (args[3] === '--test' ? checkTest : check)(runDirOf(args[1]), args[2] || usage()); break;
   case 'asks': asks(runDirOf(args[1])); break;
   case 'decide': decide(runDirOf(args[1]), args[2] || usage()); break;
+  case undefined:
   default: usage();
 }

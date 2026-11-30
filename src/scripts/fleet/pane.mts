@@ -123,7 +123,7 @@ function paneServe(c: Ctx, host: string, id: string, release: boolean): number {
     const v: unknown = JSON.parse(input);
     // `null`, a number or an array parses too, and has no fields to check.
     if (typeof v !== 'object' || v === null || Array.isArray(v)) throw new Error('not an object');
-    o = v as WalkResult;
+    o = v;
   } catch (e) {
     err(`REFUSED: not one JSON object: ${(e as Error).message}\n`);
     rmSync(res, { force: true });
@@ -151,7 +151,7 @@ function paneServe(c: Ctx, host: string, id: string, release: boolean): number {
 function paneStatus(c: Ctx): number {
   const run = c.run;
   if (!isDir(`${run}/pane/requests`)) { out('no pane broker in this run\n'); return 0; }
-  let pend = 0, oldest = 0;
+  let oldest = 0, pend = 0;
   const nowsec = Math.floor(Date.now() / 1000);
   for (const n of pendingWalks(run)) {
     if (existsSync(`${run}/pane/results/${n.slice(0, -3)}.json`)) continue;

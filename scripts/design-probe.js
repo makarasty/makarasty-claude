@@ -32,7 +32,7 @@
     const TOL_GAP = 1; // px; gaps closer than this are the same gap
     const MAX_GAP = 64; // px; larger is a deliberate push (auto margin, spacer), not rhythm
     const MIN_TARGET = 24; // px; WCAG 2.5.8 target size, level AA
-    const CONTRAST_TEXT = 4.5, CONTRAST_LARGE = 3; // WCAG 1.4.3
+    const CONTRAST_LARGE = 3, CONTRAST_TEXT = 4.5; // WCAG 1.4.3
     const LONG_LINE_CH = 90;
     const seen = new Map();
     const selectorFor = (el) => {
@@ -77,7 +77,7 @@
         const m = String(c || '').match(/rgba?\(([^)]+)\)/);
         if (!m)
             return null;
-        const p = m[1].split(/[\s,\/]+/).filter(Boolean).map(parseFloat);
+        const p = m[1].split(/[\s,/]+/).filter(Boolean).map(parseFloat);
         return { r: p[0], g: p[1], b: p[2], a: p.length > 3 ? p[3] : 1 };
     };
     const hex = (c) => '#' + [c.r, c.g, c.b].map((v) => Math.round(v).toString(16).padStart(2, '0')).join('');
@@ -160,7 +160,7 @@
         const kids = flowChildren(n.el);
         if (kids.length < 2)
             continue;
-        const horizontal = grid ? true : !/column/.test(n.cs.flexDirection);
+        const horizontal = grid ? true : !n.cs.flexDirection.includes('column');
         for (const line of lines(kids, horizontal)) {
             if (line.length < 2)
                 continue;
@@ -170,7 +170,7 @@
                 const self = selfOf(k);
                 if (self === 'center')
                     return horizontal ? k.r.top + k.r.height / 2 : k.r.left + k.r.width / 2;
-                if (/end/.test(self))
+                if (self.includes('end'))
                     return horizontal ? k.r.bottom : k.r.right;
                 if (self === 'baseline')
                     return null;
@@ -370,7 +370,7 @@
     // 7. Lines too long to read comfortably, estimated in characters from the box width and the font size.
     for (const n of nodes) {
         const { el, cs, r, t } = n;
-        if (t.length < 120 || (/inline/.test(cs.display) && cs.display !== 'inline-block'))
+        if (t.length < 120 || (cs.display.includes('inline') && cs.display !== 'inline-block'))
             continue;
         const chars = Math.round(r.width / (px(cs.fontSize) * 0.5));
         if (chars > LONG_LINE_CH)

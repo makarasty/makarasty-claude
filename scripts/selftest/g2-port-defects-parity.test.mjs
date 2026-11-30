@@ -15,9 +15,9 @@ const q = t.tmp('fleet-gate/queue-edge');
 const r = `${q}/r`;
 const QC = { CLAUDE_CONFIG_DIR: `${q}/cfg` };
 function mkq() { rm(r); mk(`${r}/tasks/ready`, `${r}/tasks/done`); }
-const ready = (id, text) => write(`${r}/tasks/ready/${id}.md`, text);
-const plain = (id, needs = 'repo') => ready(id, `---\ntask-id: ${id}\nneeds: ${needs}\n---\n`);
-const owner = (dir, chip) => write(`${dir}/owner`, `chip ${chip}\nclaimed x\n`);
+const ready = (id, text) => { write(`${r}/tasks/ready/${id}.md`, text); };
+const plain = (id, needs = 'repo') => { ready(id, `---\ntask-id: ${id}\nneeds: ${needs}\n---\n`); };
+const owner = (dir, chip) => { write(`${dir}/owner`, `chip ${chip}\nclaimed x\n`); };
 // `cat outputs | grep -c '^CLAIMED'`.
 const claims = (outs) => outs.reduce((n, o) => n + o.out.split('\n').filter((l) => l.startsWith('CLAIMED')).length, 0);
 // A pid that belonged to a node process which has already exited: what a killed holder leaves in its lock.
@@ -33,7 +33,7 @@ function stop(c) {
     return new Promise((done) => { if (c.exitCode !== null || c.signalCode !== null)
         done();
     else {
-        c.on('exit', () => done());
+        c.on('exit', () => { done(); });
         c.kill();
     } });
 }
@@ -852,4 +852,16 @@ if (exists(tsc)) {
 }
 else {
     skip('type check and build parity', 'no compiler in src/node_modules (npm install --prefix src)');
+}
+// Every TypeScript tree, not only the three the build emits: the function hooks (hooks/*.ts, tools/hooks/*.ts)
+// with the full strict set, and the typed lint over all five. Warnings are the per-file baseline in
+// .oxlintrc.json; an error, in a new file or in a rule a file did not have, fails here.
+if (exists(`${ROOT}/src/node_modules/oxlint/bin/oxlint`)) {
+    o = node([`${SCRIPTS}/fleet-check.mjs`]);
+    code('every TypeScript tree type-checks under the full strict set and lints with no error (npm run check --prefix src)', 0, o.code);
+    if (o.code !== 0)
+        console.log(o.out.split('\n').map((l) => `        ${l}`).join('\n'));
+}
+else {
+    skip('strict typecheck and typed lint of every tree', 'no oxlint in src/node_modules (npm install --prefix src)');
 }

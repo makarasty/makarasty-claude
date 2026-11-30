@@ -101,7 +101,7 @@ const HOOKS_BAD = /^(\u0003|\/.*|\\.*|~.*|[A-Za-z]:[\\/].*|nul)$/i
 const skipsConfig = (s: string): boolean => {
   const w = cfgWrite(s)
   if (!w) return false
-  const [k, v] = w as [string, string]
+  const [k, v] = w
   return (new RegExp(`^${ci('core.hookspath')}$`).test(k) && HOOKS_BAD.test(v))
     || (new RegExp(`^${ci('gpg.program')}$`).test(k) && new RegExp(`^(${GPG_BAD}|\\u0003)$`).test(v))
     || (new RegExp(`^(${ci('commit')}|${ci('tag')})${ci('.gpgsign')}$`).test(k) && /^(false|no|off|0|\u0003)$/i.test(v))
@@ -222,7 +222,7 @@ const psStart = (w: string[], from = 0): number[] => {
     if (/^-(no\w*|sta|mta|l(ogin)?)$/i.test(w[k]!)) continue
     if (/^-(ex\w*|ep|w\w*|i(f|nputformat)|o(f|utputformat)|v(e\w*)?|conf\w*|settingsfile|psconsolefile|custompipename)$/i.test(w[k]!)) k++
     // An unknown option: its next word is its value or the command. Both are read; a guard that checks more is safe.
-    else if (w[k + 1] !== undefined && !w[k + 1]!.startsWith('-')) out.push(k + 1), k++
+    else if (w[k + 1] !== undefined && !w[k + 1]!.startsWith('-')) { out.push(k + 1); k++ }
   }
   return out
 }
@@ -329,7 +329,7 @@ function heredocs(cmd: string, nested: string[]): string {
 }
 
 // A git subcommand line, and the variable that stood in for git when one did.
-type Sub = { sub: string; via?: string; dir: string; idx?: boolean }
+type Sub = { sub: string; via?: string | undefined; dir: string; idx?: boolean }
 // `cwd` is the tree a command runs in until a `cd`, `pushd` or `Set-Location` before it moves it.
 // A cd inside a subshell `(cd x; git ..)` is read as lasting to the end of the line; upgrade if that bites.
 function subcommands(cmd: string, ps: boolean, depth = 0, cwd = '', husky = false): Sub[] {
@@ -537,7 +537,7 @@ export function check(cmd: string, tool = 'Bash', where: Where = {}): string | n
 }
 // The git subcommands a shell line runs (`push origin main`), with the same lexer the guard uses: quotes, chains,
 // nested shells and heredocs read alike. `via` marks a variable standing in for git.
-export function gitSubs(cmd: string, tool = 'Bash'): { sub: string; via?: string }[] {
+export function gitSubs(cmd: string, tool = 'Bash'): { sub: string; via?: string | undefined }[] {
   return subcommands(cmd, tool === 'PowerShell', 0, '').map(({ sub, via }) => ({ sub, via }))
 }
 // Worth lexing: names git, or holds a variable that may stand in for it.
@@ -569,5 +569,5 @@ export const register: Register = on => {
       deny = first({ cwd: await $.session.cwd(), tmp })
     }
     return deny ? { deny } : next(e)
-  }).catch(($, e, next) => next(e))
+  }).catch((_$, e, next) => next(e))
 }

@@ -18,7 +18,7 @@ import { fileURLToPath } from 'node:url';
 
 const hooks = dirname(fileURLToPath(import.meta.url));
 const vendored = join(hooks, 'antislop');
-const stateFile = join(process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude'), 'makarasty', 'antislop.on');
+const stateFile = join(process.env['CLAUDE_CONFIG_DIR'] || join(homedir(), '.claude'), 'makarasty', 'antislop.on');
 const pointer = () => readFileSync(join(hooks, 'antislop.txt'), 'utf8');
 // What the SessionStart hook prints before the pointer: the pointer names files relative to this root.
 const rootLine = () => `antislop root: ${dirname(hooks).split('\\').join('/')}`;

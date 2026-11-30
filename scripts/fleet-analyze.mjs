@@ -441,7 +441,7 @@ function readTasks(run) {
         const doneAt = mtime(join(run, 'tasks', 'done', id));
         const fm = frontMatter(join(run, 'tasks', 'ready', `${id}.md`));
         tasks.push({ id, chip, start, end: doneAt ?? Date.now() / 1000, done: doneAt !== null,
-            kind: fm.kind ?? '?', needs: fm.needs ?? '?', budget: Number(fm.budget) || 0 });
+            kind: fm['kind'] ?? '?', needs: fm['needs'] ?? '?', budget: Number(fm['budget']) || 0 });
     }
     return tasks;
 }
@@ -501,7 +501,7 @@ function merge(ws) {
     return out;
 }
 function projectsRoot() {
-    return join(process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude'), 'projects');
+    return join(process.env['CLAUDE_CONFIG_DIR'] || join(homedir(), '.claude'), 'projects');
 }
 function locateSessions(sids, primary) {
     const found = new Map();
@@ -761,7 +761,7 @@ function readSpan(x) {
 // Turn habits of one transcript (M36): one-tool turns, read-only turns that could have been batched with
 // the one before, long streaks of single reads, re-reads of a file range already read, repeated tests.
 function habits(t) {
-    let turns = 0, oneTool = 0, mergeable = 0, streaks = 0, streakTurns = 0, run = 0, single = 0;
+    let mergeable = 0, oneTool = 0, run = 0, single = 0, streakTurns = 0, streaks = 0, turns = 0;
     for (const m of t.msgs) {
         turns++;
         if (m.tools.length === 1)
@@ -787,7 +787,7 @@ function habits(t) {
     }
     const seen = new Map();
     const testSeen = new Set();
-    let reads = 0, rereads = 0, sameFile = 0, repTests = 0, repTestSec = 0;
+    let reads = 0, repTestSec = 0, repTests = 0, rereads = 0, sameFile = 0;
     for (const x of t.tools) {
         const span = readSpan(x);
         if (span) {
@@ -1187,19 +1187,19 @@ async function main() {
         const sl = coordSubRows.slice(0, 8).map((g) => `${g.type.replace(/^makarasty:/, '')} ${g.model.replace(/^claude-/, '')} ${usd(g.cost)} (${g.agents})`);
         L.push(`  one-chat workers = coordinator subagents ${coordSubCount}: ${sl.join('; ')}${coordSubRows.length > 8 ? ` ... ${coordSubRows.length - 8} more in --json` : ''}`);
     }
-    const wsorted = [...workers].sort((a, b) => Number(b.cost) - Number(a.cost));
+    const wsorted = [...workers].sort((a, b) => Number(b['cost']) - Number(a['cost']));
     const wl = wsorted.slice(0, 8).map((w) => {
-        const p = w.parent, s = w.subs;
-        return `${String(w.chip)} ${usd(Number(w.cost))} (${usd(p.cost)}+${usd(s.cost)} sub, ${String(w.tasks_done)} done)`;
+        const p = w['parent'], s = w['subs'];
+        return `${String(w['chip'])} ${usd(Number(w['cost']))} (${usd(p.cost)}+${usd(s.cost)} sub, ${String(w['tasks_done'])} done)`;
     });
     for (let i = 0; i < wl.length; i += 4)
         L.push(`  ${i ? '' : 'per worker: '}${wl.slice(i, i + 4).join('; ')}`);
     if (workers.length > 8)
         L.push(`  ... ${workers.length - 8} more in --json`);
     L.push('slowest tasks:');
-    for (const t of [...taskRows].filter((t) => t.done).sort((a, b) => Number(b.min) - Number(a.min)).slice(0, 5)) {
-        const [top, v] = Object.entries(t.buckets_min)[0] ?? ['-', 0];
-        L.push(`  ${String(t.chip)} ${String(t.id).slice(0, 44).padEnd(44)} ${Number(t.min).toFixed(1).padStart(6)} min, most ${top} ${v} min`);
+    for (const t of [...taskRows].filter((t) => t['done']).sort((a, b) => Number(b['min']) - Number(a['min'])).slice(0, 5)) {
+        const [top, v] = Object.entries(t['buckets_min'])[0] ?? ['-', 0];
+        L.push(`  ${String(t['chip'])} ${String(t['id']).slice(0, 44).padEnd(44)} ${Number(t['min']).toFixed(1).padStart(6)} min, most ${top} ${v} min`);
     }
     if (report.recommendations.length) {
         L.push('recommendations:');

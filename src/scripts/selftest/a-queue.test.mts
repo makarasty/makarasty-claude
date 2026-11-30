@@ -466,8 +466,8 @@ code('--release refuses when there are no transcripts to judge by', 2, r.code);
   const dr = `${proj}/.fleet/r1`;
   mk(`${dr}/tasks/ready`);
   write(`${dr}/RULES.md`, 'RULE-LINE '.repeat(100));
-  const fm = (id: string, extra: string, budget = 10): void =>
-    write(`${dr}/tasks/ready/${id}.md`, `---\ntask-id: ${id}\nneeds: repo\nbudget: ${budget}\n${extra}---\n## Body\nA body the coordinator never reads.\n`);
+  const fm = (id: string, extra: string, budget = 10): void =>{ 
+    write(`${dr}/tasks/ready/${id}.md`, `---\ntask-id: ${id}\nneeds: repo\nbudget: ${budget}\n${extra}---\n## Body\nA body the coordinator never reads.\n`); };
   const dis = (chip: string) => fleet(['dispatch', dr, chip, 'repo'], { cwd: proj, stdoutOnly: true });
 
   fm('fx-1', 'kind: fix\nowns: src\nrepro: exit 1\ntest: echo ok\ntest-seconds: 20\nmodel: sonnet\n');

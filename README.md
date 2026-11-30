@@ -614,7 +614,8 @@ goes wrong".
 
 The scripts and hooks are TypeScript under `src/` and `tools/src/`, compiled to the `.mjs` beside them;
 the `.mjs` files are committed and are what runs. `src/probes/*.ts` compiles to `scripts/*.js`. Edit the
-`.mts` or `.ts`, never the generated file (the `generated` guard refuses it):
+`.mts` or `.ts`, never the generated file (the `generated` guard refuses it). `npm run check --prefix src`
+type-checks every tree under the full strict set and runs the typed lint:
 
 ```bash
 npm install --prefix src

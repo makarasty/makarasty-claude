@@ -40,7 +40,7 @@ try {
 
 const tool = payload.tool_name || '';
 const input = payload.tool_input || {};
-const session = payload.session_id || process.env.CLAUDE_CODE_SESSION_ID || '';
+const session = payload.session_id || process.env['CLAUDE_CODE_SESSION_ID'] || '';
 if (!session) bail();
 
 // The shell tools, Monitor (a command that runs for as long as it likes) included: on Windows the PowerShell tool is often the primary one, and a suite run through it
@@ -113,7 +113,7 @@ if (!run || !chip) bail();
 // The census's release line: below 4 GB it calls the box tight when much is paged out, so this cannot be
 // lower (2.25 let browser calls through on a box the census called tight).
 const CLEAR_GB = 4;
-if (BROWSER.test(tool) && !process.env.FLEET_LOAD && os.freemem() / 2 ** 30 >= CLEAR_GB) bail();
+if (BROWSER.test(tool) && !process.env['FLEET_LOAD'] && os.freemem() / 2 ** 30 >= CLEAR_GB) bail();
 
 // A browser refusal is said once per session, like the one for a suite below: a worker refused on every
 // click stops reading the reason and starts working around it.
@@ -127,7 +127,7 @@ if (BROWSER.test(tool) && fs.existsSync(browserOnce)) bail();
 // guard whose decisive case cannot be exercised is a guard nobody can trust. A port that reads memory some
 // other way uses the same door.
 const loader = [
-  process.env.FLEET_LOAD!,
+  process.env['FLEET_LOAD']!,
   path.join(import.meta.dirname ?? '.', '..', 'scripts', 'fleet-load.mjs'),
 ].filter(Boolean).find((f) => fs.existsSync(f));
 let census: Census | null = null;

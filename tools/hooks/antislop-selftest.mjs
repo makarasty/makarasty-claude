@@ -130,4 +130,4 @@ test('the skill points at files that exist', () => {
     }
     assert.match(skill, /^description: .{40,400}$/m);
 });
-after(() => rmSync(cfg, { recursive: true, force: true }));
+after(() => { rmSync(cfg, { recursive: true, force: true }); });

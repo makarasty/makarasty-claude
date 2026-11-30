@@ -40,7 +40,7 @@ export const register: Register = on => {
     const n = ((e as unknown as { items?: unknown[]; todos?: unknown[] }).items ?? (e as unknown as { todos?: unknown[] }).todos ?? []).length
     if (ran.deny !== undefined || n < PLAN_MIN || (await $.env.get('MAKARASTY_PACE')) === 'off') return ran
     return { ...ran, context: [...(ran.context ?? []), PLAN] }
-  }).catch(($, e, next) => next(e))
+  }).catch((_$, e, next) => next(e))
 
   on('tool.call', { tool: 'Write' }, async ($, e, next) => {
     const path = String((e as unknown as { file_path?: unknown }).file_path ?? '')
@@ -52,11 +52,11 @@ export const register: Register = on => {
     noted.set(sid, turn)
     if (noted.size > 50) noted.delete(noted.keys().next().value!)
     return { ...ran, context: [...(ran.context ?? []), NEW_FILE] }
-  }).catch(($, e, next) => next(e))
+  }).catch((_$, e, next) => next(e))
 
   on('tool.call', { tool: 'ScheduleWakeup' }, async ($, e, next) => {
     const ran = await next(e)
     if (ran.deny !== undefined || (e as unknown as { stop?: boolean }).stop === true || (await $.env.get('MAKARASTY_PACE')) === 'off') return ran
     return { ...ran, context: [...(ran.context ?? []), WAIT] }
-  }).catch(($, e, next) => next(e))
+  }).catch((_$, e, next) => next(e))
 }

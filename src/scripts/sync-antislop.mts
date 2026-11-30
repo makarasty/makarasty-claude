@@ -35,13 +35,16 @@ const readUp = (): Upstream | undefined => {
 class Fail extends Error {}
 const fail = (msg: string): never => { throw new Fail(msg); };
 
-async function api(path: string): Promise<any> {
+// The parts of GitHub's answers this script reads.
+interface GitHubJson { tag_name?: unknown; object?: unknown }
+
+async function api(path: string): Promise<GitHubJson> {
   const r = await fetch(`${API}/${path}`, {
     headers: { 'User-Agent': 'makarasty-sync-antislop', Accept: 'application/vnd.github+json' },
     signal: AbortSignal.timeout(15000),
   });
   if (!r.ok) throw new Error(`GitHub answered ${r.status} for ${path}`);
-  return r.json();
+  return r.json() as Promise<GitHubJson>;
 }
 
 async function check(): Promise<void> {
@@ -164,7 +167,7 @@ function lineDiff(oldPath: string, newPath: string): string {
 async function apply(tag: string, rulesArg: string | undefined): Promise<void> {
   if (!TAG_RE.test(tag)) fail(`"${tag}" is not a release tag like v3.2.21`);
   const old = readUp();
-  const expected = rulesArg !== undefined ? Number(rulesArg) : old?.rules.count ?? DEFAULT_RULES;
+  const expected = rulesArg === undefined ? old?.rules.count ?? DEFAULT_RULES : Number(rulesArg);
   if (!Number.isInteger(expected) || expected < 1) fail(`--rules wants a count, got "${rulesArg}"`);
 
   // What GitHub says the tag points at; an annotated tag is followed to its commit.
@@ -198,7 +201,7 @@ async function apply(tag: string, rulesArg: string | undefined): Promise<void> {
     const info: Record<string, FileInfo> = {};
     for (const [name, p] of Object.entries(pieces)) { files[name] = `${header}${p.text}\n`; }
     files['LICENSE-antislop'] = lf(readFileSync(join(src, 'LICENSE'), 'utf8'));
-    if (!/Permission is hereby granted/.test(files['LICENSE-antislop']) || !/Copyright/.test(files['LICENSE-antislop'])) fail('LICENSE is not the MIT text the copy needs');
+    if (!files['LICENSE-antislop'].includes('Permission is hereby granted') || !files['LICENSE-antislop'].includes('Copyright')) fail('LICENSE is not the MIT text the copy needs');
     const from: Record<string, string> = { 'LICENSE-antislop': 'LICENSE' };
     for (const [name, p] of Object.entries(pieces)) from[name] = p.from;
     for (const [name, text] of Object.entries(files)) info[name] = { sha256: sha(text), bytes: Buffer.byteLength(text), from: from[name]! };

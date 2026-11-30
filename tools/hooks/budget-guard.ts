@@ -202,7 +202,7 @@ const psStart = (w: string[], from = 0): number[] => {
     if (/^-(no\w*|sta|mta|l(ogin)?)$/i.test(w[k]!)) continue
     if (/^-(ex\w*|ep|w\w*|i(f|nputformat)|o(f|utputformat)|v(e\w*)?|conf\w*|settingsfile|psconsolefile|custompipename)$/i.test(w[k]!)) k++
     // An unknown option: its next word is its value or the command. Both are read; a guard that checks more is safe.
-    else if (w[k + 1] !== undefined && !w[k + 1]!.startsWith('-')) out.push(k + 1), k++
+    else if (w[k + 1] !== undefined && !w[k + 1]!.startsWith('-')) { out.push(k + 1); k++ }
   }
   return out
 }
@@ -266,7 +266,7 @@ function analyze(W: string[], live: boolean, ps: boolean, depth = 0, timeout = f
       let at = p
       if (sub === 'run' || sub === 'run-script') { at = p + 1; while (W[at]?.startsWith('-')) at++ }
       const script = W[at]?.toLowerCase()
-      if (!script || !SCRIPT.test(script) || /watch/.test(script)) return no
+      if (!script || !SCRIPT.test(script) || script.includes('watch')) return no
       const p2 = project(args)
       // Anything after the script is a filter, before or after `--`: `npm run test -- twilio.store` runs one file.
       const tail = W.slice(at + 1), dash = tail.indexOf('--')
@@ -405,5 +405,5 @@ export const register: Register = on => {
     }
     const deny = check(command, e.tool, { run_in_background: bg }, procs)
     return deny ? { deny } : next(e)
-  }).catch(($, e, next) => next(e))
+  }).catch((_$, e, next) => next(e))
 }

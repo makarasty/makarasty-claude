@@ -51,12 +51,12 @@ export async function snapshot(run: Run, stat: Stat, cwd: string, index: string,
     known.set(cwd, k)
   }
   const git = (args: string[], more: { env?: Record<string, string>; stdin?: string } = {}) =>
-    run(['git', ...args], { cwd: k!.top, timeoutMs: 5000, stdin: more.stdin, env: { ...env, ...more.env } })
+    run(['git', ...args], { cwd: k.top, timeoutMs: 5000, ...(more.stdin === undefined ? {} : { stdin: more.stdin }), env: { ...env, ...more.env } })
   const st = await git(['status', '--porcelain=v1', '-z', '--untracked-files=all', '--no-renames'])
   if (st.exitCode || !st.stdout) return undefined
   // `XY path`: a deleted file has no stat and stays in the list, so git records the delete.
   const all = st.stdout.split('\0').filter((e) => e.length > 3).slice(0, MAX_FILES)
-  const stats = await Promise.all(all.map((e) => stat(`${k!.top}/${e.slice(3)}`).catch(() => undefined)))
+  const stats = await Promise.all(all.map((e) => stat(`${k.top}/${e.slice(3)}`).catch(() => undefined)))
   // A big new file is left out rather than copied into .git; a tracked one is in git's objects already.
   const keep = all.map((e, i) => ({ e, s: stats[i] })).filter(({ e, s }) => !e.startsWith('??') || (s !== undefined && s.size <= MAX_FILE))
   if (!keep.length) return undefined
@@ -91,5 +91,5 @@ export const register: Register = on => {
       // A failed save must not stop the call: the guards before this one already judged it.
     }
     return next(e)
-  }).catch(($, e, next) => next(e))
+  }).catch((_$, e, next) => next(e))
 }

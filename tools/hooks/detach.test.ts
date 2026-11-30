@@ -7,7 +7,7 @@ const STARTED = `Started session "Probe" (session_id: ${KID}, name: detach-probe
 
 // The app beneath the hooks: start_session answers as the desktop app did on 2026-11-18, detach and list are recorded.
 function app(on: On, o: { refuse?: boolean; env?: Record<string, string>; rows?: object[] } = {}) {
-  const calls: { tool: string; session_id?: string }[] = []
+  const calls: { tool: string; session_id?: string | undefined }[] = []
   mock.env(on, { CLAUDE_CODE_HOST_SESSION_ID: 'local_parent', ...o.env })
   on('session.id', () => ({ value: 'parent' }))
   on('session.cwd', () => ({ value: 'C:\\work' }))
@@ -42,7 +42,7 @@ test('a started session and a hand-off are detached at once, and the model is to
   const a = app(on)
   const r = await $.tool.call({ tool: 'mcp__ccd_session__start_session', initiation: 'user_asked', title: 'Probe', prompt: 'p', background: 'b' } as never)
   expect(a.detached()).toEqual([KID])
-  expect((r as { context?: string[] }).context?.at(-1)).toBe(DETACHED(KID))
+  expect((r as { context?: readonly string[] }).context?.at(-1)).toBe(DETACHED(KID))
   await $.tool.call({ tool: 'mcp__ccd_session__hand_off_to_session', title: 'T', remaining_plan: 'p' } as never)
   expect(a.detached()).toEqual([KID, KID])
 })
@@ -65,7 +65,7 @@ test('a refused detach keeps the start and says it stays linked', async ($, on) 
   const r = await $.tool.call({ tool: 'mcp__ccd_session__start_session', initiation: 'user_asked', title: 'Probe', prompt: 'p', background: 'b' } as never)
   expect(a.detached()).toEqual([KID])
   expect((r as { result?: string }).result).toBe(STARTED)
-  expect((r as { context?: string[] }).context?.at(-1)).toMatch(/refused \(.*shares this worktree.*\): it stays linked/)
+  expect((r as { context?: readonly string[] }).context?.at(-1)).toMatch(/refused \(.*shares this worktree.*\): it stays linked/)
 })
 
 test('a card the person clicked is detached when its note arrives; another chat\'s session and other titles are not', async ($, on) => {

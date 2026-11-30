@@ -85,7 +85,7 @@ function posix(): { os: OsMem; procs: Proc[] } {
   const ps = sh('sh', ['-c', 'ps -eo pid=,rss=,comm=,args= 2>/dev/null']);
   const procs = ps.split('\n').filter(Boolean).map((l) => {
     const m = l.trim().match(/^(\d+)\s+(\d+)\s+(\S+)\s*(.*)$/);
-    return m ? { ProcessId: +m[1], WorkingSetSize: +m[2] * 1024, Name: m[3], CommandLine: m[4] } : null;
+    return m ? { ProcessId: Number(m[1]), WorkingSetSize: Number(m[2]) * 1024, Name: m[3], CommandLine: m[4] } : null;
   }).filter(Boolean) as Proc[];
   return { os: { freeKB: free / 1024, totalKB: total / 1024, commitKB: null, limitKB: null }, procs };
 }
@@ -123,7 +123,7 @@ function launched(cmd: string): { name: string; args: string[] } {
     // after the runner.
     const s = Math.max(i, t.findIndex((w, k) => k > i && /^(exec|dlx|x|run|run-script)$/.test(w)));
     const tool = (from: number): number => t.findIndex((w, k) => k > from && /^(tsc|vue-tsc|vitest|jest|jest-worker)$/.test(w));
-    const j = tool(s) !== -1 ? tool(s) : tool(i);
+    const j = tool(s) === -1 ? tool(i) : tool(s);
     if (j !== -1) i = j;
   }
   return { name: base(t[i] ?? ''), args: t.slice(i + 1) };
@@ -212,8 +212,8 @@ function render(c: Census) {
   const tight = c.tight;
   const lines = [
     `machine   ${c.totalGB} GB physical, ${c.freeGB} GB free` +
-      (c.commitGB != null ? `, commit ${c.commitGB} GB of ${c.commitLimitGB} GB` : '') +
-      (c.pagedGB != null ? `, page file ${c.pagedGB} GB` : ''),
+      (c.commitGB == null ? '' : `, commit ${c.commitGB} GB of ${c.commitLimitGB} GB`) +
+      (c.pagedGB == null ? '' : `, page file ${c.pagedGB} GB`),
     tight ? '  WARNING: memory is tight - the next worker is likely paged from disk, and every speed'
           + '\n  number still in flight is measuring a paging machine rather than the application.' : '',
     `fleet     ${c.sessions} agent sessions, ${c.panes} renderer processes (windows plus displayed panes)`,
@@ -238,7 +238,7 @@ function render(c: Census) {
 // operator's own services.
 function snapshot(): Proc[] {
   // A test hands in its own process table, so the listing is checked without touching a real process.
-  if (process.env.FLEET_PROCS_JSON) return JSON.parse(fs.readFileSync(process.env.FLEET_PROCS_JSON, 'utf8'));
+  if (process.env['FLEET_PROCS_JSON']) return JSON.parse(fs.readFileSync(process.env['FLEET_PROCS_JSON'], 'utf8'));
   if (process.platform === 'win32') {
     const out = sh('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
       'Get-CimInstance Win32_Process | Select-Object Name,ProcessId,ParentProcessId,WorkingSetSize,CommandLine,' +
@@ -249,10 +249,10 @@ function snapshot(): Proc[] {
     return Array.isArray(procs) ? procs : [procs];
   }
   const now = Date.now();
-  const secs = (t: string) => t.split(/[-:]/).map(Number).reverse().reduce((s, v, i) => s + v * [1, 60, 3600, 86400][i], 0);
+  const secs = (t: string) => t.split(/[-:]/).map(Number).reverse().reduce((s, v, i) => s + v * ([1, 60, 3600, 86400][i] ?? Number.NaN), 0);
   return sh('sh', ['-c', 'ps -eo pid=,ppid=,etimes=,rss=,time=,comm=,args= 2>/dev/null']).split('\n').filter(Boolean).map((l) => {
     const m = l.trim().match(/^(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s+(\S+)\s+(\S+)\s*(.*)$/);
-    return m ? { ProcessId: +m[1], ParentProcessId: +m[2], Created: now - (m[3] as unknown as number) * 1000, WorkingSetSize: +m[4] * 1024, Cpu: secs(m[5]), Name: m[6].split('/').pop(), CommandLine: m[7] } : null;
+    return m ? { ProcessId: Number(m[1]), ParentProcessId: Number(m[2]), Created: now - Number(m[3]) * 1000, WorkingSetSize: Number(m[4]) * 1024, Cpu: secs(m[5] ?? ''), Name: (m[6] ?? '').split('/').pop(), CommandLine: m[7] } : null;
   }).filter(Boolean) as Proc[];
 }
 
@@ -266,7 +266,7 @@ const CHAT_SHELL = /[\\/]\.claude[\\/]shell-snapshots[\\/]snapshot-|__claudeCode
 // the session ends. One whose pid is no longer in the snapshot crashed, and does not count as alive.
 function liveSessions(byPid: Map<number, Proc>): Session[] | null {
   // The host's rule, as the fleet scripts and hooks read it.
-  const cfg = process.env.CLAUDE_CONFIG_DIR || `${os.homedir()}/.claude`;
+  const cfg = process.env['CLAUDE_CONFIG_DIR'] || `${os.homedir()}/.claude`;
   const dir = cfg + '/sessions';
   let names: string[] = [];
   try { names = fs.readdirSync(dir).filter((f) => f.endsWith('.json')); } catch { return null; }
@@ -290,7 +290,7 @@ function liveSessions(byPid: Map<number, Proc>): Session[] | null {
 // line says (`npm run dev` names no port; nodemon and `tsx watch` hide the server a level down). Asked only
 // when a chat shell is about to be listed, since it costs one PowerShell call (0.56 s measured).
 function listeningPids(): Set<number> {
-  if (process.env.FLEET_LISTEN_PIDS != null) return new Set(process.env.FLEET_LISTEN_PIDS.split(',').filter(Boolean).map(Number));
+  if (process.env['FLEET_LISTEN_PIDS'] != null) return new Set(process.env['FLEET_LISTEN_PIDS'].split(',').filter(Boolean).map(Number));
   let out = '';
   if (process.platform === 'win32') {
     out = sh('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
@@ -331,9 +331,9 @@ function leftovers(procs: Proc[]): Leftover[] {
     // A process writes its snapshot at its first Bash call, which can be hours after it started, and never
     // before. So for a live session with no shell running now, any snapshot from after its start is its own:
     // at worst an ended chat's shell is missed, never a live chat's ended.
-    return live!.some((s) => !snapKnown.has(s.id) && s.started && +m[1] >= s.started - 5000);
+    return live!.some((s) => !snapKnown.has(s.id) && s.started && Number(m[1]) >= s.started - 5000);
   };
-  const keep = (process.env.FLEET_KEEP_PORTS || '').split(',').filter((p) => /^\d+$/.test(p));
+  const keep = (process.env['FLEET_KEEP_PORTS'] || '').split(',').filter((p) => /^\d+$/.test(p));
   const servesKept = (all: Proc[]) => keep.length > 0 && all.some((q) => new RegExp(`(:|--port[ =]|\\s)(${keep.join('|')})\\b`).test(q.CommandLine || ''));
   const orphan = (p: Proc) => {
     if (process.platform !== 'win32') return p.ParentProcessId === 1;
@@ -364,7 +364,7 @@ function leftovers(procs: Proc[]): Leftover[] {
       if (!listening) listening = listeningPids();
       // A live chat started from the closed one (`claude --continue` in its shell) sits inside this tree:
       // the tree is somebody's, and ending it would end that chat.
-      const holdsLive = all.some((q) => live!.some((s) => s.pid === q.ProcessId));
+      const holdsLive = all.some((q) => live.some((s) => s.pid === q.ProcessId));
       const serves = holdsLive || all.some((q) => { const k = classify(q); return listening!.has(q.ProcessId) || k === 'toolchain: vite' || k === 'toolchain: emulator'
         || /http\.server|\bserve\b|--port[ =]\d|\b(npm|pnpm|yarn|bun)(\.cmd)?\b.*\brun\s+(dev|start|serve|preview|watch)\b|nodemon|tsx\s+watch|--watch\b|react-scripts\s+start|\b(next|astro|nuxt|remix)\s+dev\b|webpack-dev-server|\bvite\b/i.test(q.CommandLine || ''); });
       const what = all.slice(1).map((q) => (q.Name || '').replace(/\.exe$/i, '')).filter((n) => !/^(bash|sh|conhost)$/i.test(n));
@@ -404,7 +404,7 @@ if (has('--leftovers')) {
     const candidate = f.chatShell || (f.oneShot && f.minutes != null && f.minutes >= 2);
     let tag = f.chatShell ? 'CLOSED CHAT'
       : f.serves ? (f.class.startsWith('toolchain:') ? 'orphaned, holding a port: left alone (ask the operator)' : 'CLOSED CHAT SERVING, left alone (ask the operator)')
-      : !candidate ? 'orphaned, left alone (may be the operator\'s service)' : 'ORPHANED RUN';
+      : candidate ? 'ORPHANED RUN' : 'orphaned, left alone (may be the operator\'s service)';
     // --pid a,b: end only the pids the operator chose, whatever else is listed.
     const only = String(flag('--pid', '') || '').split(',').filter(Boolean).map(Number);
     if (kill && only.length && !only.includes(f.pid)) { console.log(`not chosen  pid ${f.pid}  ${f.class}`); continue; }
@@ -412,7 +412,7 @@ if (has('--leftovers')) {
       // A closed chat's shell is ended busy or not: nobody reads what it does.
       if (!f.chatShell && !idle(f)) tag = 'ORPHANED RUN, still using CPU: left alone';
       // A test's own process table names pids that belong to real processes here: say what would be ended.
-      else if (process.env.FLEET_PROCS_JSON) tag = 'WOULD KILL (a test process list: nothing was ended)';
+      else if (process.env['FLEET_PROCS_JSON']) tag = 'WOULD KILL (a test process list: nothing was ended)';
       else {
         // The pids this walk checked, children first; never taskkill /T, which walks pids without the
         // creation-time check above.
@@ -454,10 +454,7 @@ if (has('--clear-disk')) {
 const interval = Number(flag('--watch', 0));
 const out = flag('--out', null) as string | null;
 
-if (!interval) {
-  const c = census();
-  console.log(has('--json') ? JSON.stringify(c) : render(c));
-} else {
+if (interval) {
   if (out && !fs.existsSync(out)) fs.writeFileSync(out, 'when,totalGB,freeGB,commitGB,sessions,panes\n');
   console.error(`sampling every ${interval}s${out ? ` into ${out}` : ''}, Ctrl-C to stop`);
   const tick = () => {
@@ -468,4 +465,7 @@ if (!interval) {
   };
   tick();
   setInterval(tick, interval * 1000);
+} else {
+  const c = census();
+  console.log(has('--json') ? JSON.stringify(c) : render(c));
 }

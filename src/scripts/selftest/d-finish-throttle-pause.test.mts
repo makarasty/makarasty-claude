@@ -370,7 +370,7 @@ if (has('git')) {
     // The command as typed, handed to the hook as JSON: nothing on the way rewrites a "/x" argument.
     const bashcall = (session: string, cmd: string): string => hp(M, mh, session, 'Bash', cmd);
     const browse = () => node([M], { input: JSON.stringify({ session_id: 'sess-a', cwd: nativePath(mh), tool_name: 'mcp__Claude_Browser__navigate', tool_input: { url: 'http://x' } }) });
-    const unwarn = () => rm(`${r1}/chips/sess-a.memory-warned`);
+    const unwarn = () =>{  rm(`${r1}/chips/sess-a.memory-warned`); };
 
     starts('an ordinary command is never gated', '0 ', bashcall('sess-a', 'git status'));
     starts('a scoped run is never gated', '0 ', bashcall('sess-a', 'npx vitest run src/auth/session.test.ts'));
@@ -390,7 +390,7 @@ if (has('git')) {
   sessions: 4, panes: 3, groups: { 'browser pane or window': { n: 3, totalMB: 3200, maxMB: 2061 },
   'toolchain: typecheck': { n: 2, totalMB: 2100, maxMB: 1200 } } }));
 `);
-    process.env.FLEET_LOAD = `${mh}/tight-census.mjs`;
+    process.env['FLEET_LOAD'] = `${mh}/tight-census.mjs`;
     let o = bashcall('sess-a', 'npx vitest run');
     starts('a full suite is refused when the machine is full', '2 ', o);
     check('and the worker is told what is already running', 'typecheck or test process', o);
@@ -416,20 +416,20 @@ if (has('git')) {
     let r = browse();
     code('driving a browser on a full machine is refused too', 2, r.code);
     check('and the worker is told a reload will not help', 'reload returns none of it', r.out);
-    process.env.FLEET_LOAD = t.loadstub; // back to the roomy census the rest of this file runs on
+    process.env['FLEET_LOAD'] = t.loadstub; // back to the roomy census the rest of this file runs on
 
     // A census that cannot answer must never block work: this hook sits on the Bash path of every worker, so
     // failing closed would stop the fleet over a broken reading rather than over a full machine.
     write(`${mh}/broken-census.mjs`, 'process.exit(3)\n');
     write(`${mh}/garbage-census.mjs`, 'console.log("not json at all")\n');
     unwarn();
-    process.env.FLEET_LOAD = `${mh}/broken-census.mjs`;
+    process.env['FLEET_LOAD'] = `${mh}/broken-census.mjs`;
     starts('a census that exits non-zero lets the command through', '0 ', bashcall('sess-a', 'npx vitest run'));
-    process.env.FLEET_LOAD = `${mh}/garbage-census.mjs`;
+    process.env['FLEET_LOAD'] = `${mh}/garbage-census.mjs`;
     starts('and so does one that answers with nonsense', '0 ', bashcall('sess-a', 'npx vitest run'));
     r = browse();
     code('a browser call is not gated when the census is unreadable', 0, r.code);
-    process.env.FLEET_LOAD = t.loadstub;
+    process.env['FLEET_LOAD'] = t.loadstub;
     rm(mh);
   } else {
     skip('memory hook cases', 'no fleet-memory.mjs');
@@ -571,8 +571,8 @@ if (has('git')) {
   check('and still prints its context', '== coordinator context: 120K', r.out);
 
   // The drain: at the mark `next` hands out nothing, the agents in flight finish, and DRAINED prints once.
-  const dr = `${tmp}/drain`, tr = (sid: string, k: number): void => write(`${ch}/projects/p/${sid}.jsonl`,
-    `{"type":"assistant","message":{"usage":{"input_tokens":5,"cache_read_input_tokens":${k * 1000},"cache_creation_input_tokens":0}}}\n`);
+  const dr = `${tmp}/drain`, tr = (sid: string, k: number): void =>{  write(`${ch}/projects/p/${sid}.jsonl`,
+    `{"type":"assistant","message":{"usage":{"input_tokens":5,"cache_read_input_tokens":${k * 1000},"cache_creation_input_tokens":0}}}\n`); };
   tr('sess-dr', CK); write(`${dr}/coordinator`, 'sess-dr\n');
   task(dr, 't1', 'repo', 10); task(dr, 't2', 'repo', 10);
   write(`${dr}/tasks/claimed/t1/owner`, `chip 01\nclaimed ${nowIso()}\n`);
@@ -922,7 +922,7 @@ const pr = t.tmp('fleet-pause');
 const pc = `${pr}/config`; // the global paused/ marker lives under the config directory: never the real one
 const R = `${pr}/.fleet/r1`;
 mk(`${R}/tasks/ready`, pc);
-process.env.CLAUDE_CONFIG_DIR = pc;
+process.env['CLAUDE_CONFIG_DIR'] = pc;
 for (const id of ['t-a', 't-b']) write(`${R}/tasks/ready/${id}.md`, `---\ntask-id: ${id}\nneeds: repo\nbudget: 10\n---\nwork\n`);
 write(`${R}/tasks/ready/t-c.md`, '---\ntask-id: t-c\nneeds: repo\nafter: t-a\nbudget: 10\n---\nwork\n');
 fleet(['chips', R, '03-04', 'repo']);

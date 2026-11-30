@@ -82,8 +82,8 @@ export function standingRelaunch(answers: string): string | undefined {
   const line = answers.split(/\r?\n/).filter((l) => RELAUNCH_LINE.test(l)).at(-1)
   if (!line) return undefined
   const quote = [...line.matchAll(/[«"“]([^»"”]*)[»"”]/g)].at(-1)?.[1]
-  const yes = quote !== undefined ? YES_W.test(quote) && !/(?<![a-zа-яё])(но|but|только если|only if)(?![a-zа-яё])/i.test(quote) // «да, но спроси сначала» is no standing yes
-    : /(?<![a-zа-яё])(да|yes|always|всегда|without asking|без вопроса|без спроса)(?![a-zа-яё])/i.test(line) && !/(?<![a-zа-яё])(не|нет|никогда|don['’]?t|do not|never|only if|только если|спрашивай|ask)(?![a-zа-яё])/i.test(line)
+  const yes = quote === undefined ? /(?<![a-zа-яё])(да|yes|always|всегда|without asking|без вопроса|без спроса)(?![a-zа-яё])/i.test(line) && !/(?<![a-zа-яё])(не|нет|никогда|don['’]?t|do not|never|only if|только если|спрашивай|ask)(?![a-zа-яё])/i.test(line) // «да, но спроси сначала» is no standing yes
+    : YES_W.test(quote) && !/(?<![a-zа-яё])(но|but|только если|only if)(?![a-zа-яё])/i.test(quote)
   return yes ? line.trim() : undefined
 }
 
@@ -209,8 +209,14 @@ export const habits =
 // How a question reaches a person who runs many chats and answers hours later, often in free text [M63] [M67]. Once,
 // here, instead of in every skill and command that asks. Rides with the economy text and its switch.
 export const asking =
-  'Asking the person: write each question so it stands alone (what happened, why it is asked, what each option does): ' +
+  'Asking the person: write each question so it stands alone, for someone who opens this task for the first time and knows nothing of it: ' +
   'they answer it hours later among other chats. Number every list they answer point by point. ' +
+  'A question with a stake (deploy, prod, merge to main, restart, delete, migration, money) has this shape: (a) what you have or know that they may not ' +
+  'remember ("у тебя есть SSH-доступ к серверу, я по нему читал логи"); (b) what you want to do and why, one sentence; (c) what it costs or risks, ' +
+  'in plain words: downtime and for how long, what stops working, whether it can be undone, whether they must be there; (d) options that each say what ' +
+  'happens to them, with the other way when there is one ("по-другому": a second copy, no downtime). One decision per question, never a side task bundled ' +
+  'into "yes". No label, file, branch, flag or name they have not seen in this chat unless you say in words what it is. If the answer is free text and ' +
+  'none of the options, say in one line what you understood and ask again; "продолжай / доведи до конца" is no yes to a deploy, a merge to main, a restart or a delete. ' +
   'A step only they can do (restart an app and look, sign in, click in ' +
   'another app, check by eye) is one click or one command, with its link or exact path, asked in AskUserQuestion (or the ' +
   'end-of-turn ask) with the outcomes as options, never only in prose; a command goes above it in a code block (PowerShell ' +
@@ -224,7 +230,9 @@ export const asking =
   '(AskUserQuestion), the recommended option first. Plain words, no jargon. Each option ' +
   'says what happens if picked and why it beats the others here, resting on a fact you checked (a test, a number, how this project ' +
   'already does it); an unchecked one is marked a guess. A turn that ends waiting on the person ends with a ' +
-  'message that stands alone: what happened, and the one thing to press or type.'
+  'message that stands alone: what happened, and the one thing to press or type.\n' +
+  'Past context (an earlier chat, what was decided, what another account or agent did): search all accounts and agents first with the history skill ' +
+  '(`node "${CLAUDE_PLUGIN_ROOT}/skills/history/history.mjs" search "<words>"`, last 30 days), then read only the best session with `session <id> --grep <word>`; never ask the person which account.'
 
 // The person's own facts (language, machine, channels, standing answers) live in <config>/makarasty/profile.md, written by
 // them; shipped text names nobody's machine [M67]. Read only when the file is there; capped so a long file costs little.

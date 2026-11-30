@@ -10,7 +10,7 @@ export const STALE = /has not been read yet|has been modified since read/i
 export const NOTE = 'The file was re-read just before this edit because the harness had no current read of it, so your earlier view of it may be out of date; the edit applied to what is on disk now.'
 
 // What the model read: core's `text`, or a string result (a hook's own answer has no `text`).
-const textOf = (r: { text?: string; result?: unknown }): string => r.text ?? (typeof r.result === 'string' ? r.result : '')
+const textOf = (r: { text?: string | undefined; result?: unknown }): string => r.text ?? (typeof r.result === 'string' ? r.result : '')
 
 export const register: Register = on => {
   on('tool.call', { tool: 'Edit' }, async ($, e, next) => {
@@ -30,5 +30,5 @@ export const register: Register = on => {
     } catch {
       return ran
     }
-  }).catch(($, e, next) => next(e))
+  }).catch((_$, e, next) => next(e))
 }

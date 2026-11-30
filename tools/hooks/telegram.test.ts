@@ -25,7 +25,7 @@ function world(o: { config?: string | null; profile?: string | null; steal?: boo
   if (o.profile !== null) disk.set('/cfg/makarasty/profile.md', o.profile ?? 'Language: Russian')
   const calls: Call[] = []
   const log: string[] = [] // every fetch and process.run, in order
-  const runs: { argv: string[]; stdin?: string }[] = []
+  const runs: { argv: string[]; stdin?: string | undefined }[] = []
   const completions: string[] = []
   let updates: object[] = []
   let gets = 0
@@ -111,12 +111,12 @@ test('a request with no HTTP answer (the engine cannot hold a long one): short p
   await w.tick()
   await w.advance(500)
   await w.tick()
-  expect(w.sent('getUpdates').map((c) => c.body.timeout)).toEqual([20]) // 2 s apart
+  expect(w.sent('getUpdates').map((c) => c.body['timeout'])).toEqual([20]) // 2 s apart
   await w.advance(2000)
   await w.tick()
   await w.advance(2000)
   await w.tick()
-  expect(w.sent('getUpdates').map((c) => c.body.timeout)).toEqual([20, 0, 0])
+  expect(w.sent('getUpdates').map((c) => c.body['timeout'])).toEqual([20, 0, 0])
 })
 
 test('a tap on a question already answered in the app: "already answered" at once, collapsed, no second answer', async () => {
@@ -125,9 +125,9 @@ test('a tap on a question already answered in the app: "already answered" at onc
   w.put(`${INBOX}/answers/chatB~t1.json`, { id: 'chatB~t1', at: 1, by: 'chat' })
   w.feed([tap(1, 42, 70, 'a1')])
   await w.tick()
-  expect(w.sent('answerCallbackQuery')[0]!.body.text).toBe('Уже отвечено в приложении')
+  expect(w.sent('answerCallbackQuery')[0]!.body['text']).toBe('Уже отвечено в приложении')
   expect(w.runs).toEqual([])
-  expect(w.sent('editMessageText')[0]!.body.text).toContain('отвечено в приложении')
+  expect(w.sent('editMessageText')[0]!.body['text']).toContain('отвечено в приложении')
   expect(w.json(`${TG}/log.json`)[0]).toMatchObject({ update: 1, kind: 'tap-answered', poll: 'long' })
 })
 
@@ -157,7 +157,7 @@ test('a dialog of two questions, one message each: the first tap only collapses 
   w.feed([tap(7, 42, 101, 'a1')])
   await w.tick()
   expect(w.runs).toEqual([])
-  expect(w.sent('editMessageText')[0]!.body.text).toBe(`<i>${Q} — SQLite</i>`)
+  expect(w.sent('editMessageText')[0]!.body['text']).toBe(`<i>${Q} — SQLite</i>`)
   w.put(`${TG}/asks/102.json`, { ...w.json<object>(`${TG}/asks/102.json`), q: 'Какой порт?', of: 2 })
   w.feed([tap(8, 42, 102, 'a0')])
   await w.advance(20000)
@@ -174,8 +174,8 @@ test('a plain message that is one of the options: answered with that option, col
   expect(w.completions[0]).toContain(`#1 ${Q} · reports-app · вопрос · 5 мин (options: "Postgres" | "SQLite")`)
   expect(w.completions[0]).toContain('<<<\nsqlite\n>>>')
   expect(w.runs).toEqual([{ argv: ['answer', 'chatB~t1'], stdin: 'SQLite' }])
-  expect(w.sent('editMessageText')[0]!.body.text).toBe(`<i>${Q} — SQLite</i>`)
-  expect(w.sent('setMessageReaction')[0]!.body.reaction).toEqual([{ type: 'emoji', emoji: '👍' }])
+  expect(w.sent('editMessageText')[0]!.body['text']).toBe(`<i>${Q} — SQLite</i>`)
+  expect(w.sent('setMessageReaction')[0]!.body['reaction']).toEqual([{ type: 'emoji', emoji: '👍' }])
   expect(w.inbound()).toEqual([])
   expect(w.json(`${TG}/log.json`)[0]).toMatchObject({ kind: 'plain-answer' })
 })
@@ -209,7 +209,7 @@ test('a plain message the model ties to questions of two different chats: none a
   w.feed([say(7, 'да')])
   await w.tick()
   expect(w.runs).toEqual([])
-  expect(w.sent('sendMessage')[0]!.body.text).toContain('ответь реплаем на нужный')
+  expect(w.sent('sendMessage')[0]!.body['text']).toContain('ответь реплаем на нужный')
   expect(w.json(`${TG}/log.json`)[0]).toMatchObject({ kind: 'plain-ambiguous' })
 })
 
@@ -249,10 +249,10 @@ test('one question of several: "Later" answers it, so the dialog goes on with th
   w.ask(101, { q: Q, of: 2, later: true }); w.ask(102, { q: 'Какой порт?', short: 'Какой порт?', options: ['5432', '5433'], of: 2, later: true })
   w.feed([tap(7, 42, 101, 'a1'), tap(8, 42, 102, 's')])
   await w.tick()
-  expect(w.sent('answerCallbackQuery').map((c) => c.body.text)).toEqual(['Принято, отправляю в чат', 'Позже: остальные ответы идут дальше'])
+  expect(w.sent('answerCallbackQuery').map((c) => c.body['text'])).toEqual(['Принято, отправляю в чат', 'Позже: остальные ответы идут дальше'])
   const later = 'Позже: посмотрю сам, когда смогу. Продолжай по остальным ответам, этот не жди и сейчас не переспрашивай.'
   expect(w.runs).toEqual([{ argv: ['answer', 'chatB~t1'], stdin: JSON.stringify({ [Q]: 'SQLite', 'Какой порт?': later }) }])
-  expect(w.sent('editMessageText').map((c) => c.body.text)).toEqual([`<i>${Q} — SQLite</i>`, '<i>Какой порт? — позже</i>'])
+  expect(w.sent('editMessageText').map((c) => c.body['text'])).toEqual([`<i>${Q} — SQLite</i>`, '<i>Какой порт? — позже</i>'])
 })
 
 test('"Later" on every question of a dialog: nothing is sent, the dialog waits on the computer', async () => {
@@ -262,7 +262,7 @@ test('"Later" on every question of a dialog: nothing is sent, the dialog waits o
   w.feed([tap(7, 42, 101, 's'), tap(8, 42, 102, 's')])
   await w.tick()
   expect(w.runs).toEqual([])
-  expect(w.sent('editMessageText').map((c) => c.body.text)).toEqual([`<i>${Q} — позже</i>`, '<i>Какой порт? — позже</i>'])
+  expect(w.sent('editMessageText').map((c) => c.body['text'])).toEqual([`<i>${Q} — позже</i>`, '<i>Какой порт? — позже</i>'])
 })
 
 test('"Later" on an ask that has no such button answers nothing', async () => {
@@ -271,7 +271,7 @@ test('"Later" on an ask that has no such button answers nothing', async () => {
   w.feed([tap(7, 42, 101, 's')])
   await w.tick()
   expect(w.runs).toEqual([])
-  expect(w.sent('answerCallbackQuery')[0]!.body.text).toBe('Уже закрыто')
+  expect(w.sent('answerCallbackQuery')[0]!.body['text']).toBe('Уже закрыто')
 })
 
 test('a multi-select question: taps tick and untick, Done sends every ticked option', async () => {
@@ -281,7 +281,7 @@ test('a multi-select question: taps tick and untick, Done sends every ticked opt
   await w.tick()
   expect(w.runs).toEqual([])
   expect(w.json(`${TG}/asks/101.json`).sel).toEqual([1, 2])
-  const kb = w.sent('editMessageReplyMarkup').at(-1)!.body.reply_markup.inline_keyboard as { text: string; callback_data: string }[][]
+  const kb = w.sent('editMessageReplyMarkup').at(-1)!.body['reply_markup'].inline_keyboard as { text: string; callback_data: string }[][]
   expect(kb.map((r) => r.map((b) => b.text))).toEqual([['☐ Postgres'], ['☑ SQLite'], ['☑ MySQL'], ['✅ Готово', '❔ Подробнее']])
   w.feed([tap(11, 42, 101, 'd')])
   await w.advance(20000)
@@ -296,7 +296,7 @@ test('a message while the headless inbox is busy with an earlier one: a silent "
   await w.tick()
   const q = w.sent('sendMessage')[0]!.body
   expect(q).toMatchObject({ disable_notification: true, reply_parameters: { message_id: 67 } })
-  expect(q.text).toContain('В очереди')
+  expect(q['text']).toContain('В очереди')
 })
 
 test('a second tap on an answered message does not answer again', async () => {
@@ -305,7 +305,7 @@ test('a second tap on an answered message does not answer again', async () => {
   w.feed([tap(7, 42, 101, 'a1'), tap(8, 42, 101, 'a0')])
   await w.tick()
   expect(w.runs.filter((r) => r.argv[0] === 'answer').length).toBe(1)
-  expect(w.sent('answerCallbackQuery').map((c) => c.body.text)).toEqual(['Принято, отправляю в чат', 'Уже закрыто'])
+  expect(w.sent('answerCallbackQuery').map((c) => c.body['text'])).toEqual(['Принято, отправляю в чат', 'Уже закрыто'])
 })
 
 test('a tap of another user is refused and reaches no inbox', async () => {
@@ -326,8 +326,8 @@ test('"Подробнее" with no explanation yet: a small model writes it into
   await w.tick()
   expect(w.completions.length).toBe(1)
   const edit = w.sent('editMessageText')[0]!.body
-  expect(edit.text).toContain('<blockquote>Чат делает выгрузку и спрашивает, какую базу взять.</blockquote>')
-  expect((edit.reply_markup.inline_keyboard as { callback_data: string }[][]).flat().map((b) => b.callback_data)).toEqual(['a0', 'a1'])
+  expect(edit['text']).toContain('<blockquote>Чат делает выгрузку и спрашивает, какую базу взять.</blockquote>')
+  expect((edit['reply_markup'].inline_keyboard as { callback_data: string }[][]).flat().map((b) => b.callback_data)).toEqual(['a0', 'a1'])
   expect(w.json(`${INBOX}/items/chatB~t1.json`).explain).toBe('Чат делает выгрузку и спрашивает, какую базу взять.')
   expect(w.json(`${TG}/asks/101.json`)).toMatchObject({ more: true })
   expect(w.json(`${TG}/asks/101.json`).closed).toBeUndefined()
@@ -340,7 +340,7 @@ test('"Подробнее" on an item that already has its explanation: no model
   w.feed([tap(7, 42, 101, 'm')])
   await w.tick()
   expect(w.completions.length).toBe(0)
-  expect(w.sent('editMessageText')[0]!.body.text).toContain('<blockquote>Уже объяснено.</blockquote>')
+  expect(w.sent('editMessageText')[0]!.body['text']).toContain('<blockquote>Уже объяснено.</blockquote>')
 })
 
 test('a text reply to an ask that takes a free answer answers the item with those words', async () => {
@@ -349,7 +349,7 @@ test('a text reply to an ask that takes a free answer answers the item with thos
   w.feed([say(7, 'в пятницу', { reply_to_message: { message_id: 101 } })])
   await w.tick()
   expect(w.runs.filter((r) => r.argv[0] === 'answer')).toEqual([{ argv: ['answer', 'chatB~t1'], stdin: 'в пятницу' }])
-  expect(w.sent('editMessageText')[0]!.body.text).toBe(`<i>${Q} — в пятницу</i>`)
+  expect(w.sent('editMessageText')[0]!.body['text']).toBe(`<i>${Q} — в пятницу</i>`)
   expect(w.inbound()).toEqual([])
   expect(typeof w.json(`${TG}/asks/101.json`).closed).toBe('number')
 })
@@ -386,7 +386,7 @@ test('/status lists the open items, not the answered or the old ones, and says w
   w.item('chatD~t3', { at: w.NOW - 13 * H })
   w.feed([say(7, '/status')])
   await w.tick()
-  const text = w.sent('sendMessage')[0]!.body.text as string
+  const text = w.sent('sendMessage')[0]!.body['text'] as string
   expect(text).toContain('<b>Ждут ответа: 1</b>')
   expect(text).toContain(`${Q} <i>reports-app · 5 мин</i>`)
   expect(text).toContain('не запущен')
@@ -459,8 +459,8 @@ test('the computer was off over 23 h: one silent notice, since Telegram kept not
   await w.tick()
   const notice = w.sent('sendMessage')
   expect(notice.length).toBe(1)
-  expect(notice[0]!.body.text).toContain('Компьютер был недоступен 24 ч')
-  expect(notice[0]!.body.disable_notification).toBe(true)
+  expect(notice[0]!.body['text']).toContain('Компьютер был недоступен 24 ч')
+  expect(notice[0]!.body['disable_notification']).toBe(true)
   expect(w.disk.get(`${TG}/lastok`)).toBe(String(w.NOW))
 })
 
@@ -480,7 +480,7 @@ test('the sweep collapses an ask past 12 h, one answered on the computer and one
   w.ask(203, { item: 'i-gone', short: 'S-gone' })
   w.ask(204, { item: 'i-fresh', short: 'S-fresh' })
   await w.tick()
-  const edits = Object.fromEntries(w.sent('editMessageText').map((c) => [c.body.message_id, c.body.text]))
+  const edits = Object.fromEntries(w.sent('editMessageText').map((c) => [c.body['message_id'], c.body['text']]))
   expect(edits).toEqual({ 201: '<i>S-old — устарело</i>', 202: '<i>S-ans — отвечено на компьютере</i>', 203: '<i>S-gone — закрыто</i>' })
   for (const id of [201, 202, 203]) expect(typeof w.json(`${TG}/asks/${id}.json`).closed).toBe('number')
   expect(w.json(`${TG}/asks/204.json`).closed).toBeUndefined()
@@ -493,8 +493,8 @@ test('no profile: a tap is acknowledged and collapsed in English', async () => {
   w.put(`${INBOX}/answers/chatB~t1.json`, { id: 'chatB~t1', at: 1, by: 'chat' })
   w.feed([tap(1, 42, 70, 'a1'), tap(2, 42, 70, 'a9')])
   await w.tick()
-  expect(w.sent('answerCallbackQuery').map((c) => c.body.text)).toEqual(['Already answered in the app', 'Already closed'])
-  expect(w.sent('editMessageText')[0]!.body.text).toContain('answered in the app')
+  expect(w.sent('answerCallbackQuery').map((c) => c.body['text'])).toEqual(['Already answered in the app', 'Already closed'])
+  expect(w.sent('editMessageText')[0]!.body['text']).toContain('answered in the app')
 })
 
 test('no profile: /start and /status are English; Language: Russian gives the Russian ones', async () => {
@@ -502,7 +502,7 @@ test('no profile: /start and /status are English; Language: Russian gives the Ru
   en.item('chatB~t1', { at: en.NOW - 5 * 60000 })
   en.feed([say(7, '/start'), say(8, '/status')])
   await en.tick()
-  const [help, status] = en.sent('sendMessage').map((c) => c.body.text as string)
+  const [help, status] = en.sent('sendMessage').map((c) => c.body['text'] as string)
   expect(help).toContain('<b>What the bot does</b>')
   expect(status).toContain('<b>Waiting for an answer: 1</b>')
   expect(status).toContain(`${Q} <i>reports-app · 5 min</i>`)
@@ -512,7 +512,7 @@ test('no profile: /start and /status are English; Language: Russian gives the Ru
   const ru = world()
   ru.feed([say(7, '/start')])
   await ru.tick()
-  const [rhelp] = ru.sent('sendMessage').map((c) => c.body.text as string)
+  const [rhelp] = ru.sent('sendMessage').map((c) => c.body['text'] as string)
   expect(rhelp).toContain('<b>Что умеет бот</b>')
   expect(rhelp).toContain('• пиши что угодно обычным текстом')
   expect(rhelp).toContain('• «❔ Подробнее» — пояснение к вопросу')
@@ -525,7 +525,7 @@ test('Язык: русский in the profile counts, and the explanation hint f
     w.feed([tap(1, 42, 101, 'm')])
     await w.tick()
     const edit = w.sent('editMessageText')[0]!.body
-    expect(edit.text).toContain(hint)
-    expect(JSON.stringify(edit.reply_markup)).not.toContain(profile ? 'Details' : 'Подробнее')
+    expect(edit['text']).toContain(hint)
+    expect(JSON.stringify(edit['reply_markup'])).not.toContain(profile ? 'Details' : 'Подробнее')
   }
 })

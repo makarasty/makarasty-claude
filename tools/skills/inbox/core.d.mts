@@ -1,14 +1,14 @@
 // Types of core.mjs for the TypeScript hook (tools/hooks/inbox.ts). Hand-written; keep in step with core.mjs.
-export type Option = { label: string; description?: string; preview?: string }
-export type Question = { question: string; header?: string; options?: Option[]; multiSelect?: boolean }
+export type Option = { label: string; description?: string | undefined; preview?: string | undefined }
+export type Question = { question: string; header?: string | undefined; options?: Option[] | undefined; multiSelect?: boolean | undefined }
 export type Item = {
   id: string; kind: 'ask' | 'choice' | 'card'; at: number; session: string; cwd: string; chat: string
-  questions?: Question[]; ask?: string; actions?: string[]; recap?: string
-  title?: string; brief?: string; background?: string; taskId?: string
-  context?: string; explain?: string; host?: string; account?: string; found?: string
-  phone?: boolean // a phone-only ask (inbox off, or a chat it does not watch): Telegram only, never the inbox chat
+  questions?: Question[] | undefined; ask?: string | undefined; actions?: string[] | undefined; recap?: string | undefined
+  title?: string | undefined; brief?: string | undefined; background?: string | undefined; taskId?: string | undefined
+  context?: string | undefined; explain?: string | undefined; host?: string | undefined; account?: string | undefined; found?: string | undefined
+  phone?: boolean | undefined // a phone-only ask (inbox off, or a chat it does not watch): Telegram only, never the inbox chat
 }
-export type Answer = { id: string; at: number; by: 'inbox' | 'chat'; answers?: Record<string, string>; choice?: string }
+export type Answer = { id: string; at: number; by: 'inbox' | 'chat'; answers?: Record<string, string> | undefined; choice?: string | undefined }
 export const PUSH_AFTER_MS: number
 export const TTL_MS: Record<Item['kind'], number>
 export const UNANSWERED_TTL_MS: number
@@ -27,7 +27,7 @@ export function toResult(item: Item, answer: Answer): { questions: Question[]; a
 export function deliveryText(item: Item, answer: Answer): string
 export function normalizeAnswer(item: Item, raw: unknown): { answers: Record<string, string> } | { choice: string }
 export function expired(item: Item, now?: number, answered?: boolean): boolean
-export type Report = { id: string; at: number; session: string; cwd: string; chat: string; recap?: string; excerpt?: string; error?: boolean; host?: string; account?: string }
+export type Report = { id: string; at: number; session: string; cwd: string; chat: string; recap?: string | undefined; excerpt?: string | undefined; error?: boolean | undefined; host?: string | undefined; account?: string | undefined }
 export const QUIET_MS: number
 export const MAX_MS: number
 export const REPORT_TTL_MS: number

@@ -120,12 +120,12 @@ export const register: Register = (on) => {
   state = { ok: false, lastAsk: '' }
   noted = false
 
-  on('tool.call', { tool: 'mcp__ccd_turn__wrap_up' }, async ($, e, next) => {
+  on('tool.call', { tool: 'mcp__ccd_turn__wrap_up' }, async (_$, e, next) => {
     const r = await next(e)
     const ask = (e as unknown as { ask?: unknown }).ask
     if (!('deny' in (r as object))) state.lastAsk = typeof ask === 'string' ? ask : ''
     return r
-  }).catch(($, e, next) => next(e))
+  }).catch((_$, e, next) => next(e))
 
   on('tool.call', { tool: 'AskUserQuestion' }, async ($, e, next) => {
     const r = await next(e)
@@ -141,13 +141,13 @@ export const register: Register = (on) => {
     const from = toolUseId ? await inboxAnswer($, itemId(await $.session.id(), toolUseId)).catch(() => ({ byInbox: false })) : { byInbox: false }
     if (!from.byInbox || hits.some((q) => heardYes(q, (from as { heard?: Heard }).heard))) state.ok = true
     return r
-  }).catch(($, e, next) => next(e))
+  }).catch((_$, e, next) => next(e))
 
   // The record of his answers (consent.ts Heard) is written by this plugin's hooks only: a chat that writes it itself forges his word.
-  on('tool.call', { tool: /^(Write|Edit|MultiEdit|NotebookEdit)$/ }, async ($, e, next) => {
+  on('tool.call', { tool: /^(Write|Edit|MultiEdit|NotebookEdit)$/ }, async (_$, e, next) => {
     const p = e as unknown as { file_path?: unknown; notebook_path?: unknown }
     return HEARD.test(String(p.file_path ?? p.notebook_path ?? '')) ? { deny: HEARD_MESSAGE } : next(e)
-  }).catch(($, e, next) => next(e))
+  }).catch((_$, e, next) => next(e))
 
   on('tool.call', { tool: /^(Bash|PowerShell|Monitor|mcp__terminal__run_in_terminal)$/ }, async ($, e, next) => {
     const command = String((e as unknown as { command?: unknown }).command ?? '')
@@ -155,5 +155,5 @@ export const register: Register = (on) => {
     const tool = e.tool === 'PowerShell' ? 'PowerShell' : 'Bash'
     if (state.ok || !pushes(command, tool) || plainPush(command, tool) || (await $.env.get('MAKARASTY_PUSH_GUARD')) === 'off') return next(e)
     return { deny: MESSAGE }
-  }).catch(($, e, next) => next(e))
+  }).catch((_$, e, next) => next(e))
 }

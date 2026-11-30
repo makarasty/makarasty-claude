@@ -1,7 +1,7 @@
 import { expect, test } from 'claude-code/testing'
 import { MESSAGE, check } from './search-guard.ts'
 
-const HOME = 'C:\\Users\\dev', CWD = 'C:\\Users\\dev\\Desktop\\LiveProjects\\app'
+const CWD = 'C:\\Users\\dev\\Desktop\\LiveProjects\\app', HOME = 'C:\\Users\\dev'
 
 test('a home, Desktop or drive root is refused, whatever the pattern, in every spelling', () => {
   for (const path of ['C:\\Users\\dev', 'C:\\Users\\dev\\', 'c:/users/dev', '/c/Users/dev', 'C:\\Users\\dev\\Desktop', 'C:/Users/dev/Desktop/', 'C:\\', 'C:', '/', '/mnt/c/'])

@@ -56,7 +56,7 @@ test("the fleet's coder routes on a tag, with or without the plugin prefix, and 
 test('/router prints the skill router counts beside the spawn counts', async () => {
   const handlers: Record<string, (...a: never[]) => unknown> = {}
   const on = ((event: string, a: unknown, b?: unknown) => { handlers[event] = (b ?? a) as never; return { catch: () => undefined } }) as never
-  register(on, {} as never)
+  register(on, {})
   const mem = new Map<string, unknown>([['stats', { routed: { haiku: 1 }, kept: {}, last: ['a line'] }], ['skillStats', { '2026-11-25': { named: 3, none: 5, failed: 2, late: 1, answered: 9, ms: 4500 } }]])
   const $ = { store: { get: async (k: string) => mem.get(k) }, clock: { now: async () => 0 } }
   const out = (await handlers['command.run']!($ as never, { command: 'router' } as never, undefined as never)) as { text: string }

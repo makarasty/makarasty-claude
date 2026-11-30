@@ -76,7 +76,7 @@ function unsafePath(path: string, needSeg: string, keeps: boolean, min: string):
   // footing and then keeps going. fleet.sh reads it in git's spelling (`pwd -W`), which is node's cwd.
   // PWD too when it names this directory: a POSIX shell in a symlinked path spells `pwd` logically.
   if (!keeps) {
-    const lp = lowerAscii(p), heres = [slashes(process.cwd())], pwd = process.env.PWD || '';
+    const lp = lowerAscii(p), heres = [slashes(process.cwd())], pwd = process.env['PWD'] || '';
     try { if (pwd && realpathSync(pwd) === realpathSync(process.cwd())) heres.push(slashes(pwd)); } catch { /* a stale PWD names nothing here */ }
     for (const h of heres) {
       if (h && `${lowerAscii(h.endsWith('/') ? h.slice(0, -1) : h)}/`.startsWith(`${lp}/`)) return `${p} is this shell's working directory or one above it`;
@@ -319,7 +319,7 @@ function clean(c: Ctx, args: string[]): number {
     out(`(a worktree worker registers itself with 'fleet.sh worktree "${c.absrun}" <chip>'; a run with none is not swept)\n`);
     return 0;
   }
-  let removed = 0, kept = 0;
+  let kept = 0, removed = 0;
   for (const chip of names(reg)) {
     const entry = `${reg}/${chip}`;
     if (!existsSync(entry)) continue;
@@ -470,14 +470,14 @@ function clean(c: Ctx, args: string[]): number {
       }
       try { unlinkSync(entry); } catch { /* rm -f */ }
       removed++;
-    } else if (!lines(git(['worktree', 'list', '--porcelain']).out).includes(`worktree ${wt}`)) {
+    } else if (lines(git(['worktree', 'list', '--porcelain']).out).includes(`worktree ${wt}`)) {
+      out(`SKIP  ${chip}: git refused to remove ${wt}. Its links were unlinked first, so re-run once the\n`);
+      out('      reason is cleared; nothing else about the tree was changed\n');
+      kept++;
+    } else {
       // git deletes the files before the directory; a directory it then could not remove is all that is left.
       out(`PARTLY removed  ${chip}: git deleted ${wt}'s files and its worktree entry, then could not remove the\n`);
       out('      directory itself (something holds it open). Remove the empty directory once that is closed\n');
-      kept++;
-    } else {
-      out(`SKIP  ${chip}: git refused to remove ${wt}. Its links were unlinked first, so re-run once the\n`);
-      out('      reason is cleared; nothing else about the tree was changed\n');
       kept++;
     }
   }

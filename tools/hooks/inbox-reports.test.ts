@@ -79,7 +79,7 @@ test('switched on by its app id: a plain reply with no wrap_up is a finish; a su
   await $.prompt.submit({ text: '/loop tick', origin: { kind: 'scheduled-trigger' } } as never)
   await $.tool.call(wrap('тик'))
   await $.turn.complete(turn('Тик закончен.', { turnId: 'c' }))
-  expect(w.reports().map((r) => r.id).sort()).toEqual(['chatA~turn-a', 'chatA~turn-b'])
+  expect(w.reports().map((r) => r.id).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))).toEqual(['chatA~turn-a', 'chatA~turn-b'])
   expect(w.reports().find((r) => r.id === 'chatA~turn-b')?.recap).toBeUndefined() // not the subagent's wrap_up
 })
 
@@ -179,7 +179,7 @@ test('the inbox chat switches on every session it starts, and marks its turns bu
   const w = world(on, { self: 'inbox', session: 'inbox' })
   await $.tool.call({ tool: 'mcp__ccd_session__start_session', initiation: 'user_asked', title: 'Деплой', prompt: 'p', tool_use_id: 's1' } as never)
   expect(w.disk.get(`${R}/reports/on/local_12345678-aaaa-bbbb-cccc-1234567890ab`)).toMatch(/^started /)
-  await $.turn.start({ text: 'x', turnId: 'u1' } as never)
+  await $.turn.start({ text: 'x', turnId: 'u1' })
   expect(w.disk.get(`${R}/turn`)).toMatch(/^busy \d+$/)
   await $.turn.complete(turn('ok', { turnId: 'u1' }))
   expect(w.disk.get(`${R}/turn`)).toMatch(/^idle \d+$/)
@@ -192,7 +192,7 @@ test('the inbox chat gets no wake while its turn runs, and none for items answer
   const now = 10_000_000 // the mock clock's start
   const put = (id: string) => w.disk.set(`${R}/items/${id}.json`, JSON.stringify({ id, kind: 'choice', at: now, session: id.split('~')[0], cwd: 'C:/work/app', chat: 'c', ask: `${id}?` }))
   await $.prompt.submit({ text: 'hi' } as never) // starts the timer
-  await $.turn.start({ text: 'x', turnId: 'long' } as never)
+  await $.turn.start({ text: 'x', turnId: 'long' })
   put('chatB~t1')
   put('chatC~t2')
   for (let i = 0; i < 8; i++) await w.clock.advance(15000)
@@ -203,7 +203,7 @@ test('the inbox chat gets no wake while its turn runs, and none for items answer
   for (let i = 0; i < 4; i++) await w.clock.advance(15000)
   expect(w.submitted.filter((s) => s.startsWith('Inbox:'))).toEqual([])
   put('chatD~t3') // still open after a turn: woken, with it alone
-  await $.turn.start({ text: 'y', turnId: 'two' } as never)
+  await $.turn.start({ text: 'y', turnId: 'two' })
   w.disk.set(`${R}/items/chatE~t4.json`, JSON.stringify({ id: 'chatE~t4', kind: 'choice', at: now, session: 'chatE', cwd: 'C:/work/app', chat: 'c', ask: 'chatE~t4?' }))
   w.disk.set(`${R}/answers/chatE~t4.json`, '{"by":"chat"}')
   await $.turn.complete(turn('ok', { turnId: 'two' }))
@@ -224,17 +224,17 @@ const ASK2 = 'Закоммитить инбокс 1.19.14–1.19.15 вместе
 
 test('a box asked again closes its earlier open copy, kept on disk; a box on another topic stays open', async ($, on) => {
   const w = world(on)
-  await $.turn.start({ text: 'a', turnId: 'a' } as never)
+  await $.turn.start({ text: 'a', turnId: 'a' })
   await $.tool.call(box('Какая сенса верная: 1.8 или 1.3?', 'b0'))
   await $.tool.call(box(ASK1, 'b1'))
   await $.turn.complete(turn('ok', { turnId: 'a' }))
   await w.clock.advance(60000)
-  await $.turn.start({ text: 'b', turnId: 'b' } as never)
+  await $.turn.start({ text: 'b', turnId: 'b' })
   await $.tool.call(box(ASK2, 'b2'))
   await $.turn.complete(turn('ok', { turnId: 'b' }))
   const answer = (id: string) => (w.disk.has(`${R}/answers/${id}.json`) ? JSON.parse(w.disk.get(`${R}/answers/${id}.json`)!) : undefined)
   expect(answer('chatA~b1')).toMatchObject({ by: 'chat', choice: '[superseded: the chat asked it again]' })
-  expect(w.items().map((i) => i.id).sort()).toEqual(['chatA~b0', 'chatA~b1', 'chatA~b2'])
+  expect(w.items().map((i) => i.id).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))).toEqual(['chatA~b0', 'chatA~b1', 'chatA~b2'])
   expect(answer('chatA~b0')).toBeUndefined()
   expect(answer('chatA~b2')).toBeUndefined()
   // Run B and run C share half their words: different runs, both stay.
@@ -246,11 +246,11 @@ test('a box asked again closes its earlier open copy, kept on disk; a box on ano
 
 test('a box asked again while the inbox answer to it waits in the queue is not filed a second time', async ($, on) => {
   const w = world(on)
-  await $.turn.start({ text: 'a', turnId: 'a' } as never)
+  await $.turn.start({ text: 'a', turnId: 'a' })
   await $.tool.call(box(ASK1, 'q1'))
   await $.turn.complete(turn('ok', { turnId: 'a' }))
   await w.clock.advance(60000)
-  await $.turn.start({ text: 'b', turnId: 'b' } as never) // a long turn: the person answers the box from the inbox meanwhile
+  await $.turn.start({ text: 'b', turnId: 'b' }) // a long turn: the person answers the box from the inbox meanwhile
   await w.clock.advance(60000)
   w.disk.set(`${R}/answers/chatA~q1.json`, JSON.stringify({ id: 'chatA~q1', at: 10_000_000 + 120000, by: 'inbox', choice: 'Да' }))
   await $.tool.call(box(ASK2, 'q2'))
@@ -258,9 +258,9 @@ test('a box asked again while the inbox answer to it waits in the queue is not f
   // Answered before this turn began: the chat has read it and asks anew, so the new box is filed.
   await $.turn.complete(turn('ok', { turnId: 'b' }))
   await w.clock.advance(15000) // the queued answer entered as turn c
-  await $.turn.start({ text: 'c', turnId: 'c' } as never)
+  await $.turn.start({ text: 'c', turnId: 'c' })
   await $.tool.call(box(ASK2, 'q3'))
-  expect(w.items().map((i) => i.id).sort()).toEqual(['chatA~q1', 'chatA~q3'])
+  expect(w.items().map((i) => i.id).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))).toEqual(['chatA~q1', 'chatA~q3'])
 })
 
 // 2026-11-12: a chat collecting complaints in hold mode had each complaint's turn filed as a box, waking the inbox.
@@ -315,7 +315,7 @@ test('items that came in during a long turn of the inbox chat wake it the moment
   const w = world(on, { self: 'inbox', session: 'inbox' })
   const now = 10_000_000 // the mock clock's start
   await $.prompt.submit({ text: 'hi' } as never) // starts the timer
-  await $.turn.start({ text: 'x', turnId: 'dialog' } as never)
+  await $.turn.start({ text: 'x', turnId: 'dialog' })
   for (const id of ['chatB~t1', 'chatC~t2']) w.disk.set(`${R}/items/${id}.json`, JSON.stringify({ id, kind: 'ask', at: now, session: id.split('~')[0], cwd: 'C:/work/proj-alpha', chat: 'c', account: 'acc2', questions: [{ question: `${id}?`, options: [] }] }))
   for (let i = 0; i < 240; i++) await w.clock.advance(15000) // an hour in the dialog
   expect(w.submitted.filter((s) => s.startsWith('Inbox:'))).toEqual([])
@@ -432,7 +432,7 @@ const delivered = (w: ReturnType<typeof world>, id: string) => w.disk.has(`${R}/
 
 test('an answer that comes in while its chat is mid-turn is held, then delivered when the turn ends', async ($, on) => {
   const w = world(on)
-  await $.turn.start({ text: 'x', turnId: 'm1' } as never)
+  await $.turn.start({ text: 'x', turnId: 'm1' })
   await $.tool.call(box('Запушить ветку fix-login?', 'p1'))
   answerFor(w, 'chatA~p1')
   for (let i = 0; i < 6; i++) await w.clock.advance(15000)
@@ -460,17 +460,17 @@ test('a submit that fails is not marked delivered: it is tried again at the next
 
 test('a new ask after an answered and delivered one is a new item, even in the turn the answer came in', async ($, on) => {
   const w = world(on)
-  await $.turn.start({ text: 'a', turnId: 'a' } as never)
+  await $.turn.start({ text: 'a', turnId: 'a' })
   await $.tool.call(box(ASK1, 'r1'))
   answerFor(w, 'chatA~r1')
   w.disk.set(`${R}/delivered/chatA~r1`, '10000000') // the chat has read it
   await $.tool.call(box(ASK2, 'r2'))
-  expect(w.items().map((i) => i.id).sort()).toEqual(['chatA~r1', 'chatA~r2'])
+  expect(w.items().map((i) => i.id).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))).toEqual(['chatA~r1', 'chatA~r2'])
 })
 
 test('a new ask while the answer to the old one is in flight is not filed; that answer is delivered once', async ($, on) => {
   const w = world(on)
-  await $.turn.start({ text: 'a', turnId: 'a' } as never)
+  await $.turn.start({ text: 'a', turnId: 'a' })
   await $.tool.call(box(ASK1, 's1'))
   answerFor(w, 'chatA~s1')
   await $.tool.call(box(ASK2, 's2'))

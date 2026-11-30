@@ -53,8 +53,9 @@ function strip(text) {
     const prose = text.split('\n').map((line) => {
         const rest = line.slice(LEAD.exec(line)[0].length);
         const m = /^(`{3,}|~{3,})/.exec(rest);
+        const mark = m?.[1] ?? '';
         if (fence) {
-            if (m && m[1][0] === fence[0] && m[1].length >= fence.length && /^[`~]+\s*$/.test(rest)) {
+            if (m && mark[0] === fence[0] && mark.length >= fence.length && /^[`~]+\s*$/.test(rest)) {
                 blocks.push(cur.join('\n').trim());
                 fence = '';
                 cur = [];
@@ -64,7 +65,7 @@ function strip(text) {
             return blank(line);
         }
         if (m) {
-            fence = m[1];
+            fence = mark;
             return blank(line);
         }
         if (line.trim()) {
@@ -95,7 +96,7 @@ function scan(prose) {
             hits.push({ at: m.index, id: r.id, tier: r.tier, text: m[0] });
     // A paragraph is a unit, but each list item and each table row is its own unit.
     const units = [];
-    let unit = null, off = 0;
+    let off = 0, unit = null;
     for (const line of prose.split('\n')) {
         if (!line.trim())
             unit = null;
@@ -128,9 +129,9 @@ function report(text) {
             starts.push(i + 1);
     const lines = hits.map(h => {
         let l = starts.length - 1;
-        while (starts[l] > h.at)
+        while ((starts[l] ?? Number.NEGATIVE_INFINITY) > h.at)
             l--;
-        return `${l + 1}:${h.at - starts[l] + 1} ${h.id} "${h.text.replace(/\s+/g, ' ')}"`;
+        return `${l + 1}:${h.at - (starts[l] ?? 0) + 1} ${h.id} "${h.text.replace(/\s+/g, ' ')}"`;
     });
     const words = countWords(prose), { strong, weak } = tally(hits);
     lines.push(`words ${words}, hits ${hits.length}, ${words ? ((hits.length * 1000) / words).toFixed(1) : '0.0'} per 1000 words, strong ${strong}, weak ${weak}`);
@@ -182,7 +183,7 @@ function facts(text) {
     prose = prose.replace(/^[ \t]*\d+[.)](?=[ \t])/gm, s => ' '.repeat(s.length)); // list numbering is not a number
     for (const m of prose.matchAll(NUMBER)) {
         const cur = (m[2] ?? '').trim(), unit = unitKey((m[4] ?? '').toLowerCase()) || (cur ? CURRENCY[cur] : '');
-        add('number', `${m[1] ? '-' : ''}${m[3].replace(/,/g, '.')}${unit}`, m[0].trim());
+        add('number', `${m[1] ? '-' : ''}${(m[3] ?? '').replace(/,/g, '.')}${unit}`, m[0].trim());
     }
     // the negation of "not just X, but Y" goes with the tell when a rewrite fixes it
     prose = prose.replace(rules.find(r => r.id === 'not-just-but').re, blank);
@@ -190,7 +191,7 @@ function facts(text) {
 }
 function compare(orig, next) {
     const a = facts(orig), b = facts(next), lines = [];
-    let lost = 0, added = 0;
+    let added = 0, lost = 0;
     for (const [k, shown] of a.items)
         if (!b.items.has(k)) {
             lost++;
@@ -220,12 +221,12 @@ try {
     if (rest[0] === '--before' && rest.length === 3) {
         if (rest[1] === '-' || rest[2] === '-')
             throw new Error('--before reads two files; stdin (-) is not allowed');
-        const { lines, lost } = compare(read(rest[1]), read(rest[2]));
+        const { lines, lost } = compare(read(rest[1] ?? ''), read(rest[2] ?? ''));
         console.log(lines.join('\n'));
         process.exit(lost ? 1 : 0);
     }
     else if (rest.length === 1 && rest[0] !== '--before') {
-        const { lines, strong } = report(read(rest[0]));
+        const { lines, strong } = report(read(rest[0] ?? ''));
         console.log(lines.join('\n'));
         process.exit(check && strong ? 1 : 0);
     }

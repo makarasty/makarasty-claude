@@ -403,14 +403,14 @@ export function now() {
 export const slashes = (p) => p.split('\\').join('/');
 // The host's rule, which the hooks and retro/analyze use too: CLAUDE_CONFIG_DIR, else the OS home (USERPROFILE
 // on Windows, never a $HOME Git Bash was given), so pause markers and the hooks reading them agree.
-export const configDir = () => slashes(process.env.CLAUDE_CONFIG_DIR || `${homedir()}/.claude`).replace(/([^:/])\/+$/, '$1'); // `C:/` and `/` keep theirs
+export const configDir = () => slashes(process.env['CLAUDE_CONFIG_DIR'] || `${homedir()}/.claude`).replace(/([^:/])\/+$/, '$1'); // `C:/` and `/` keep theirs
 // `${N:?msg}` in sh: a missing argument ends the script with 1 and the shell's own message (which also names
 // the line; this does not).
 export function need(c, v, n, msg) {
     if (v)
         return v;
     err(`${c.sh}: ${n}: ${msg}\n`);
-    process.exit(1);
+    return process.exit(1);
 }
 // calibration.json beside the plugin, read the way fleet.sh's sed reads it: a bare key holding a bare
 // number, anchored at both ends, so a provenance sentence never becomes a constant.
@@ -477,7 +477,7 @@ export function pluginVersion() {
 // The memory census: FLEET_LOAD when it names a file (a test's census), else the one beside this script.
 // Absolute, because the wait is backgrounded by a worker standing in a worktree.
 export function loadScript() {
-    const l = process.env.FLEET_LOAD || '';
+    const l = process.env['FLEET_LOAD'] || '';
     if (l && existsSync(l))
         return slashes(resolve(l));
     return existsSync(`${HERE}/fleet-load.mjs`) ? slashes(`${HERE}/fleet-load.mjs`) : '';
@@ -586,7 +586,7 @@ export function laneGaps(c) {
 // ---- sessions --------------------------------------------------------------------------------------------
 // Who this session is, so the hooks can tell a worker from any other chat. Never the coordinator.
 export function registerChip(c, chip) {
-    const sid = process.env.CLAUDE_CODE_SESSION_ID || '';
+    const sid = process.env['CLAUDE_CODE_SESSION_ID'] || '';
     if (!sid)
         return;
     if (firstLine(`${c.run}/coordinator`).split('\r').join('') === sid)
@@ -601,7 +601,7 @@ export function registerChip(c, chip) {
     recordFleetSession(c.absrun, sid);
 }
 // This session belongs to the run at <absrun>, recorded where the tools plugin's context hook looks.
-export function recordFleetSession(absrun, sid = process.env.CLAUDE_CODE_SESSION_ID || '') {
+export function recordFleetSession(absrun, sid = process.env['CLAUDE_CODE_SESSION_ID'] || '') {
     if (!sid)
         return;
     try {
@@ -613,7 +613,7 @@ export function recordFleetSession(absrun, sid = process.env.CLAUDE_CODE_SESSION
 // Another live session already registered as <chip>, or '': a chip offered twice and clicked twice ran two
 // sessions as one chip, and both worked its task. Live means its record is in the config's sessions/.
 export function chipTakenBy(c, chip) {
-    const sid = process.env.CLAUDE_CODE_SESSION_ID || '';
+    const sid = process.env['CLAUDE_CODE_SESSION_ID'] || '';
     // The coordinator acts on its workers' chips; registerChip skips it for the same reason.
     if (!sid || firstLine(`${c.run}/coordinator`).split('\r').join('') === sid)
         return '';
@@ -658,7 +658,7 @@ function recordLive(t) {
 }
 // ` || [ ! -e <session record> ]`: a loop a worker backgrounds stops once its chat has ended.
 export function chatGone() {
-    const sid = process.env.CLAUDE_CODE_SESSION_ID || '';
+    const sid = process.env['CLAUDE_CODE_SESSION_ID'] || '';
     if (!sid)
         return '';
     const dir = `${configDir()}/sessions`;

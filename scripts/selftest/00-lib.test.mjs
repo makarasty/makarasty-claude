@@ -4,7 +4,7 @@ import { setup, fleet, fleetAsync, sh, hp, task, check, absent, code, starts, tr
 import { statSync } from 'node:fs';
 const t = setup('lib');
 truthy('setup stands in the run directory', process.cwd().split('\\').join('/') === t.run, process.cwd());
-truthy('and hides the session running the test', process.env.CLAUDE_CODE_SESSION_ID === undefined);
+truthy('and hides the session running the test', process.env['CLAUDE_CODE_SESSION_ID'] === undefined);
 task(t.run, 'task-02', 'repo', 15);
 let r = fleet(['next', t.run, '07', 'repo']);
 code('fleet.sh runs through sh and claims', 0, r.code);

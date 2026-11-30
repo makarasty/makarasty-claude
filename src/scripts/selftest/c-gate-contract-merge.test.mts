@@ -283,13 +283,11 @@ check('the contract surface is generated from the checkout', 'surface tokens to'
 // it with a sentence. Its cwd is handed over in the operating system's own spelling, as the harness does.
 
 const H = exists(`${HOOKS}/fleet-contract.mjs`) ? `${HOOKS}/fleet-contract.mjs` : `${SCRIPTS}/fleet-contract.mjs`;
-if (!exists(H)) {
-  skip('fleet-contract cases', `no ${H}`);
-} else {
+if (exists(H)) {
   const hpd = t.tmp('fleet-contract');
   mk(`${hpd}/.fleet/r9/chips`, `${hpd}/.fleet/r9/ask`);
   const chips = (...ss: number[]) => { for (const s of ss) write(`${hpd}/.fleet/r9/chips/sess-${s}`, String(s)); };
-  const surface = (s: string) => write(`${hpd}/.fleet/contract-surface.txt`, s);
+  const surface = (s: string) =>{  write(`${hpd}/.fleet/contract-surface.txt`, s); };
   const clearAsks = () => { rm(`${hpd}/.fleet/r9/ask`); mk(`${hpd}/.fleet/r9/ask`); };
   chips(9, 10, 11, 12);
   surface('route\t/api/server/status\tsrc/web/Controller.kt\nexport\tgetProgressNote\tsrc/api.ts\n');
@@ -386,14 +384,14 @@ if (!exists(H)) {
   rm(`${hpd}/.fleet/contract-surface.txt`);
   o = edit('sess-11', 'get("/api/server/status")', 'gone');
   starts('a project that generated no contract surface is never gated', '0 ', o);
+} else {
+  skip('fleet-contract cases', `no ${H}`);
 }
 
 // --- the merge, and the reconciliation that has to be able to fail ---------------------------------
 
 const mg = `${SCRIPTS}/fleet-merge.mjs`;
-if (!exists(mg)) {
-  skip('fleet-merge cases', 'no fleet-merge.mjs');
-} else {
+if (exists(mg)) {
   const mrun = `${t.tmp('fleet-merge')}/2026-09-08-full-audit`;
   mk(mrun);
   const backlog = () => read(`${mrun}/backlog.jsonl`);
@@ -449,14 +447,14 @@ if (!exists(mg)) {
   code('and the honest merge still reconciles afterwards', 0, rc);
   node([mg, 'render', mrun]);
   truthy('the rendered backlog shows that a worker had skipped the row', read(`${mrun}/backlog.md`).includes('one worker skipped this'));
+} else {
+  skip('fleet-merge cases', 'no fleet-merge.mjs');
 }
 
 // --- the retro, and which run a session belongs to -------------------------------------------------
 
 const rt = `${SCRIPTS}/fleet-retro.mjs`;
-if (!exists(rt)) {
-  skip('fleet-retro cases', 'no fleet-retro.mjs');
-} else {
+if (exists(rt)) {
   const rdir = t.tmp('fleet-retro');
   const runDir = `${rdir}/.fleet/2026-09-08-full-audit`;
   // Two sessions with the same chip number: one worked the run, one worked the fix run named after it. As
@@ -497,4 +495,6 @@ if (!exists(rt)) {
   let parsed = 1;
   try { const j: unknown = JSON.parse(out); parsed = Array.isArray(j) && j.length === 1 ? 0 : 1; } catch { parsed = 1; }
   code('the warnings stay off stdout, so --json still parses', 0, parsed);
+} else {
+  skip('fleet-retro cases', 'no fleet-retro.mjs');
 }

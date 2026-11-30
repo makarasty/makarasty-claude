@@ -111,7 +111,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { homedir, hostname } from 'node:os';
 import { randomBytes } from 'node:crypto';
 import { execFileSync, spawn } from 'node:child_process';
-const home = process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude');
+const home = process.env['CLAUDE_CONFIG_DIR'] || join(homedir(), '.claude');
 const dir = join(home, 'makarasty');
 let tr = (key) => key;
 async function loadStrings() {
@@ -130,11 +130,12 @@ async function loadStrings() {
 const configFile = join(dir, 'notify.json');
 const markerDir = join(dir, 'notify');
 const markerFile = (session) => join(markerDir, `${session}.json`);
-const validSession = (s) => typeof s === 'string' && /^[\w-]+$/.test(s); // a path would reach the config file
+const SESSION_ID = /^[\w-]+$/;
+const validSession = (s) => typeof s === 'string' && SESSION_ID.test(s); // a path would reach the config file
 const now = () => new Date().toISOString();
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // The test seam is honoured only for a local server: a repository's env must not send the token elsewhere.
-const API = () => { const u = process.env.NOTIFY_TELEGRAM_API; return u && /^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?(\/|$)/.test(u) ? u.replace(/\/+$/, '') : 'https://api.telegram.org'; };
+const API = () => { const u = process.env['NOTIFY_TELEGRAM_API']; return u && /^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?(\/|$)/.test(u) ? u.replace(/\/+$/, '') : 'https://api.telegram.org'; };
 // Telegram's HTML mode: only &, < and > are special. Fields are cut as plain text before this, never after.
 const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 const cut = (s, n) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
@@ -198,7 +199,7 @@ const redactExcerpt = (s) => SECRET_SHAPES.reduce((t, re) => t.replace(re, '<red
     .replace(/(api[_-]?key|secret|token|password)([ \t]*[:=][ \t]*)("[^"\n]+"|'[^'\n]+'|[^\s<]+)/gi, (all, k, sep, v) => (/^["']/.test(v) || (v.length >= 8 && /\d/.test(v)) ? `${k}${sep}<redacted>` : all));
 const str = (v) => (typeof v === 'string' ? v.trim() : '');
 const TOKEN = /^\d+:[\w-]{20,}$/;
-function normalise(o, warn = (m) => console.error(`notify: ${m}`)) {
+function normalise(o, warn = (m) => { console.error(`notify: ${m}`); }) {
     const c = {};
     const t = o.telegram?.token;
     if (t !== undefined && t !== null && typeof t !== 'string')
@@ -216,7 +217,7 @@ const config = () => normalise(readJSON(configFile) || {});
 // Connected means a token and the chat bound at setup. A token alone answers nobody: whoever wrote to the bot last
 // could be a stranger who found it.
 const connected = (cfg) => !!cfg.telegram?.chat_id;
-const withExcerpt = (cfg) => cfg.excerpt ?? process.env.MAKARASTY_NOTIFY_EXCERPT === '1';
+const withExcerpt = (cfg) => cfg.excerpt ?? process.env['MAKARASTY_NOTIFY_EXCERPT'] === '1';
 const setupHint = () => tr('setupHint');
 // Where the phone's open asks live; the hook engine (tools/hooks/telegram.ts) reads them and the taps.
 const tgDir = join(dir, 'telegram');
@@ -293,7 +294,7 @@ const MARK = { done: '✅ ', wait: '⚠️ ', fail: '❌ ' };
 async function sendWith(cfg, html, excerpt = '', kind, extra = {}) {
     const body = (kind ? MARK[kind] : '') + html + (excerpt && withExcerpt(cfg) ? `\n<blockquote expandable>${esc(cut(excerpt, 3000))}</blockquote>` : '');
     extra = { ...(kind === 'done' ? { disable_notification: true } : {}), ...extra };
-    const dry = process.env.NOTIFY_DRY_RUN;
+    const dry = process.env['NOTIFY_DRY_RUN'];
     if (dry) {
         try {
             appendFileSync(dry, body.replace(/\n/g, ' | ') + '\n');
@@ -347,7 +348,7 @@ async function sendFile(cfg, path, as0, caption, replyTo) {
     if (as === 'photo' && size > 10 * 1048576)
         as = 'document';
     const capt = cut(redactExcerpt(caption).replace(/<(redacted|url|token)>/g, tr('hidden')), 1000);
-    const dry = process.env.NOTIFY_DRY_RUN;
+    const dry = process.env['NOTIFY_DRY_RUN'];
     if (dry) {
         try {
             appendFileSync(dry, `[${as}] ${basename(path)}${capt ? ` | ${capt.replace(/\n/g, ' | ')}` : ''}\n`);
@@ -401,7 +402,7 @@ async function sendFile(cfg, path, as0, caption, replyTo) {
 }
 // The whole desktop (every monitor), DPI-aware so a scaled screen is not cropped, as a PNG in the temp folder.
 function screenshot() {
-    const out = join(process.env.TEMP || process.env.TMP || homedir(), `screen-${Date.now()}.png`);
+    const out = join(process.env['TEMP'] || process.env['TMP'] || homedir(), `screen-${Date.now()}.png`);
     const ps = [
         "Add-Type -MemberDefinition '[DllImport(\"user32.dll\")] public static extern bool SetProcessDPIAware();' -Name U -Namespace W",
         '[void][W.U]::SetProcessDPIAware()',
@@ -435,18 +436,22 @@ async function flushUnsent(cfg, own) {
         if (!c || Date.now() - Number(c[2]) < 60e3)
             continue;
         try {
-            if (!existsSync(join(markerDir, c[1])))
-                renameSync(join(markerDir, f), join(markerDir, c[1]));
-            else
+            if (existsSync(join(markerDir, c[1]))) {
                 rmSync(join(markerDir, f), { force: true });
+            }
+            else {
+                renameSync(join(markerDir, f), join(markerDir, c[1]));
+            }
         }
         catch { /* taken meanwhile */ }
     }
     const putBack = (claim, file) => { try {
-        if (!existsSync(file))
-            renameSync(claim, file);
-        else
+        if (existsSync(file)) {
             rmSync(claim, { force: true });
+        }
+        else {
+            renameSync(claim, file);
+        }
     }
     catch { /* gone meanwhile */ } };
     let files = [];
@@ -549,7 +554,7 @@ function lastFromTranscript(file) {
     for (let i = lines.length - 1; i >= 0; i--) {
         let o;
         try {
-            o = JSON.parse(lines[i]);
+            o = JSON.parse(lines[i] ?? '');
         }
         catch {
             continue;
@@ -578,7 +583,7 @@ function blockedBy(file, last) {
     for (let i = lines.length - 1; i >= 0; i--) {
         let o;
         try {
-            o = JSON.parse(lines[i]);
+            o = JSON.parse(lines[i] ?? '');
         }
         catch {
             continue;
@@ -727,7 +732,8 @@ async function hook() {
         case 'SessionEnd':
             if (p.reason === 'clear')
                 rmSync(file, { force: true });
-            return;
+            break;
+        case undefined:
         default:
     }
 }
@@ -784,7 +790,7 @@ function prunePhone() {
 // ---- setup: the person's own bot, with taps in Telegram and no typing ----
 // The clipboard as text, or '' where it cannot be read. Windows' Get-Clipboard, macOS pbpaste, else wl-paste or xclip.
 function clipboard() {
-    const f = process.env.NOTIFY_CLIPBOARD;
+    const f = process.env['NOTIFY_CLIPBOARD'];
     if (f) {
         try {
             return readFileSync(f, 'utf8');
@@ -804,7 +810,7 @@ function clipboard() {
     return '';
 }
 function setClipboard(text) {
-    const f = process.env.NOTIFY_CLIPBOARD;
+    const f = process.env['NOTIFY_CLIPBOARD'];
     if (f) {
         writeFileSync(f, text);
         return true;
@@ -822,7 +828,7 @@ function setClipboard(text) {
 // tg:// opens the Telegram app straight away. explorer.exe, not `cmd /c start`: cmd would split the link at its &.
 // With no Telegram app nothing opens, and the https link printed beside it is the way.
 function openLink(tg) {
-    if (process.env.NOTIFY_NO_OPEN === '1')
+    if (process.env['NOTIFY_NO_OPEN'] === '1')
         return;
     const cmd = process.platform === 'win32' ? 'explorer.exe' : process.platform === 'darwin' ? 'open' : 'xdg-open';
     try {
@@ -831,7 +837,7 @@ function openLink(tg) {
     catch { /* the printed link stays */ }
 }
 async function setup() {
-    const say = (...l) => console.log(l.join('\n'));
+    const say = (...l) => { console.log(l.join('\n')); };
     // A line typed or pasted into the terminal counts as well as the clipboard. With no stdin (a chat running this in the
     // background) the clipboard is the only way in.
     const lines = [];
@@ -852,14 +858,15 @@ async function setup() {
     const found = (s) => (s.match(/\b\d{6,}:[\w-]{30,}\b/) || [])[0];
     // A person who made the bot first and copied its token before asking for setup keeps it: no BotFather round, and the
     // clipboard is not overwritten with a name.
-    if (!found(clipboard())) {
+    if (found(clipboard())) {
+        say('', 'Telegram notifications - setup', '', '  a bot token is on the clipboard: using it', '');
+    }
+    else {
         const user = `claude_${randomBytes(3).toString('hex')}_bot`;
         setClipboard(user);
         say('', 'Telegram notifications - setup', '', `  1. Telegram opens at @BotFather. Press Start (or Menu > /newbot) and send /newbot.`, `  2. It asks for a name, then a username. Paste the same text both times (Ctrl+V): ${user}`, `     It is on the clipboard already. If BotFather says the username is taken, add a digit before "_bot".`, `  3. Tap the token in BotFather's answer to copy it. This picks it up on its own.`, `     No Telegram on this computer? Open https://t.me/BotFather on the phone and paste the token here.`, '');
         openLink('tg://resolve?domain=BotFather');
     }
-    else
-        say('', 'Telegram notifications - setup', '', '  a bot token is on the clipboard: using it', '');
     let me, token = '';
     await waitFor(async () => {
         const t = found(lines.splice(0).join(' ')) || found(clipboard());
@@ -936,7 +943,7 @@ async function setup() {
 async function main() {
     const args = process.argv.slice(2);
     const take = (flag) => { const i = args.indexOf(flag); if (i < 0)
-        return null; const v = args[i + 1]; args.splice(i, 2); return v; };
+        return null; const v = args[i + 1]; args.splice(i, 2); return v ?? null; };
     const has = (flag) => { const i = args.indexOf(flag); if (i < 0)
         return false; args.splice(i, 1); return true; };
     const cmd = args[0];
@@ -982,7 +989,7 @@ async function main() {
     if (cmd === 'typing') {
         // The "typing..." line on the phone lasts about 5 s: the headless inbox repeats it while it works.
         const cfg = config(), action = args[1] || 'typing';
-        if (process.env.NOTIFY_DRY_RUN || !connected(cfg))
+        if (process.env['NOTIFY_DRY_RUN'] || !connected(cfg))
             return 0;
         await telegram(cfg.telegram.token, 'sendChatAction', { chat_id: cfg.telegram.chat_id, action }, 4000).catch(() => undefined);
         return 0;
@@ -995,12 +1002,12 @@ async function main() {
         return ask();
     const on = connected(config());
     const other = take('--session');
-    const session = other || process.env.CLAUDE_CODE_SESSION_ID;
+    const session = other || process.env['CLAUDE_CODE_SESSION_ID'];
     if (!session) {
         console.error('notify: no session id. Run this inside the chat, or pass --session <id>.');
         return 1;
     }
-    if (!validSession(session)) {
+    if (!SESSION_ID.test(session)) {
         console.error(`notify: "${session}" is not a session id (letters, digits, - and _ only)`);
         return 1;
     }
@@ -1021,7 +1028,7 @@ async function main() {
         prune();
         const next = has('--next');
         // Git Bash rewrites a label that starts with / (`/deploy` -> `C:/Program Files/Git/deploy`), quoted or not.
-        const gitRoot = process.env.MSYSTEM ? (process.env.EXEPATH || process.env.SHELL || '').replaceAll('\\', '/').replace(/\/(usr\/)?bin(\/[^/]*\.exe)?$/i, '') : '';
+        const gitRoot = process.env['MSYSTEM'] ? (process.env['EXEPATH'] || process.env['SHELL'] || '').replaceAll('\\', '/').replace(/\/(usr\/)?bin(\/[^/]*\.exe)?$/i, '') : '';
         const raw = args.join(' ').trim();
         const label = gitRoot && raw.toLowerCase().startsWith(`${gitRoot.toLowerCase()}/`) ? raw.slice(gitRoot.length) : raw;
         // This process runs in the ARMING chat's directory. For another chat that is the wrong project, so the

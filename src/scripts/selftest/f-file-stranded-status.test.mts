@@ -1,7 +1,7 @@
 // f-file-stranded-status.test.mts - filing tasks, what status names, model wishes and retire, stranded
 // branches, and the leftovers census (fleet-selftest.sh "== file, stranded, and what status names").
 
-import { setup, fleet, sh, node, git, exec, shPwd, check, absent, code, truthy, write, read, exists, mk, rm, touch, ROOT, SCRIPTS } from './lib.mts';
+import { setup, fleet, node, git, exec, shPwd, check, absent, code, truthy, write, read, exists, mk, rm, touch, ROOT, SCRIPTS } from './lib.mts';
 import { readdirSync, readFileSync } from 'node:fs';
 
 const t = setup('file-stranded-status');

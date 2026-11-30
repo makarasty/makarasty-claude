@@ -35,19 +35,19 @@ mkdirSync(`${tmp}/makarasty`, { recursive: true });
 const profile = `${tmp}/makarasty/profile.md`;
 writeFileSync(profile, 'Language: Russian, plain and short.');
 const sink = `${tmp}/sent`;
-process.env.CLAUDE_CONFIG_DIR = tmp;
-process.env.NOTIFY_DRY_RUN = sink;
-process.env.CLAUDE_CODE_SESSION_ID = 's1';
+process.env['CLAUDE_CONFIG_DIR'] = tmp;
+process.env['NOTIFY_DRY_RUN'] = sink;
+process.env['CLAUDE_CODE_SESSION_ID'] = 's1';
 const marker = `${tmp}/makarasty/notify/s1.json`;
 const conf = `${tmp}/makarasty/notify.json`;
 // A made-up bot token and the config that connects it to chat 42; the Telegram calls go to a local fake or the sink.
 const tok = '123456789:' + 'Zq8Lm3Vb7Nx2Wc5Rt9Yh4Js6';
 const cfgWith = (extra = '') => `{"telegram":{"token":"${tok}","chat_id":"42"}${extra}}\n`;
 const confExcerpt = cfgWith(',"excerpt":true'), confPlain = cfgWith();
-let pass = 0, fail = 0;
+let fail = 0, pass = 0;
 
 type Env = Record<string, string | undefined>;
-interface Opts { input?: string; env?: Env; cwd?: string }
+interface Opts { input?: string | undefined; env?: Env | undefined; cwd?: string | undefined }
 interface Out { out: string; err: string; code: number }
 
 // Like sh's $(...): trailing newlines cut. An env value of undefined unsets the variable.
@@ -76,7 +76,7 @@ const lines = () => read(sink).split('\n').filter((l) => l !== '').length;
 function count(name: string, want: number) { const l = lines(); if (l === want) ok(name); else bad(name, `${l} lines in the sink, wanted ${want}`); }
 const last = () => read(sink).replace(/\n+$/, '').split('\n').pop() ?? '';
 const hook = (payload: string, env?: Env) => node([n], { input: payload, env });
-const section = (title: string) => console.log(`\n${title}`);
+const section = (title: string) =>{  console.log(`\n${title}`); };
 
 // The exact commands plugin.json runs, read from it: <event> <a substring of the command>. A script plugin.json no
 // longer runs by command (notify.mjs and context.mjs are started by the function hooks in gates.ts, which has its
@@ -542,7 +542,8 @@ node([n, '--disarm']);
 
 // A fake Telegram in its own process. It logs every call to <portFile>.log, answers getMe, hands out message ids from
 // 101, and returns the JSON array in <portFile>.updates once for getUpdates (then []).
-interface Call { method: string; url: string; body: Record<string, any> }
+interface Body { text?: string; parse_mode?: string; disable_notification?: boolean; reply_parameters?: { message_id?: number }; [key: string]: unknown }
+interface Call { method: string; url: string; body: Body }
 const tgScript = `const http = require("http"), fs = require("fs");
 const pf = process.argv[1]; let id = 100;
 http.createServer((q, r) => {
@@ -563,7 +564,7 @@ const tg = server(tgScript, `${tmp}/porttg`);
 const api = `http://127.0.0.1:${tg.port}`;
 const tgLog = () => read(`${tmp}/porttg.log`).split('\n').filter(Boolean).map((l) => JSON.parse(l) as Call);
 const calls = (method: string) => tgLog().filter((c) => c.method === method);
-const resetLog = () => rmSync(`${tmp}/porttg.log`, { force: true });
+const resetLog = () =>{  rmSync(`${tmp}/porttg.log`, { force: true }); };
 const updatesFile = `${tmp}/porttg.updates`;
 // Async, so the setup child's events keep flowing while this waits.
 const until = async (cond: () => boolean, sec = 10) => { for (let i = 0; i < sec * 20 && !cond(); i++) await new Promise((res) => setTimeout(res, 50)); return cond(); };
@@ -573,7 +574,7 @@ hook('{"hook_event_name":"Stop","session_id":"s1","last_assistant_message":"repo
 const clip = `${tmp}/clipboard`, setupLog = `${tmp}/setup.out`, botTok = '987654321:' + body.slice(0, 36);
 const setupFd = openSync(setupLog, 'w');
 const setupProc = spawn(process.execPath, [n, 'setup'], { env: { ...process.env, NOTIFY_DRY_RUN: '', NOTIFY_TELEGRAM_API: api, NOTIFY_CLIPBOARD: clip, NOTIFY_NO_OPEN: '1' }, stdio: ['ignore', setupFd, setupFd] });
-const setupDone = new Promise<number>((res) => setupProc.on('close', (c) => res(c ?? 128)));
+const setupDone = new Promise<number>((res) => setupProc.on('close', (c) =>{  res(c ?? 128); }));
 if (await until(() => /^claude_[0-9a-f]{6}_bot$/.test(read(clip).trim()))) ok('setup puts a bot username on the clipboard'); else bad('setup puts a bot username on the clipboard', read(clip));
 writeFileSync(clip, botTok); // what tapping the token in BotFather copies
 await until(() => /\?start=[0-9a-f]+\)/.test(read(setupLog)));
@@ -590,14 +591,14 @@ closeSync(setupFd);
 code('setup ends well', 0, setupExit);
 const saved = JSON.parse(read(conf) || '{}');
 if (saved.telegram?.chat_id === '42' && saved.telegram?.token === botTok) ok('the chat that sent the code is saved, not the stranger'); else bad('the chat that sent the code is saved', read(conf));
-const sentTexts = calls('sendMessage').map((c) => `${c.body.chat_id} ${c.body.text}`).join('|');
+const sentTexts = calls('sendMessage').map((c) => `${c.body['chat_id']} ${c.body['text']}`).join('|');
 check('a test message went to that chat', '42 ⚠️ <b>Claude Code на ', sentTexts);
 check('and says it is connected', 'подключён.</b>', sentTexts);
 check('and the finish that was waiting went out', 'the report · готово', sentTexts);
-const connectMsg = calls('sendMessage').find((c) => String(c.body.text).includes('подключён'))?.body ?? {};
-const waitingFinish = calls('sendMessage').find((c) => String(c.body.text).includes('the report · готово'))?.body ?? {};
-if (connectMsg.disable_notification === undefined && connectMsg.parse_mode === 'HTML') ok('the connect message rings and is HTML'); else bad('the connect message rings and is HTML', JSON.stringify(connectMsg));
-if (waitingFinish.disable_notification === true) ok('a finish goes out silently'); else bad('a finish goes out silently', JSON.stringify(waitingFinish));
+const connectMsg = calls('sendMessage').find((c) => String(c.body['text']).includes('подключён'))?.body ?? {};
+const waitingFinish = calls('sendMessage').find((c) => String(c.body['text']).includes('the report · готово'))?.body ?? {};
+if (connectMsg['disable_notification'] === undefined && connectMsg['parse_mode'] === 'HTML') ok('the connect message rings and is HTML'); else bad('the connect message rings and is HTML', JSON.stringify(connectMsg));
+if (waitingFinish['disable_notification'] === true) ok('a finish goes out silently'); else bad('a finish goes out silently', JSON.stringify(waitingFinish));
 if (calls('deleteMyCommands').length === 1 && !calls('setMyCommands').length) ok('setup removes the bot menu: plain text only'); else bad('setup removes the bot menu: plain text only');
 if (exists(marker)) bad('and its marker is gone'); else ok('and its marker is gone');
 if (read(clip).includes(botTok)) bad('the token is not left on the clipboard'); else ok('the token is not left on the clipboard');
@@ -616,9 +617,9 @@ code('ask exits 0', 0, a1.code);
 check('and prints the message id', 'asked, message', a1.out);
 const askId = /message (\d+)/.exec(a1.out)?.[1] ?? '';
 const sm = calls('sendMessage')[0]?.body ?? {};
-if (sm.text === askIn.html && sm.parse_mode === 'HTML' && sm.chat_id === '42') ok('the question goes out as the inbox made it, HTML, to the bound chat'); else bad('the question goes out as the inbox made it', JSON.stringify(sm));
-if (JSON.stringify(sm.reply_markup) === JSON.stringify(kbd)) ok('with its keyboard as given'); else bad('with its keyboard as given', JSON.stringify(sm.reply_markup));
-if (sm.disable_notification === undefined) ok('and a question rings'); else bad('and a question rings', JSON.stringify(sm));
+if (sm['text'] === askIn.html && sm['parse_mode'] === 'HTML' && sm['chat_id'] === '42') ok('the question goes out as the inbox made it, HTML, to the bound chat'); else bad('the question goes out as the inbox made it', JSON.stringify(sm));
+if (JSON.stringify(sm['reply_markup']) === JSON.stringify(kbd)) ok('with its keyboard as given'); else bad('with its keyboard as given', JSON.stringify(sm['reply_markup']));
+if (sm['disable_notification'] === undefined) ok('and a question rings'); else bad('and a question rings', JSON.stringify(sm));
 const saved1 = JSON.parse(read(`${askDir}/${askId}.json`) || '{}');
 if (saved1.item === 'i1' && saved1.short === askIn.short && saved1.html === askIn.html && String(saved1.options) === 'Да,Нет' && saved1.reply === true && typeof saved1.at === 'number') ok('the ask is saved under its message id for the hook engine'); else bad('the ask is saved under its message id', JSON.stringify(saved1));
 if (saved1.multi === undefined && saved1.later === undefined) ok('a plain ask saves no multi-select or "Later" flag'); else bad('a plain ask saves no multi-select or "Later" flag', JSON.stringify(saved1));
@@ -630,7 +631,7 @@ if (saved1b.multi === true && saved1b.later === true && saved1b.of === 2) ok('on
 resetLog();
 const leak = 'sk-' + body;
 const a2 = node([n, 'ask'], { input: JSON.stringify({ item: 'i2', html: `<b>Ключ ${leak} верен?</b>`, short: 'Ключ?', options: [], reply: false }), env: liveTg });
-const sm2 = String(calls('sendMessage')[0]?.body.text ?? '');
+const sm2 = String(calls('sendMessage')[0]?.body['text'] ?? '');
 if (!sm2.includes(leak.slice(-12)) && sm2.includes('[скрыто]')) ok('a secret in the question is blanked before it is sent'); else bad('a secret in the question is blanked', sm2);
 if (read(`${askDir}/${/message (\d+)/.exec(a2.out)?.[1]}.json`).includes(leak.slice(-12))) bad('and in the saved ask'); else ok('and in the saved ask');
 resetLog();
@@ -660,19 +661,19 @@ resetLog();
 r = node([n, 'send', '--html', '--reply-to', '77'], { input: `<b>ответ</b>\n<i>строка</i> ${tok}`, env: liveTg });
 code('send --html exits 0', 0, r.code);
 const sh1 = calls('sendMessage')[0]?.body ?? {};
-if (String(sh1.text).startsWith('<b>ответ</b>\n<i>строка</i>') && sh1.parse_mode === 'HTML') ok('the HTML on stdin goes out as it is'); else bad('the HTML on stdin goes out as it is', JSON.stringify(sh1));
-if (sh1.reply_parameters?.message_id === 77) ok('as a reply to that message'); else bad('as a reply to that message', JSON.stringify(sh1.reply_parameters));
-if (String(sh1.text).includes(tok.slice(-12)) || !String(sh1.text).includes('[скрыто]')) bad('a bot token in it is blanked', String(sh1.text)); else ok('a bot token in it is blanked');
+if (String(sh1['text']).startsWith('<b>ответ</b>\n<i>строка</i>') && sh1['parse_mode'] === 'HTML') ok('the HTML on stdin goes out as it is'); else bad('the HTML on stdin goes out as it is', JSON.stringify(sh1));
+if (sh1['reply_parameters']?.message_id === 77) ok('as a reply to that message'); else bad('as a reply to that message', JSON.stringify(sh1['reply_parameters']));
+if (String(sh1['text']).includes(tok.slice(-12)) || !String(sh1['text']).includes('[скрыто]')) bad('a bot token in it is blanked', String(sh1['text'])); else ok('a bot token in it is blanked');
 resetLog();
 node([n, 'send', 'a < b & c'], { env: liveTg });
-check('plain send escapes what Telegram HTML reads as markup', 'a &lt; b &amp; c', String(calls('sendMessage')[0]?.body.text));
+check('plain send escapes what Telegram HTML reads as markup', 'a &lt; b &amp; c', String(calls('sendMessage')[0]?.body['text']));
 
 section('file and typing, against the same fake');
 resetLog();
 const png = `${tmp}/кот.png`, ogg = `${tmp}/voice.ogg`, mp3 = `${tmp}/song.mp3`;
 for (const p of [png, ogg, mp3]) writeFileSync(p, 'not really media');
 code('file <png> exits 0', 0, node([n, 'file', png, '--caption', `котик ${tok}`, '--reply-to', '55'], { env: liveTg }).code);
-const ph = String(calls('sendPhoto')[0]?.body.form ?? '');
+const ph = String(calls('sendPhoto')[0]?.body['form'] ?? '');
 if (ph.includes('name="photo"; filename="кот.png"') && ph.includes('котик') && ph.includes('"message_id":55')) ok('a picture goes as a photo with its name, caption and reply'); else bad('a picture goes as a photo with its name, caption and reply', ph.slice(0, 300));
 if (ph.includes(tok.slice(-12))) bad('a token in the caption is blanked', ph.slice(0, 300)); else ok('a token in the caption is blanked');
 node([n, 'file', ogg], { env: liveTg }); node([n, 'file', mp3, '--as', 'voice'], { env: liveTg });
@@ -683,7 +684,7 @@ r = node([n, 'file', png, '--as', 'sticker'], { env: liveTg });
 if (r.code === 1 && r.err.includes('--as sticker')) ok('an unknown --as is refused'); else bad('an unknown --as is refused', both(r));
 resetLog();
 code('typing exits 0', 0, node([n, 'typing'], { env: liveTg }).code);
-if (calls('sendChatAction')[0]?.body.action === 'typing' && calls('sendChatAction')[0]?.body.chat_id === '42') ok('typing sends the typing action to the bound chat'); else bad('typing', JSON.stringify(tgLog()));
+if (calls('sendChatAction')[0]?.body['action'] === 'typing' && calls('sendChatAction')[0]?.body['chat_id'] === '42') ok('typing sends the typing action to the bound chat'); else bad('typing', JSON.stringify(tgLog()));
 
 section('finishes are silent, the rest ring');
 resetLog();
@@ -694,9 +695,9 @@ hook('{"hook_event_name":"StopFailure","session_id":"s1","error":"overloaded"}',
 hook('{"hook_event_name":"Stop","session_id":"s1","last_assistant_message":"done"}', liveTg);
 const [mWait, mFail, mDone] = calls('sendMessage').map((c) => c.body);
 if (mWait && mFail && mDone) ok('a needs-you, an error and a finish each went out'); else bad('three messages went out', JSON.stringify(calls('sendMessage')));
-if (mDone?.disable_notification === true && mDone.text.startsWith('✅ ')) ok('a done message carries disable_notification'); else bad('a done message carries disable_notification', JSON.stringify(mDone));
-if (mWait?.disable_notification === undefined && mWait.text.startsWith('⚠️ ')) ok('a wait message does not'); else bad('a wait message does not', JSON.stringify(mWait));
-if (mFail?.disable_notification === undefined && mFail.text.startsWith('❌ ')) ok('nor does an error'); else bad('nor does an error', JSON.stringify(mFail));
+if (mDone?.['disable_notification'] === true && mDone['text']?.startsWith('✅ ')) ok('a done message carries disable_notification'); else bad('a done message carries disable_notification', JSON.stringify(mDone));
+if (mWait?.['disable_notification'] === undefined && mWait?.['text']?.startsWith('⚠️ ')) ok('a wait message does not'); else bad('a wait message does not', JSON.stringify(mWait));
+if (mFail?.['disable_notification'] === undefined && mFail?.['text']?.startsWith('❌ ')) ok('nor does an error'); else bad('nor does an error', JSON.stringify(mFail));
 
 section('the Bot API override, a 429 and Telegram HTML it cannot parse');
 // A server that answers from <portFile>.script (a JSON array of {status, body}, the last repeated) and logs each call.
@@ -729,8 +730,8 @@ const sBad = withScript('sbad', [{ status: 400, body: { ok: false, description: 
 r = node([n, 'send', 'a < b & c'], { env: { NOTIFY_DRY_RUN: '', NOTIFY_TELEGRAM_API: sBad.api } });
 const [first, second] = sBad.log().map((c) => c.body);
 sBad.srv.kill();
-if (r.code === 0 && first?.parse_mode === 'HTML' && first.text === 'a &lt; b &amp; c') ok('an HTML parse error: the first try is HTML'); else bad('an HTML parse error: the first try is HTML', JSON.stringify(first));
-if (second && second.parse_mode === undefined && second.text === 'a < b & c') ok('and the second is plain text, unescaped'); else bad('and the second is plain text, unescaped', JSON.stringify(second));
+if (r.code === 0 && first?.['parse_mode'] === 'HTML' && first['text'] === 'a &lt; b &amp; c') ok('an HTML parse error: the first try is HTML'); else bad('an HTML parse error: the first try is HTML', JSON.stringify(first));
+if (second && second['parse_mode'] === undefined && second['text'] === 'a < b & c') ok('and the second is plain text, unescaped'); else bad('and the second is plain text, unescaped', JSON.stringify(second));
 // Any other 400 is the config's fault: one try.
 const s400 = withScript('s400', [{ status: 400, body: { ok: false, description: 'Bad Request: chat not found' } }]);
 r = node([n, 'send', 'x'], { env: { NOTIFY_DRY_RUN: '', NOTIFY_TELEGRAM_API: s400.api } });
@@ -782,13 +783,13 @@ if (ruleLines <= 30) ok('the injected rules stay within 30 lines'); else bad('th
 section('context reminder');
 const ctxCmd = cmdOf('UserPromptSubmit', 'context.mjs');
 const tr = `${tmp}/t.jsonl`;
-const turn = (side: boolean, input: number, cached: number) => appendFileSync(tr, `{"type":"assistant","isSidechain":${side},"message":{"usage":{"input_tokens":${input},"cache_read_input_tokens":${cached},"cache_creation_input_tokens":0}}}\n`);
+const turn = (side: boolean, input: number, cached: number) =>{  appendFileSync(tr, `{"type":"assistant","isSidechain":${side},"message":{"usage":{"input_tokens":${input},"cache_read_input_tokens":${cached},"cache_creation_input_tokens":0}}}\n`); };
 // MAKARASTY_HANDOFF_AT: the caller's, else this process's, else 400000 (the sh ${MAKARASTY_HANDOFF_AT-400000}).
 const ctx = (prompt = 'go on', at?: string) => sh(ctxCmd, {
   input: `{"session_id":"c1","transcript_path":"${tr}","prompt":"${prompt}"}`,
-  env: { MAKARASTY_HANDOFF_AT: at ?? process.env.MAKARASTY_HANDOFF_AT ?? '400000' },
+  env: { MAKARASTY_HANDOFF_AT: at ?? process.env['MAKARASTY_HANDOFF_AT'] ?? '400000' },
 }).out;
-const pad = (bytes: number) => appendFileSync(tr, `{"type":"user","pad":"${'x'.repeat(bytes)}"}\n`);
+const pad = (bytes: number) =>{  appendFileSync(tr, `{"type":"user","pad":"${'x'.repeat(bytes)}"}\n`); };
 const c0 = () => sh(ctxCmd, { input: `{"session_id":"c0","transcript_path":"${tr}","prompt":"go on"}`, env: { MAKARASTY_HANDOFF_AT: undefined } }).out;
 turn(false, 10, 660000);
 out = c0();
@@ -818,7 +819,7 @@ mkdirSync(fsess, { recursive: true }); mkdirSync(frun, { recursive: true }); wri
 out = ctx(); if (out === '') ok('silent in a session fleet.sh recorded as a fleet chat'); else bad('silent in a session fleet.sh recorded as a fleet chat', out);
 writeFileSync(`${frun}/FINISHED`, ''); rmSync(`${tmp}/makarasty/context/c1`, { force: true });
 out = ctx(); check('but not once that run has FINISHED', 'context is at 720k', out);
-if (!exists(`${fsess}/c1`)) ok('and the stale record is deleted'); else bad('and the stale record is deleted');
+if (exists(`${fsess}/c1`)) {bad('and the stale record is deleted');} else {ok('and the stale record is deleted');}
 writeFileSync(`${fsess}/c1`, '/no/such/run\n'); rmSync(`${tmp}/makarasty/context/c1`, { force: true });
 out = ctx(); check('nor when its run directory is gone', 'context is at 720k', out);
 writeFileSync(`${fsess}/c1`, `${frun}\n`); rmSync(`${frun}/FINISHED`, { force: true }); rmSync(`${tmp}/makarasty/context/c1`, { force: true });

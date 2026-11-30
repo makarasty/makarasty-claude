@@ -1,7 +1,8 @@
 import { expect, mock, test } from 'claude-code/testing'
 import type { Engine } from 'claude-code/testing'
 import type { On } from 'claude-code'
-import { BEHAVIOUR, BOX, COMMAND, DEFERRED, ELSEWHERE, MESSAGE, NOT_DROPPED, OTHER_CHAT, SELF, asksSelf, behaviour, continueBox, continueQuestions, defers, freshLedger, holdsCommand, investigated, leftAtStop, notePassed, noteRefusal, onlyContinue, pointsAbove, reminder, sendsToChat, stakedOne } from './ask-guard.ts'
+import { BEHAVIOUR, BOX, COMMAND, DEFERRED, ELSEWHERE, MESSAGE, NOT_DROPPED, NO_COST, OTHER_CHAT, SELF, UNSEEN, actedAtStop, asksSelf, behaviour, continueBox, continueQuestions, costless, defers, freeAnswers, freshLedger, holdsCommand, investigated, leftAtStop, noCost, noteActed, noteFree, notePassed, noteRefusal, onlyContinue, openReminder, pointsAbove, reminder, sendsToChat, stakedOne, unseenTerms } from './ask-guard.ts'
+import { asking } from './gates.ts'
 
 const q = (question: string, ...labels: string[]) => ({ question, header: 'h', multiSelect: false, options: labels.map((label) => ({ label, description: '' })) })
 
@@ -44,9 +45,9 @@ test('the end-of-turn box: reply buttons only; an app action is a real step', ()
   expect(continueBox('', [])).toBe(false)
 })
 
-function world(on: On, env: Record<string, string> = {}) {
+function world(on: On, env: Record<string, string> = {}, answers?: Record<string, string>) {
   const passed: string[] = []
-  on('tool.call', async (_$, e) => { passed.push(e.tool); return { result: 'ok' } })
+  on('tool.call', async (_$, e) => { passed.push(e.tool); return { result: answers && e.tool === 'AskUserQuestion' ? { answers } : 'ok' } })
   mock.env(on, { CLAUDE_CONFIG_DIR: '/cfg', MAKARASTY_SCREEN: 'off', ...env }) // the screen has its own tests below
   // Every other hook of the plugin runs too: no inbox, no state on disk, one session.
   mock.clock(on, { now: 1_000_000 })
@@ -471,4 +472,176 @@ test('hook: MAKARASTY_ASK_GUARD=off refuses nothing and sends nothing back at th
   await ask($, [q('Какой цвет у кнопки Save на странице отчётов оставить?', 'Синий', 'Зелёный')])
   expect(passed).toEqual(['AskUserQuestion'])
   expect((await stopNow($)).block).toBeUndefined()
+})
+
+// 2026-11-30, MYCRYUP_Telegram: a deploy question for the chat itself. It never said the chat has SSH access, how long the
+// bots are down, or that a second copy avoids it, and it bundled a WARP change into "yes". Six complaints in 30 days (11-07 .. 11-30).
+const DEPLOY_OLD = [{ question: 'Выкатывать то, что уже готово (новые библиотеки, настройки, /terms, таймаут, лог)? Для этого ветку update-2026-11 нужно слить в main и запустить update.sh на сервере, бот и API перезапустятся.', header: 'Выкатка', multiSelect: false, options: opts('Да + убрать мусор WARP (Рекомендую)', 'Да, без WARP', 'Пока нет') }]
+const DEPLOY_NEW = [{ question: 'У тебя есть SSH-доступ к серверу, я по нему читал логи. Хочу слить ветку update-2026-11 в main и выкатить на сервер, чтобы ты мог проверить новые настройки. Бот и API будут недоступны примерно час, откатить можно. Выкатываем?', header: 'Выкатка', multiSelect: false, options: [{ label: 'Да, с простоем около часа', description: 'Бот молчит около часа, потом работает на новой версии' }, { label: 'Да, но через вторую копию', description: 'Поднимаю новую рядом, простоя нет; дольше по времени' }, { label: 'Пока нет', description: 'Ничего не трогаю' }] }]
+const DEPLOY_Q = DEPLOY_NEW[0]!.question
+const SHAPE = { MAKARASTY_SCREEN: 'on' } // the shape checks ride with the screen switch
+
+test('a stake question with no word on its cost is refused with the shape; one that says it passes; a plain question is untouched', async ($, on) => {
+  const passed = world(on, SHAPE)
+  expect(costless(DEPLOY_OLD)).toEqual([1])
+  expect(costless(DEPLOY_NEW)).toEqual([])
+  expect(await ask($, DEPLOY_OLD)).toEqual({ deny: `${NO_COST} (question 1)` })
+  expect(NO_COST).toMatch(/downtime and for how long/)
+  expect(NO_COST).toContain(NOT_DROPPED)
+  await ask($, DEPLOY_NEW)
+  await ask($, PLAIN)
+  await ask($, [q('Какую страницу открыть первой?', 'Главную', 'Отчёты')])
+  await ask($, [q('Запушить ветку fix-login в main?', 'Да', 'Нет')]) // a push has its own guard
+  await ask($, [q('Перезапустил приложение? Окно открылось?', 'Да', 'Нет')]) // already done: a check of the result
+  expect(passed).toEqual(['AskUserQuestion', 'AskUserQuestion', 'AskUserQuestion', 'AskUserQuestion', 'AskUserQuestion'])
+  for (const t of ['Удалить папку old-logs?', 'Слить ветку fix в master?', 'Накатить миграцию на prod?', 'Restart the server now?'])
+    expect(noCost(t)).toBe(true)
+  for (const t of ['Удалить папку old-logs (в корзину, вернуть можно)?', 'Слить ветку fix в master, откатить можно?', 'Restart the server now? It is down for a minute.'])
+    expect(noCost(t)).toBe(false)
+  expect(noCost('Что делаем сейчас, часть задач готова?')).toBe(false)
+})
+
+test('a stake question the inbox relays, or with MAKARASTY_ASK_SHAPE=off, is not refused for its shape', async ($, on) => {
+  const off = world(on, { ...SHAPE, MAKARASTY_ASK_SHAPE: 'off' })
+  await ask($, DEPLOY_OLD)
+  expect(off).toEqual(['AskUserQuestion'])
+})
+
+test('a stake question the inbox relays is not refused for its shape', async ($, on) => {
+  const relayed = world(on, SHAPE)
+  await ask($, DEPLOY_OLD, { source: 'inbox:ab12' })
+  expect(relayed).toEqual(['AskUserQuestion'])
+})
+
+const BOX_RECAP = 'Готово: новые библиотеки, настройки, /terms, таймаут. Ветка update-2026-11 проверена. В логах бота много записей WARP.'
+const box = ($: Engine, text: string, recap = BOX_RECAP) => $.tool.call({ tool: 'mcp__ccd_turn__wrap_up', recap, ask: text, actions: [] } as never)
+
+test('wrap_up: a stake with no cost word is refused; a term the person never saw is refused, a term from the recap passes', async ($, on) => {
+  world(on, SHAPE)
+  expect(await box($, 'Слить ветку в main и выкатить на сервер?')).toEqual({ deny: NO_COST })
+  // The chat's own label "(без WARP-режима)": the person never saw it.
+  const own = 'Слить ветку в main (без WARP-режима) и выкатить на сервер, простой около часа, откатить можно?'
+  const r = (await box($, own, 'Готово: новые библиотеки, настройки, /terms, таймаут.')) as { deny?: string }
+  expect(r.deny).toContain(UNSEEN)
+  expect(r.deny).toContain('«WARP»')
+  expect(r.deny).toContain('«main»')
+  expect(await box($, own, `${BOX_RECAP} В main пока ничего не слито, WARP-режима нет.`)).toEqual({ result: 'ok' })
+  expect(((await box($, 'Выкатить на сервер `update.sh`, простой около часа?')) as { deny?: string }).deny).toContain('«update.sh»')
+})
+
+test('wrap_up: a term the person typed in his last messages is seen; git and a plain ask are untouched', async ($, on) => {
+  world(on, SHAPE)
+  on('session.messages', () => ({ value: [{ role: 'user', text: 'Давай закоммитим и зальём на staging-2' }, { role: 'assistant', text: 'ок' }] as never }))
+  expect(await box($, 'Слить в staging-2 (простой минут пять, откатить можно)?', 'Готово.')).toEqual({ result: 'ok' })
+  expect(await box($, 'Закоммитить в git эти три файла?', 'Готово.')).toEqual({ result: 'ok' })
+  expect(unseenTerms('Какой цвет у кнопки?', '')).toEqual([])
+  expect(unseenTerms('Залить `v2.1.0` и FOO_BAR?', 'залить v2.1.0')).toEqual(['FOO_BAR'])
+  expect(await box($, '')).toEqual({ result: 'ok' })
+})
+
+test('wrap_up: MAKARASTY_ASK_SHAPE=off drops both shape checks', async ($, on) => {
+  world(on, { ...SHAPE, MAKARASTY_ASK_SHAPE: 'off' })
+  expect(await box($, 'Слить ветку в main (без WARP) и выкатить на сервер?')).toEqual({ result: 'ok' })
+})
+
+test('a free-text answer to a stake question is told apart from an option, a yes and a no', () => {
+  const a = (x: string) => freeAnswers(DEPLOY_NEW, { [DEPLOY_Q]: x })
+  expect(a('Да, с простоем около часа')).toEqual([])
+  expect(a('Пока нет')).toEqual([])
+  expect(a('Про WARP: убери его логи, остальное потом')).toHaveLength(1)
+  expect(a('Нет, подожди до вечера')).toEqual([])
+  expect(a('да, но сначала вторую копию')).toEqual([])
+  expect(a('')).toEqual([])
+  expect(freeAnswers(PLAIN, { [PLAIN[0]!.question]: 'Лучше MySQL' })).toEqual([])
+  expect(freeAnswers(DEPLOY_NEW, undefined)).toEqual([])
+})
+
+function answering(on: On, answers: Record<string, string>, env: Record<string, string> = {}) {
+  world(on, { ...SHAPE, ...env }, answers)
+}
+const deploy = ($: Engine) => $.tool.call({ tool: 'Bash', command: 'git merge update-2026-11 && ssh srv ./update.sh' } as never)
+
+test('hook: a free-text answer then a deploy with no new question is sent back at the Stop, once', async ($, on) => {
+  answering(on, { [DEPLOY_Q]: 'Я про WARP: убери его логи' })
+  stops(on)
+  transcript(on)
+  await ask($, DEPLOY_NEW)
+  await deploy($)
+  const b = String((await stopNow($, 'Выкатил, бот перезапущен.')).block)
+  expect(b).toContain('Not finished')
+  expect(b).toContain('Я про WARP: убери его логи')
+  expect(b).toContain('git merge update-2026-11')
+  expect((await stopNow($, 'Выкатил.', true)).block).toBeUndefined()
+  expect((await stopNow($)).block).toBeUndefined()
+})
+
+test('hook: a free-text answer is closed by no act, a written question, a clear yes, an option or a plain question', async ($, on) => {
+  const answers: Record<string, string> = { [DEPLOY_Q]: 'Я про WARP: убери его логи' }
+  answering(on, answers)
+  stops(on)
+  const add = transcript(on)
+  await ask($, DEPLOY_NEW)
+  expect((await stopNow($, 'Понял про WARP.')).block).toBeUndefined() // the chat only talked
+  await ask($, DEPLOY_NEW)
+  await deploy($)
+  const again = 'Понял так: убрать логи WARP, без выкатки. У тебя есть SSH-доступ к серверу. Выкатываем: бот и API будут недоступны примерно час, откатить можно?'
+  add(again)
+  expect((await stopNow($, again)).block).toBeUndefined() // it asked again in words
+  answers[DEPLOY_Q] = 'да, выкатывай, только через вторую копию'
+  await ask($, DEPLOY_NEW)
+  await deploy($)
+  expect((await stopNow($, 'Готово.')).block).toBeUndefined() // a clear yes in his own words
+  answers[DEPLOY_Q] = 'Да, но через вторую копию'
+  await ask($, DEPLOY_NEW)
+  await deploy($)
+  expect((await stopNow($, 'Готово.')).block).toBeUndefined() // an option
+  answers[PLAIN[0]!.question] = 'Лучше MySQL'
+  await ask($, PLAIN)
+  await deploy($)
+  expect((await stopNow($, 'Готово.')).block).toBeUndefined() // no stake in the question
+})
+
+test('hook: a re-ask that passes closes the open free-text answer', async ($, on) => {
+  const answers: Record<string, string> = { [DEPLOY_Q]: 'Я про WARP: убери его логи' }
+  answering(on, answers)
+  stops(on)
+  transcript(on)
+  await ask($, DEPLOY_NEW)
+  answers[DEPLOY_Q] = 'Нет, только логи WARP'
+  await ask($, DEPLOY_NEW)
+  await deploy($)
+  expect((await stopNow($, 'Готово.')).block).toBeUndefined()
+})
+
+test('hook: MAKARASTY_ASK_SHAPE=off keeps the free-text answer out of the ledger', async ($, on) => {
+  answering(on, { [DEPLOY_Q]: 'про WARP' }, { MAKARASTY_ASK_SHAPE: 'off' })
+  stops(on)
+  transcript(on)
+  await ask($, DEPLOY_NEW)
+  await deploy($)
+  expect((await stopNow($, 'Выкатил.')).block).toBeUndefined()
+})
+
+test('ledger: an open answer counts only with a deploy command in the same turn and no question written after it', () => {
+  const st = freshLedger()
+  const open = (): void => { noteFree(st, [{ question: 'Выкатываем на сервер, простой час?', answer: 'про WARP' }], 4, 's1') }
+  open()
+  noteActed(st, 'ls -la')
+  expect(actedAtStop(st, [], '', 4, 's1')).toEqual([])
+  open()
+  noteActed(st, 'git   merge   update-2026-11')
+  expect(actedAtStop(st, [], '', 5, 's1')).toEqual([])
+  open()
+  noteActed(st, 'git   merge   update-2026-11')
+  notePassed(st, ['Выкатываем на сервер, простой час?'])
+  expect(st.open).toEqual([])
+  open()
+  noteActed(st, 'git   merge   update-2026-11')
+  const left = actedAtStop(st, [], '', 4, 's1')
+  expect(left).toHaveLength(1)
+  expect(openReminder(left)).toContain('git merge update-2026-11')
+})
+
+test('asking text: the shape every stake question follows, the history line', () => {
+  for (const w of [/for someone who opens this task for the first time/, /what you have or know that they may not remember/, /what you want to do and why, one sentence/, /downtime and for how long/, /a second copy, no downtime/, /One decision per question, never a side task/, /No label, file, branch, flag or name they have not seen/, /free text and\s+none of the options/, /no yes to a deploy, a merge to main, a restart or a delete/, /history skill/, /never ask the person which account/]) expect(asking).toMatch(w)
 })

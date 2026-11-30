@@ -67,15 +67,15 @@ function world(on: On, reply: string | undefined, env: Record<string, string> = 
   on('fs.list', (_$, e) => ({ value: at(e).endsWith('/skills') ? [{ name: 'commit', kind: 'dir', size: 0, mtimeMs: 0, isLink: false }, { name: 'tune', kind: 'dir', size: 0, mtimeMs: 0, isLink: false }] : [] }) as never)
   on('fs.read', (_$, e) => {
     const p = at(e)
-    if (p.endsWith('/skills/commit/SKILL.md')) return { value: '---\ndescription: "Commits this chat as you. commit / закоммить"\n---\n' } as never
-    if (p.endsWith('/skills/tune/SKILL.md')) return { value: '---\ndescription: Tunes models.\ndisable-model-invocation: true\n---\n' } as never
-    if (hold && p === '/cfg/makarasty/hold/s1/index.md') return { value: 'collecting\n- a' } as never
+    if (p.endsWith('/skills/commit/SKILL.md')) return { value: '---\ndescription: "Commits this chat as you. commit / закоммить"\n---\n' }
+    if (p.endsWith('/skills/tune/SKILL.md')) return { value: '---\ndescription: Tunes models.\ndisable-model-invocation: true\n---\n' }
+    if (hold && p === '/cfg/makarasty/hold/s1/index.md') return { value: 'collecting\n- a' }
     return { deny: 'ENOENT' }
   })
   on('fs.stat', () => ({ value: { kind: 'file', size: 1, mtimeMs: 999_000, isLink: false } }) as never)
   const store = new Map<string, unknown>()
-  on('store.get', (_$, e) => ({ value: store.get((e as unknown as { key: string }).key) }) as never)
-  on('store.set', (_$, e) => { const x = e as unknown as { key: string; value: unknown }; store.set(x.key, x.value); return { value: undefined } as never })
+  on('store.get', (_$, e) => ({ value: store.get((e as unknown as { key: string }).key) }))
+  on('store.set', (_$, e) => { const x = e as unknown as { key: string; value: unknown }; store.set(x.key, x.value); return { value: undefined } })
   on('model.complete', async (_$, e) => {
     await gate
     asked.push(JSON.stringify((e as { system?: unknown }).system ?? ''))
@@ -130,7 +130,7 @@ test('MAKARASTY_SKILL_ROUTER=off asks no model', async ($, on) => {
 test('a text-only turn gets the hint once at its end; a turn that made a call, or one sent back already, does not', async ($, on) => {
   world(on, 'makarasty-tools:commit')
   on('classic.Stop', async () => ({}))
-  const stop = async (active: boolean) => (await $.classic.Stop({ stop_hook_active: active, last_assistant_message: 'Вот как закоммитить.' } as never)).block
+  const stop = async (active: boolean) => (await $.classic.Stop({ stop_hook_active: active, last_assistant_message: 'Вот как закоммитить.' })).block
   await $.prompt.submit(typed('закоммить'))
   expect(String(await stop(false))).toContain('end the turn as it is')
   expect(await stop(false)).toBeUndefined()
@@ -218,7 +218,7 @@ test('a hint older than 60 s is dropped at the first call and at the end of the 
   expect(await $.tool.call(glob)).toEqual({ result: 'ok' })
   await $.prompt.submit(typed('закоммить'))
   await clock.advance(61_000)
-  expect(await $.classic.Stop({ stop_hook_active: false, last_assistant_message: 'x' } as never)).toEqual({})
+  expect(await $.classic.Stop({ stop_hook_active: false, last_assistant_message: 'x' })).toEqual({})
   await $.prompt.submit(typed('закоммить'))
   await clock.advance(30_000)
   expect(await $.tool.call(glob)).toEqual({ deny: expect.stringContaining('makarasty-tools:commit') })

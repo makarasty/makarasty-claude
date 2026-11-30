@@ -1,0 +1,71 @@
+#!/usr/bin/env node
+// fleet-check.mts - the static checks of every TypeScript tree in the plugin, with the pinned compiler and
+// linter from src/node_modules (`npm install --prefix src`):
+//
+//   node scripts/fleet-check.mjs            types, then lint
+//   node scripts/fleet-check.mjs types      the five typechecks only (no output written)
+//   node scripts/fleet-check.mjs lint       the five lint runs only
+//
+// Exit 0 = no type error and no lint error (lint warnings are the per-file baseline in .oxlintrc.json and are
+// only counted). Exit 1 = at least one error, printed. Exit 2 = the tools are not installed.
+//
+// The function hooks (tools/hooks/*.ts, hooks/*.ts) are typed by declaration files the host writes into
+// .claude-plugin/types (git-ignored); where those are absent their two checks are skipped, not failed.
+import { spawnSync } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import { basename, dirname, resolve } from 'node:path';
+const up = resolve(import.meta.dirname, '..');
+// Run by node from src/scripts/ or compiled in scripts/: the plugin root is above either one.
+const ROOT = basename(up) === 'src' ? dirname(up) : up;
+const NM = `${ROOT}/src/node_modules`;
+const TSC = `${NM}/typescript/bin/tsc`;
+const OXLINT = `${NM}/oxlint/bin/oxlint`;
+const TSGOLINT = `${NM}/@oxlint-tsgolint/${process.platform}-${process.arch}/tsgolint${process.platform === 'win32' ? '.exe' : ''}`;
+// Each tree with the tsconfig that types it. The two function-hook trees need the host's declaration files.
+const TARGETS = [
+    { name: 'src (fleet scripts, hooks, selftests)', tsconfig: 'src/tsconfig.json', paths: ['src/hooks', 'src/scripts'] },
+    { name: 'src/probes (browser scripts)', tsconfig: 'src/probes/tsconfig.json', paths: ['src/probes'] },
+    { name: 'tools/src (tools hooks and skills)', tsconfig: 'tools/src/tsconfig.json', paths: ['tools/src'] },
+    { name: 'hooks (function hooks of the fleet plugin)', tsconfig: 'src/tsconfig.hooks-root.json', paths: ['hooks'], needs: '.claude-plugin/types/claude-code' },
+    { name: 'tools/hooks (function hooks of the tools plugin)', tsconfig: 'src/tsconfig.hooks-tools.json', paths: ['tools/hooks'], needs: 'tools/.claude-plugin/types/claude-code' },
+];
+function run(args, env = process.env) {
+    const r = spawnSync(process.execPath, args, { cwd: ROOT, env, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 });
+    return { code: r.status ?? 1, out: `${r.stdout}${r.stderr}` };
+}
+if (!existsSync(TSC) || !existsSync(OXLINT) || !existsSync(TSGOLINT)) {
+    process.stderr.write(`fleet-check: no compiler or linter in src/node_modules (run npm install --prefix src)\n`);
+    process.exit(2);
+}
+const mode = process.argv[2] ?? 'all';
+if (!['all', 'types', 'lint'].includes(mode)) {
+    process.stderr.write('usage: node fleet-check.mjs [types|lint]\n');
+    process.exit(2);
+}
+let failed = 0;
+for (const t of TARGETS) {
+    if (t.needs && !existsSync(`${ROOT}/${t.needs}`)) {
+        process.stdout.write(`SKIP  ${t.name}: no ${t.needs} (the host writes it)\n`);
+        continue;
+    }
+    if (mode !== 'lint') {
+        const r = run([TSC, '-p', `${ROOT}/${t.tsconfig}`, '--noEmit']);
+        const errors = r.out.split('\n').filter((l) => l.includes('error TS')).length;
+        process.stdout.write(`${r.code === 0 ? 'ok   ' : 'FAIL '} types  ${t.name}: ${errors} errors\n`);
+        if (r.code !== 0) {
+            failed++;
+            process.stdout.write(r.out);
+        }
+    }
+    if (mode !== 'types') {
+        const r = run([OXLINT, '-c', '.oxlintrc.json', '--type-aware', '--tsconfig', t.tsconfig, '--format', 'unix', ...t.paths], { ...process.env, OXLINT_TSGOLINT_PATH: TSGOLINT });
+        const lines = r.out.split('\n');
+        const count = (level) => lines.filter((l) => l.includes(`[${level}/`)).length;
+        process.stdout.write(`${r.code === 0 ? 'ok   ' : 'FAIL '} lint   ${t.name}: ${count('Error')} errors, ${count('Warning')} warnings\n`);
+        if (r.code !== 0) {
+            failed++;
+            process.stdout.write(lines.filter((l) => l.includes('[Error/') || !l.includes('[Warning/')).join('\n'));
+        }
+    }
+}
+process.exit(failed ? 1 : 0);

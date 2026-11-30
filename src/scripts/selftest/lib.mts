@@ -77,14 +77,14 @@ export function setup(name: string): Ctx {
   const loadstub = `${base}/fleet-load-stub.mjs`;
   writeFileSync(loadstub, "if (process.argv.includes('--clear')) process.exit(0);\n"
     + 'console.log(JSON.stringify({ when: new Date().toISOString(), totalGB: 64, freeGB: 60, tight: false, sessions: 0, panes: 0, groups: {} }));\n');
-  process.env.LC_ALL = 'C';
-  process.env.CLAUDE_CONFIG_DIR = cfg;
-  process.env.FLEET_LOAD = loadstub;
-  delete process.env.CLAUDE_CODE_SESSION_ID;
+  process.env['LC_ALL'] = 'C';
+  process.env['CLAUDE_CONFIG_DIR'] = cfg;
+  process.env['FLEET_LOAD'] = loadstub;
+  delete process.env['CLAUDE_CODE_SESSION_ID'];
   process.chdir(run);
   process.on('exit', () => {
     process.chdir(tmpdir()); // Windows will not remove the directory a process stands in
-    if (process.env.FLEET_SELFTEST_KEEP) console.log(`run directory kept: ${base}`);
+    if (process.env['FLEET_SELFTEST_KEEP']) console.log(`run directory kept: ${base}`);
     else rmSync(base, { recursive: true, force: true });
   });
   const tmp = (n: string): string => { const d = `${base}/${n}`; mkdirSync(d, { recursive: true }); return d; };
@@ -95,12 +95,12 @@ export function setup(name: string): Ctx {
 
 export interface Out { out: string; code: number }
 export interface RunOpts {
-  cwd?: string;
+  cwd?: string | undefined;
   // Merged over process.env; undefined removes a variable (`unset FLEET_LOAD`, `env -u ...`).
-  env?: Record<string, string | undefined>;
+  env?: Record<string, string | undefined> | undefined;
   // stdin. A pipe from node is not a file Git Bash can open again as /dev/stdin, so a case that hands
   // fleet.sh the path /dev/stdin redirects inside sh() instead: sh(`sh "$FLEET_SH" file ... /dev/stdin < f`).
-  input?: string | Buffer;
+  input?: string | Buffer | undefined;
   // Only stdout, as `out=$(cmd)` with no 2>&1 kept it; stderr is dropped. The default is both, in order.
   stdoutOnly?: boolean;
   // Only stderr, as `2>&1 >/dev/null` kept it: what a hook that exits 2 hands the harness.
@@ -162,7 +162,7 @@ export function execAsync(cmd: string, args: string[], o: RunOpts = {}): Promise
 
 // The shell every fleet.sh call and sh -c snippet runs under. FLEET_SELFTEST_SH=dash checks the strict
 // POSIX claim, as `dash scripts/fleet-selftest.sh` did; the default is the sh a worker gets.
-export const SHELL = process.env.FLEET_SELFTEST_SH || 'sh';
+export const SHELL = process.env['FLEET_SELFTEST_SH'] || 'sh';
 // fleet.sh through sh, exactly as a worker calls it: the sh entry is the contract under test, so a case
 // the sh version ran as `sh "$fleet" ...` never calls fleet.mjs directly.
 export const fleet = (args: string[], o: RunOpts = {}): Out => exec(SHELL, [FLEET_SH, ...args], o);
@@ -195,7 +195,7 @@ export function hp(hookPath: string, cwd: string, session: string, tool: string,
     session_id: session, cwd: nativePath(cwd), tool_name: tool,
     tool_input: input.startsWith('{') ? JSON.parse(input) as unknown : { command: input },
   };
-  if (agentId) p.agent_id = agentId;
+  if (agentId) p['agent_id'] = agentId;
   return hook(hookPath, p, o);
 }
 

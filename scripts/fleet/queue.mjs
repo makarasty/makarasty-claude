@@ -177,7 +177,7 @@ function nextHeld(c, chip, lane) {
             return 6;
         }
     }
-    let waiting = 0, drainBlocked = false;
+    let drainBlocked = false, waiting = 0;
     let held; // verify_held, read again after any claim this scan lost to another worker
     // The longest budget first (the stable sort keeps the directory order among equals): the task that runs
     // longest starts earliest, so the run's end is not one long task begun last.
@@ -358,7 +358,7 @@ export function clock(c, chip, id, mins) {
     // Decimal even with a leading zero, as `next` reads the task's budget: the sh read 010 as octal (8) and
     // died on 08, so a clock armed from `budget: 09` never ran.
     const m = /^[ \t\n]*(-?)([0-9]+)[ \t\n]*$/.exec(mins);
-    const v = !m ? NaN : Number(m[2]);
+    const v = m ? Number(m[2]) : NaN;
     if (Number.isNaN(v)) {
         err(`${c.sh}: ${mins}: not a number\n`);
         return 1;
@@ -452,7 +452,7 @@ function finishHeld(c, chip, id, branch) {
             err(`    node "${g}" prove "${c.absrun}" ${id} after  -- <the same command>        # after it\n`);
             err('  A reproduction that passes BEFORE the change refutes the finding, which is a result and\n');
             err('  not a failure: write it up in your notes and finish with FLEET_REFUTED=1 set.\n');
-            if (!process.env.FLEET_REFUTED)
+            if (!process.env['FLEET_REFUTED'])
                 return 1;
             if (kind === 'root') {
                 // A root ruled a coincidence leaves each member's defect real, so its reproduction fails before and
@@ -522,7 +522,7 @@ function finishHeld(c, chip, id, branch) {
                 err('  A test that cannot run here (a BLOCKED task, a clock that fired twice) closes with FLEET_UNTESTED=1\n');
                 err(`  set and a line \`untested ${id}: <why>\` in ${chip}.notes.md.\n`);
             }
-            if (process.env.FLEET_UNTESTED !== '1')
+            if (process.env['FLEET_UNTESTED'] !== '1')
                 return 1;
             const notes = `${run}/${chip}.notes.md`, tag = `untested ${id}:`;
             if (!lines(read(notes)).some((l) => l.startsWith(tag) && l.slice(tag.length).trim() !== '')) {
@@ -633,16 +633,16 @@ export function find(c, chip) {
             const a = get(rects, 'a'), b = get(rects, 'b');
             if (!a || !b)
                 problems.push('rects needs both a and b');
-            else if (!['x', 'y', 'w', 'h'].every((k) => Number.isFinite(num(a, k)) && Number.isFinite(num(b, k)))) {
-                // A string coordinate used to be concatenated ("10" + "5" is "105"), and anything else read as NaN,
-                // which no comparison refuses: a pair that proved nothing passed as overlapping.
-                problems.push('rects needs numbers for x, y, w and h in both a and b');
-            }
-            else {
+            else if (['x', 'y', 'w', 'h'].every((k) => Number.isFinite(num(a, k)) && Number.isFinite(num(b, k)))) {
                 const ox = Math.min(num(a, 'x') + num(a, 'w'), num(b, 'x') + num(b, 'w')) - Math.max(num(a, 'x'), num(b, 'x'));
                 const oy = Math.min(num(a, 'y') + num(a, 'h'), num(b, 'y') + num(b, 'h')) - Math.max(num(a, 'y'), num(b, 'y'));
                 if (ox <= 0 || oy <= 0)
                     problems.push('the rects in this finding do not intersect');
+            }
+            else {
+                // A string coordinate used to be concatenated ("10" + "5" is "105"), and anything else read as NaN,
+                // which no comparison refuses: a pair that proved nothing passed as overlapping.
+                problems.push('rects needs numbers for x, y, w and h in both a and b');
             }
             if (!/\d/.test(asText(get(o, 'conditions'))))
                 problems.push('a visual finding states its viewport and zoom in conditions');
@@ -653,8 +653,8 @@ export function find(c, chip) {
         return 1;
     }
     const f = o;
-    f.when = f.when || new Date().toISOString();
-    f.chip = f.chip || chip;
+    f['when'] = f['when'] || new Date().toISOString();
+    f['chip'] = f['chip'] || chip;
     const file = `${run}/${chip}.jsonl`;
     appendFileSync(file, `${JSON.stringify(f)}\n`);
     out(`FILED ${readFileSync(file).filter((x) => x === 10).length} lines in ${chip}.jsonl\n`);
@@ -717,7 +717,7 @@ export function drained(c, chip, lane) {
     // Nor while a ready task this worker could claim is unheld: a task behind an `after:` answers QUEUE
     // WAITING, and a worker that took that for the end wrote `.done` while its wave was still coming. The lane
     // rules are next's.
-    let unheld = 0, opheld = 0;
+    let opheld = 0, unheld = 0;
     const stranded = [];
     for (const n of names(`${run}/tasks/ready`)) {
         if (!n.endsWith('.md') || !isFile(`${run}/tasks/ready/${n}`))

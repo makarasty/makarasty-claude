@@ -31,13 +31,13 @@ test('a named finding with no destination is caught; a routed one, a status line
 test('Stop: a done reply with an unrouted finding is refused once; an ask, a findings write or stop_hook_active lets it end', async ($, on) => {
   world(on)
   const last = 'Все 10 пунктов закрыты.\nЭто ошибка не из этой работы, я её не трогал.'
-  expect(String((await $.classic.Stop({ stop_hook_active: false, last_assistant_message: last } as never)).block)).toContain(MAIN)
-  expect((await $.classic.Stop({ stop_hook_active: true, last_assistant_message: last } as never)).block).toBeUndefined()
+  expect(String((await $.classic.Stop({ stop_hook_active: false, last_assistant_message: last })).block)).toContain(MAIN)
+  expect((await $.classic.Stop({ stop_hook_active: true, last_assistant_message: last })).block).toBeUndefined()
   await $.tool.call({ tool: 'mcp__ccd_turn__wrap_up', recap: 'r', ask: 'Чинить тест inboxes.page?' } as never)
-  expect((await $.classic.Stop({ stop_hook_active: false, last_assistant_message: last } as never)).block).toBeUndefined()
+  expect((await $.classic.Stop({ stop_hook_active: false, last_assistant_message: last })).block).toBeUndefined()
   await $.tool.call({ tool: 'Edit', file_path: '/w/docs/FINDINGS-OPEN.md', old_string: 'a', new_string: 'b' } as never)
-  expect((await $.classic.Stop({ stop_hook_active: false, last_assistant_message: last } as never)).block).toBeUndefined()
-  expect((await $.classic.Stop({ stop_hook_active: false, last_assistant_message: 'Готово, тесты зелёные.' } as never)).block).toBeUndefined()
+  expect((await $.classic.Stop({ stop_hook_active: false, last_assistant_message: last })).block).toBeUndefined()
+  expect((await $.classic.Stop({ stop_hook_active: false, last_assistant_message: 'Готово, тесты зелёные.' })).block).toBeUndefined()
 })
 
 test('SubagentStop: a report that skips an item with no blocker is sent back once', async ($, on) => {
@@ -109,5 +109,5 @@ test('MAKARASTY_ROUTES=off drops every check', async ($, on) => {
   const ran = world(on, { MAKARASTY_ROUTES: 'off' })
   await $.tool.call({ tool: 'Agent', prompt: 'x:\n1. a\n2. b\n3. c' } as never)
   expect(ran).toEqual(['Agent'])
-  expect((await $.classic.Stop({ stop_hook_active: false, last_assistant_message: 'Готово. Это ошибка, я её не трогал.' } as never)).block).toBeUndefined()
+  expect((await $.classic.Stop({ stop_hook_active: false, last_assistant_message: 'Готово. Это ошибка, я её не трогал.' })).block).toBeUndefined()
 })

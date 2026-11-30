@@ -180,7 +180,7 @@ function paneStatus(c) {
         out('no pane broker in this run\n');
         return 0;
     }
-    let pend = 0, oldest = 0;
+    let oldest = 0, pend = 0;
     const nowsec = Math.floor(Date.now() / 1000);
     for (const n of pendingWalks(run)) {
         if (existsSync(`${run}/pane/results/${n.slice(0, -3)}.json`))

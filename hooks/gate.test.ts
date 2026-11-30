@@ -35,7 +35,7 @@ function world(on: On, opts: Rec & { exitCode?: number; stderr?: string; cfg?: s
   on('session.cwd', () => ({ value: '/w' }))
   on('classic.Stop', () => ({}))
   const { looked } = record(on, opts)
-  on('process.run', ($, e) => {
+  on('process.run', (_$, e) => {
     if (opts.noNode) throw new Error('node not found')
     runs.push({ argv: e.argv, stdin: e.init?.stdin ?? '' })
     return { value: { exitCode: opts.exitCode ?? 0, stdout: '', stderr: opts.stderr ?? '', isStdoutTruncated: false, isStderrTruncated: false } }
@@ -132,7 +132,8 @@ test('a stop guard that refuses without a word still blocks with a reason', asyn
 
 test('a subagent call carries its agent id to the hook as agent_id', async ($, on) => {
   const w = world(on, { fleet: true })
-  await $.tool.call({ tool: 'Bash', command: 'ls', agentId: 'a1b2' })
+  const call = { tool: 'Bash', command: 'ls', agentId: 'a1b2' } as const // agentId is not in $.tool.call's declared input; a variable is not checked for extra keys
+  await $.tool.call(call)
   const p = JSON.parse(w.runs[0]!.stdin)
   expect(p.agent_id).toBe('a1b2')
   expect(p.tool_input).toEqual({ command: 'ls' })

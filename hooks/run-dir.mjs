@@ -19,7 +19,7 @@ function spellings(dir) {
     const out = [dir];
     const m = /^\/([a-zA-Z])\/(.*)$/.exec(dir);
     if (m)
-        out.push(m[1].toUpperCase() + ':' + path.sep + m[2].split('/').join(path.sep));
+        out.push((m[1] ?? '').toUpperCase() + ':' + path.sep + (m[2] ?? '').split('/').join(path.sep));
     return out;
 }
 // The checkout a worktree belongs to. `--git-common-dir` is the main repository's `.git` in a worktree and
@@ -167,7 +167,7 @@ export const FILE_RE = /\b((?:[\w-]+[/\\])*[\w-]+\.(?:ts|tsx|js|jsx|mjs|cjs|vue|
 // NotebookEdit, Agent/Task, Skill and every browser tool. Other MCP tools - a database, a connector - are NOT
 // gated: no matcher names them, and a blanket mcp__ matcher would put a node spawn on every call of every
 // session. A worker's SQL or API write during a pause is a drift this does not stop.
-const pausedRoot = () => path.join(process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude'), 'makarasty', 'paused');
+const pausedRoot = () => path.join(process.env['CLAUDE_CONFIG_DIR'] || path.join(os.homedir(), '.claude'), 'makarasty', 'paused');
 const FLEETSH = path.join(pluginRoot, 'scripts', 'fleet.sh').split(path.sep).join('/');
 // Compared case-insensitively and with `/c/x` spelled `c:/x`, because Git Bash and node spell one path twice.
 const normPath = (p) => p.trim().replace(/^\/([a-zA-Z])\//, (_, d) => `${d}:/`).replace(/\\/g, '/').toLowerCase();
@@ -181,7 +181,7 @@ const PIPE_TO = new Set(['head', 'tail', 'cat', 'wc', 'grep']);
 // a `-c` in one is not a flag. `pipe` marks a segment that follows a single `|`.
 function scan(cmd) {
     const segs = [];
-    let raw = '', flat = '', q = null, pipe = false;
+    let flat = '', pipe = false, q = null, raw = '';
     const push = (nextPipe) => { segs.push({ raw: raw.trim(), flat: flat.trim(), pipe }); raw = ''; flat = ''; pipe = nextPipe; };
     for (let i = 0; i < cmd.length;) {
         const c = cmd[i], n = cmd[i + 1];
@@ -276,11 +276,11 @@ function scan(cmd) {
 // whether it had any}. The flat text blanks a quoted word to `Q`, which is how `git "-c" x` and `-x"cmd"` passed.
 function words(raw) {
     const out = [];
-    let t = '', q = false, inq = null, any = false;
+    let any = false, inq = null, q = false, t = '';
     const end = () => { if (any)
         out.push({ t, q }); t = ''; q = false; any = false; };
     for (let i = 0; i < raw.length; i++) {
-        const c = raw[i];
+        const c = raw[i] ?? '';
         if (inq) {
             if (c === inq)
                 inq = null;
@@ -324,8 +324,7 @@ function words(raw) {
 function gitAllowed(raw) {
     const t = words(raw).slice(1);
     let i = 0;
-    while (i < t.length && t[i].t.startsWith('-')) {
-        const o = t[i];
+    for (let o = t[i]; o?.t.startsWith('-'); o = t[i]) {
         if (o.q)
             return false;
         if (o.t === '-C' || /^--(git-dir|work-tree|namespace|super-prefix)$/.test(o.t)) {
@@ -392,7 +391,7 @@ export function allowedWhilePaused(cmd) {
             const m = /^(\w+)=(?:"[^"]*"|'[^']*'|\S*)\s*/.exec(r);
             if (!m)
                 break;
-            if (/^(GIT_|XDG_|LD_|PATH$|BASH_ENV$|ENV$|IFS$|SHELLOPTS$|PAGER$|EDITOR$|VISUAL$|HOME$)/.test(m[1]))
+            if (/^(GIT_|XDG_|LD_|PATH$|BASH_ENV$|ENV$|IFS$|SHELLOPTS$|PAGER$|EDITOR$|VISUAL$|HOME$)/.test(m[1] ?? ''))
                 return false;
             r = r.slice(m[0].length);
             s = s.replace(/^\w+=\S*\s*/, '');
@@ -402,7 +401,7 @@ export function allowedWhilePaused(cmd) {
             continue;
         }
         any = true;
-        const first = s.split(/\s+/)[0];
+        const first = s.split(/\s+/)[0] ?? '';
         if (seg.pipe) {
             if (PIPE_TO.has(first))
                 continue;
@@ -444,7 +443,7 @@ export function pauseGate(payload) {
     }
     if (!markers.length)
         return null;
-    const session = payload.session_id || process.env.CLAUDE_CODE_SESSION_ID || '';
+    const session = payload.session_id || process.env['CLAUDE_CODE_SESSION_ID'] || '';
     if (!session)
         return null;
     const tool = payload.tool_name || '';

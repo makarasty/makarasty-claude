@@ -32,7 +32,7 @@ export interface HookPayload {
 function spellings(dir: string): string[] {
   const out = [dir];
   const m = /^\/([a-zA-Z])\/(.*)$/.exec(dir);
-  if (m) out.push(m[1].toUpperCase() + ':' + path.sep + m[2].split('/').join(path.sep));
+  if (m) out.push((m[1] ?? '').toUpperCase() + ':' + path.sep + (m[2] ?? '').split('/').join(path.sep));
   return out;
 }
 
@@ -176,7 +176,7 @@ export const FILE_RE = /\b((?:[\w-]+[/\\])*[\w-]+\.(?:ts|tsx|js|jsx|mjs|cjs|vue|
 // gated: no matcher names them, and a blanket mcp__ matcher would put a node spawn on every call of every
 // session. A worker's SQL or API write during a pause is a drift this does not stop.
 
-const pausedRoot = () => path.join(process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude'), 'makarasty', 'paused');
+const pausedRoot = () => path.join(process.env['CLAUDE_CONFIG_DIR'] || path.join(os.homedir(), '.claude'), 'makarasty', 'paused');
 
 const FLEETSH = path.join(pluginRoot, 'scripts', 'fleet.sh').split(path.sep).join('/');
 // Compared case-insensitively and with `/c/x` spelled `c:/x`, because Git Bash and node spell one path twice.
@@ -192,7 +192,7 @@ const PIPE_TO = new Set(['head', 'tail', 'cat', 'wc', 'grep']);
 // a `-c` in one is not a flag. `pipe` marks a segment that follows a single `|`.
 function scan(cmd: string): Segment[] | null {
   const segs: Segment[] = [];
-  let raw = '', flat = '', q: string | null = null, pipe = false;
+  let flat = '', pipe = false, q: string | null = null, raw = '';
   const push = (nextPipe: boolean): void => { segs.push({ raw: raw.trim(), flat: flat.trim(), pipe }); raw = ''; flat = ''; pipe = nextPipe; };
   for (let i = 0; i < cmd.length;) {
     const c = cmd[i], n = cmd[i + 1];
@@ -230,10 +230,10 @@ function scan(cmd: string): Segment[] | null {
 // whether it had any}. The flat text blanks a quoted word to `Q`, which is how `git "-c" x` and `-x"cmd"` passed.
 function words(raw: string): Array<{ t: string; q: boolean }> {
   const out: Array<{ t: string; q: boolean }> = [];
-  let t = '', q = false, inq: string | null = null, any = false;
+  let any = false, inq: string | null = null, q = false, t = '';
   const end = () => { if (any) out.push({ t, q }); t = ''; q = false; any = false; };
   for (let i = 0; i < raw.length; i++) {
-    const c = raw[i];
+    const c = raw[i] ?? '';
     if (inq) {
       if (c === inq) inq = null;
       else if (c === '\\' && inq === '"') { t += raw[i + 1] ?? ''; i++; } else t += c;
@@ -257,8 +257,7 @@ function words(raw: string): Array<{ t: string; q: boolean }> {
 function gitAllowed(raw: string): boolean {
   const t = words(raw).slice(1);
   let i = 0;
-  while (i < t.length && t[i].t.startsWith('-')) {
-    const o = t[i];
+  for (let o = t[i]; o?.t.startsWith('-'); o = t[i]) {
     if (o.q) return false;
     if (o.t === '-C' || /^--(git-dir|work-tree|namespace|super-prefix)$/.test(o.t)) { i += 2; continue; }
     if (/^-c/.test(o.t) || /^--(ex|config-env)/.test(o.t)) return false;
@@ -304,12 +303,12 @@ export function allowedWhilePaused(cmd: unknown): boolean {
     for (;;) {
       const m = /^(\w+)=(?:"[^"]*"|'[^']*'|\S*)\s*/.exec(r);
       if (!m) break;
-      if (/^(GIT_|XDG_|LD_|PATH$|BASH_ENV$|ENV$|IFS$|SHELLOPTS$|PAGER$|EDITOR$|VISUAL$|HOME$)/.test(m[1])) return false;
+      if (/^(GIT_|XDG_|LD_|PATH$|BASH_ENV$|ENV$|IFS$|SHELLOPTS$|PAGER$|EDITOR$|VISUAL$|HOME$)/.test(m[1] ?? '')) return false;
       r = r.slice(m[0].length); s = s.replace(/^\w+=\S*\s*/, '');
     }
     if (!s) { any = true; continue; }
     any = true;
-    const first = s.split(/\s+/)[0];
+    const first = s.split(/\s+/)[0] ?? '';
     if (seg.pipe) { if (PIPE_TO.has(first)) continue; return false; }
     if (/[\\/]/.test(first) || first === 'Q') {
       const word = /^("[^"]*"|'[^']*'|\S+)/.exec(r)?.[1] || '';
@@ -337,7 +336,7 @@ export function pauseGate(payload: HookPayload): string | null {
   try { markers = fs.readdirSync(pausedRoot()); } catch { return null; }
   if (!markers.length) return null;
 
-  const session = payload.session_id || process.env.CLAUDE_CODE_SESSION_ID || '';
+  const session = payload.session_id || process.env['CLAUDE_CODE_SESSION_ID'] || '';
   if (!session) return null;
   const tool = payload.tool_name || '';
   const input = payload.tool_input || {};

@@ -35,7 +35,7 @@ try {
 
 if (payload.stop_hook_active) bail();
 
-const session = payload.session_id || process.env.CLAUDE_CODE_SESSION_ID || '';
+const session = payload.session_id || process.env['CLAUDE_CODE_SESSION_ID'] || '';
 const cwd = payload.cwd || process.cwd();
 if (!session) bail();
 

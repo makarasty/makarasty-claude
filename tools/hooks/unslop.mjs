@@ -12,7 +12,7 @@ import { existsSync, mkdirSync, writeFileSync, rmSync, readFileSync } from 'node
 import { join, dirname } from 'node:path';
 import { homedir } from 'node:os';
 import { fileURLToPath } from 'node:url';
-const stateFile = join(process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude'), 'makarasty', 'unslop.on');
+const stateFile = join(process.env['CLAUDE_CONFIG_DIR'] || join(homedir(), '.claude'), 'makarasty', 'unslop.on');
 const rules = () => readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'unslop.txt'), 'utf8');
 const arg = process.argv[2];
 if (arg === '--enable') {

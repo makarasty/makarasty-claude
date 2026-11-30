@@ -5,6 +5,6 @@
     "outDir": "..",
     "typeRoots": ["../../src/node_modules/@types"]
   },
-  "include": ["hooks/*.mts"],
+  "include": ["hooks/*.mts", "skills/**/*.mts"],
   "exclude": []
 }

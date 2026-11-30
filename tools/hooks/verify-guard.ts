@@ -60,12 +60,12 @@ let research = freshResearch()
 // What a tool call does to the research state; `input` is the call's own fields.
 export function noteTool(st: Research, tool: string, input: Record<string, unknown>): void {
   if (/^(Agent|Task)$/.test(tool)) {
-    const kind = String(input.subagent_type ?? '')
+    const kind = String(input['subagent_type'] ?? '')
     // By its description only: a research brief often says "review" or "проверь" in passing (c46c3894's consults did).
-    if (VERIFY_AGENT.test(String(input.description ?? '')) || /reviewer$/.test(kind)) { st.producers = 0; st.warned = false }
+    if (VERIFY_AGENT.test(String(input['description'] ?? '')) || /reviewer$/.test(kind)) { st.producers = 0; st.warned = false }
     // A coder or a fleet lead hands back a change and its test run, not findings to repeat.
     else if (!/(coder|lead)$/.test(kind)) { st.producers++; st.own = 0 }
-  } else if (tool === 'Skill' && VERIFY_SKILL.test(String(input.skill ?? ''))) { st.producers = 0; st.warned = false }
+  } else if (tool === 'Skill' && VERIFY_SKILL.test(String(input['skill'] ?? ''))) { st.producers = 0; st.warned = false }
   else if (/^(Read|Grep|Glob|WebFetch|Bash|PowerShell|mcp__terminal__run_in_terminal)$/.test(tool)) st.own++
 }
 // The lines that refuse this text, or none. A refusal is once: the next ending passes, and a passing ending with claims
@@ -110,33 +110,33 @@ export const register: Register = (on) => {
   state = { edited: false, checked: true, warned: false }
   research = freshResearch()
 
-  on('tool.call', { tool: /^(Agent|Task|Skill|Read|Grep|Glob|WebFetch|Bash|PowerShell|mcp__terminal__run_in_terminal)$/ }, async ($, e, next) => {
+  on('tool.call', { tool: /^(Agent|Task|Skill|Read|Grep|Glob|WebFetch|Bash|PowerShell|mcp__terminal__run_in_terminal)$/ }, async (_$, e, next) => {
     const r = await next(e)
-    if (!('deny' in (r as object))) noteTool(research, e.tool, e as unknown as Record<string, unknown>)
+    if (!('deny' in (r as object))) noteTool(research, e.tool, e)
     return r
-  }).catch(($, e, next) => next(e))
+  }).catch((_$, e, next) => next(e))
 
-  on('tool.call', { tool: EDIT }, async ($, e, next) => {
+  on('tool.call', { tool: EDIT }, async (_$, e, next) => {
     const r = await next(e)
     const i = e as unknown as { file_path?: unknown; notebook_path?: unknown }
     if (!('deny' in (r as object)) && !NO_RUN.test(String(i.file_path ?? i.notebook_path ?? ''))) edited()
     return r
-  }).catch(($, e, next) => next(e))
+  }).catch((_$, e, next) => next(e))
 
-  on('tool.call', { tool: /^(Bash|PowerShell|Monitor|mcp__terminal__run_in_terminal)$/ }, async ($, e, next) => {
+  on('tool.call', { tool: /^(Bash|PowerShell|Monitor|mcp__terminal__run_in_terminal)$/ }, async (_$, e, next) => {
     const r = await next(e)
     const command = String((e as unknown as { command?: unknown }).command ?? '')
     if (!('deny' in (r as object))) { if (EDIT_CMD.test(command)) edited(); else if (isCheck(command)) state.checked = true }
     return r
-  }).catch(($, e, next) => next(e))
+  }).catch((_$, e, next) => next(e))
 
   // A subagent that may have run the checks (not a read-only search), a skill run (review, finish), the browser pane.
-  on('tool.call', { tool: /^(Agent|Task|SendMessage|Skill|mcp__Claude_Browser__.*)$/ }, async ($, e, next) => {
+  on('tool.call', { tool: /^(Agent|Task|SendMessage|Skill|mcp__Claude_Browser__.*)$/ }, async (_$, e, next) => {
     const r = await next(e)
     const kind = String((e as unknown as { subagent_type?: unknown }).subagent_type ?? '')
     if (!('deny' in (r as object)) && !/^(Explore|Plan|claude-code-guide)$/.test(kind)) state.checked = true
     return r
-  }).catch(($, e, next) => next(e))
+  }).catch((_$, e, next) => next(e))
 
   on('tool.call', { tool: 'mcp__ccd_turn__wrap_up' }, async ($, e, next) => {
     const recap = String((e as unknown as { recap?: unknown }).recap ?? '')
@@ -144,5 +144,5 @@ export const register: Register = (on) => {
     const r = await next(e)
     if (!('deny' in (r as object))) { state = { edited: false, checked: true, warned: false }; research.recap = recap }
     return r
-  }).catch(($, e, next) => next(e))
+  }).catch((_$, e, next) => next(e))
 }

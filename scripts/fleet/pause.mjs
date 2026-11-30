@@ -152,7 +152,7 @@ function resume(c, a) {
     const take = arg === '--take-over';
     // No seat waiting and another session holds it: this chat is a stale or second coordinator, and lifts nothing.
     const held = coordinatorSid(c);
-    if (take && !existsSync(`${run}/coordinator-pending`) && held && held !== (process.env.CLAUDE_CODE_SESSION_ID || '')) {
+    if (take && !existsSync(`${run}/coordinator-pending`) && held && held !== (process.env['CLAUDE_CODE_SESSION_ID'] || '')) {
         err(`SEAT TAKEN: another coordinator holds run ${basename(c.absrun)}; end your turn, start nothing. If this chat took the seat before a restart (same chat, new session id), run /makarasty:fleet-resume ${basename(c.absrun)} instead\n`);
         return 1;
     }
@@ -166,7 +166,7 @@ function resume(c, a) {
             out(`coordinator-pending is set: the fresh coordinator takes the seat with: sh "${c.sh}" resume "${c.absrun}" --take-over\n`);
             return;
         }
-        const sid = process.env.CLAUDE_CODE_SESSION_ID || '';
+        const sid = process.env['CLAUDE_CODE_SESSION_ID'] || '';
         if (!sid) {
             out('coordinator-pending is still set: no session id here, so no coordinator was recorded\n');
             return;
@@ -228,7 +228,7 @@ function paused(c, a) {
     const chip = need(c, a[0], 3, 'chip id required');
     // The coordinator is never paused: having run this to see what it does, it would register as the chip and
     // every hook would then hold the session that runs the run.
-    const sid = process.env.CLAUDE_CODE_SESSION_ID || '';
+    const sid = process.env['CLAUDE_CODE_SESSION_ID'] || '';
     // One chat: the coordinator acks for a subagent slot (`chips --agents`), as it claims for one.
     if (sid && coordinatorSid(c) === sid && !existsSync(`${run}/slots/${chip}`)) {
         err(`REFUSED: this session is the coordinator of ${basename(c.absrun)}, not worker ${chip}. The coordinator is never paused; nothing to acknowledge.\n`);
@@ -514,7 +514,7 @@ function handback(c, chip, o = out) {
             let t = lf(read(src));
             if (t.endsWith('\n'))
                 t = t.slice(0, -1);
-            let done = false, body = '';
+            let body = '', done = false;
             // `file` takes a task with no task-id: line; its lines go in after the opening --- instead, or a fix
             // task lost its proof (handback-of) and the fresh worker its branch.
             const noId = !/^task-id:/m.test(t);
@@ -604,7 +604,7 @@ function handback(c, chip, o = out) {
 const startRule = (cards, absrun, coord) => `initiation "user_asked" when the operator's own message began this turn; on a turn a watch event began (an AskUserQuestion answer inside it too) the app refuses it, so use "own_initiative" (a card) and PushNotification the operator to start ${cards}; use it too when the call is refused. Each own_initiative start_session returns a task_id: append "<task_id> <title>" as one line to ${absrun}/cards at once (echo "<task_id> <title>" >> "${absrun}/cards"), because after hours or a compaction nothing else remembers it. When the card is not started, end the turn asking the operator to reply "запусти" or "start" in chat: their reply is their own turn and user_asked works then. On that reply first check whether each card already started (the operator may have clicked it) by the run's own record, not by title (an earlier relaunch's chats carry the same titles, this chat among them): a worker card started when \`fleet.sh contexts ${absrun}\` lists its chip${coord ? '; the coordinator card started when coordinator-pending is gone from the run dir' : ''}. A card that does not show as started yet: look once more after a minute before you dismiss it (${coord ? 'the fresh coordinator may still be reading before its take-over; ' : ''}a worker registers only at its first claim). Started: start nothing for it. Not started: mcp__ccd_session__dismiss_task its task_id from ${absrun}/cards, then start it with user_asked.`;
 function relaunch(c, a) {
     const run = c.run;
-    let waitMin = '5', keep = false;
+    let keep = false, waitMin = '5';
     const list = [];
     for (let i = 0; i < a.length; i++) {
         const x = a[i] ?? '';

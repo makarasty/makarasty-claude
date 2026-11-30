@@ -31,20 +31,20 @@ if (!files.length) {
 }
 // lib.mjs reads this in every test process, which inherits this process's env.
 if (process.argv.includes('--keep'))
-    process.env.FLEET_SELFTEST_KEEP = '1';
+    process.env['FLEET_SELFTEST_KEEP'] = '1';
 // The failure detail check() wrote: assert.fail's message, which a child process hands back as the cause.
 function detail(e) {
     const c = e.cause;
     return (c instanceof Error ? c.message : e.message).split('\n')[0] ?? '';
 }
 // A kill-after limit per part: a part that hangs is ended and reported as a failure, never retried.
-const traw = process.env.FLEET_SELFTEST_TIMEOUT_MS || '600000';
+const traw = process.env['FLEET_SELFTEST_TIMEOUT_MS'] || '600000';
 if (!/^[1-9][0-9]*$/.test(traw)) {
     process.stderr.write(`fleet-selftest: FLEET_SELFTEST_TIMEOUT_MS '${traw}' is not a whole number above 0\n`);
     process.exit(2);
 }
 const limit = Number(traw);
-let pass = 0, fail = 0, hung = false;
+let fail = 0, hung = false, pass = 0;
 // One part's checks, one line each as the sh version printed them. A part runs in a run() of its own
 // because an event names the file test() was called in, which for every check is lib.mjs.
 function part(file) {
@@ -87,7 +87,7 @@ function part(file) {
 // several sessions on one box running every CPU's worth at once pushed it into the pagefile.
 const ji = process.argv.indexOf('--jobs');
 const jeq = process.argv.find((a) => a.startsWith('--jobs='));
-const jraw = jeq !== undefined ? jeq.slice(7) : ji >= 0 ? process.argv[ji + 1] ?? '' : process.env.FLEET_SELFTEST_JOBS || '3';
+const jraw = jeq === undefined ? ji >= 0 ? process.argv[ji + 1] ?? '' : process.env['FLEET_SELFTEST_JOBS'] || '3' : jeq.slice(7);
 if (!/^[1-9][0-9]*$/.test(jraw)) {
     process.stderr.write(`fleet-selftest: --jobs '${jraw}' is not a whole number above 0\n`);
     process.exit(2);
