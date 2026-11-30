@@ -1,5 +1,18 @@
 # Changelog
 
+## makarasty 1.18.23 — 2026-11-30
+
+- **The fleet scripts, hooks, selftests and probes lint with no error and no warning** (owner: «максимальнейшая
+  строгая типизация»). strict-boolean-expressions, prefer-nullish-coalescing, require-unicode-regexp, no-unsafe-*,
+  no-non-null-assertion, no-base-to-string, no-shadow and the other safety rules are errors for `src/`; the old
+  per-file warning baseline is gone. Parsed JSON stays `unknown` until a guard narrows it; the shared readers live in
+  `hooks/safe.mjs`. No `!`, `as`, `any` or lint-disable comment is left in `src/`. Behaviour is unchanged except that
+  malformed input (a JSON line that is not an object, a session file with a non-number pid, a prices file with
+  non-number fields) is refused or skipped where it used to crash or pass junk. Three style rules stay off for `src/`:
+  no-inline-comments (154 trailing why-comments are the house style), sort-vars (64, rewriting can change meaning),
+  max-depth (24 functions). Selftest parts all pass; the whole fleet selftest 1531 passed, 2 failed (both predate this
+  work: document links, uncited ledger entries).
+
 ## makarasty-tools 1.20.53 — 2026-11-30
 
 - **Cleanup safety review: one refusal for map rows and hand trash** (owner: nothing goes by accident). `machine.mjs`
