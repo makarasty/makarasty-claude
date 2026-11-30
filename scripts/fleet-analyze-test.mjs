@@ -389,6 +389,98 @@ catch {
     console.log(`FAIL price run: ${qx.stderr}`);
     failed++;
 }
+// ---- counting lessons from a mature usage tracker's past bugs: one worker per case, one transcript each.
+let caseN = 0;
+const caseRun = (name, rows, extra) => {
+    const sid = `a1111111-0000-4000-8000-${String(++caseN).padStart(12, '0')}`;
+    const crun = join(root, '.fleet', `case${caseN}`);
+    mkdirSync(join(crun, 'chips'), { recursive: true });
+    writeFileSync(join(crun, 'chips', sid), '07\n');
+    writeFileSync(join(projects, `${sid}.jsonl`), rows);
+    extra?.(join(projects, sid), sid);
+    const x = spawnSync(process.execPath, [script, crun, '--json'], { encoding: 'utf8', env, maxBuffer: 64e6 });
+    try {
+        return parseReport(x.stdout);
+    }
+    catch {
+        console.log(`FAIL ${name}: ${x.stderr}`);
+        failed++;
+        return null;
+    }
+};
+const T = (n) => `14:00:${String(10 + n).padStart(2, '0')}`;
+const ok = (extra) => ({ type: 'text', text: 'ok', ...extra });
+// Advisor turns: the advisor's tokens sit in usage.iterations[type=advisor_message] under its own model, on top of the
+// turn's own usage; an iteration of another type is the turn itself and must not be added again. The array repeats
+// on every line of the message. Opus 5.5 turn 10 out; Sonnet 5.5 advisor 1000 in, 500 out, 2000 read.
+const advIt = { type: 'advisor_message', model: SONNET, input_tokens: 1000, output_tokens: 500, cache_read_input_tokens: 2000 };
+const selfIt = { type: 'message', input_tokens: 5, output_tokens: 999 };
+const advUsage = { output_tokens: 10, iterations: [selfIt, advIt] };
+const ra = caseRun('advisor turn', jsonl([
+    user(T(0), 'ask the advisor'),
+    asst(T(1), 'adv1', OPUS, advUsage, { type: 'thinking', thinking: '' }, null),
+    asst(T(1), 'adv1', OPUS, advUsage, ok({}), 'end_turn'),
+]));
+if (ra) {
+    const p = ra.tokens.workers_parent;
+    check('advisor: tokens of both models, once', [p.msgs, p.in, p.out, p.cr], [1, 1000, 510, 2000]);
+    check('advisor: priced under the advisor model', p.cost, (10 * 20 + 1000 * 2 + 500 * 10 + 2000 * 0.1) / 1e6, 1e-9);
+}
+// a usage tracker's #1710: an advisor iteration with `model: null` was dropped. It is counted, and named as unpriced.
+const rn = caseRun('advisor with no model', jsonl([
+    user(T(0), 'go'),
+    asst(T(1), 'nm1', OPUS, { output_tokens: 10, iterations: [{ type: 'advisor_message', model: null, output_tokens: 100 }] }, ok({}), 'end_turn'),
+    asst(T(2), 'nm2', null, { output_tokens: 7 }, ok({}), 'end_turn'),
+]));
+if (rn) {
+    check('null model: both counted', [rn.tokens.workers_parent.msgs, rn.tokens.workers_parent.out], [2, 117]);
+    check('null model: named, priced from the fallback row', rn.prices.price_assumed_from, { '(no model id)': 'claude-opus-5-5' });
+}
+// #2084: the 5m/1h split of a cache write covered only the first part of an advisor turn; the advisor's own write was lost.
+// 11,142 written by the turn (5 minute) and 1,181 by the advisor (no split): 12,323 in all, all at the 5 minute rate.
+const r84 = caseRun('advisor cache write', jsonl([
+    user(T(0), 'go'),
+    asst(T(1), 'cw1', OPUS, { output_tokens: 1, cache_creation_input_tokens: 11142, cache_creation: { ephemeral_5m_input_tokens: 11142, ephemeral_1h_input_tokens: 0 },
+        iterations: [{ type: 'advisor_message', model: OPUS, cache_creation_input_tokens: 1181 }] }, ok({}), 'end_turn'),
+]));
+if (r84) {
+    check('advisor cache write: 12,323 counted', [r84.tokens.workers_parent.cw, r84.tokens.workers_parent.c5], [12323, 12323]);
+    check('advisor cache write: $', r84.tokens.workers_parent.cost, (20 + 12323 * 5) / 1e6, 1e-9);
+}
+// Long context: Haiku 5.5 bills a request over 100,000 prompt tokens (input + cache read + write) at higher rates. Models
+// with no tier (Opus 5.5 below) bill 1M tokens at the standard rate. 100,000 is not over; 100,001 is.
+const HAIKU = 'claude-haiku-5-5';
+const rl = caseRun('long context', jsonl([
+    user(T(0), 'go'),
+    asst(T(1), 'lc1', HAIKU, { input_tokens: 50000, cache_read_input_tokens: 50000, output_tokens: 1000 }, ok({}), 'end_turn'),
+    asst(T(2), 'lc2', HAIKU, { input_tokens: 60000, cache_read_input_tokens: 40001, output_tokens: 1000 }, ok({}), 'end_turn'),
+    asst(T(3), 'lc3', OPUS, { input_tokens: 900000, output_tokens: 0 }, ok({}), 'end_turn'),
+]));
+if (rl)
+    check('long context: tier by request', rl.tokens.workers_parent.cost, (50000 * 0.1 + 50000 * 0.01 + 1000 * 0.5 + 60000 * 0.5 + 40001 * 0.05 + 1000 * 2.5 + 900000 * 4) / 1e6, 1e-9);
+// #1837: a response written as several lines is one response (with a requestId, or without one); a gateway that reuses
+// a message id across two requests is two; the copy of a response in a subagent transcript is the same one.
+const req = (o, requestId) => ({ ...o, requestId });
+const rd = caseRun('dedupe', jsonl([
+    user(T(0), 'go'),
+    req(asst(T(1), 'dd1', OPUS, { output_tokens: 30 }, { type: 'thinking', thinking: '' }, null), 'req_1'),
+    req(asst(T(1), 'dd1', OPUS, { output_tokens: 30 }, ok({}), 'end_turn'), 'req_1'),
+    req(asst(T(2), 'dd1', OPUS, { output_tokens: 40 }, ok({}), 'end_turn'), 'req_2'),
+    asst(T(3), 'dd2', OPUS, { output_tokens: 5 }, { type: 'thinking', thinking: '' }, null),
+    asst(T(3), 'dd2', OPUS, { output_tokens: 5 }, ok({}), 'end_turn'),
+]), (dir) => {
+    mkdirSync(join(dir, 'subagents'), { recursive: true });
+    writeFileSync(join(dir, 'subagents', 'agent-d.jsonl'), jsonl([user(T(0), 'copy'), req(asst(T(1), 'dd1', OPUS, { output_tokens: 30 }, ok({}), 'end_turn'), 'req_1')]));
+});
+if (rd) {
+    check('dedupe: id + requestId, id alone without one', [rd.tokens.workers_parent.msgs, rd.tokens.workers_parent.out], [3, 75]);
+    check('dedupe: the subagent copy is not counted again', [rd.tokens.workers_subagents.msgs, rd.tokens.workers_subagents.out], [0, 0]);
+}
+// #2367: the same record with a space after every colon was not counted at all.
+const spaced = '{"type": "assistant", "timestamp": "2026-01-01T14:00:11Z", "message": {"id": "sp1", "model": "claude-opus-5-5", "stop_reason": "end_turn", "usage": {"input_tokens": 7, "output_tokens": 30}, "content": [{"type": "text", "text": "ok"}]}}\n';
+const rs = caseRun('spaced usage line', jsonl([user(T(0), 'go')]) + spaced);
+if (rs)
+    check('spaced `"usage": {` line is counted', [rs.tokens.workers_parent.msgs, rs.tokens.workers_parent.in, rs.tokens.workers_parent.out], [1, 7, 30]);
 rmSync(tmp, { recursive: true, force: true });
 console.log(`${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);
