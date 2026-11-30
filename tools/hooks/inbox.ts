@@ -2,7 +2,7 @@ import type { EngineInterface, Next, Register, ToolCallInput, ToolCallResult } f
 import { PUSH_AFTER_MS, STALE_MS, body, clean, contextOf, continueAnswer, deliveryText, dueReports, excerptOf, explainPrompt, isAnswer, isItem, isRec, isReport, itemId, namesSource, overlaps, ownedBy, safe, sourceTag, toResult, undeliverable, type Answer, type Item, type Report } from '../skills/inbox/core.mjs'
 import { find as secretIn } from './secret-guard.ts'
 import { deliveredYes, heardYes, notePrompt, noteTurnStart } from './push-guard.ts'
-import { configDir as claudeDir, deliveredPairs, readHeard, writeHeard, type Pair } from './consent.ts'
+import { configDir as claudeDir, deliveredPairs, readHeard, unframe, writeHeard, type Pair } from './consent.ts'
 import { PLUGIN_FRAME, ownWords } from './own-words.ts'
 import { LATER, bot, isTelegramPrompt, startTelegram, stopTelegram, telegramTick, telegramWords } from './telegram.ts'
 import { noteSkillPrompt } from './skill-router.ts'
@@ -136,6 +136,9 @@ async function newItem($: D, a: { root: string; session: string }, toolUseId: st
 // event and module). A chat restarted with a delivered-to-it answer waiting gets it after its next prompt.
 // Ask items this process has a live dialog and waiter for; an answered ask not in it is a dead dialog (chat restarted, plugin reloaded).
 const waited = new Set<string>()
+// The text of each answer this module delivered to its chat, with the item it came from: a delivered prompt is his word only for
+// that item's record (deliveredHeard), never for another item that happens to ask the same question.
+const deliveredFrom = new Map<string, string>()
 let timer: ReturnType<D['clock']['every']> | undefined
 // This main turn's wrap_up recap (set once the call went through, cleared when the turn starts and ends) and where the
 // turn's prompt came from. A plugin reload between the wrap_up and the turn's end loses the mark, so that one
@@ -455,7 +458,9 @@ export const register: Register = (on) => {
       return next({ ...e, context: [...(e.context ?? []), STARTED_BRIEF] })
     }
     const r = await next(phone ? { ...e, context: [...(e.context ?? []), phone.text] } : e)
-    await phone?.told() // marked once the prompt went on: a failed write tells a pick twice, never loses one
+    // Marked only once the prompt went on (not refused by a later hook): a failed write tells a pick twice, never loses one. The list
+    // is per item (partial/<item>.json.told), so a question of the same words in another item is its own.
+    if (r.drop === undefined) await phone?.told()
     return r
   }).catch((_$, e, next) => next(e))
 
@@ -652,15 +657,13 @@ async function deliveredHeard($: D, text: string): Promise<boolean> {
   if (!a) return false
   const pairs = deliveredPairs(text)
   const now = await $.clock.now()
-  for (const f of await $.fs.list(`${a.root}/heard-answers`).catch(() => [])) {
-    if (!f.name.endsWith('.json') || !ownedBy(f.name, a.session)) continue
-    const id = f.name.slice(0, -5)
-    const heardOf = await readHeard($, a.root, id)
-    if (!heardOf || now - heardOf.at > STALE_MS) continue
-    const it = await readItem($, `${a.root}/items/${id}.json`)
-    if (it && questionsOf(it).some((q) => pairs.some((p) => p.question === q) && heardYes(q, heardOf))) return true
-  }
-  return false
+  // The item this very text was delivered from: another item's record is never read for it (no replay across items).
+  const id = deliveredFrom.get(unframe(text).text.trim())
+  if (id === undefined || !ownedBy(id, a.session)) return false
+  const heardOf = await readHeard($, a.root, id)
+  if (!heardOf || now - heardOf.at > STALE_MS) return false
+  const it = await readItem($, `${a.root}/items/${id}.json`)
+  return !!it && questionsOf(it).some((q) => pairs.some((p) => p.question === q) && heardYes(q, heardOf))
 }
 
 // He wrote in this chat after the question (said.jsonl, what the hook keeps of his typing).
@@ -1009,7 +1012,9 @@ async function deliverAnswers($: D, a: { dir: string; root: string; session: str
       if (seen?.exitCode === 0) await $.fs.write(`${a.root}/delivered/${id}`, String(await $.clock.now())).catch(() => undefined)
       if (seen?.exitCode !== 1) continue // seen, or the transcript cannot be read: never deliver on uncertainty
     }
-    try { await $.prompt.submit({ text: deliveryText(it, ans) }) } catch { return }
+    const text = deliveryText(it, ans)
+    deliveredFrom.set(text.trim(), id)
+    try { await $.prompt.submit({ text }) } catch { deliveredFrom.delete(text.trim()); return }
     await $.fs.write(`${a.root}/delivered/${id}`, String(await $.clock.now())).catch(() => undefined)
     return
   }

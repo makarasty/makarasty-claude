@@ -3,7 +3,7 @@ import { explainPrompt, isTelegramPrompt, STALE_MS, TG_PROMPT, telegramWords, ty
 import { collapsed, esc, explainHtml, helpHtml, note, phoneKeyboard, statusHtml } from '../skills/notify/render.mjs'
 import { STRINGS, langOf, t } from '../skills/notify/strings.mjs'
 import type { InboundFile, TgUpdate } from '../skills/inbox/tg-types.mjs'
-import { writeHeard } from './consent.ts'
+import { writeHeard, type Pair } from './consent.ts'
 import { filled, has } from './narrow.mjs'
 
 // The Telegram side of notify, read inside the hook engine: `$.http.fetch`, so polling starts no process. Every chat with
@@ -382,13 +382,20 @@ async function answer($: D, dir: string, b: { token: string; me: string }, msg: 
   // His tap, reply or routed message, on record before the answer file (consent.ts Heard): handle() checked it came from his Telegram id.
   const it = await readItem($, `${dir}/makarasty/inbox/items/${a.item}.json`)
   const question = (it?.kind === 'choice' ? it.ask : it?.questions?.[0]?.question) ?? a.short
-  let stdin = pick, pairs = [{ question, answer: pick }]
+  let stdin = pick, pairs: Pair[] = [{ question, answer: pick, via }]
+  let weakest = via
   if (has(a.q)) {
     // One of several questions, one message each: the item is answered once every one of them has his pick.
     const p = `${dir}/makarasty/telegram/partial/${a.item}.json`
     const prior = await readJSON($, p)
     const got = { ...(isStrMap(prior) ? prior : {}), [a.q]: pick }
     await $.fs.write(p, JSON.stringify(got))
+    // The way each pick came, beside the picks: a routed «да» on the push question stays routed when he taps another question
+    // of the dialog afterwards (the record's way is the weakest of them, and each pair keeps its own).
+    const wayFile = `${dir}/makarasty/telegram/partial/${a.item}.via.json`
+    const wayPrior = await readJSON($, wayFile)
+    const ways: Record<string, string> = { ...(isStrMap(wayPrior) ? wayPrior : {}), [a.q]: via }
+    await $.fs.write(wayFile, JSON.stringify(ways))
     // Every one "Later": nothing to go on with, so nothing is sent and the dialog waits on the computer as it was.
     const allLater = Object.values(got).every((v) => LATER.includes(v))
     if (Object.keys(got).length < (a.of ?? 1) || allLater) {
@@ -397,9 +404,10 @@ async function answer($: D, dir: string, b: { token: string; me: string }, msg: 
       return
     }
     stdin = JSON.stringify(got)
-    pairs = Object.entries(got).map(([q, v]) => ({ question: q, answer: v }))
+    pairs = Object.entries(got).map(([q, v]) => ({ question: q, answer: v, via: ways[q] === 'routed' ? 'routed' : 'phone' }))
+    if (pairs.some((x) => x.via === 'routed')) weakest = 'routed'
   }
-  await writeHeard($, `${dir}/makarasty/inbox`, a.item, { at: await $.clock.now(), via, pairs }).catch(() => undefined)
+  await writeHeard($, `${dir}/makarasty/inbox`, a.item, { at: await $.clock.now(), via: weakest, pairs }).catch(() => undefined)
   const r = await $.process.run(['node', `${$.plugin.root}/skills/inbox/inbox.mjs`, 'answer', a.item], { stdin, timeoutMs: 20000, env: { CLAUDE_CONFIG_DIR: dir } }).catch(() => undefined)
   const line = `${r?.stdout ?? ''}\n${r?.stderr ?? ''}`.trim().split('\n').filter(Boolean).pop()?.replace(/^inbox: /u, '') ?? t(L, 'outFailed')
   const sent = r?.exitCode === 0 && !line.includes('NOT SENT')

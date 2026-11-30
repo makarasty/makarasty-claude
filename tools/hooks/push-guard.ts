@@ -38,20 +38,31 @@ export const HEARD_MESSAGE =
 
 // The verb, not the noun or a name: пушь/пушим/запушь/запушить/пуш, push (not push-guard, pushed, Пушкин, push notifications).
 // An order to the chat, not «пушу сам» (he pushes himself) or «залей файл».
-const PUSH = /(?<![a-zа-яё])(за)?пуш(ь|и|им|ить|ни|нуть|ай|ьте|ите)?(?![a-zа-яё-])|(?<![a-z-])push(?![a-z-])(?!\s+notification)/iu
-// A negation, a put-off or a condition in the same clause («пушить будем завтра», «да, но сначала diff», "push it after review"): not now.
-// («закоммить, потом запушь» is an order of steps in this turn, not a put-off.)
-const NEG = /(?<![a-zа-яё])(не|нет|без|нельзя|никогда|рано|пока не|завтра|позже|но|сначала|только|no|not|never|without|don['’]?t|do not|no need|later|tomorrow|but|first|only)(?![a-zа-яё])/iu
+const PUSH = /(?<![a-zа-яёіїєґ])(за)?пуш(ь|и|им|имо|ить|ити|ни|нуть|ай|ьте|ите)?(?![a-zа-яёіїєґ-])|(?<![a-z-])push(?![a-z-])(?!\s+notification)/iu
+const LETTER = String.raw`(?<![a-zа-яёіїєґ])(?:`
+const END = String.raw`)(?![a-zа-яёіїєґ])`
+// A veto anywhere in his message cancels the consent, whatever else it says: a no, a put-off, a stop, "I do it myself"
+// («Нет, запушим вечером», «Хватит пушить», "hold the push", "I'll push it myself"). Matched on word boundaries.
+const VETO = new RegExp(`${LETTER}не|нет|ні|ніколи|никогда|never|позже|потім|пізніше|завтра|вечером|увечері|подожди|зачекай|стоп|хватит|досить|отмени|скасуй|прекрати|припини|сам|сама|сами|no|not|later|tomorrow|wait|hold|skip|cancel|stop|myself|\\w+n['’]t${END}`, 'iu')
+// «пушим потом»: a put-off after the verb. Before it («закоммить, потом запушь») «потом» only orders the steps. "after" cannot be
+// told the same way ("after the commit" or "after I review"), so it is no veto by itself: «Нет», "wait" and the like carry those cases.
+const PUT_OFF = /(?<![a-zа-яёіїєґ])(за)?пуш[^.!?\n]*(?<![a-zа-яёіїєґ])(потом|потім)(?![a-zа-яёіїєґ])/iu
+// A question written with no "?" (voice): «Нужно ли запушить», "should we push".
+const ASKY = new RegExp(`${LETTER}ли|чи${END}|^\\s*(?:should|shall|do|does|is|are|will|would|could|can|may)\\s+(?:i|we|you|it|he|they)\\b`, 'iu')
+// A negation or a condition in the same clause, softer than a veto («да, но сначала diff», «пушить рано», "no need to push"): not now.
+const NEG = new RegExp(`${LETTER}без|нельзя|рано|пока не|но|сначала|спочатку|without|no need|but|first${END}|${VETO.source}`, 'iu')
 const YES = /^\s*(да|ага|угу|ок|ok|okay|yes|yep|yeah|давай|конечно|го|пушь|пуш|пушим|запушь|push|sure|делай|сделай|подтверждаю|ладно|\+)(?![a-zа-яё])/iu
 
 // Clauses: «закоммить и запушь, без лишних вопросов» keeps its push; «закоммить, пушить не надо» does not.
 const sentences = (t: string): string[] => t.split(/(?<=[.!?\n;,])\s*/u)
 // A sentence that tells a push: has the verb, is not a question, holds no negation.
-const tells = (s: string): boolean => PUSH.test(s) && !/\?\s*$/u.test(s.trim()) && !NEG.test(s)
-export const asksPush = (text: string): boolean => sentences(ownWords(text)).some(tells)
+const tells = (s: string): boolean => PUSH.test(s) && !/\?\s*$/u.test(s.trim()) && !NEG.test(s) && !ASKY.test(s)
+// A message that tells a push: one clause does, and nothing anywhere in it vetoes, puts it off or asks.
+const tellsAll = (text: string): boolean => !VETO.test(text) && !PUT_OFF.test(text) && !ASKY.test(text) && sentences(text).some(tells)
+export const asksPush = (text: string): boolean => tellsAll(ownWords(text))
 const withdraws = (text: string): boolean => sentences(ownWords(text)).some((s) => PUSH.test(s) && NEG.test(s) && !/\?\s*$/u.test(s.trim()))
 // A yes, or an answer that itself tells the push ("Пушим", "запушь сейчас", typed as the dialog's own answer).
-const yes = (answer: string): boolean => (YES.test(answer) && !NEG.test(answer)) || tells(answer)
+const yes = (answer: string): boolean => (YES.test(answer) && !NEG.test(answer) && !PUT_OFF.test(answer) && !ASKY.test(answer)) || tellsAll(answer)
 // A question that offers a push («Пушим 3 коммита?»), not one that offers to hold it («Закоммитить локально, не пушить?»).
 // Judged per clause, so «Пушим 3 коммита? Другой чат не активен.» still offers it; «Пушу 3 коммита?» is the chat speaking.
 const pushQ = (q: string): boolean => sentences(q).some((s) => (PUSH.test(s) || /(?<![a-zа-яё])(за)?пушу(?![a-zа-яё])/iu.test(s)) && !NEG.test(s))
@@ -63,10 +74,13 @@ export function deliveredYes(text: string): boolean {
 }
 // His answer on record (consent.ts Heard) says yes to this chat's push `question`. A typed or routed one must tell the push
 // itself («да, пушь»): a bare «да» typed in the inbox chat, or written on the phone and tied to this question by a model,
-// may answer something else he was shown.
+// may answer something else he was shown. The way is judged per pick (a pair's own `via`), so a routed «да» on the push question
+// stays routed when he taps another question of the same dialog afterwards.
 export function heardYes(question: string, heard: Heard | undefined): boolean {
-  const free = heard?.via === 'typed' || heard?.via === 'routed'
-  return !!heard && heard.pairs.some((p) => tells(p.answer) || (pushQ(question) && pushQ(p.question) && (free ? asksPush(p.answer) : yes(p.answer))))
+  return !!heard && heard.pairs.some((p) => {
+    const via = p.via ?? heard.via
+    return tellsAll(p.answer) || (pushQ(question) && pushQ(p.question) && (via === 'typed' || via === 'routed' ? asksPush(p.answer) : yes(p.answer)))
+  })
 }
 
 export function pushes(cmd: string, tool: string): boolean {
@@ -77,53 +91,102 @@ export function pushes(cmd: string, tool: string): boolean {
     /^(subtree\s+push|send-pack)(\s|$)/u.test(sub) || ALIAS_PUSH.test(sub))
 }
 
-// A push that needs no word: every push in the line is `push [-u|-q|-v] <remote> <branch>...`, no branch is main,
-// master, HEAD, a tag, forced (+) or deleted (:), and no alias is in play.
-const PLAIN_FLAG = /^(-u|--set-upstream|-q|--quiet|-v|--verbose)$/u
-const plainRef = (r: string): boolean => /^[\w./@:-]+$/u.test(r) && !/^[:+]|^refs\/tags\/|(^|:)(refs\/heads\/)?(main|master|HEAD)$/u.test(r)
-export function plainPush(cmd: string, tool: string): boolean {
-  if (/alias\./iu.test(cmd)) return false
-  const subs = gitSubs(cmd, tool).map(({ sub }) => sub).filter((s) => /^(push|subtree\s+push|send-pack)(\s|$)/u.test(s))
-  return subs.length > 0 && subs.every((s) => {
-    const words = s.split(/\s+/u).slice(1)
-    const args = words.filter((w) => !w.startsWith('-'))
-    return /^push\s/u.test(s) && words.every((w) => !w.startsWith('-') || PLAIN_FLAG.test(w)) && args.length >= 2 && args.slice(1).every(plainRef)
-  })
+// A push that needs no word is an allowlist, decided with git and not guessed from the words (red team 2026-11-30: every regex
+// for "a plain branch push" leaked a tag, a ref spelled another way, or a repository named in a form it did not read):
+//  1. the text: one `git push` in the line, written `git [-C <path>] push [-u|--set-upstream|-q|--quiet] <remote> <branch>` (or
+//     `<branch>:<branch>`, or HEAD); at most one static place (that -C, or one leading cd/Set-Location/pushd/Push-Location joined
+//     by && or ;); no subshell, variable, backtick, heredoc, env prefix, alias, `bash -c`, and no `git tag`/`update-ref`/`branch`
+//     /`config` in the same line (the line could make the ref it then pushes);
+//  2. git (parsePlain's result is only the question; plainPushOk asks git, with GIT_OPTIONAL_LOCKS=0): the remote is a configured
+//     one, the branch exists as refs/heads/<name> and not as a tag of that name, and it is neither main/master nor the remote's
+//     default branch. A read that fails counts as no: he is asked.
+// `src` is HEAD or a branch name, `dst` the branch it updates on the remote (the same name for `git push origin feature`);
+// both are bare names, HEAD:Max being how a worktree that holds a detached HEAD pushes (the owner's daily form, measured).
+export type PlainPush = { repo: string[]; remote: string; src: string; dst: string }
+
+// The text with every quoted string lifted out, so what is left is the shell's own words: a double-quoted string that would
+// run code ($( ), ${ }, a backtick) makes the line undefined; the others are kept in `quoted` and stand as \u0001<n>\u0001.
+function mask(cmd: string): { text: string; quoted: string[] } | undefined {
+  const quoted: string[] = []
+  let text = ''
+  for (let i = 0; i < cmd.length; i++) {
+    const c = cmd[i] ?? ''
+    if (c !== '"' && c !== "'") { text += c; continue }
+    let j = i + 1
+    while (j < cmd.length && cmd[j] !== c) j += c === '"' && cmd[j] === '\\' ? 2 : 1
+    if (j >= cmd.length) return undefined // an unclosed quote
+    const inner = cmd.slice(i + 1, j)
+    if (c === '"' && /\$[({]|`/u.test(inner)) return undefined
+    text += `\u0001${quoted.length}\u0001`
+    quoted.push(inner)
+    i = j
+  }
+  return { text, quoted }
+}
+const TOKEN = String.raw`(\u0001\d+\u0001|[^\s;&|()\u0001<>]+)`
+const CD = String.raw`(?:cd|pushd|Set-Location|Push-Location|sl)`
+// A place named in the line: a cd of any kind, -C, --git-dir, --work-tree, or a git config override.
+const PLACES = new RegExp(String.raw`(?:^|[;&|\s])(?:${CD}|popd|Pop-Location)(?=[\s;&|]|$)|\s-C\s|--git-dir|--work-tree`, 'giu')
+const SEGMENT = new RegExp(String.raw`(?:^|[;&|\n])\s*(?:timeout\s+\d+[smhd]?\s+)?git\s+(?:-C\s+${TOKEN}\s+)?push((?:\s+[^\s;&|()\u0001<>]+)*)\s*(?=$|[;&|\n])`, 'u')
+const LEADING_CD = new RegExp(String.raw`^\s*${CD}\s+(?:-(?:Literal)?Path\s+)?${TOKEN}\s*(?:&&|;)`, 'iu')
+// Case matters here: `git -c` (a config override) is not `git -C` (a path).
+const NO_SHELL_TRICKS = /[`$]|<<|\(|\)|\b(?:ba|z|da|k)?sh\s+-c\b|\b(?:pwsh|[Pp]ower[Ss]hell)\b[^;&|\n]*-c|\beval\b|\b(?:iex|Invoke-Expression)\b|\bxargs\b|\bexport\b|\balias\b|\bcmd\s*\/c|(?:^|[;&|\n])\s*\w+=|\bgit\s+-c\b|\bgit\s+(?:tag|update-ref|branch|config|symbolic-ref|replace|notes|fast-import|filter-branch|worktree|submodule)\b/u
+const NAME = /^[A-Za-z0-9_][\w./@-]*$/u
+const flagOk = (w: string): boolean => ['-u', '--set-upstream', '-q', '--quiet'].includes(w)
+
+export function parsePlain(cmd: string, _tool: string): PlainPush | undefined {
+  const m = mask(cmd)
+  if (!m) return undefined
+  // A redirection (2>&1, > log, PowerShell *> log) is no word of the command: taken out before the line is cut at & and >.
+  // The exit status a line reports on (`$?`, `$LASTEXITCODE`, `$env:TEMP`) runs nothing; any other `$` still does or may.
+  const text = m.text.replace(/\$(?:\?|LASTEXITCODE\b|env:\w+)/gu, 'V').replace(/[\d*]?>&\d+|[\d*]?>>?\s*(?:\u0001\d+\u0001|[\w./\\:-]+)/gu, ' ')
+  if (NO_SHELL_TRICKS.test(text)) return undefined
+  const seg = SEGMENT.exec(text)
+  if ((text.match(/\bgit\b[^;&|\n]*?\b(?:push|send-pack)\b/gu)?.length ?? 0) !== 1 || !seg) return undefined
+  const places = text.match(PLACES)?.length ?? 0
+  const lift = (t: string): string => t.replace(/^\u0001(\d+)\u0001$/u, (_all, n: string) => m.quoted[Number(n)] ?? '\u0000')
+  let where: string | undefined
+  if (places > 1) return undefined
+  if (places === 1) where = seg[1] !== undefined ? lift(seg[1]) : LEADING_CD.exec(text)?.[1] !== undefined ? lift(LEADING_CD.exec(text)?.[1] ?? '') : undefined
+  if (places === 1 && (where === undefined || where === '' || /[$`%~*?<>\u0000]/u.test(where))) return undefined // a path the text does not give
+  const words = (seg[2] ?? '').split(/\s+/u).filter(Boolean)
+  const args = words.filter((w) => !w.startsWith('-'))
+  if (!words.every((w) => !w.startsWith('-') || flagOk(w)) || args.length !== 2) return undefined
+  const [remote = '', spec = ''] = args
+  const sides = spec.split(':')
+  const src = sides[0] ?? '', dst = sides[1] ?? src
+  const branchName = (n: string): boolean => NAME.test(n) && !/\.\.|\/$|\.lock$|^(?:refs|heads|tags|remotes|notes)\//u.test(n)
+  if (!/^[\w][\w.-]*$/u.test(remote) || sides.length > 2) return undefined
+  if (src !== 'HEAD' && !branchName(src)) return undefined
+  if (sides.length === 2 && (dst === 'HEAD' || !branchName(dst))) return undefined // `HEAD` alone is the current branch; a destination is a bare branch name
+  return { repo: where === undefined ? [] : ['-C', where], remote, src, dst }
+}
+export const plainPush = (cmd: string, tool: string): boolean => parsePlain(cmd, tool) !== undefined
+
+type Git = Pick<EngineInterface, 'process' | 'session'>
+// Whether git agrees that this push is of a work branch: see 2 above.
+export async function plainPushOk($: Git, cmd: string, tool: string): Promise<boolean> {
+  const p = parsePlain(cmd, tool)
+  if (!p || p.dst === 'main' || p.dst === 'master') return false // no git read for the branch that always asks
+  const cwd = await $.session.cwd()
+  const git = async (...args: string[]): Promise<string | undefined> => {
+    const r = await $.process.run(['git', '-C', cwd, ...p.repo, ...args], { timeoutMs: 5000, env: { GIT_OPTIONAL_LOCKS: '0' } }).catch(() => undefined)
+    return r?.exitCode === 0 ? r.stdout : undefined
+  }
+  if (!(await git('remote'))?.split(/\r?\n/u).includes(p.remote)) return false
+  const refs = (await git('show-ref'))?.split(/\r?\n/u).map((l) => l.split(' ')[1] ?? '')
+  if (!refs) return false
+  // A branch: refs/heads/<name> exists and no tag carries the name (`git push origin v1.2.0` could be either).
+  const branch = (n: string | undefined): n is string => n !== undefined && n !== '' && refs.includes(`refs/heads/${n}`) && !refs.includes(`refs/tags/${n}`)
+  const head = p.src === 'HEAD' ? (await git('symbolic-ref', '--short', 'HEAD'))?.trim() : undefined // undefined: detached
+  if (p.src !== 'HEAD' ? !branch(p.src) : p.dst === 'HEAD' ? !branch(head) : head !== undefined && !branch(head)) return false
+  const dst = p.dst === 'HEAD' ? head : p.dst
+  if (!branch(dst) || dst === 'main' || dst === 'master') return false
+  // origin/HEAD is not set in a repository that was not cloned: then main and master above are all that is known.
+  const dflt = (await git('symbolic-ref', `refs/remotes/${p.remote}/HEAD`))?.trim().replace(`refs/remotes/${p.remote}/`, '')
+  return dflt !== dst
 }
 
-// A bare name after the remote is a branch or a tag, and the text cannot say which: `git push origin v1.2.0` publishes a release.
-// The names the plain pushes of this line send (the destination side of `src:dst`; a full refs/... name says what it is).
-const plainNames = (cmd: string, tool: string): string[] => gitSubs(cmd, tool).map(({ sub }) => sub).filter((s) => /^push\s/u.test(s))
-  .flatMap((s) => s.split(/\s+/u).slice(1).filter((w) => !w.startsWith('-')).slice(1).map((r) => r.split(':').pop() ?? r).filter((r) => !r.startsWith('refs/')))
-// A command that names another tree (cd, -C, --git-dir, --work-tree): the refs to read are that tree's, not the session's.
-// Agents push as `git -C <repo> push ...` or `cd <repo> && git push ...`; both read the named repository. A tree named any other way
-// (a variable, a subshell, several of them) cannot be read from the text: undefined.
-const LOCATORS = /(?:^|[;&|\s])(?:cd|pushd|Set-Location|sl)\s|\s-C\s|--git-dir|--work-tree/giu
-const PATH = String.raw`("[^"]*"|'[^']*'|[^\s;&|"'()]+)`
-const GIT_AT = new RegExp(String.raw`(?:^|[;&|])\s*git\s+(-C|--git-dir|--work-tree)(?:=|\s+)${PATH}\s+push\b`, 'u')
-const CD_AT = new RegExp(String.raw`^\s*(?:cd|pushd|Set-Location|sl)\s+(?:-Path\s+)?${PATH}\s*(?:&&|;)`, 'iu')
-const UNSTATIC = /[$`%~*?<>\u0002]/u
-function repoArgs(cmd: string, tool: string): string[] | undefined {
-  const named = cmd.match(LOCATORS)?.length ?? 0
-  if (named === 0) return []
-  if (named > 1) return undefined
-  const at = GIT_AT.exec(cmd)
-  const flag = at?.[1], found = at?.[2] ?? CD_AT.exec(cmd)?.[1]
-  if (found === undefined || UNSTATIC.test(found) || (at !== null && gitSubs(cmd, tool).filter(({ sub }) => /^push(\s|$)/u.test(sub)).length > 1)) return undefined // a second push would run in the session's tree
-  const path = found.replace(/^(["'])(.*)\1$/u, '$2')
-  return flag === '--git-dir' ? [`--git-dir=${path}`] : ['-C', path]
-}
-// Whether a name of a plain push is a tag and no branch (local or remote-tracking) of that name. What cannot be read counts as a tag:
-// the guard asks for his word rather than guess, like for a push with no branch named.
-export async function pushesTag($: Pick<EngineInterface, 'process' | 'session'>, cmd: string, tool: string): Promise<boolean> {
-  const repo = repoArgs(cmd, tool)
-  if (repo === undefined) return true
-  // `-C` adds up: the named path is read against the session's directory.
-  const r = await $.process.run(['git', '-C', await $.session.cwd(), ...repo, 'show-ref'], { timeoutMs: 5000, env: { GIT_OPTIONAL_LOCKS: '0' } }).catch(() => undefined)
-  if (r?.exitCode !== 0 && r?.exitCode !== 1) return true // 1: a repository with no refs at all
-  const refs = r.stdout.split(/\r?\n/u).map((l) => l.split(' ')[1] ?? '')
-  return plainNames(cmd, tool).some((n) => refs.includes(`refs/tags/${n}`) && !refs.some((x) => x === `refs/heads/${n}` || (x.startsWith('refs/remotes/') && x.endsWith(`/${n}`))))
-}
 
 // ok: his word for a push in this turn; lastAsk: this chat's last end-of-turn ask. Fresh on every module load (a reload
 // forgets a word: one more question, never a push).
@@ -175,7 +238,7 @@ export const register: Register = (on) => {
     const answers = isRecord(given) ? given : {}
     // The option he picked may say the push itself («Да, пушь») under a question worded without the verb («Отправить на
     // GitHub?»): refused twice that way on 2026-11-20.
-    const hits = Object.entries(answers).filter(([q, a]) => typeof a === 'string' && ((pushQ(q) && yes(a)) || tells(a))).map(([q]) => q)
+    const hits = Object.entries(answers).filter(([q, a]) => typeof a === 'string' && ((pushQ(q) && yes(a)) || tellsAll(a))).map(([q]) => q)
     if (!hits.length) return r
     // Answered from the inbox (its answer file): the result is the inbox's, so his act must be on record too.
     const toolUseId = field(e, 'tool_use_id')
@@ -195,7 +258,7 @@ export const register: Register = (on) => {
     if (HEARD.test(command)) return { deny: HEARD_MESSAGE }
     const tool = e.tool === 'PowerShell' ? 'PowerShell' : 'Bash'
     if (state.ok || !pushes(command, tool) || (await $.env.get('MAKARASTY_PUSH_GUARD')) === 'off') return next(e)
-    if (plainPush(command, tool) && !(await pushesTag($, command, tool))) return next(e)
+    if (await plainPushOk($, command, tool)) return next(e)
     return { deny: MESSAGE }
   }).catch((_$, e, next) => next(e))
 }

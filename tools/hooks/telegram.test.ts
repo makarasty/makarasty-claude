@@ -290,6 +290,25 @@ test('a plain "да" the model ties to the push question is no consent: it may h
   expect(h?.via).toBe('routed')
   expect(heardYes(PUSH_Q, h)).toBe(false)
 })
+// Red team 2026-11-30: the record's way was one for the whole dialog, so a routed «да» on the push question turned into a tap's
+// consent when he tapped the other question afterwards.
+test('a routed «да» on the push question stays routed when he then taps another question of the dialog', async () => {
+  const w = world({ model: () => 'ANSWER 1' })
+  w.item('chatB~t1', { questions: [{ question: PUSH_Q, header: 'Пуш', multiSelect: false, options: [{ label: 'Да, пушь', description: '' }, { label: 'Нет', description: '' }] }, { question: 'Какой порт?', header: 'Порт', multiSelect: false, options: [{ label: '5432', description: '' }] }] })
+  w.ask(101, { short: PUSH_Q, html: `<b>${PUSH_Q}</b>\n<i>reports-app · вопрос · 5 мин</i>`, options: ['Да, пушь', 'Нет'], q: PUSH_Q, of: 2 })
+  w.ask(102, { short: 'Какой порт?', html: '<b>Какой порт?</b>', options: ['5432', '5433'], q: 'Какой порт?', of: 2 })
+  w.feed([say(7, 'да')])
+  await w.tick()
+  w.feed([tap(8, 42, 102, 'a0')])
+  w.advance(20000)
+  await w.tick()
+  const files = { env: { get: () => done('/cfg') }, fs: { read: (p: string) => done(w.disk.get(p) ?? ''), write: () => done(undefined) } }
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+  const h = await readHeard(files as never, INBOX, 'chatB~t1')
+  expect(h?.pairs.map((p) => [p.question, p.via])).toEqual([[PUSH_Q, 'routed'], ['Какой порт?', 'phone']])
+  expect(h?.via).toBe('routed')
+  expect(heardYes(PUSH_Q, h)).toBe(false)
+})
 test('a plain "да, пушь" the model ties to the push question names the push itself: consent', async () => {
   const { w, heard } = pushWorld(['Да, коммить', 'Нет'])
   w.feed([say(7, 'да, пушь')])

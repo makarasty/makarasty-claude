@@ -20,7 +20,7 @@ import type { EngineInterface } from 'claude-code'
 import { safe } from '../skills/inbox/core.mjs'
 import { filled, isRecord, isList, fieldsOf } from './narrow.mjs'
 
-export type Pair = { question: string; answer: string }
+export type Pair = { question: string; answer: string; via?: Heard['via'] | undefined }
 // 'phone': his tap, or his Reply to the question's own message. 'routed': a plain phone message a small model tied to the
 // question (he may have meant another one), so a bare "yes" proves nothing, like a typed one.
 export type Heard = { at: number; via: 'dialog' | 'phone' | 'typed' | 'routed'; pairs: Pair[] }
