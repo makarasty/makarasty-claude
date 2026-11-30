@@ -1,1 +1,1 @@
-{ "name": "dates", "type": "module" }
+{ "name": "dates", "type": "module", "engines": { "node": ">=22.18" } }

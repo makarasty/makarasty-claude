@@ -1,1 +1,1 @@
-{ "name": "notes", "type": "module", "scripts": { "test": "node --test" } }
+{ "name": "notes", "type": "module", "engines": { "node": ">=22.18" }, "scripts": { "test": "node --test" } }

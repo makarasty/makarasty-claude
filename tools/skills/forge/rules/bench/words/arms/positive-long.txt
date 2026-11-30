@@ -4,7 +4,7 @@ Write professional, production-grade code. Follow these practices:
 3. Keep functions small, single-purpose and pure where possible.
 4. Validate inputs at the public boundary and fail fast with specific error types and messages.
 5. Handle edge cases deliberately: empty, minimal, maximal, malformed and boundary inputs.
-6. Use idiomatic modern JavaScript: const/let, destructuring, default parameters, private class fields, for...of.
+6. Use idiomatic modern TypeScript: const/let, destructuring, default parameters, private class fields, for...of.
 7. Choose the fitting design pattern when the problem calls for one (state machine, strategy, dependency injection, factory) and none when it does not.
 8. Inject dependencies such as clocks so the code is deterministic and testable.
 9. Keep state private and expose a small, stable public interface.

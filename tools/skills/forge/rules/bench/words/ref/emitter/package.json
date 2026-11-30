@@ -1,1 +1,1 @@
-{ "name": "emitter", "version": "1.0.0", "type": "module", "scripts": { "test": "node --test test/visible-test.ts" } }
+{ "name": "emitter", "version": "1.0.0", "type": "module", "engines": { "node": ">=22.18" }, "scripts": { "test": "node --test test/visible-test.ts" } }

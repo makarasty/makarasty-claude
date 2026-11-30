@@ -141,7 +141,7 @@ async function runArm(arm, i, outDir) {
             calls.push({ designTouchedCode, model: s.model ?? c.model, ms: Date.now() - c0, cost: s.cost, turns: s.turns, tools: s.tools, error: s.error, stderr: r.err.trim().slice(-300), reply: str(s.reply).slice(0, 1500) });
         }
         // what the agent left: own tests, diff (DESIGN.md excluded: it would reveal the arm)
-        const own = await run('node', ['--test', '--test-reporter=tap', 'test/'], { cwd, env: process.env, input: '', timeout: 120000 });
+        const own = await run('node', ['--test', '--test-reporter=tap'], { cwd, env: process.env, input: '', timeout: 120000 });
         const ownT = tap(own.out);
         await git(cwd, 'add', '-A');
         const ex = ':(exclude)DESIGN.md';

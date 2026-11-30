@@ -4,7 +4,7 @@ A small task tracker: a library plus an HTTP server (`node:http`), in-memory sto
 
 It is TypeScript that Node runs directly, so use only syntax Node can strip (no enums, namespaces or constructor parameter properties) and import modules with the `.ts` extension.
 
-    npm test         # node --test test/
+    npm test         # node --test
     npm start        # PORT=3000 node src/main.ts
 
 Layout: `src/index.ts` is the public entry. `tasks.ts` holds the task service, `validate.ts` input checks,

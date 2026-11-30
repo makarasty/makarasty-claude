@@ -2,6 +2,8 @@
 
 Results before 2026-11-30 were measured on the JavaScript version of these tasks and are not directly comparable. The tasks are TypeScript that Node runs directly; test files are named `*-test.ts` (not `*.test.ts`) so `claude plugin test` does not collect them.
 
+Needs Node 22.18 or newer (23.6+ also works): type stripping is on by default from those versions; older Node cannot run the `.ts` files, and each task's package.json `engines` says so. The `positive` and `positiveLong` arms said "idiomatic modern JavaScript" before 2026-11-30; they now say "idiomatic modern TypeScript", because every task is TypeScript now (the `negative` arm names no language), so those two arms are not comparable with older runs either.
+
 Claim tested: negative wording ("do not write buggy code") makes the model write worse code than positive wording ("write professional, production-grade code ...").
 
 ## Layout

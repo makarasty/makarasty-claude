@@ -3,6 +3,7 @@
 Owner's items 1 and 4 (ledger-2026-11-25.md). Runner: `claude -p` on the subscription, nothing is installed.
 
 Results before 2026-11-30 were measured on the JavaScript version of this project and are not directly comparable. Test files are named `*-test.ts`, not `*.test.ts`, so `claude plugin test` (which runs every `*.test.ts` under the plugin) does not collect them. `results/` diffs from the JavaScript runs do not apply to the TypeScript fixture, so `ext.mjs` needs a fresh `run` first.
+Needs Node 22.18 or newer (23.6+ also works): type stripping is on by default from those versions; older Node cannot run the `.ts` files and the `engines` field of each task's package.json says so. The own-tests run is `node --test` with no path, so it also counts `test/helpers.ts` as one passing file (10 instead of 9 in the tap output); only "own tests ok" uses it.
 
 ## Files
 

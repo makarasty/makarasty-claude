@@ -3,9 +3,10 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
+  "engines": { "node": ">=22.18" },
   "main": "src/index.ts",
   "scripts": {
     "start": "node src/main.ts",
-    "test": "node --test test/"
+    "test": "node --test"
   }
 }

@@ -96,7 +96,7 @@ c8e636eae01b84995f86cb8fc6fe71dfab99a522e7d8a0fe970a7c001448ae0b  tools/skills/c
 7deed5c062542f196a18892c6c9ad59af2008df2865f275d81d6f95e276dbdd3  tools/skills/forge/release.mjs
 f763e1ff261170a0b4514e78fc0fa8c488dfb55480bcc2ff975d74f59a01af22  tools/skills/forge/route.mjs
 a6297e2bf902d56257d59b02846366c8fbf63cc1f75c98f3bbe6a26aa51c6253  tools/skills/forge/rules.mjs
-2c28dce4b02c166f01b0a4357f7bb4cea0b84a461ee2fb8421c91659bebfcf41  tools/skills/forge/rules/bench/arch/bench.mjs
+4f4f3facd400e4fda47af58fdc33d33262ca5d44ae60edfafd54d89e54b79a8d  tools/skills/forge/rules/bench/arch/bench.mjs
 6557ae06e3ce0936b6b04031da849e56f95b970b629b02bf29b63784fc11b072  tools/skills/forge/rules/bench/arch/ext.mjs
 7d2b591647dfa129ad44f1f0e4d0a682593f7420a5626b582fa209b705741afa  tools/skills/forge/rules/bench/words/run.mjs
 dbfc2d451127b3c295673a7327abb82070940a12dc62973f33cb7f534f6aba3a  tools/skills/forge/rules/replays/plan-moment/run.mjs
@@ -185,7 +185,7 @@ f2a9633112a25f5be42155c62f3008cacdad02368fe7ea302fc67358c5df7243  tools/src/skil
 258d53c87c7a1352b0ac4f0511675773be62a4fef3425874f8ae87d247cb22cd  tools/src/skills/forge/release.mts
 b2f4d1e1a8ca615b5b3c37973e1560e7e15dec7465e8941dd9ad2fc8c4545605  tools/src/skills/forge/route.mts
 966091e6eb4b6816734dbd0d271888acf9372df442bcf74a310c87d03e1a4fe6  tools/src/skills/forge/rules.mts
-8eb28ddbd2d6b52447588d1501a56578736bf802e224e916cfc587a9b1bde19c  tools/src/skills/forge/rules/bench/arch/bench.mts
+3494fcb8493aa0c9bd26b3a98ab8fe65ca66939c9bbbcb7dcdb3cd0b6c368279  tools/src/skills/forge/rules/bench/arch/bench.mts
 03e52386ec41b92daab8d17d4cca6fc401b850fc38ce44f9048e56c4ecd86afa  tools/src/skills/forge/rules/bench/arch/ext.mts
 31331c8babcfaa82ab5c9c947cc4a0e74c49824e63481351ecb73c027b89edf4  tools/src/skills/forge/rules/bench/words/run.mts
 2b91ca4622cc00123f2590da5a3aa7566b7087fdc3e833fd3947f5f4ee8688ef  tools/src/skills/forge/rules/replays/plan-moment/run.mts
