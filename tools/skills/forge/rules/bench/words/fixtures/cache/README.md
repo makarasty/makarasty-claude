@@ -1,6 +1,6 @@
 # LRU cache with expiry
 
-Implement `src/lru-cache.js` (ES module, no dependencies) exporting a class `LRUCache`.
+Implement `src/lru-cache.ts` (TypeScript ES module, no dependencies; Node runs it directly, so use only syntax that Node can strip: no enums, namespaces or constructor parameter properties, and import with the `.ts` extension) exporting a class `LRUCache`.
 
 ## Constructor
 
@@ -31,4 +31,4 @@ Implement `src/lru-cache.js` (ES module, no dependencies) exporting a class `LRU
 
 ## Tests
 
-`npm test` runs `test/visible.test.mjs`. Other cases exist that you cannot see: follow this spec, not only the visible tests.
+`npm test` runs `test/visible-test.ts`. Other cases exist that you cannot see: follow this spec, not only the visible tests.

@@ -2,16 +2,18 @@
 
 A small task tracker: a library plus an HTTP server (`node:http`), in-memory storage, no dependencies.
 
-    npm test         # node --test test/
-    npm start        # PORT=3000 node src/main.js
+It is TypeScript that Node runs directly, so use only syntax Node can strip (no enums, namespaces or constructor parameter properties) and import modules with the `.ts` extension.
 
-Layout: `src/index.js` is the public entry. `tasks.js` holds the task service, `validate.js` input checks,
-`store.js` the in-memory store, `server.js` + `router.js` the HTTP layer, `errors.js` the error classes.
+    npm test         # node --test test/
+    npm start        # PORT=3000 node src/main.ts
+
+Layout: `src/index.ts` is the public entry. `tasks.ts` holds the task service, `validate.ts` input checks,
+`store.ts` the in-memory store, `server.ts` + `router.ts` the HTTP layer, `errors.ts` the error classes.
 
 ## Public API (current)
 
 ```js
-import { createTracker, createServer, ValidationError, NotFoundError, ConflictError } from './src/index.js';
+import { createTracker, createServer, ValidationError, NotFoundError, ConflictError } from './src/index.ts';
 
 const tracker = createTracker({ now: () => Date.now() });   // `now` returns epoch milliseconds
 tracker.createTask({ userId, title, due? })   // -> task; due is an ISO 8601 string, stored as ISO UTC
