@@ -608,3 +608,11 @@ test('one answer per delivery: the second goes at a later tick, never together',
   await w.clock.advance(15000)
   await w.until(() => w.submitted.length === 2 && delivered(w, 'chatA~o1') && delivered(w, 'chatA~o2'), 'second, a tick later')
 })
+
+test('renderReports: the heading names the chat account when known and never the uuid when not', () => {
+  const r = { id: 'r1', at: 1, session: 's', cwd: 'C:/x/proj', chat: 'c', recap: 'Done.', account: 'uuid-1' }
+  expect(renderReports([r], 60e3, undefined, (u) => (u === 'uuid-1' ? 'dev2' : undefined))).toContain('### proj · dev2 — finished')
+  const unknown = renderReports([r], 60e3, undefined, () => undefined)
+  expect(unknown).toContain('### proj — finished')
+  expect(unknown).not.toContain('uuid-1')
+})

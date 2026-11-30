@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 import { phoneAsk, phoneAsks, type Item } from '../skills/inbox/core.mjs'
-import { phoneKeyboard, rich } from '../skills/notify/render.mjs'
+import { collapsed, phoneKeyboard, rich } from '../skills/notify/render.mjs'
 import { STRINGS, langOf, t } from '../skills/notify/strings.mjs'
 import { must } from './narrow.mjs'
 
@@ -45,6 +45,22 @@ test('phoneAsk: English with no language, Russian with ru, the same decisions in
   const card = (lang?: string) => phoneAsk(item({ kind: 'card', title: 'Log cleanup' }), 1_000_000 + 2 * 3600e3, lang)
   expect(card().html).toBe('<b>Start "Log cleanup"?</b>\n<i>proj · card · 2 h\nstart it from the inbox on the computer</i>')
   expect(card('ru').html).toBe('<b>Запустить «Log cleanup»?</b>\n<i>proj · карточка · 2 ч\nзапуск из инбокса на компьютере</i>')
+})
+
+test('the account (profile name) is in every meta line and the collapsed line; unknown or empty is left out', () => {
+  const at = 1_000_000 + 3 * 60000
+  expect(phoneAsk(item(), at, 'ru', 'dev2').html).toBe('<b>Push the branch?</b>\n<i>proj · dev2 · да/нет · 3 мин</i>')
+  expect(phoneAsk(item(), at, 'en', 'main').message.meta).toBe('proj · main · yes/no · 3 min')
+  expect(phoneAsk(item(), at, 'en', 'main').account).toBe('main')
+  expect(phoneAsk(item(), at, 'en', undefined).message.meta).toBe('proj · yes/no · 3 min')
+  expect(phoneAsk(item(), at, 'en', '').account).toBeUndefined()
+  const two = phoneAsks(item({ kind: 'ask', questions: [{ question: 'Q1' }, { question: 'Q2' }] }), at, 'en', 'dev')
+  expect(two.map((a) => a.message.meta)).toEqual(['proj · dev · 1/2 · 3 min', 'proj · dev · 2/2 · 3 min'])
+  expect(two.every((a) => a.account === 'dev')).toBe(true)
+  expect(phoneAsk(item({ kind: 'card', title: 'T' }), at, 'ru', 'dev2').message.meta).toBe('proj · dev2 · карточка · 3 мин')
+  expect(collapsed('Q?', 'Yes', 'dev2')).toBe('<i>dev2 · Q? — Yes</i>')
+  expect(collapsed('Q?', 'Yes')).toBe('<i>Q? — Yes</i>')
+  expect(collapsed('Q?', 'Yes', '')).toBe('<i>Q? — Yes</i>')
 })
 
 test('phoneKeyboard: the details button is in the language', () => {

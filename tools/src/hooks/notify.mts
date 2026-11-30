@@ -180,13 +180,14 @@ interface HookEvent {
   notification_type?: string;
   message?: string;
   seconds_since_last_response?: number;
+  account_uuid?: string;
   reason?: string;
 }
 const hookEventOf = (v: unknown): HookEvent => {
   const s = (k: string) => { const x = prop(v, k); return typeof x === 'string' ? { [k]: x } : {}; };
   const jobs = (k: string) => { const x = prop(v, k); return Array.isArray(x) ? { [k]: x.map((j: unknown) => ({ id: prop(j, 'id') })) } : {}; };
   const secs = prop(v, 'seconds_since_last_response');
-  return { ...s('session_id'), ...s('hook_event_name'), ...s('cwd'), ...s('source'), ...s('transcript_path'), ...s('last_assistant_message'), ...s('error'), ...s('notification_type'), ...s('message'), ...s('reason'), ...jobs('background_tasks'), ...jobs('session_crons'), ...(typeof secs === 'number' ? { seconds_since_last_response: secs } : {}) };
+  return { ...s('session_id'), ...s('hook_event_name'), ...s('cwd'), ...s('source'), ...s('transcript_path'), ...s('last_assistant_message'), ...s('error'), ...s('notification_type'), ...s('message'), ...s('reason'), ...s('account_uuid'), ...jobs('background_tasks'), ...jobs('session_crons'), ...(typeof secs === 'number' ? { seconds_since_last_response: secs } : {}) };
 };
 interface TgMessage {
   message_id: number;
@@ -219,6 +220,16 @@ async function loadStrings() {
     const lang = m.langOf(profile);
     tr = (key, vars) => m.t(lang, key, vars);
   } catch { /* strings.mjs missing */ }
+}
+// A chat's account name (skills/history/profiles.mjs), imported by path like the strings; without it no line names an account.
+let accountName: (uuid: string | undefined) => string | undefined = () => undefined;
+const isNameFn = (v: unknown): v is (uuid: string | undefined) => unknown => typeof v === 'function';
+async function loadAccounts() {
+  try {
+    const m: unknown = await import(pathToFileURL(join(dirname(fileURLToPath(import.meta.url)), '..', 'skills', 'history', 'profiles.mjs')).href);
+    const fn = prop(m, 'accountName');
+    if (isNameFn(fn)) accountName = (uuid) => { const r = fn(uuid); return typeof r === 'string' && r !== '' ? r : undefined; };
+  } catch { /* profiles.mjs missing: no account in the lines */ }
 }
 const configFile = join(dir, 'notify.json');
 const markerDir = join(dir, 'notify');
@@ -590,8 +601,10 @@ async function hook() {
   let m = markerOf(readJSON(file));
   if (!m) return;
   deadline = Date.now() + (p.hook_event_name === 'SessionStart' ? 4000 : 15000);
-  // "<b>project</b> · label", escaped: every line below is HTML.
-  const who = `<b>${esc(basename(filled(m.cwd) ?? filled(p.cwd) ?? process.cwd()))}</b>${m.label ? ` · ${esc(cut(m.label, 120))}` : ''}`;
+  // "<b>project</b> · account · label", escaped: every line below is HTML. The account is the profile name of the chat's
+  // account (the hook passes its uuid as account_uuid; run by hand it is this process's own env); left out when unknown.
+  const account = accountName(filled(p.account_uuid) ?? filled(process.env['CLAUDE_CODE_ACCOUNT_UUID']));
+  const who = `<b>${esc(basename(filled(m.cwd) ?? filled(p.cwd) ?? process.cwd()))}</b>${account === undefined ? '' : ` · ${esc(account)}`}${m.label ? ` · ${esc(cut(m.label, 120))}` : ''}`;
 
   switch (p.hook_event_name) {
     case 'UserPromptSubmit':
@@ -686,7 +699,7 @@ async function ask() {
   // is answered "closed". The inbox pushes it again; a repeated question beats one that cannot be answered.
   if (r.unconfirmed) r = { sent: [], failed: [{ name: 'telegram', error: `${r.unconfirmed.join('; ')} (no message id, so the ask is sent again)` }] };
   if (!r.sent.length) return report(r);
-  if ((r.message_id ?? 0) !== 0) writeJSON(join(tgDir, 'asks', `${r.message_id}.json`), { item, html, short, options: (Array.isArray(a['options']) ? a['options'] : []).map((o: unknown) => (typeof o === 'string' ? o : asText(o))), reply: a['reply'] === true, at: Date.now(), ...(typeof a['q'] === 'string' && Number(a['of']) > 1 ? { q: a['q'], of: Number(a['of']) } : {}), ...(a['multi'] === true ? { multi: true } : {}), ...(a['later'] === true ? { later: true } : {}) });
+  if ((r.message_id ?? 0) !== 0) writeJSON(join(tgDir, 'asks', `${r.message_id}.json`), { item, html, short, ...(typeof a['account'] === 'string' && a['account'] !== '' ? { account: clean(a['account']) } : {}), options: (Array.isArray(a['options']) ? a['options'] : []).map((o: unknown) => (typeof o === 'string' ? o : asText(o))), reply: a['reply'] === true, at: Date.now(), ...(typeof a['q'] === 'string' && Number(a['of']) > 1 ? { q: a['q'], of: Number(a['of']) } : {}), ...(a['multi'] === true ? { multi: true } : {}), ...(a['later'] === true ? { later: true } : {}) });
   prunePhone();
   console.log(`notify: asked, message ${r.message_id}`);
   return 0;
@@ -817,6 +830,7 @@ async function main() {
   const has = (flag: string) => { const i = args.indexOf(flag); if (i < 0) return false; args.splice(i, 1); return true; };
   const cmd = args[0];
   await loadStrings();
+  await loadAccounts();
   if ((cmd == null || cmd === '')) { await hook(); return 0; }
 
   if (cmd === 'send') {

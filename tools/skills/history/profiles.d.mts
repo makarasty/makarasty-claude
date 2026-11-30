@@ -34,3 +34,8 @@ export interface DesktopChat {
 }
 /** CLI session id -> the app's title, account (profile folder) and archived flag, for pages that name chats. */
 export declare function desktopChats(sinceMs?: number): Map<string, DesktopChat>;
+/**
+ * The name of the account a chat runs under (its CLAUDE_CODE_ACCOUNT_UUID): the profile folder whose `claude-code-sessions`
+ * holds that uuid. undefined when none does (unknown account, no profiles folder): callers leave the account out, never the uuid.
+ */
+export declare function accountName(uuid: string | undefined): string | undefined;

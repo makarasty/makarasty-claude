@@ -39,6 +39,10 @@ const sink = `${tmp}/sent`;
 process.env['CLAUDE_CONFIG_DIR'] = tmp;
 process.env['NOTIFY_DRY_RUN'] = sink;
 process.env['CLAUDE_CODE_SESSION_ID'] = 's1';
+// The chat's account is named from the desktop profiles: a fake folder of them, and none of this run's own account.
+const profiles = `${tmp}/profiles`;
+process.env['HISTORY_PROFILES_DIR'] = profiles;
+delete process.env['CLAUDE_CODE_ACCOUNT_UUID'];
 const marker = `${tmp}/makarasty/notify/s1.json`;
 const conf = `${tmp}/makarasty/notify.json`;
 // A made-up bot token and the config that connects it to chat 42; the Telegram calls go to a local fake or the sink.
@@ -391,6 +395,26 @@ node([n, '--arm', '--session', 's9', 'their', 'build'], { cwd: tmp });
 if (read(`${tmp}/makarasty/notify/s9.json`).includes('cwd')) bad('--session stores no cwd of the arming chat'); else ok('--session stores no cwd of the arming chat');
 hook('{"hook_event_name":"Stop","session_id":"s9","cwd":"/x/theirproj","last_assistant_message":"done"}');
 check("and the finish names that chat's project", '<b>theirproj</b> · their build · готово', last());
+
+section("the chat's account in every line");
+for (const [name, uuid] of [['dev2', 'aaaa-dev2'], ['main', 'bbbb-main']]) {
+  mkdirSync(`${profiles}/${name}/claude-code-sessions/${uuid}/org1`, { recursive: true });
+  writeFileSync(`${profiles}/${name}/claude-code-sessions/${uuid}/org1/local_x.json`, '{}');
+}
+const proj = `<b>notify-selftest-${process.pid}</b>`;
+node([n, '--arm', 'acct'], { cwd: tmp });
+hook('{"hook_event_name":"Notification","session_id":"s1","notification_type":"permission_prompt","message":"ok?","account_uuid":"aaaa-dev2"}');
+check('a wait line names the account after the project', `${proj} · dev2 · acct · ждёт тебя`, last());
+hook('{"hook_event_name":"StopFailure","session_id":"s1","error":"overloaded","account_uuid":"aaaa-dev2"}');
+check('a fail line too', `${proj} · dev2 · acct · упал на ошибке`, last());
+hook('{"hook_event_name":"Stop","session_id":"s1","last_assistant_message":"Running.","background_tasks":[{"id":"b1"}],"session_crons":[]}', { CLAUDE_CODE_ACCOUNT_UUID: 'bbbb-main' });
+check('a paused line names main too, from the hook own env', `${proj} · main · acct · пауза`, last());
+hook('{"hook_event_name":"Stop","session_id":"s1","last_assistant_message":"Finished.","background_tasks":[{"id":"b1"}],"session_crons":[]}', { CLAUDE_CODE_ACCOUNT_UUID: 'bbbb-main' });
+check('a finish line names main', `${proj} · main · acct · готово`, last());
+node([n, '--arm', 'acct'], { cwd: tmp });
+hook('{"hook_event_name":"Stop","session_id":"s1","last_assistant_message":"Finished.","account_uuid":"zzzz-unknown"}');
+check('an account no profile holds is left out', `${proj} · acct · готово`, last());
+if (last().includes('zzzz')) bad('and its uuid is never printed'); else ok('and its uuid is never printed');
 
 section('a slow send, and error text that carries a secret');
 const s2 = server('require("http").createServer((q, r) => { q.resume(); setTimeout(() => { r.writeHead(400, { "content-type": "application/json" }); r.end(JSON.stringify({ ok: false, description: "no such hook https://hooks.example/T0/SECRETSECRET 123456:ABCDEFGHIJKLMNOPQRSTUVWXYZ" })); }, 1500); }).listen(0, "127.0.0.1", function () { require("fs").writeFileSync(process.argv[1], String(this.address().port)); })', `${tmp}/port2`);

@@ -73,6 +73,21 @@ try {
     const sent = existsSync(sink) ? readFileSync(sink, 'utf8').trim().split('\n') : [];
     check('one push, once, naming the project and the question', p1.status === 0 && p2.status === 0 && sent.length === 1 && nth(sent, 0).includes('reports-app') && nth(sent, 0).includes(Q), `${p1.stderr} ${sent.join(' / ')}`);
     check('with no profile the phone message is English', nth(sent, 0).includes('reports-app · question · '), nth(sent, 0));
+    // The chat's account is named by the desktop profile that holds its uuid; main is named too, an unknown uuid never printed.
+    const acctProf = join(tmp, 'acct-profiles');
+    for (const [name, uuid] of [['dev2', 'acc-dev2'], ['main', 'acc-main']])
+        mkdirSync(join(acctProf, name, 'claude-code-sessions', uuid, 'org'), { recursive: true });
+    const pushAs = (id, account) => {
+        put(item({ id, account }));
+        spawnSync(process.execPath, [cli, 'push', id], { env: { ...env, INBOX_PROFILES_DIR: acctProf }, encoding: 'utf8' });
+        const line = readFileSync(sink, 'utf8').trim().split('\n').at(-1) ?? '';
+        rmSync(join(root, 'items', `${id}.json`));
+        return line;
+    };
+    check('the phone question names the chat account after the project', pushAs('chatA~dev2', 'acc-dev2').includes('reports-app · dev2 · question · '));
+    check('main is named too', pushAs('chatA~main', 'acc-main').includes('reports-app · main · question · '));
+    const unknownPush = pushAs('chatA~unk', 'acc-unknown');
+    check('an unknown account is left out and its uuid never printed', unknownPush.includes('reports-app · question · ') && !unknownPush.includes('acc-unknown'), unknownPush);
     const profile = join(tmp, 'makarasty', 'profile.md');
     writeFileSync(profile, 'Language: Russian, plain and short.');
     put(item({ id: 'chatA~t3r' }));

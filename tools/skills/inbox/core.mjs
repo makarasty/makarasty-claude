@@ -143,6 +143,9 @@ export function render(item, now = Date.now(), account) {
 }
 // ---- Telegram: the phone side of an item. The decisions are here; the words are notify/strings.mts, the layout notify/render.mts ----
 const age = (lang, ms) => (ms < 3600e3 ? t(lang, 'ageMin', { n: Math.max(1, Math.round(ms / 60e3)) }) : t(lang, 'ageH', { n: Math.round(ms / 3600e3) }));
+// "project · account" for the meta line: the account is its profile name (profiles.mts accountName), left out when unknown.
+const where = (item, account) => (account === undefined || account === '' ? project(item.cwd) : `${project(item.cwd)} · ${account}`);
+const acct = (account) => (account === undefined || account === '' ? {} : { account });
 /**
  * The phone message (notify.mjs ask): which question, which options, whether a tap or a reply is a whole answer. Buttons
  * answer only where one tap is a whole answer: a one-question ask that is not multi-select, or a box's actions. A card is
@@ -150,7 +153,7 @@ const age = (lang, ms) => (ms < 3600e3 ? t(lang, 'ageMin', { n: Math.max(1, Math
  * with only the details button. `message` is the channel-neutral text, `html` its Telegram rendering; `short` is the question
  * cut for the one grey line an answered message becomes. `lang` is the person's (strings.mts langOf), en when not given.
  */
-export function phoneAsk(item, now = Date.now(), lang) {
+export function phoneAsk(item, now = Date.now(), lang, account) {
     const qs = item.questions ?? [];
     const only = item.kind === 'ask' && qs.length === 1 ? qs[0] : undefined;
     const first = (item.kind === 'ask' ? qs[0]?.question : item.kind === 'choice' ? item.ask : t(lang, 'cardQuestion', { title: item.title ?? '' })) ?? '';
@@ -158,20 +161,20 @@ export function phoneAsk(item, now = Date.now(), lang) {
     const options = only === undefined ? (item.kind === 'choice' ? (item.actions ?? []) : []) : (only.options ?? []).map((o) => o.label);
     const noteText = item.kind === 'ask' && qs.length > 1 ? t(lang, 'moreQuestions', { n: qs.length - 1 }) : item.kind === 'card' ? t(lang, 'cardNote') : '';
     const kind = t(lang, { ask: 'kindAsk', choice: 'kindChoice', card: 'kindCard' }[item.kind]);
-    const message = { question: first, meta: `${project(item.cwd)} · ${kind} · ${age(lang ?? 'en', now - item.at)}`, note: noteText };
-    return { item: item.id, html: phoneHtml(message), message, short: cut(first, 90), options, reply: only !== undefined || item.kind === 'choice', ...(only?.multiSelect === true ? { multi: true } : {}) };
+    const message = { question: first, meta: `${where(item, account)} · ${kind} · ${age(lang ?? 'en', now - item.at)}`, note: noteText };
+    return { item: item.id, html: phoneHtml(message), message, short: cut(first, 90), options, reply: only !== undefined || item.kind === 'choice', ...acct(account), ...(only?.multiSelect === true ? { multi: true } : {}) };
 }
 /** The phone messages for an item: one, or for a dialog of several questions one per question, each with its own
  *  buttons (owner, 2026-11-18: "where are the answer options?"); `q`/`of` let the poller gather the answers into one.
  *  Each of several has "Later" (`later`), so the answers given are not held back by one he cannot answer yet (owner,
  *  2026-11-27: two picked, the third asked him to look at something, and only "looked" was offered). */
-export function phoneAsks(item, now = Date.now(), lang) {
+export function phoneAsks(item, now = Date.now(), lang, account) {
     const qs = item.questions ?? [];
     if (item.kind !== 'ask' || qs.length < 2)
-        return [phoneAsk(item, now, lang)];
+        return [phoneAsk(item, now, lang, account)];
     return qs.map((q, i) => {
-        const message = { question: q.question, meta: `${project(item.cwd)} · ${i + 1}/${qs.length} · ${age(lang ?? 'en', now - item.at)}`, note: '' };
-        return { item: item.id, html: phoneHtml(message), message, short: cut(q.question, 90), options: (q.options ?? []).map((o) => o.label), reply: true, q: q.question, of: qs.length, later: true, ...(q.multiSelect === true ? { multi: true } : {}) };
+        const message = { question: q.question, meta: `${where(item, account)} · ${i + 1}/${qs.length} · ${age(lang ?? 'en', now - item.at)}`, note: '' };
+        return { item: item.id, html: phoneHtml(message), message, short: cut(q.question, 90), options: (q.options ?? []).map((o) => o.label), reply: true, ...acct(account), q: q.question, of: qs.length, later: true, ...(q.multiSelect === true ? { multi: true } : {}) };
     });
 }
 /** What an AskUserQuestion hook returns for an inbox answer: the tool's own result shape, so the model reads it as the dialog's. */
@@ -312,8 +315,9 @@ export function covered(a, b, min = 0.8) {
 }
 // The same line twice in a row (two finishes with one recap) is shown once; the "N min ago" prefix aside.
 const uniq = (lines) => lines.filter((l, i) => !lines.slice(0, i).some((p) => p.replace(/^[^:]*: /u, '') === l.replace(/^[^:]*: /u, '')));
-/** Reports grouped by chat, newest chat first: the newest report in full, up to 4 earlier recaps a line each. */
-export function renderReports(reports, now = Date.now(), account) {
+/** Reports grouped by chat, newest chat first: the newest report in full, up to 4 earlier recaps a line each. `nameOf`: the
+ *  account name of a report's uuid (profiles.mts accountName); the heading names it when known. */
+export function renderReports(reports, now = Date.now(), account, nameOf = () => undefined) {
     const by = new Map();
     for (const r of [...reports].sort((a, b) => b.at - a.at))
         by.set(r.session, [...(by.get(r.session) ?? []), r]);
@@ -326,7 +330,7 @@ export function renderReports(reports, now = Date.now(), account) {
         const earlier = all.filter((r) => !kept.includes(r));
         const whole = [last, ...kept];
         return [
-            `### ${project(last.cwd)} — finished ${ago(now - last.at)} ago${all.length > 0 ? `, ${all.length + 1} finishes of one chat` : ''}${last.error === true ? ', ended on an error' : ''}`,
+            `### ${project(last.cwd)}${nameOf(last.account) === undefined ? '' : ` · ${nameOf(last.account)}`} — finished ${ago(now - last.at)} ago${all.length > 0 ? `, ${all.length + 1} finishes of one chat` : ''}${last.error === true ? ', ended on an error' : ''}`,
             `Chat: ${last.chat}`,
             link(last, account),
             ...whole.flatMap((r, i) => [
