@@ -1,3 +1,4 @@
+import type { Scan } from '../antislop/impeccable.mjs';
 import type { FilmResult, MotionVerdict } from './film.mjs';
 export interface ElBox {
     x: number;
@@ -126,6 +127,8 @@ export interface WalkRow {
     openMs?: number;
     probes?: ProbeResult;
     custom?: Record<string, unknown> | undefined;
+    /** --impeccable: the pinned detector run on this route as shown (flagged rules and advice). */
+    impeccable?: Scan;
     hover?: HoverRow[];
     hintHosts?: number;
     tileHover?: TileMove[];

@@ -57,7 +57,12 @@ popups outside table rows and forms; each shot, probed, closed, writes blocked),
 failed calls, one line in `walk.jsonl`. Record routes (`:id`) are filled from links. Flags: `--film` (cold load under a
 50 ms recorder: skeleton cascades, remounts, jumps, mismatches, blank, shifts), `--quick` (light shot and probes only;
 add `--film`, `--hover` or `--clicks` for a detector that needs them), `--routes /a,/b` (exactly these) or
-`--filter <s>` (only matching routes), `--no-hover`, `--no-clicks`. It ends with `summary.json` and `batch-NN.json`
+`--filter <s>` (only matching routes), `--no-hover`, `--no-clicks`, `--impeccable` (the pinned impeccable detector on
+each route's wide light view, through the walker's own signed-in window, 5-20 s a route; `impeccable` in each row and
+batch: flagged findings to confirm on the shot, advice counts that often name a brand choice [M96]; `scanned: false`
+or no `impeccable` is not scanned: `impeccableNotScanned` in summary.json counts those among routes without an error,
+and a route with an error was not scanned either. It opens a DevTools port on 127.0.0.1 for the walk's length, through
+which any local process could act as the signed-in user, so run it only on the person's own machine. Installed by antislop's `impeccable.mjs`). It ends with `summary.json` and `batch-NN.json`
 files (ceil(routes / 20) routes, at least 5, at most 150 pictures each). A run cut off by `--max-minutes` writes them
 for what it finished; `walk.mjs batches <dir>` rebuilds them from any `walk.jsonl`. A lost session stops the walk and
 `summary.json` names the last action before it.

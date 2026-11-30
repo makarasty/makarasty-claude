@@ -10,6 +10,7 @@ var __rewriteRelativeImportExtension = (this && this.__rewriteRelativeImportExte
 // Parallel visual walk of a running web app: N headless Chromium windows share one sign-in and walk every route.
 //   node walk.mjs run <outDir> [--project <dir>] [--config <file>] [--origin <url>] [--workers 6] [--filter <substr> | --routes /a,/b]
 //        [--limit <n>] [--quick] [--film] [--hover] [--clicks] [--no-hover] [--no-clicks] [--batch <n>] [--max-minutes 40] [--allow-remote]
+//        [--impeccable]   also run the pinned impeccable detector on each route as shown (antislop/impeccable.mjs, flagged rules + advice)
 //   node walk.mjs login [--project <dir>]   a visible window opens; the person signs in by hand; the session is saved
 //   node walk.mjs batches <outDir>          rebuilds batch-NN.json and summary.json from a walk.jsonl (a cut-short run)
 //   node walk.mjs config [--project <dir>]  prints the resolved config
@@ -17,6 +18,8 @@ import { appendFileSync, copyFileSync, existsSync, mkdirSync, readdirSync, readF
 import { createHash } from 'node:crypto';
 import { basename, dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { createServer } from 'node:net';
+import { scan as impeccableScan, unusable as impeccableUnusable } from '../antislop/impeccable.mjs';
 import { ACTION_SEGMENT, CONFIG_HOME, VIEW_SKIP, findPlaywright, installedChromium, isLocalOrigin, landedElsewhere, loadConfig, routeKey, runtimeRegex, shapeOf, unsafeRegex } from './config.mjs';
 import { filmRecorder, filmVerdict, motionRecorder, motionVerdict } from './film.mjs';
 import { autoBatch, probeDialog, probeFloating, probePage, readRows, slugOf, writeBatches } from './probes.mjs';
@@ -70,7 +73,19 @@ const film = flag('--film');
 const hover = quick ? flag('--hover') : !flag('--no-hover');
 const clicks = quick ? flag('--clicks') : !flag('--no-clicks');
 const allowRemote = flag('--allow-remote');
+const impeccable = flag('--impeccable');
 const [cmd, outArg] = args;
+// --impeccable attaches to the walk's browser through a DevTools port on 127.0.0.1, open for the walk's length: any local
+// process could drive the signed-in windows meanwhile. Only for `run`, never for the sign-in window of `login`; checked
+// before the run folder is made, so a missing binary leaves no half-made folder.
+if (impeccable && cmd === 'run') {
+    const why = impeccableUnusable();
+    if (why !== undefined) {
+        console.error(`walk: --impeccable: ${why}`);
+        process.exit(1);
+    }
+}
+const CDP_PORT = impeccable && cmd === 'run' ? await freePort() : 0;
 const ORIGIN = cfg.origin;
 let HOST = '';
 let BASE = '';
@@ -100,7 +115,9 @@ function finish(outDir, extra = {}) {
     const rows = existsSync(jsonl) ? readRows(readFileSync(jsonl, 'utf8')) : [];
     const batch = batchArg === 0 ? autoBatch(rows.length) : batchArg;
     const batches = rows.length > 0 ? writeBatches(outDir, jsonl, batch) : [];
-    const summary = { ...before, routes: rows.length, shot: rows.filter((r) => !failed(r) && (r.shots?.length ?? 0) > 0).length, errors: rows.filter(failed).length, batch, batches: batches.length, ...extra };
+    // --impeccable: a route with no scan, or a failed one, is counted, so "0 flagged" is never read off routes it did not see.
+    const impNot = impeccable ? rows.filter((r) => !failed(r) && r.impeccable?.scanned !== true).length : undefined;
+    const summary = { ...before, routes: rows.length, shot: rows.filter((r) => !failed(r) && (r.shots?.length ?? 0) > 0).length, errors: rows.filter(failed).length, ...(impNot === undefined ? {} : { impeccableNotScanned: impNot }), batch, batches: batches.length, ...extra };
     writeFileSync(summaryFile, JSON.stringify(summary, null, 2));
     return summary;
 }
@@ -135,6 +152,35 @@ if (badRoute !== undefined) {
     process.exit(2);
 }
 const ev = (page, fn, arg) => page.evaluate(fn, arg);
+function freePort() {
+    return new Promise((done, fail) => {
+        const srv = createServer().listen(0, '127.0.0.1', () => {
+            const a = srv.address();
+            srv.close(() => { done(typeof a === 'object' && a !== null ? a.port : 0); });
+        }).on('error', fail);
+    });
+}
+// impeccable picks the page by a text in its URL or title: a mark in the title names this window alone among the
+// workers' pages. One scan per window, no queue: a queue's wait would count against the route's time limit. A page
+// whose title changed by itself before the scan ended (a router) is reported as not scanned.
+async function scanHere(page) {
+    const mark = `walk-imp-${Math.random().toString(36).slice(2, 10)}`;
+    let title = '';
+    try {
+        title = await ev(page, (m) => { const t = document.title; document.title = `${m} ${t}`; return t; }, mark);
+        // 30 s: attaching to an open page took 1-6 s on 2026-11-30, and the route's 75 s include its load and shots.
+        const s = await impeccableScan({ cdp: String(CDP_PORT), target: mark }, 30_000);
+        const kept = await ev(page, (m) => document.title.startsWith(m), mark).catch(() => false);
+        return kept ? s : { scanned: false, why: 'the page changed its title or navigated during the scan', ms: s.ms, flagged: [], advice: {} };
+    }
+    catch (e) {
+        return { scanned: false, why: `walk could not mark the page: ${String(e).slice(0, 120)}`, ms: 0, flagged: [], advice: {} };
+    }
+    finally {
+        await ev(page, ({ m, t }) => { if (document.title.startsWith(m))
+            document.title = t; }, { m: mark, t: title }).catch(() => undefined);
+    }
+}
 // The page box: the first selector of the config list that matches, so "main, #app, body" never picks body first.
 const pickPage = (list) => {
     for (const s of list.split(/,(?![^(]*\))/u)) {
@@ -184,7 +230,7 @@ function launch(headed) {
     catch {
         exe = installedChromium();
     }
-    return pw.chromium.launch({ headless: !headed, ...(exe === '' ? {} : { executablePath: exe }) });
+    return pw.chromium.launch({ headless: !headed, ...(exe === '' ? {} : { executablePath: exe }), ...(CDP_PORT ? { args: [`--remote-debugging-port=${CDP_PORT}`] } : {}) });
 }
 // Service workers are blocked: a request a worker makes is invisible to the click guard.
 const context = (browser, extra = {}) => browser.newContext({ viewport: WIDE, ignoreHTTPSErrors: true, serviceWorkers: 'block', ...extra });
@@ -989,6 +1035,8 @@ async function walkOne(page, route, retry = true) {
         await shot('light', { fullPage: cfg.fullPage });
         row.probes = await ev(page, probePage, probeOpts(pageSel));
         row.custom = await runCustom(page, pageSel);
+        if (impeccable)
+            row.impeccable = await scanHere(page);
         learn(await links(page));
         if (hover) {
             const hovers = [];
@@ -1194,7 +1242,7 @@ try {
     const unfilled = patterns.filter((p) => !p.filled).map((p) => p.path);
     const wallMs = Date.now() - started;
     const s = finish(outDir, { source, workers, wallMs, unfilled, ...(aborted === '' ? {} : { aborted }), ...(workerErrors.length > 0 ? { workerErrors } : {}) });
-    console.log(`walk: ${s.routes} routes (${s.shot} shot, ${s.errors} with an error), ${Math.round(wallMs / 1000)} s; ${s.batches} judge batches; ${unfilled.length} record routes had no link to fill them (summary.json).`);
+    console.log(`walk: ${s.routes} routes (${s.shot} shot, ${s.errors} with an error), ${Math.round(wallMs / 1000)} s; ${s.batches} judge batches; ${unfilled.length} record routes had no link to fill them${s.impeccableNotScanned === undefined ? '' : `; impeccable did not scan ${s.impeccableNotScanned} of the ${s.routes} routes`} (summary.json).`);
     if (aborted !== '')
         console.error(`walk: stopped early: ${aborted}.`);
     if (workerErrors.length > 0)

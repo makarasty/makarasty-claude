@@ -39,6 +39,15 @@ export function writeBatches(outDir: string, jsonl: string, size: number, maxSho
         errors: r.errors,
         probes: { wide: r.probes, dark: r.probesDark, narrow: r.probesNarrow },
         custom: r.custom,
+        // Flagged findings in full, advice as counts per rule: the judge confirms the flagged ones on the shot.
+        // The first 20 flagged, each cut to 200 characters: a page with thousands keeps the batch readable.
+        impeccable: r.impeccable === undefined ? undefined : {
+            scanned: r.impeccable.scanned,
+            why: r.impeccable.why,
+            flaggedTotal: r.impeccable.flagged.length,
+            flagged: r.impeccable.flagged.slice(0, 20).map(({ rule, selector, snippet }) => ({ rule, selector: selector.slice(0, 200), snippet: snippet.slice(0, 200) })),
+            advice: Object.fromEntries(Object.entries(r.impeccable.advice).map(([k, v]) => [k, v.length])),
+        },
         film: r.film,
         motion: r.motion,
         tileHover: r.tileHover,

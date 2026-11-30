@@ -106,6 +106,7 @@ export interface Playwright {
         launch(options: {
             headless: boolean;
             executablePath?: string;
+            args?: string[];
         }): Promise<PwBrowser>;
     };
 }

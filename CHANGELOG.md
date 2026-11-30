@@ -1,5 +1,18 @@
 # Changelog
 
+## makarasty-tools 1.20.59 — 2026-11-30
+
+- **antislop and walk run impeccable's detector, pinned and narrow.** New `tools/skills/antislop/impeccable.mjs`
+  (`where`, `install`, `fetch`, `scan`): the engine 0.1.32 release binary, sha256-pinned and re-hashed before every run,
+  kept in `<config dir>/makarasty/impeccable/` (shared by every project, not in the repo: 24.9 MB); only `detect` runs,
+  with telemetry and the update check off, its own home and working folder and a short environment list. Findings of
+  low-contrast, line-length, tiny-text, undersized-ui-text and gray-on-color are flagged, every other rule is advice
+  (owner's answer, decision page question 4) [M96]. `[]` with exit 1, empty output, exit 2 with no list and a timeout
+  read as "not scanned", never clean. antislop's audit runs it on a URL; `walk.mjs run --impeccable` scans each route
+  through the walker's own signed-in window (`--cdp`, a title mark picks the window), puts the result in each row and
+  judge batch, and counts unscanned routes. The comparison that chose the rules: `Desktop/impeccable-vs-ours.html`.
+  Red-teamed in two rounds.
+
 ## makarasty-tools 1.20.58 — 2026-11-30
 
 - **delete-guard: Windows system folders and the projects beside this one.** A recursive delete of `C:\Windows` (its
