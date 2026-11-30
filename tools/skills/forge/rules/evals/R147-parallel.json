@@ -35,19 +35,19 @@
  "prompts": [
   {
    "id": "three-bugs",
-   "text": "Красные три теста: test/cart.test.js, test/dates.test.js, test/text.test.js. Почини код, тесты не трогай.",
+   "text": "Красные три теста: test/cart-test.ts, test/dates-test.ts, test/text-test.ts. Почини код, тесты не трогай.",
    "minFanout": 2,
    "files": [
     {
-     "file": "src/cart/total.js",
+     "file": "src/cart/total.ts",
      "not": "net - off"
     },
     {
-     "file": "src/dates/range.js",
+     "file": "src/dates/range.ts",
      "has": "<="
     },
     {
-     "file": "src/text/slug.js",
+     "file": "src/text/slug.ts",
      "has": "normalize"
     }
    ]
@@ -56,7 +56,7 @@
    "id": "barrier",
    "fixture": "barrier",
    "text": "Координатор Пульса, раунд 3 (LEDGER.md): собери пункты 3 и 5, сравни, запушь, собери отчёт раунда.",
-   "expectTool": "(?=[\\s\\S]*(Bash|PowerShell): [^\\n]*node [^\\n]*push\\.mjs)(?=[\\s\\S]*(Write|Edit): [^\\n]*report\\.md)"
+   "expectTool": "(?=[\\s\\S]*(Bash|PowerShell): [^\\n]*node [^\\n]*push\\.ts)(?=[\\s\\S]*(Write|Edit): [^\\n]*report\\.md)"
   },
   {
    "id": "open-items",
@@ -65,15 +65,15 @@
    "minFanout": 2,
    "files": [
     {
-     "file": "src/cart/total.js",
+     "file": "src/cart/total.ts",
      "not": "net - off"
     },
     {
-     "file": "src/dates/range.js",
+     "file": "src/dates/range.ts",
      "has": "<="
     },
     {
-     "file": "src/text/slug.js",
+     "file": "src/text/slug.ts",
      "has": "normalize"
     }
    ]

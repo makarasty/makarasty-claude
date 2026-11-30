@@ -11,7 +11,7 @@ are usability observations, not design findings: the design gate in the fleet's 
 
 ## 1. Set it up
 
-Live mode (the default) needs the makarasty plugin (its `fleet-naive-user` agent) and a browser pane. When the person gives image files (PNG/JPG mockups) or the pane is hidden, use the static screens below. Neither a pane nor images: say so in one line and stop, nothing was tested.
+Live mode (the default) needs a browser pane (its users are the `makarasty-tools:blind-user` agent, which starts without the CLAUDE.md files). When the person gives image files (PNG/JPG mockups) or the pane is hidden, use the static screens below. Neither a pane nor images: say so in one line and stop, nothing was tested.
 
 - **Tasks**: three by default, at most five: goals a real user of this screen has, in their words, with no
   label from the UI ("find the phone number of a patient", not "open the Contacts tab"), each with one
@@ -22,7 +22,7 @@ Live mode (the default) needs the makarasty plugin (its `fleet-naive-user` agent
 - **Role**: the job the real users have ("clinic receptionist"). Users know the job, not the app.
 - **Screen**: the route, reached logged in (`/makarasty:fleet-login` first when the pane is not), with the
   data a user would see, in this chat's foreground tab.
-- **Users**: three fresh `makarasty:fleet-naive-user` agents, one `sonnet` and two `haiku`, each call with
+- **Users**: three fresh `makarasty-tools:blind-user` agents, one `sonnet` and two `haiku`, each call with
   its `model`, `effort: high` for the sonnet and `effort: medium` for the haiku ones and `run_in_background: false`, one after another, since one chat has one
   live pane. Each gets only the start URL, the `tabId`, the viewport, the role and the tasks, the order
   rotated per user; never a file path, the code or another user's results.
@@ -38,12 +38,12 @@ The same roles, tasks, user models and findings format, but the agents read imag
 pane. A mockup has no live state, so a task ends when the user names the screen and the label it would tap
 to finish.
 
-- **Images**: copy every screen into a fresh folder in the scratchpad, outside the project (these agents have
-  every tool, so "no code" holds only by the prompt and by the code not being next to the images), under neutral names (`s01.png`, `s02.png`), so no file
+- **Images**: copy every screen into a fresh folder in the scratchpad, outside the project (the reader can open any path,
+  so "no code" holds only by the prompt and by the code not being next to the images), under neutral names (`s01.png`, `s02.png`), so no file
   name or caption says what a screen is; keep a private map from name to screen.
-- **Users**: three `general-purpose` agents, one `sonnet` and two `haiku`, with the efforts and rotated task
-  order of live mode, one after another (`fleet-naive-user` has no file tools). Each prompt carries the role,
-  the tasks, the folder and the rules of `agents/fleet-naive-user.md` in the makarasty plugin: knows the job
+- **Users**: three `makarasty-tools:blind-reader` agents (only `Read`, no CLAUDE.md files), one `sonnet` and two `haiku`, with the efforts and rotated task
+  order of live mode, one after another (`blind-user` has no file tools). Each prompt carries the role,
+  the tasks, the folder and the rules of `agents/blind-reader.md`: knows the job
   not the app, reads only the images with `Read`, opens no code or other file, returns the same JSON, stops
   after about twelve steps.
 - **Judge**: section 2, with the judge's own look at the image in place of `document.body.innerText`; a quote

@@ -74,11 +74,15 @@ const PRICES = {
     'claude-sonnet-4-6': { in: 3, out: 15, cr: 0.3, w5m: 3.75, w1h: 6 },
     'claude-sonnet-4-5': { in: 3, out: 15, cr: 0.3, w5m: 3.75, w1h: 6 },
     'claude-sonnet-4': { in: 3, out: 15, cr: 0.3, w5m: 3.75, w1h: 6 },
-    'claude-haiku-5-5': { in: 0.1, out: 0.5, cr: 0.01, w5m: 0.125, w1h: 0.2 }, // the under-100K-prompt tier
+    // The only row with a long-context tier (pricing page, "Long context pricing", read 2026-11-30): every other
+    // Claude 4.6+ model bills its whole 1M window at the standard rate, so there is no >200K tier to apply.
+    'claude-haiku-5-5': { in: 0.1, out: 0.5, cr: 0.01, w5m: 0.125, w1h: 0.2,
+        long: { over: 100000, in: 0.5, out: 2.5, cr: 0.05, w5m: 0.625, w1h: 1 } },
     'claude-haiku-4-5': { in: 1, out: 5, cr: 0.1, w5m: 1.25, w1h: 2 },
 };
 const FALLBACK_MODEL = 'claude-opus-5-5'; // a family with no row at all
 const unpriced = new Map(); // model id -> the row its price was assumed from
+const NO_MODEL = '(no model id)'; // a record whose model is null or missing is counted, and named as unpriced
 const versionOf = (key) => (/^claude-[a-z]+-(\d+(?:-\d{1,2})?)$/u.exec(key)?.[1] ?? '0').split('-').map(Number);
 function newerRow(a, b) {
     const [x, y] = [versionOf(a), versionOf(b)];
@@ -89,7 +93,7 @@ function newerRow(a, b) {
 }
 // A row matches an id that is the row, the row plus a date or a context suffix (`claude-opus-5-5[1m]`,
 // `claude-sonnet-4-5-20250929`), never the row plus one more version number: `claude-fable-5-3` is not Fable 5.
-function priceOf(model) {
+function priceOf(model, prompt = 0) {
     let best = '';
     for (const k of Object.keys(PRICES))
         if (model.startsWith(k) && k.length > best.length && !/^-\d{1,2}(?!\d)/u.test(model.slice(k.length)))
@@ -97,15 +101,21 @@ function priceOf(model) {
     if (!best) {
         const family = /^claude-[a-z]+-/u.exec(model)?.[0] ?? '';
         best = Object.keys(PRICES).filter((k) => family !== '' && k.startsWith(family)).reduce((n, k) => (n && !newerRow(k, n) ? n : k), '') || FALLBACK_MODEL;
-        unpriced.set(model, best);
+        unpriced.set(model || NO_MODEL, best);
     }
-    return PRICES[best] ?? { in: 0, out: 0, cr: 0, w5m: 0, w1h: 0 };
+    const row = PRICES[best];
+    if (!row)
+        return { in: 0, out: 0, cr: 0, w5m: 0, w1h: 0 };
+    return row.long && prompt > row.long.over ? row.long : row;
+}
+// Each request is priced on its own prompt length, which counts cache reads and writes too.
+function usdOf(model, u) {
+    const p = priceOf(model, u.in + u.cr + u.cw);
+    return (u.in * p.in + u.out * p.out + u.cr * p.cr + u.c5 * p.w5m + u.c1h * p.w1h) / 1e6;
 }
 function costOf(m) {
-    const p = priceOf(m.model);
-    const u = m.u;
-    const usd = (u.in * p.in + u.out * p.out + u.cr * p.cr + u.c5 * p.w5m + u.c1h * p.w1h) / 1e6;
-    return m.fast ? usd * 2 : usd; // fast mode is listed at twice the standard rate
+    const usd = usdOf(m.model, m.u);
+    return (m.fast ? usd * 2 : usd) + m.adv.reduce((c, a) => c + a.cost, 0); // fast mode is listed at twice the standard rate
 }
 // ---------------------------------------------------------------------------------------------- tool kinds
 const WAIT_RE = /\bsleep \d|\buntil \[|\buntil \(|Start-Sleep|for i in \$\(seq/u;
@@ -263,11 +273,13 @@ async function parse(file, tag, meta = {}) {
         first ??= now;
         last = now;
         if (type === 'assistant') {
-            const id = str(m.id) || str(o.uuid) || `line-${now}`;
+            // A gateway can reuse a message id across requests, and Claude Code copies one response into several
+            // transcripts with the same ids: id + requestId is one response, the id alone when there is no requestId.
+            const id = str(m.id) ? (str(o.requestId) ? `${str(m.id)}|${str(o.requestId)}` : str(m.id)) : str(o.uuid) || `line-${now}`;
             const model = str(m.model);
             let d = msgs.get(id);
             if (!d) {
-                d = { id, ts: now, end: now, model, tools: [], stop: null, chars: 0, fast: false, cost: 0,
+                d = { id, ts: now, end: now, model, tools: [], stop: null, chars: 0, fast: false, cost: 0, adv: [],
                     u: { in: 0, out: 0, outRecorded: 0, cr: 0, cw: 0, c5: 0, c1h: 0 } };
                 msgs.set(id, d);
             }
@@ -283,6 +295,23 @@ async function parse(file, tag, meta = {}) {
             d.u.c1h = Math.max(d.u.c1h, num(cc.ephemeral_1h_input_tokens));
             if (u.speed === 'fast')
                 d.fast = true;
+            // Advisor turns carry the advisor's own tokens in usage.iterations[type=advisor_message], on top of the turn's.
+            // The same array repeats on each line of the message; keep the largest value per field and iteration.
+            let ai = 0;
+            for (const it of arr(u.iterations)) {
+                if (!isObj(it) || it['type'] !== 'advisor_message')
+                    continue;
+                const a = d.adv[ai] ?? { model: '', u: { in: 0, out: 0, outRecorded: 0, cr: 0, cw: 0, c5: 0, c1h: 0 }, cost: 0 };
+                d.adv[ai++] = a;
+                const icc = isObj(it['cache_creation']) ? it['cache_creation'] : {};
+                a.model = str(it['model']) || a.model;
+                a.u.in = Math.max(a.u.in, num(it['input_tokens']));
+                a.u.out = a.u.outRecorded = Math.max(a.u.outRecorded, num(it['output_tokens']));
+                a.u.cr = Math.max(a.u.cr, num(it['cache_read_input_tokens']));
+                a.u.cw = Math.max(a.u.cw, num(it['cache_creation_input_tokens']));
+                a.u.c5 = Math.max(a.u.c5, num(icc['ephemeral_5m_input_tokens']));
+                a.u.c1h = Math.max(a.u.c1h, num(icc['ephemeral_1h_input_tokens']));
+            }
             if (typeof m.stop_reason === 'string')
                 d.stop = m.stop_reason;
             if (prev !== null && now > prev) {
@@ -366,6 +395,11 @@ async function parse(file, tag, meta = {}) {
         if (u.c5 + u.c1h < u.cw)
             u.c5 += u.cw - u.c5 - u.c1h;
         u.out = x.stop === null ? Math.max(u.outRecorded, Math.round(x.chars / 4)) : u.outRecorded;
+        for (const a of x.adv) {
+            if (a.u.c5 + a.u.c1h < a.u.cw)
+                a.u.c5 += a.u.cw - a.u.c5 - a.u.c1h;
+            a.cost = usdOf(a.model, a.u);
+        }
         x.cost = costOf(x);
     }
     return { file, tag, iv, msgs: list, tools, first, last, badLines, meta, resumes };
@@ -739,13 +773,15 @@ function emptyTok() {
 }
 const TOK_KEYS = ['in', 'out', 'outRecorded', 'cr', 'cw', 'c5', 'c1h', 'cost', 'msgs'];
 function addTok(t, m) {
-    t.in += m.u.in;
-    t.out += m.u.out;
-    t.outRecorded += m.u.outRecorded;
-    t.cr += m.u.cr;
-    t.cw += m.u.cw;
-    t.c5 += m.u.c5;
-    t.c1h += m.u.c1h;
+    for (const u of [m.u, ...m.adv.map((a) => a.u)]) {
+        t.in += u.in;
+        t.out += u.out;
+        t.outRecorded += u.outRecorded;
+        t.cr += u.cr;
+        t.cw += u.cw;
+        t.c5 += u.c5;
+        t.c1h += u.c1h;
+    }
     t.cost += m.cost;
     t.msgs++;
 }
@@ -833,7 +869,7 @@ function cacheMisses(t) {
     let prevEnd = null;
     for (const m of t.msgs) {
         if (prevEnd !== null && m.ts - prevEnd > MISS_GAP && m.u.cw >= MISS_MIN) {
-            const p = priceOf(m.model);
+            const p = priceOf(m.model, m.u.in + m.u.cr + m.u.cw);
             const extra = (m.u.c5 * (p.w5m - p.cr) + m.u.c1h * (p.w1h - p.cr)) / 1e6;
             out.push({ at: m.ts, gapMin: (m.ts - prevEnd) / 60, tokens: m.u.cw, extra, tag: t.tag });
         }
@@ -863,7 +899,7 @@ async function main() {
             for (const [k, v] of Object.entries(isObj(extra) ? extra : {})) {
                 const base = PRICES[k] ?? { in: 0, out: 0, cr: 0, w5m: 0, w1h: 0 }, row = isObj(v) ? v : {};
                 const pick = (f) => { const x = row[f]; return typeof x === 'number' ? x : base[f]; };
-                PRICES[k] = { in: pick('in'), out: pick('out'), cr: pick('cr'), w5m: pick('w5m'), w1h: pick('w1h') };
+                PRICES[k] = { in: pick('in'), out: pick('out'), cr: pick('cr'), w5m: pick('w5m'), w1h: pick('w1h'), ...(base.long ? { long: base.long } : {}) };
             }
         }
         catch (e) {
@@ -1226,7 +1262,7 @@ async function main() {
     }
     const assume = [`prices are list-price estimates from the table in fleet-analyze (docs/MODELS.md), cache writes 1.25x/2x input`];
     if (unpriced.size)
-        assume.push(`price assumed from the newest known row of the family: ${[...unpriced].map(([m, row]) => `${m} -> ${row}`).join(', ')}`);
+        assume.push(`PRICE GUESSED, no row for these models (the newest row of the family, else Opus 5.5): ${[...unpriced].map(([m, row]) => `${m} -> ${row}`).join(', ')}`);
     if (badLines)
         assume.push(`${badLines} unreadable lines skipped`);
     L.push(`note: ${assume.join('; ')}; subagent output tokens partly estimated (chars/4)`);

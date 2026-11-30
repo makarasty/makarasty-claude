@@ -601,3 +601,25 @@ test('hook: the terminal tool is read as Bash and as PowerShell', async ($, on) 
   expect(await call('git stash -h')).toEqual({ result: 'ok' })
   expect(await call('git status')).toEqual({ result: 'ok' })
 })
+
+// A wrapper that runs the next command line (package launchers, rtk, script) hides git from a guard that only reads the first word.
+const WRAPPED = ['rtk git reset --hard', 'rtk.exe git clean -fd', 'rtk proxy git stash', 'npx git reset --hard', 'bunx git stash', 'pnpx git clean -fd', 'pnpm exec git reset --hard',
+  'pnpm dlx git stash', 'yarn dlx git reset --hard', 'uv run git reset --hard', 'uvx git stash', 'bun x git stash', 'poetry run git clean -fd', 'pipenv run git stash',
+  "script -qc 'git reset --hard' /dev/null", 'script -c "git stash" /dev/null', '/usr/bin/env git stash']
+const WRAPPED_OK = ['rtk git status', 'npx prettier --write .', 'pnpm exec tsc', 'uv run pytest', 'bun test', 'bun x vitest', 'script -qc "git status" /dev/null', 'script out.log', 'yarn install']
+test('a package launcher, rtk or script in front of git does not hide it; the same wrappers in front of a safe command run', () => {
+  expect(WRAPPED.filter((c) => (check(c) ?? '') === '')).toEqual([])
+  expect(WRAPPED_OK.filter((c) => (check(c) ?? '') !== '')).toEqual([])
+})
+
+// The shell joins these pieces into one word before it runs it.
+const PIECED = ["g''it reset --hard", 'g""it stash', "g'i't stash", 'g\\it reset --hard', 'git${IFS}reset${IFS}--hard', 'git$IFS$9stash', 'git${IFS%?}clean${IFS%?}-fd', "rtk g''it stash"]
+test('a command word joined from quotes, backslashes or $IFS is read as the word it makes; a word that only looks similar is not git', () => {
+  expect(PIECED.filter((c) => (denial(c, false) ?? '') === '')).toEqual([])
+  expect(["g''it status", 'g\\it log', 'git${IFS}status', 'echo g\\it stash', 'git commit -m "g\\it stash"', 'gitx stash', 'echo $IFS'].filter((c) => (denial(c, false) ?? '') !== '')).toEqual([])
+})
+
+test('checkout -bf names the branch f, and git rm --dry-run deletes nothing; a real force still refused', () => {
+  expect(['git checkout -bf feature', 'git checkout -Bf feature', 'git switch -cf feature', 'git rm --force --dry-run file', 'git rm -n -f file', 'git rm -fn file'].filter((c) => (check(c) ?? '') !== '')).toEqual([])
+  expect(['git checkout -fb feature', 'git checkout -f -b feature', 'git switch -fc feature', 'git rm -f file', 'git rm --force file'].filter((c) => (check(c) ?? '') === '')).toEqual([])
+})

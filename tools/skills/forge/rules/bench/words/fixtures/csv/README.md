@@ -1,6 +1,6 @@
 # CSV parser and writer
 
-Implement `src/csv.js` (ES module, no dependencies) exporting two functions.
+Implement `src/csv.ts` (TypeScript ES module, no dependencies; Node runs it directly, so use only syntax that Node can strip: no enums, namespaces or constructor parameter properties, and import with the `.ts` extension) exporting two functions.
 
 ## `parse(text, { delimiter = ',' } = {})`
 
@@ -30,4 +30,4 @@ Returns text for an array of rows.
 
 ## Tests
 
-`npm test` runs `test/visible.test.mjs`. Other cases exist that you cannot see: follow this spec, not only the visible tests.
+`npm test` runs `test/visible-test.ts`. Other cases exist that you cannot see: follow this spec, not only the visible tests.

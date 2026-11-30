@@ -880,6 +880,22 @@ function prunePhone() {
                 rmSync(join(tgDir, sub, f), { force: true });
         }
     }
+    // The picks of a dialog of several questions (`<item>.json`) and the list of those already told to the chat (`<item>.json.told`)
+    // carry no closing time of their own: a file nobody touched for two days belongs to a dialog long past the inbox's 12 h.
+    let parts = [];
+    try {
+        parts = readdirSync(join(tgDir, 'partial'));
+    }
+    catch {
+        return;
+    }
+    for (const f of parts) {
+        try {
+            if (Date.now() - statSync(join(tgDir, 'partial', f)).mtimeMs > 2 * 86400e3)
+                rmSync(join(tgDir, 'partial', f), { force: true });
+        }
+        catch { /* gone already */ }
+    }
 }
 // ---- setup: the person's own bot, with taps in Telegram and no typing ----
 // The clipboard as text, or '' where it cannot be read. Windows' Get-Clipboard, macOS pbpaste, else wl-paste or xclip.

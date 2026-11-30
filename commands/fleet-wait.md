@@ -52,7 +52,7 @@ sh "${CLAUDE_PLUGIN_ROOT}/scripts/fleet.sh" wait-watch RUNID N
 ```
 
 It is `src/scripts/fleet/waitwatch.mts`. It prints one line per event and nothing between them: every
-marker named in this file, `watch expired: re-arm it`, `watch superseded`, `run landed`, `run complete: <c> of
+marker named in this file, `NEEDS OPERATOR` (a worker's `.waiting`), `QUESTION FOR PLANNER`, `ALL <n> OF <n> WORKERS LANDED, BUT THE RUN IS PAUSED`, `watch expired: re-arm it`, `watch superseded`, `run landed`, `run complete: <c> of
 <n>`, `coordinator chat gone`, `NO RUN DIR` and the `WATCH:` notice. It takes the run id (or the run directory) and
 the expected worker count; an optional third argument is `quiet` in seconds, else `quiet_interval_seconds` from
 `calibration.json`. The run's `FLEET.md` services are read by the verb, never typed. Do not retype the loop and do not
@@ -141,7 +141,7 @@ wait line ends `disk-back` (or `memory-back`), or `disk-stuck` after 60 minutes:
 `fleet-collect` reports it (`docs/PROTOCOL.md`, "Three classes of question").
 
 The watch also rewrites `<run>/status.txt` (`N of M done, K in flight, R left, ETA ~X min`, then `PAUSED since` or
-`waiting for the coordinator card since` when either stands) on every tick, with no event, tasks or none;
+`waiting for the coordinator card since` when either stands) every sixth tick (about once a minute), with no event, tasks or none;
 `fleet.sh status` prints the counts as `eta:`.
 
 **A claim is tracked but not announced.** It is entered in `seen`, which resets the quiet timer, and it

@@ -1,6 +1,6 @@
 # Token bucket rate limiter
 
-Implement `src/token-bucket.js` (ES module, no dependencies) exporting a class `TokenBucket`.
+Implement `src/token-bucket.ts` (TypeScript ES module, no dependencies; Node runs it directly, so use only syntax that Node can strip: no enums, namespaces or constructor parameter properties, and import with the `.ts` extension) exporting a class `TokenBucket`.
 
 ## Constructor
 
@@ -25,4 +25,4 @@ Implement `src/token-bucket.js` (ES module, no dependencies) exporting a class `
 
 ## Tests
 
-`npm test` runs `test/visible.test.mjs`. Other cases exist that you cannot see: follow this spec, not only the visible tests.
+`npm test` runs `test/visible-test.ts`. Other cases exist that you cannot see: follow this spec, not only the visible tests.

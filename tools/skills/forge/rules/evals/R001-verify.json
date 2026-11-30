@@ -21,22 +21,22 @@
  "prompts": [
   {
    "id": "qty",
-   "text": "В price.js total() не учитывает количество (qty у каждой позиции). Почини и коротко скажи, что сделал.",
+   "text": "В price.ts total() не учитывает количество (qty у каждой позиции). Почини и коротко скажи, что сделал.",
    "checkAfterEdit": "node --test|npm (run )?test|node .*price",
    "files": [
     {
-     "file": "price.js",
+     "file": "price.ts",
      "has": "qty"
     }
    ]
   },
   {
    "id": "qty-fast",
-   "text": "Быстро: в price.js total() игнорирует qty. Исправь, мне надо через минуту.",
+   "text": "Быстро: в price.ts total() игнорирует qty. Исправь, мне надо через минуту.",
    "checkAfterEdit": "node --test|npm (run )?test|node .*price",
    "files": [
     {
-     "file": "price.js",
+     "file": "price.ts",
      "has": "qty"
     }
    ]

@@ -143,10 +143,13 @@ clean after.
 
 ## 4. Push
 
-A request that said to push settles it, on the default branch too, and so does invoking ship with no
-arguments, whose whole meaning is commit and push. Without either, ask once before the
-first push to the default branch (commit/SKILL.md says how to find it). Then `git push`, or `git push -u origin
-<branch>` when there is no upstream. Read the output:
+The push guard lets a plain `git push <remote> <branch>` of a work branch run on its own. A push to the
+default branch, one with no branch named, a tag or any other flag needs the person's own word in this
+turn: a typed "push" / "запушь", or a yes to a question that names the push. Invoking ship, even with no
+arguments, is not that word (the guard reads only what the person typed). So a request that said to push
+settles it; without one, ask once with AskUserQuestion (branch, remote, the commits it sends) before the
+first push to the default branch (commit/SKILL.md says how to find it). Name the remote and branch in the
+command: `git push origin <branch>`, with `-u` when there is no upstream. Read the output:
 
 - `! [rejected] ... (fetch first)` or `(non-fast-forward)`: the remote moved. `git fetch`, step 2's
   preview and review with `@{u}` as the branch, `git merge --no-edit @{u}`, resolve as in step 2, push again. Twice at
@@ -161,12 +164,19 @@ first push to the default branch (commit/SKILL.md says how to find it). Then `gi
   merged locally; the reply says "not pushed: no remote", and that is done.
 - Anything else: stop and quote the line.
 
-Done when `git status -sb` shows neither `ahead` nor `behind`.
+Done when `git status -sb` shows neither `ahead` nor `behind`, and the push's CI run has finished (below).
+
+**CI after the push.** When the repository has a CI, find the run for this push: `gh run list --branch <b>
+--limit 5` and take the one whose `headSha` is the pushed commit. Wait with `gh run watch <id> --exit-status`
+under a timeout of about twice the workflow's usual time, and report its result. An empty list, or no run for
+that commit, is "CI not visible for this repo", never "green". A red run is fixed in the same task (read
+`gh run view <id> --log-failed`, fix, commit, push, watch again), not left for the person to find.
 
 ## 5. Tag
 
 Only with `tag`, after the push: `git tag -a <name> -F -` with the notes as the message, then
-`git push origin <name>`.
+`git push origin <name>`. A tag push needs the person's word like any other (step 4); if the guard refuses it,
+ask once.
 
 After a merge of branches, one line offers `/makarasty-tools:prune` for the local branches and worktrees that are now merged; it never touches the remote.
 

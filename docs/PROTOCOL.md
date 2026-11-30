@@ -155,7 +155,7 @@ So a clock **reads the disk that closes its obligation, and exits when it sees i
 
 | Clock | Guards | Exits when |
 |---|---|---|
-| `fleet.sh clock <run> <chip> <task> <budget>` | one claimed task | `tasks/done/<task>` or `<chip>.done` appears, checked every 30 seconds |
+| `fleet.sh clock <run> <chip> <task> <budget>` | one claimed task | `tasks/done/<task>`, `<chip>.done`, `<chip>.blocked`, `<chip>.retired` or `FINISHED` appears, checked every `clock_poll_seconds` (30 in `calibration.json`); the budget does not run down while `PAUSED` stands |
 | `sleep 90; echo regate` | a pane that is not displayed | the gate reads live and the `.waiting` marker goes |
 | the `until` wake in `fleet-run` | a queue that is not finished: `drained` exit 5, `next` exit 7 | the ready, done or cleared set changes, `queue-open` goes, or `FINISHED` appears |
 
@@ -213,10 +213,24 @@ as health: `fleet-wait` now emits a stall line on a quiet interval for exactly t
                        tool calls while it exists
   stopped/<NN>         worker NN's ack of a pause: the time and the claim ids it holds, written by
                        `fleet.sh paused`
+  RUN_FORMAT           the run's format number (now 2), stamped by the first `next` or `find` that finds it missing; a `fleet.sh` that reads an older format
+                       refuses a run stamped newer
+  RULES.md             the rules the planner wants every worker to follow; `dispatch` pastes them once into each spawn prompt
   backlog.md           written by collection
+  backlog.jsonl, skipped.jsonl, unreached.jsonl   written by `fleet.sh merge` beside the chips' files: the merged findings,
+                       the ones moved out by `skip_reason`, and the `unreached` lines (areas no worker got to)
+  clusters.jsonl       written by `fleet-gate cluster`: candidate roots and hotspots that gate nothing
+  decisions.jsonl      written by `fleet-gate decide`: each contract change a chip decided without asking (`summary` prints the count)
+  pauses.log           `paused <time> <reason>` and `resumed <time>` lines, appended by `pause` and `resume`
+  relaunch-waited      left by the first `relaunch` call, which waits for the acks, so the second does not wait again
+  slots/<NN>           present only in one-chat mode: the coordinator acts for chip NN (`paused` acks for it); a chat worker's number is never here
+  .watch-seen          the watch's list of files it already reported, relative to the run
   FINISHED             written by `fleet.sh landed`: the run ended, by declaration
   tasks/queue-open     present while the planner still intends to file work
+  tasks/cleared/<id>   written by `fleet.sh cleared` once the operator did what the task's `operator:` line asked; `next` holds the task until then
+  tasks/released/<id>.md   a task given up by `release`: re-file it under a NEW id, or delete the file to write it off
   chips/<session-id>   which chip a session is, written by every worker-side call naming its chip (`next`, `drained`, `whoami`, `find`, `beat`, `finish`, ...), so a brief worker is held too
+  chips/<session-id>.pause-notice   the pause refusal this session already got (the notice is printed once)
   chips/<NN>.model     `<model> <effort> plugin <version>` worker NN actually runs, written by `fleet.sh whoami`;
                        `status` compares the version with its own (OTHER PLUGIN)
   offered/<NN>         the lane chip NN was offered for (or `brief`), written by `fleet.sh chips`
@@ -244,7 +258,7 @@ as health: `fleet-wait` now emits a stall line on a quiet interval for exactly t
                        the drain with `fleet.sh undrain <run>`, never by `rm`: it removes the three markers and
                        writes `.undrained` with the current level, so `ctx` drains again at the next step
                        (`coordinator_handoff_step_k`) and not before. `.undrained` goes with the others. `relaunch` itself leaves them.
-  status.txt           rewritten on EVERY watch tick, with no tasks too (`no tasks yet`): `N of M done, K in flight, R left,
+  status.txt           rewritten with the watch's context check, every sixth tick (about once a minute at the default 10 s tick), with no tasks too (`no tasks yet`): `N of M done, K in flight, R left,
                        ETA ~X min` (the ETA is ceil(R / width) x the median minutes a done task took, left out under
                        three measured tasks or with nothing left); `fleet.sh status` prints that line as `eta:`. A
                        second line carries the run state: `PAUSED since <time>` while `PAUSED` stands, `waiting for the
@@ -348,7 +362,7 @@ gives the seconds left, says the call did not run (repeat it if it is part of fi
 never calls is held anyway from `PAUSED` plus four times the grace (the ceiling is for that worker only: a
 subagent whose parent has not called yet, the normal case, gets the grace from `PAUSED`). Calls pass for the rest of the grace so
 the step in hand can finish; after it, every call except `fleet.sh` (as `sh "$f"`, `sh
-"${CLAUDE_PLUGIN_ROOT}/scripts/fleet.sh"` or the plugin's exact path), `git` and a `sleep`/`until` wake loop
+"${CLAUDE_PLUGIN_ROOT}/scripts/fleet.sh"` or the plugin's exact path), `git` and a `sleep`/`until` wake loop (with its own words: `echo`, `printf`, `exit`, `cd`, `test`, `[`, `[[`, `true`, `false`, `date`, `done`, `fi`)
 is refused, whether or not the worker has acknowledged: edits and browser actions always, `Skill` after the
 grace, `Monitor` like `Bash` and `NotebookEdit` like `Edit`. The shell check is an allow-list that works as a
 drift guard for a cooperative worker, not a sandbox. It refuses `$(...)`, backticks, a lone `&`, an unquoted
@@ -356,8 +370,8 @@ drift guard for a cooperative worker, not a sandbox. It refuses `$(...)`, backti
 that does not start a segment (PowerShell `(npm t)`), a quote or backslash inside the first three words of a
 `git` command (`git "-c" ...`), and for `git` the options and subcommands that run other programs (`-c`,
 `--exec-path`, `--ext-diff`, `rebase -x`, `bisect run`, `submodule foreach`, `filter-branch`, `config`,
-`difftool`, `--upload-pack`, `grep -O`) and the variables `PAGER`, `EDITOR`, `VISUAL`, `GIT_EDITOR`, `HOME`
-and `XDG_*` set in front of a command; it allows other plain `VAR=value` words and a trailing
+`difftool`, `--upload-pack`, `grep -O`) and the variables `PAGER`, `EDITOR`, `VISUAL`, `GIT_EDITOR`, `HOME`, any `GIT_*`, `XDG_*` or `LD_*`, `PATH`, `BASH_ENV`, `ENV`, `IFS` and `SHELLOPTS`
+set in front of a command; it allows other plain `VAR=value` words and a trailing
 `| head|tail|cat|wc|grep`. The browser tools gated are the Claude Browser pane and Claude in Chrome only;
 Playwright, chrome-devtools, puppeteer, computer-use and every other MCP tool are not gated. A subagent's tool calls carry its parent's session, so they stop the same way (the
 subagent field read is `agent_id`, unverified against a live payload), and `Agent`/`Task` are refused from
@@ -444,7 +458,7 @@ brief's, minus the ones that describe a whole worker's slice.
 ---
 task-id: task-07-vendor-egress
 kind: fix              # the same set as a brief's
-needs: repo            # pane | verify | repo. Absent, `next` treats the task as `repo`
+needs: repo            # pane | verify | repo. `fleet.sh file` refuses a task without one of these lanes; `next` treats an absent line, in a file put there by hand, as `repo`
 budget: 25             # minutes. `next` prints twice this as the abort deadline, and `sweep` calls a
                        # claim quiet for longer than one budget abandoned. Absent, `sweep` assumes 25
 owns: [src/routes/vendor.ts, src/lib/egress/]   # required on every code task in one chat, optional with separate chats;
@@ -457,7 +471,8 @@ test: npm test -- vendor   # optional, code tasks. The scoped test command the c
                        # `RUN_FORMAT` 2 for a recorded pass of it (`GATE.md`, "test")
 repro: npm test -- egress-timeout   # fix and root tasks. One shell command that fails while the defect is there and
                        # passes once it is gone: the rest of the line, word for word, is what `prove before` and
-                       # `prove after` run. No script reads it. `fixqueue` writes it when the finding's `repro`
+                       # `prove after` run. `dispatch` runs it as `prove before` (empty: `NEED REPRO`, exit 12; already passing: `REFUTED`, exit 11), and
+                       the worker's prompt carries the `prove after` line. `fixqueue` writes it when the finding's `repro`
                        # is a one-line command, and leaves it empty for steps or prose (they stay in the body);
                        # `cluster` writes a root's from its members' (below). Empty: the coordinator fills it in
 depends-on-ask: q1     # optional: the id of an `ask-operator` question whose default this task is built on; `answer-operator`
@@ -470,7 +485,7 @@ base: integration      # optional, code tasks, opt-in worktrees only (one chat e
                        # and `after:`). The branch the task's branch is cut from: the integration branch the
                        # coordinator merges into. The worker's `worktree --create` uses the first task's; before editing
                        # it merges the `branch <name>` line of each `after:` predecessor's done marker that is not
-                       # yet in `base` (git merge-base --is-ancestor). No script reads it. A `needs: pane` check
+                       # yet in `base` (git merge-base --is-ancestor). Only `fleet-gate cluster` reads it (a root takes its members' shared `base`). A `needs: pane` check
                        # task first confirms the build branch is in the integration checkout, or files ask/
 continue-from: fleet/03/task-07   # optional, written by `relaunch` only when the retired worker was on fleet/<NN>/<id> (code
                        # kinds). The branch it left: a worker cuts its task branch from it instead of `base`,
@@ -480,7 +495,7 @@ handback-of: task-07   # optional, written by `relaunch` and `handback`: the ori
                        # copies the old claim's recorded `before` into the new claim's proof, so the proof carries over
 fanout: 3              # optional, repo lane only. No script reads it; a worker honours it, see LANES.md
 verdict-model: opus    # optional. The tier that reviews a code task before it is finished; absent, one chat uses the
-                       # pace line's tier (`ONECHAT.md`, step 4), separate chats Opus (never the worker's own tier). A wish, like `model:`: no script reads it
+                       # pace line's tier (`ONECHAT.md`, step 4), separate chats Opus (never the worker's own tier). A wish, like `model:`: `dispatch` only prints it on its `AGENT` line
 origin: http://localhost:5199   # optional, pane tasks. Where the worker opens the app instead of FLEET.md's
                        # origin: the integration checkout's dev server, or the worker's own tree's. No script reads it
 operator: grant the read-only role   # optional. What the operator must do first. Asked at launch; `next` holds the
@@ -516,7 +531,7 @@ names, which is the point of it: everything that reaches its seam is held while 
 `fleet-gate.mjs prove` before the change and after it, over a tree that moved between the two.
 
 `fleet.sh finish <run> <chip> <task-id> [branch]` takes, with opt-in worktrees, the task's branch for a code task and records it as
-a line `branch <name>` in `tasks/done/<task-id>`; the coordinator reads that line to find what to review and
+a line `branch <name>` (and `tip <sha>`, which `stranded` reads) in `tasks/done/<task-id>`; the coordinator reads that line to find what to review and
 merge (in one chat `finish` gets no branch and the coordinator reviews `git diff -- <owns paths>`). `finish` creates the marker only when it is absent and writes the branch line only when a branch is
 given, so a second `finish` without one keeps the line the first recorded; it warns, and still records the
 branch, when the name does not resolve in the worker's registered worktree. Every `fleet.sh` subcommand also accepts a relative run directory from a cwd where it does not
@@ -537,7 +552,7 @@ One JSON object per line in `<chip-id>.jsonl`:
 {"area":"", "severity":"blocker|major|minor|polish", "observed":"", "repro":"", "evidence":"", "mechanism":"", "mechanism_status":"established|hypothesis|unknown", "conditions":"", "when":"", "rects":null, "skip_reason":null}
 ```
 
-`fleet.sh find` stamps `when` and `chip` for you and refuses the line if the rest is not there, so the
+`fleet.sh find` stamps `when` and `chip` for you and refuses the line unless `area`, `severity`, `observed`, `evidence` and `mechanism_status` are there (`conditions` is required with `rects`, and a state change needs `when`), so the
 schema is a gate rather than a request. **It is also the only way a line reaches that file**: an append
 written by hand passes none of those checks, and the gate is the only place the contract is enforced rather
 than requested. `when` matters because a run changes shared state under itself:

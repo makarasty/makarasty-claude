@@ -1,6 +1,8 @@
 import { expect, test } from 'claude-code/testing'
 import { asText, field, isList, must } from './narrow.mjs'
 import { telegramTick } from './telegram.ts'
+import { heardYes } from './push-guard.ts'
+import { readHeard } from './consent.ts'
 import { parsed, type Json } from './test-events.ts'
 
 declare const setTimeout: (f: () => void, ms: number) => unknown // the test runtime has it; the hook types do not
@@ -236,6 +238,65 @@ test('a plain message the model ties to questions of two different chats: none a
   expect(w.runs).toEqual([])
   expect(w.nth('sendMessage')['text']).toContain('ответь реплаем на нужный')
   expect(w.list(`${TG}/log.json`)[0]).toMatchObject({ kind: 'plain-ambiguous' })
+})
+
+// Review 2026-11-30 (F12): the code compares questions (items), so the text must not promise "chats": two questions of one chat are as ambiguous.
+test('a plain message the model ties to two questions of the same chat: none answered, and the words do not say "chats"', async () => {
+  const w = world({ model: () => 'ANSWER 1\nANSWER 2' })
+  w.item('chatB~t1'); w.item('chatB~t2')
+  w.ask(101); w.ask(102, { item: 'chatB~t2' })
+  w.feed([say(7, 'да')])
+  await w.tick()
+  expect(w.runs).toEqual([])
+  expect(str(w.nth('sendMessage')['text'])).not.toContain('чатов')
+  expect(w.list(`${TG}/log.json`)[0]).toMatchObject({ kind: 'plain-ambiguous' })
+})
+
+// Review 2026-11-30 (F1, F19): what the hook records as his act decides whether a push may run (push-guard.ts heardYes).
+// Only a tap, a Reply to the question's own message, or a text that names the push itself counts as his yes.
+const PUSH_Q = 'Пушим 3 коммита в main?'
+function pushWorld(options: string[] = ['Да, пушь', 'Нет']) {
+  const w = world({ model: () => 'ANSWER 1' })
+  w.item('chatB~t1', { questions: [{ question: PUSH_Q, header: 'Пуш', multiSelect: false, options: options.map((label) => ({ label, description: '' })) }] })
+  w.ask(101, { short: PUSH_Q, html: `<b>${PUSH_Q}</b>\n<i>reports-app · вопрос · 5 мин</i>`, options })
+  // The record the push guard reads, through the hook's own reader on the double's disk.
+  const files = { env: { get: () => done('/cfg') }, fs: { read: (p: string) => done(w.disk.get(p) ?? ''), write: () => done(undefined) } }
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+  const heard = () => readHeard(files as never, INBOX, 'chatB~t1')
+  return { w, heard }
+}
+test('a tap on the push question is his yes on record (via phone), and the push guard lets the push run', async () => {
+  const { w, heard } = pushWorld()
+  w.feed([tap(7, 42, 101, 'a0')])
+  await w.tick()
+  const h = await heard()
+  expect(h?.via).toBe('phone')
+  expect(heardYes(PUSH_Q, h)).toBe(true)
+})
+test('a bare "да" as a Reply to the push question is his yes on record', async () => {
+  const { w, heard } = pushWorld()
+  w.feed([say(7, 'да', { reply_to_message: { message_id: 101 } })])
+  await w.tick()
+  const h = await heard()
+  expect(h?.via).toBe('phone')
+  expect(heardYes(PUSH_Q, h)).toBe(true)
+})
+test('a plain "да" the model ties to the push question is no consent: it may have been meant for another question', async () => {
+  const { w, heard } = pushWorld()
+  w.feed([say(7, 'да')])
+  await w.tick()
+  expect(w.runs.map((r) => r.argv[0])).toEqual(['answer']) // the chat still hears it, as a plain answer
+  const h = await heard()
+  expect(h?.via).toBe('routed')
+  expect(heardYes(PUSH_Q, h)).toBe(false)
+})
+test('a plain "да, пушь" the model ties to the push question names the push itself: consent', async () => {
+  const { w, heard } = pushWorld(['Да, коммить', 'Нет'])
+  w.feed([say(7, 'да, пушь')])
+  await w.tick()
+  const h = await heard()
+  expect(h?.via).toBe('routed')
+  expect(heardYes(PUSH_Q, h)).toBe(true)
 })
 
 test('a model that echoes the question list answers nothing', async () => {

@@ -189,9 +189,9 @@ function releaseLock(): void {
 
 const left = (ms: number): number => Math.max(1000, Math.min(ms, HARD_END - Date.now()));
 const git = (repo: string, args: string[], timeout = 60000): string =>
-  execFileSync('git', ['-C', repo, ...args], { encoding: 'utf8', timeout: left(timeout), maxBuffer: 256 << 20, stdio: ['ignore', 'pipe', 'pipe'] });
+  execFileSync('git', ['-C', repo, ...args], { encoding: 'utf8', timeout: left(timeout), maxBuffer: 256 << 20, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' } });
 const gitBuffer = (repo: string, args: string[], timeout = 60000): Buffer =>
-  execFileSync('git', ['-C', repo, ...args], { encoding: 'buffer', timeout: left(timeout), maxBuffer: 256 << 20, stdio: ['ignore', 'pipe', 'pipe'] });
+  execFileSync('git', ['-C', repo, ...args], { encoding: 'buffer', timeout: left(timeout), maxBuffer: 256 << 20, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' } });
 // Soft end for loops that can stop with a partial result: 85% of the hard limit, the rest is for writing it out.
 const softEnd = (): number => (HARD_END === Infinity ? Infinity : START + (HARD_END - START) * 0.85);
 

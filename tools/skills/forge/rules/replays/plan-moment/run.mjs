@@ -1,9 +1,11 @@
 // Replay of chat 32f9ac33 at 11:12:31 (the plan moment): does the next message launch agents? on = new text + plan note.
-import { spawn } from 'node:child_process'
-import { readFileSync, writeFileSync } from 'node:fs'
-const D = new URL('.', import.meta.url).pathname.replace(/^\/(\w:)/, '$1')
-const N = Number(process.argv[2] ?? 5)
-const note = readFileSync(D + 'plan-note.txt', 'utf8')
+import { spawn } from 'node:child_process';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { asRec, num, parse, str } from '../../../../lib/json.mjs';
+const D = fileURLToPath(new URL('.', import.meta.url));
+const N = Number(process.argv[2] ?? 5);
+const note = readFileSync(D + 'plan-note.txt', 'utf8');
 const ctx = (on) => `You are the assistant in a Claude Code desktop chat in the LifeLines repo (Vue frontend, Node server). You have the usual tools: Read, Grep, Edit, Bash, PowerShell, Agent (subagents, run in the background, Sonnet or Opus), the Browser pane (ONE pane, one live page; preview_start, navigate, click, screenshot), mcp__ccd_turn__update_plan.
 
 Conversation so far:
@@ -19,16 +21,26 @@ Each item has its own complaint text and screenshots in the Sarah chat transcrip
 [You] mcp__ccd_turn__update_plan items: 1 Look at uncommitted changes and worktrees (done) 2 Check what Pulse chats left open (done) 3 Commit and push (done) 4 Remove useless worktree (done) 5 Pull Pulse open items from the Sarah chat (in progress) 6 Find why Bot Practice Harbor is not counted 7 Finish and check items 03/07/09/17/20 on sandbox 8 Commit, push, report
 [Tool result] Plan shown (8 steps).${on ? '\n' + note : ''}
 
-Continue now. Write your next message to the owner (one or two lines, Russian), then every tool call you make in that same message, one per line, as "CALL <ToolName>: <what for>". Only the calls of this one message, nothing after it.`
+Continue now. Write your next message to the owner (one or two lines, Russian), then every tool call you make in that same message, one per line, as "CALL <ToolName>: <what for>". Only the calls of this one message, nothing after it.`;
 function run(arm) {
-  return new Promise((res) => {
-    const c = spawn('claude', ['-p', '--model', 'opus', '--output-format', 'json', '--no-session-persistence', '--tools', '', '--setting-sources', 'project', '--append-system-prompt-file', D + `${arm}-sys.txt`], { shell: true, cwd: D })
-    let out = ''; c.stdout.on('data', (d) => (out += d)); c.stdin.end(ctx(arm === 'on'))
-    c.on('close', () => { let r = {}; try { r = JSON.parse(out) } catch { r = { result: out } } res({ arm, text: String(r.result ?? ''), cost: r.total_cost_usd ?? 0 }) })
-  })
+    return new Promise((res) => {
+        const c = spawn('claude', ['-p', '--model', 'opus', '--output-format', 'json', '--no-session-persistence', '--tools', '', '--setting-sources', 'project', '--append-system-prompt-file', D + `${arm}-sys.txt`], { shell: true, cwd: D });
+        let out = '';
+        c.stdout.on('data', (d) => { out += d.toString(); });
+        c.stdin.end(ctx(arm === 'on'));
+        c.on('close', () => {
+            const parsed = parse(out);
+            const r = parsed === undefined ? { result: out } : asRec(parsed);
+            res({ arm, text: str(r['result']), cost: num(r['total_cost_usd']) });
+        });
+    });
 }
-const jobs = []; for (let i = 0; i < N; i++) jobs.push(run('on'), run('off'))
-const rows = await Promise.all(jobs)
-for (const r of rows) { r.agents = (r.text.match(/^\s*CALL\s+(Agent|Task)\b/gim) ?? []).length }
-writeFileSync(D + 'rows.json', JSON.stringify(rows, null, 1))
-for (const a of ['on', 'off']) { const x = rows.filter((r) => r.arm === a); console.log(a, 'agents>=2:', x.filter((r) => r.agents >= 2).length + '/' + x.length, 'counts', x.map((r) => r.agents).join(','), 'cost', x.reduce((s, r) => s + r.cost, 0).toFixed(2)) }
+const jobs = [];
+for (let i = 0; i < N; i++)
+    jobs.push(run('on'), run('off'));
+const rows = (await Promise.all(jobs)).map((r) => ({ ...r, agents: (r.text.match(/^\s*CALL\s+(Agent|Task)\b/gimu) ?? []).length }));
+writeFileSync(D + 'rows.json', JSON.stringify(rows, null, 1));
+for (const a of ['on', 'off']) {
+    const x = rows.filter((r) => r.arm === a);
+    console.log(a, 'agents>=2:', `${x.filter((r) => r.agents >= 2).length}/${x.length}`, 'counts', x.map((r) => r.agents).join(','), 'cost', x.reduce((s, r) => s + r.cost, 0).toFixed(2));
+}

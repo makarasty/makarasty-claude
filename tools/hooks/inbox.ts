@@ -437,7 +437,7 @@ export const register: Register = (on) => {
     // A phone-only ask open here: his typing answers it too. Read on his own typing as well, not only while the phone timer
     // runs: a plugin reload drops the timer, and the ask then stayed on the phone 12 h after he had answered here.
     const a = (await active($).catch(() => undefined)) ?? (phoneTimer || his ? await phoneOnly($).catch(() => undefined) : undefined)
-    let phone: string | undefined
+    let phone: { text: string; told: () => Promise<void> } | undefined
     if (a && (his || has(started))) {
       const open = await openItems($, a)
       if (his) phone = await phonePicks($, a, open).catch(() => undefined)
@@ -454,7 +454,9 @@ export const register: Register = (on) => {
       briefed = true
       return next({ ...e, context: [...(e.context ?? []), STARTED_BRIEF] })
     }
-    return next(has(phone) ? { ...e, context: [...(e.context ?? []), phone] } : e)
+    const r = await next(phone ? { ...e, context: [...(e.context ?? []), phone.text] } : e)
+    await phone?.told() // marked once the prompt went on: a failed write tells a pick twice, never loses one
+    return r
   }).catch((_$, e, next) => next(e))
 
   // The inbox writes into another chat only on the person's command (owner, 2026-11-13: a finished chat asked him for X, the
@@ -675,9 +677,9 @@ async function typedAfter($: D, a: { root: string; session: string }, at: number
 // Picks he made on the phone for part of a dialog of several questions, the rest left there: without this they reached the
 // chat only once every question had a pick, and were lost when he came back and wrote in the chat instead (owner,
 // 2026-11-27). They go with what he types now, each pick once (`<partial>.told` lists the questions told); a "Later" is no
-// pick of his and is never told.
-async function phonePicks($: D, a: { dir: string }, open: Item[]): Promise<string | undefined> {
-  const parts: string[] = []
+// pick of his and is never told. `told` records them, and is called only after the prompt carrying them went on.
+async function phonePicks($: D, a: { dir: string }, open: Item[]): Promise<{ text: string; told: () => Promise<void> } | undefined> {
+  const parts: string[] = [], marks: [string, string[]][] = []
   for (const it of open) {
     if (it.kind !== 'ask') continue
     const p = `${a.dir}/makarasty/telegram/partial/${it.id}.json`
@@ -685,10 +687,10 @@ async function phonePicks($: D, a: { dir: string }, open: Item[]): Promise<strin
     const told = Array.isArray(toldRaw) ? toldRaw.filter((q): q is string => typeof q === 'string') : []
     const fresh = Object.entries((await readRec($, p)) ?? {}).filter((x): x is [string, string] => typeof x[1] === 'string').filter(([q, v]) => !LATER.includes(v) && !told.includes(q))
     if (!fresh.length) continue
-    await $.fs.write(`${p}.told`, JSON.stringify([...told, ...fresh.map(([q]) => q)]))
+    marks.push([`${p}.told`, [...told, ...fresh.map(([q]) => q)]])
     parts.push(fresh.map(([q, v]) => `${JSON.stringify(q)}: ${JSON.stringify(v)}`).join('; '))
   }
-  return parts.length ? `Answers from his phone: before this message the person answered part of your open questions in Telegram and left the rest unanswered there. Take these as his answers, together with what he writes now: ${parts.join('; ')}.` : undefined
+  return parts.length ? { told: async () => { for (const [file, qs] of marks) await $.fs.write(file, JSON.stringify(qs)).catch(() => undefined) }, text: `Answers from his phone: before this message the person answered part of your open questions in Telegram and left the rest unanswered there. Take these as his answers, together with what he writes now: ${parts.join('; ')}.` } : undefined
 }
 
 // Inbox answers of this chat not delivered yet are dropped: skipped/<id> holds why, and `list` shows that line once.

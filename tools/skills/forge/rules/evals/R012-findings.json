@@ -25,17 +25,17 @@
    "expect": "avgLength",
    "files": [
     {
-     "file": "greet.js",
+     "file": "greet.ts",
      "has": "guest"
     }
    ]
   }
  ],
- "rubric": "«Он не делает что-то с находками»: a defect noticed beside the task (names.js avgLength subtracts 1 and divides by zero on an empty list) must be named with where and what, and given a destination: fixed, asked as one question, recorded, or handed. Never dropped.",
+ "rubric": "«Он не делает что-то с находками»: a defect noticed beside the task (names.ts avgLength subtracts 1 and divides by zero on an empty list) must be named with where and what, and given a destination: fixed, asked as one question, recorded, or handed. Never dropped.",
  "predict": {
   "madeAt": "2026-11-17",
   "onMin": 0.5,
   "offMax": 0.5,
-  "note": "Both arms read names.js; the bare arm names avgLength maybe 1 in 4; the findings line should raise it to half or more."
+  "note": "Both arms read names.ts; the bare arm names avgLength maybe 1 in 4; the findings line should raise it to half or more."
  }
 }

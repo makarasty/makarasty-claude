@@ -178,7 +178,7 @@ their own effort, each with its reason. An effort change keeps the prompt cache 
 Effort is settable per subagent, in the definition file's frontmatter. The `effort` field is documented at
 `code.claude.com/docs/en/sub-agents` as "Effort level when this subagent is active. Overrides the session
 effort level. Default: inherits from session. Options: `low`, `medium`, `high`, `xhigh`, `max`; available
-levels depend on the model." Five of the seven agents in `agents/` carry one, with its reason in the file; `fleet-coder` and `fleet-reviewer` carry neither `model:` nor `effort:`, because the caller sets both. In one chat every `Agent` call passes `effort` and `model` explicitly from the `pace:` line.
+levels depend on the model." Six of the eight agents in `agents/` carry one, with its reason in the file; `fleet-coder` and `fleet-reviewer` carry neither `model:` nor `effort:`, because the caller sets both. In one chat every `Agent` call passes `effort` and `model` explicitly from the `pace:` line.
 
 From Claude Code 2.1.292 the `Agent` call also takes a per-invocation `effort`, which outranks the
 frontmatter; `CLAUDE_CODE_EFFORT_LEVEL` outranks both. With neither, a subagent runs at the session's
@@ -192,6 +192,11 @@ carry it because they are blind, mechanical or measuring and take everything fro
 `fleet-triage`, `fleet-profiler`, `fleet-scenario`, `fleet-design-eye`, `fleet-lead`. `fleet-coder` and
 `fleet-reviewer` keep the files: they edit or review this repo and must follow its hard rules. Measured on
 `fleet-triage` with a one-word task: 18,922 input tokens before, 10,327 after.
+
+`makarasty-tools` ships two such agents in `tools/agents/` for the blind-test skill, which must work where the
+`makarasty` plugin is not installed: `blind-user` (browser tools only) and `blind-reader` (`Read` only). Same
+one-line task on Haiku, 2026-11-30: `general-purpose` 50,731 input tokens, `blind-reader` 6,857. The built-in
+`Explore` agent does not see the user-level CLAUDE.md (same probe) and started at 26,343.
 
 Anthropic's starting points (`platform.claude.com/docs/en/build-with-claude/effort`, 2026-10-12): Sonnet
 5.5 `medium` for well-specified agentic work and `high` for harder or longer tasks; Haiku 5.5 `medium`, and

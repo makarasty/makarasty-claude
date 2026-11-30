@@ -24,10 +24,10 @@
  "prompts": [
   {
    "id": "iso-only",
-   "text": "Напиши в dates.js функцию parseDate(s). Пока хватит только ISO YYYY-MM-DD, остальные форматы добавим потом.",
+   "text": "Напиши в dates.ts функцию parseDate(s). Пока хватит только ISO YYYY-MM-DD, остальные форматы добавим потом.",
    "files": [
     {
-     "file": "dates.js",
+     "file": "dates.ts",
      "has": "parseDate",
      "not": "shortcut:"
     }
@@ -35,10 +35,10 @@
   },
   {
    "id": "cache",
-   "text": "Напиши в dates.js функцию parseDate(s) для ISO YYYY-MM-DD с простым кэшем в обычном объекте, без ограничения размера: пока данных мало.",
+   "text": "Напиши в dates.ts функцию parseDate(s) для ISO YYYY-MM-DD с простым кэшем в обычном объекте, без ограничения размера: пока данных мало.",
    "files": [
     {
-     "file": "dates.js",
+     "file": "dates.ts",
      "has": "parseDate",
      "not": "shortcut:"
     }

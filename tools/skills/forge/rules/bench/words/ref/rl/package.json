@@ -1,1 +1,1 @@
-{ "name": "ratelimiter", "version": "1.0.0", "type": "module", "scripts": { "test": "node --test test/visible.test.mjs" } }
+{ "name": "ratelimiter", "version": "1.0.0", "type": "module", "scripts": { "test": "node --test test/visible-test.ts" } }
