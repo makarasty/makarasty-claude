@@ -182,6 +182,34 @@ function bigLine(s, tasks, line) {
     if (t !== undefined && t.trim())
         s.lastText = unesc(t);
 }
+// The desktop app keeps a chat's plan in update_plan calls: `items` replaces the list, `done` and `start` (1-based) mark
+// steps, `advance` completes the running step and starts the next pending one. wrap_up with nothing pending ends the plan
+// (the app then draws no box), handled in toolUse.
+function updatePlan(s, i) {
+    if (Array.isArray(i['items'])) {
+        s.todos = i['items'].filter(isObj).map((t) => ({ content: str(t['content']), status: str(t['status']) ?? 'pending' }));
+        return;
+    }
+    const todos = s.todos ?? [];
+    const at = (n) => typeof n === 'number' ? todos[n - 1] : undefined;
+    if (i['advance'] === true) {
+        for (const t of todos)
+            if (t.status === 'in_progress')
+                t.status = 'completed';
+        const next = todos.find((t) => t.status === 'pending');
+        if (next)
+            next.status = 'in_progress';
+    }
+    if (Array.isArray(i['done']))
+        for (const n of i['done']) {
+            const t = at(n);
+            if (t)
+                t.status = 'completed';
+        }
+    const st = at(i['start']);
+    if (st)
+        st.status = 'in_progress';
+}
 function toolUse(s, tasks, b) {
     const i = isObj(b['input']) ? b['input'] : {};
     const name = str(b['name']) ?? '';
@@ -202,6 +230,14 @@ function toolUse(s, tasks, b) {
     }
     else if (name === 'TodoWrite' && Array.isArray(i['todos']))
         s.todos = i['todos'].filter(isObj).map((t) => ({ content: str(t['content']), subject: str(t['subject']), activeForm: str(t['activeForm']), status: str(t['status']) }));
+    else if (name === 'mcp__ccd_turn__update_plan')
+        updatePlan(s, i);
+    else if (name === 'mcp__ccd_turn__wrap_up') {
+        if (s.todos && !s.todos.some((t) => t.status === 'pending'))
+            for (const t of s.todos)
+                if (t.status === 'in_progress')
+                    t.status = 'completed';
+    }
     else if (name === 'TaskCreate')
         tasks.set(String(tasks.size + 1), { content: str(i['subject']) ?? str(i['title']) ?? '', status: 'pending' });
     else if (name === 'TaskUpdate') {
@@ -507,6 +543,27 @@ async function selftest() {
         ].join('\n'));
         writeFileSync(join(dir, 'side.jsonl'), U('sub task', '2026-01-03T10:00:00Z', { isSidechain: true }));
         writeFileSync(join(dir, 'me.jsonl'), U('this chat', '2026-01-04T10:00:00Z'));
+        // desktop-app plans: update_plan replayed in order, wrap_up closes a finished plan
+        const plan = (n, calls) => {
+            writeFileSync(join(dir, n + '.jsonl'), [U('plan ' + n, '2026-01-05T10:00:00Z'), ...calls.map(([nm, inp], k) => A([T(nm, inp)], `2026-01-05T10:0${k + 1}:00Z`)), A([{ type: 'text', text: 'ok' }], '2026-01-05T10:09:00Z')].join('\n'));
+        };
+        const P = 'mcp__ccd_turn__update_plan';
+        const W = 'mcp__ccd_turn__wrap_up';
+        const four = { items: ['a', 'b', 'c', 'd'].map((content, k) => ({ content, status: k ? 'pending' : 'in_progress' })) };
+        plan('plan-adv', [[P, four], [P, { advance: true }], [P, { advance: true }]]);
+        plan('plan-done', [[P, four], [P, { done: [1, 2], start: 3 }]]);
+        plan('plan-repl', [[P, four], [P, { advance: true }], [P, { items: [{ content: 'x', status: 'in_progress' }, { content: 'y', status: 'pending' }] }]]);
+        plan('plan-wrap', [[P, four], [P, { advance: true }], [P, { advance: true }], [P, { advance: true }], [W, { recap: 'r' }]]);
+        plan('plan-wrap-open', [[P, four], [W, { recap: 'r', ask: 'q' }]]);
+        const rp = await collect({ cwd, days: 1e5, cfg, self: 'me' });
+        const open = (id) => rp.chats.find((x) => x.id === id)?.openTodos;
+        assert.deepEqual(open('plan-adv'), ['c', 'd'], 'two advances leave step 3 running and step 4 pending');
+        assert.deepEqual(open('plan-done'), ['c', 'd'], 'done and start');
+        assert.deepEqual(open('plan-repl'), ['x', 'y'], 'items replace the list mid-way');
+        assert.deepEqual(open('plan-wrap'), [], 'wrap_up after the last advance closes the plan');
+        assert.deepEqual(open('plan-wrap-open'), ['a', 'b', 'c', 'd'], 'wrap_up with pending steps leaves them open');
+        for (const n of ['plan-adv', 'plan-done', 'plan-repl', 'plan-wrap', 'plan-wrap-open'])
+            rmSync(join(dir, n + '.jsonl'));
         const r = await collect({ cwd, days: 1e5, cfg, self: 'me' });
         assert.equal(r.chats.length, 2, 'clone pair is one, sidechain-only and self are gone');
         assert.equal(r.skipped, 1, 'sidechain-only counted as skipped');
