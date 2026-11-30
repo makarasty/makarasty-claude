@@ -258,7 +258,7 @@ test('a session cloned to another account: this copy never delivers the other co
 })
 
 test('7. a started chat\'s report shows its summary once: the last message, not also the recap', () => {
-  const shown = renderReports([{ id: 'r1', at: 1, session: 's', cwd: 'C:/x/proj', chat: 'c', started: true, recap: 'Расследовал падение: причина в кэше', excerpt: 'Сделал: нашёл причину. Нашёл: кэш не сбрасывается. Дальше: починить сброс.' } as never], 60e3)
+  const shown = renderReports([{ id: 'r1', at: 1, session: 's', cwd: 'C:/x/proj', chat: 'c', started: true, recap: 'Расследовал падение: причина в кэше', excerpt: 'Сделал: нашёл причину. Нашёл: кэш не сбрасывается. Дальше: починить сброс.' }], 60e3)
   expect(shown).not.toContain('Recap:')
 })
 

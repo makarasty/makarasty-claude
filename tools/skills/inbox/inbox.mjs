@@ -50,7 +50,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { freemem, homedir, uptime } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { REPORT_TTL_MS, TTL_MS, UNSEEN_REPORT_TTL_MS, clean, contextOf, expired, inboundPrompt, itemId, normalizeAnswer, phoneAsks, render, renderReports, safe, sourceTag, undeliverable } from './core.mjs'
+import { REPORT_TTL_MS, TTL_MS, UNSEEN_REPORT_TTL_MS, clean, contextOf, expired, itemId, normalizeAnswer, phoneAsks, render, renderReports, safe, sourceTag, undeliverable } from './core.mjs'
 import { mdToTg, note, phoneKeyboard } from '../notify/render.mjs'
 import { langOf, t } from '../notify/strings.mjs'
 import { bundledCli, mainCli, mainProf, profilesDir } from './cli.mjs'
@@ -657,65 +657,6 @@ function openInApp(/** @type {string} */ profName, /** @type {string} */ sid) {
 }
 const escHtml = (/** @type {string} */ s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 
-// ---- telegram: the person's messages when no inbox chat is running ----
-// The hook engine (tools/hooks/telegram.ts) writes his messages to <config>/makarasty/telegram/inbound/ and, when the
-// inbox chat's beat is older than a minute, runs this: one headless turn of one persistent session (`claude -p`,
-// resumed each time, so it keeps its own context), whose answer goes back as a reply. One run at a time (a lock); what
-// arrives during a run is taken by the next round of the same run, up to three.
-async function telegramTurn() {
-  const tg = join(base, 'telegram'), lockF = join(tg, 'headless.lock')
-  mkdirSync(join(tg, 'inbound'), { recursive: true })
-  if (!create(lockF, String(Date.now()))) {
-    try { if (Date.now() - statSync(lockF).mtimeMs < 8 * 60e3) return 0 } catch { /* gone meanwhile */ }
-    rmSync(lockF, { force: true })
-    if (!create(lockF, String(Date.now()))) return 0
-  }
-  const notify = (/** @type {string[]} */ args, /** @type {string} */ input) => { try { execFileSync(process.execPath, [notifyJs, ...args], { input, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, timeout: 30000 }) } catch { /* the reply is lost; the next message still works */ } }
-  const t0 = Date.now()
-  try {
-    // A new round only while the run is young: the hook kills it at 400 s, and a round cut off mid-turn would leave its
-    // messages taken and unanswered. Taken over 10 min ago with no answer: a killed run's, so taken again.
-    for (let round = 0; round < 3 && (round === 0 || Date.now() - t0 < 60e3); round++) {
-      const files = readdirSync(join(tg, 'inbound')).filter((f) => f.endsWith('.json'))
-      const ms = files.map((f) => readJSON(join(tg, 'inbound', f))).filter((m) => m && !m.done && (!m.taken || Date.now() - m.taken > 10 * 60e3)).sort((a, b) => a.id - b.id)
-      if (!ms.length) break
-      const now = Date.now()
-      for (const m of ms) writeFileSync(join(tg, 'inbound', `${m.id}.json`), JSON.stringify({ ...m, taken: now }))
-      // His words, so a chat this turn starts for him has its consent (the poller checked they came from his Telegram id).
-      mkdirSync(root, { recursive: true })
-      for (const m of ms) appendFileSync(join(root, 'said.jsonl'), `${JSON.stringify({ at: now, session: 'telegram', via: 'telegram', text: m.text.slice(0, 4000) })}\n`)
-      // A new session each day: every message resumes it, so its context would grow and each answer cost more.
-      const kept = readJSON(join(tg, 'headless.json')) ?? {}, sess = now - (Number(kept.at) || 0) < 24 * 3600e3 ? kept : {}
-      const sid = typeof sess.sid === 'string' ? sess.sid : randomUUID()
-      const cli = mainCli()
-      // A mid model (owner, 2026-11-17: a cheap inbox for his everyday asks); the long work goes to a chat it starts.
-      const argv = ['-p', inboundPrompt(ms, join(here, '..', '..')), ...(sess.sid ? ['--resume', sid] : ['--session-id', sid, '-n', 'Telegram inbox']), '--model', process.env.INBOX_TG_MODEL || 'sonnet', '--permission-mode', 'auto']
-      // "typing..." on his phone the whole time, so he sees it is being worked on (it lasts about 5 s per call).
-      const typing = () => spawn(process.execPath, [notifyJs, 'typing'], { stdio: 'ignore', windowsHide: true }).on('error', () => undefined)
-      typing(); const beat = setInterval(typing, 4500)
-      const { ok, out } = await new Promise((done) => {
-        let o = ''
-        // No background tasks: -p does not exit while one runs, so the answer and "typing..." hung until the kill (2026-11-18).
-        const c = spawn(cli, argv, { cwd: homedir(), stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true, env: { ...process.env, CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: '1' } })
-        const kill = setTimeout(() => c.kill(), 300e3)
-        c.stdout.on('data', (d) => { if (o.length < 16 << 20) o += d })
-        c.on('error', () => { clearTimeout(kill); done({ ok: false, out: o }) })
-        c.on('close', (code) => { clearTimeout(kill); done({ ok: code === 0, out: o }) })
-      })
-      clearInterval(beat)
-      if (!sess.sid && (ok || out)) writeFileSync(join(tg, 'headless.json'), JSON.stringify({ sid, at: now }))
-      const html = ok && out.trim() ? mdToTg(out) : note(t(lang(), 'headlessFailed'))
-      notify(['send', '--html', '--reply-to', String(ms[ms.length - 1].message_id)], html)
-      for (const m of ms) writeFileSync(join(tg, 'inbound', `${m.id}.json`), JSON.stringify({ ...m, taken: now, done: Date.now() }))
-    }
-    return 0
-  } finally {
-    rmSync(lockF, { force: true })
-    // What came during a long round would wait for his next message: a new run takes it now, outside the hook's time limit.
-    const left = readdirSync(join(tg, 'inbound')).some((f) => { const m = f.endsWith('.json') && readJSON(join(tg, 'inbound', f)); return m && !m.done && !m.taken })
-    if (left && !process.env.INBOX_TG_NO_RELAUNCH) spawn(process.execPath, [fileURLToPath(import.meta.url), 'telegram'], { detached: true, stdio: 'ignore', windowsHide: true }).unref()
-  }
-}
 
 // ---- scan: questions that wait in chats which filed no item ----
 // Run when a chat becomes the inbox (list's first mark, or --take) and by `inbox.mjs scan`. Every account's transcripts sit in the
@@ -1021,7 +962,8 @@ async function main() {
   if (cmd === 'channels') { say(`channels: ${hasChannel() ? 'yes' : 'none'}`); return 0 }
 
   // Before the item-id check below: it takes no id (it sat after it from 1.19.52 and never ran).
-  if (cmd === 'telegram') return telegramTurn()
+  if (cmd === 'telegram') return (await import('./tg-turn.mjs')).telegramTurn()
+  if (cmd === 'account') return (await import('./tg-accounts.mjs')).accountCmd(id, rest)
   if (cmd === 'scheduler') return (await import('./watcher.mjs')).schedulerCmd(id)
   if (cmd === 'job') return jobCmd([id, ...rest].filter((x) => x !== undefined))
   if (cmd === 'job-run') return jobRun(id ?? '')

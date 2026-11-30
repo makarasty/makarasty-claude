@@ -258,6 +258,16 @@ const setupHint = () => tr('setupHint');
 // Where the phone's open asks live; the hook engine (tools/hooks/telegram.ts) reads them and the taps.
 const tgDir = join(dir, 'telegram');
 
+// Everything the bot says is kept beside what he says (telegram/log.jsonl, message ids included), so the headless turn knows what a
+// reply of his refers to and what he has seen since its session last spoke. Best effort: a log that cannot be written loses no message.
+function logOut(id: number, html: string, kind: string) {
+  try {
+    mkdirSync(tgDir, { recursive: true });
+    const text = html.replace(/<[^>]+>/g, '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&').slice(0, 1500);
+    appendFileSync(join(tgDir, 'log.jsonl'), JSON.stringify({ dir: 'out', id, at: Date.now(), text, kind }) + '\n');
+  } catch { /* the log is only context */ }
+}
+
 // Every request shares one deadline, so retries can never outlast the hook's own timeout.
 let deadline = Infinity;
 const left = () => deadline - Date.now();
@@ -323,7 +333,7 @@ async function sendWith(cfg: Config, html: string, excerpt = '', kind?: Kind, ex
   extra = { ...(kind === 'done' ? { disable_notification: true } : {}), ...extra };
   const dry = process.env['NOTIFY_DRY_RUN'];
   if (dry) {
-    try { appendFileSync(dry, body.replace(/\n/g, ' | ') + '\n'); return { sent: ['dry-run'], failed: [], message_id: 0 }; }
+    try { appendFileSync(dry, body.replace(/\n/g, ' | ') + '\n'); logOut(0, body, 'text'); return { sent: ['dry-run'], failed: [], message_id: 0 }; }
     catch (e) { return { sent: [], failed: [{ name: 'dry-run', error: (e as Error).message }] }; }
   }
   if (!connected(cfg)) return { sent: [], failed: [{ name: 'config', error: `${setupHint()} (${configFile})` }] };
@@ -337,6 +347,7 @@ async function sendWith(cfg: Config, html: string, excerpt = '', kind?: Kind, ex
       if (!/parse entities/i.test((e as Error).message)) throw e;
       m = await telegram<{ message_id: number }>(cfg.telegram!.token, 'sendMessage', { ...msg, parse_mode: undefined, text: body.replace(/<[^>]+>/g, '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&') });
     }
+    logOut(m.message_id, body, 'text');
     return { sent: ['telegram'], failed: [], message_id: m.message_id };
   } catch (e) {
     return lost(e, 'telegram');
@@ -358,7 +369,7 @@ async function sendFile(cfg: Config, path: string, as0: string | null, caption: 
   const capt = cut(redactExcerpt(caption).replace(/<(redacted|url|token)>/g, tr('hidden')), 1000);
   const dry = process.env['NOTIFY_DRY_RUN'];
   if (dry) {
-    try { appendFileSync(dry, `[${as}] ${basename(path)}${capt ? ` | ${capt.replace(/\n/g, ' | ')}` : ''}\n`); return { sent: ['dry-run'], failed: [] }; }
+    try { appendFileSync(dry, `[${as}] ${basename(path)}${capt ? ` | ${capt.replace(/\n/g, ' | ')}` : ''}\n`); logOut(0, `[${as}] ${basename(path)} ${capt}`, as); return { sent: ['dry-run'], failed: [] }; }
     catch (e) { return { sent: [], failed: [{ name: 'dry-run', error: (e as Error).message }] }; }
   }
   if (!connected(cfg)) return { sent: [], failed: [{ name: 'config', error: `${setupHint()} (${configFile})` }] };
@@ -380,6 +391,7 @@ async function sendFile(cfg: Config, path: string, as0: string | null, caption: 
     let id: number;
     // A photo Telegram refuses (too wide, too tall, odd format) still arrives, as a file.
     try { id = await once(as); } catch (e) { if (as !== 'photo' || !/PHOTO|IMAGE|dimension/i.test((e as Error).message)) throw e; id = await once('document'); }
+    logOut(id, `[${as}] ${basename(path)} ${capt}`, as);
     return { sent: ['telegram'], failed: [], message_id: id };
   } catch (e) {
     return lost(e, 'telegram');

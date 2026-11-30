@@ -16,7 +16,7 @@ let worlds = 0
 // o.config: notify.json text (null: none). o.steal: another session overwrites the poll claim at once. o.getUpdates: the
 // n-th getUpdates answer (status and body); by default the same `updates` list every time, as Telegram does until the offset moves.
 // o.model: the small model's reply to a prompt (default: the explanation text).
-function world(o: { config?: string | null; profile?: string | null; steal?: boolean; getUpdates?: (n: number) => [number, object]; model?: (prompt: string) => string } = {}) {
+function world(o: { config?: string | null; profile?: string | null; steal?: boolean; failWrite?: (p: string) => boolean; getUpdates?: (n: number) => [number, object]; model?: (prompt: string) => string } = {}) {
   const NOW = 1_000_000_000 + ++worlds * 100_000_000 // a module that keeps state between tests never sees a time it has paused until
   let t = NOW
   const disk = new Map<string, string>()
@@ -34,7 +34,7 @@ function world(o: { config?: string | null; profile?: string | null; steal?: boo
     env: { get: async (name: string) => (name === 'CLAUDE_CONFIG_DIR' ? '/cfg' : undefined) },
     fs: {
       read: async (p: string) => { if (!disk.has(p)) throw new Error('ENOENT'); return disk.get(p)! },
-      write: async (p: string, text: string) => { disk.set(p, text); if (o.steal && p === `${TG}/polled`) disk.set(p, '1 someone-else') },
+      write: async (p: string, text: string) => { if (o.failWrite?.(p)) throw new Error('EIO'); disk.set(p, text); if (o.steal && p === `${TG}/polled`) disk.set(p, '1 someone-else') },
       exists: async (p: string) => disk.has(p),
       list: async (p: string) => {
         const names = [...disk.keys()].filter((k) => k.startsWith(`${p}/`) && !k.slice(p.length + 1).includes('/')).map((k) => k.slice(p.length + 1))
@@ -94,7 +94,7 @@ test('the leader long-polls again at once; another chat waits while the lease is
   await w.tick()
   await w.tick()
   expect(w.sent('getUpdates').length).toBe(2) // its own lease: the next long poll right after the last
-  expect(w.sent('getUpdates')[0]!.body).toMatchObject({ offset: 0, timeout: 20, allowed_updates: ['message', 'callback_query'] })
+  expect(w.sent('getUpdates')[0]!.body).toMatchObject({ offset: 0, timeout: 20, allowed_updates: ['message', 'edited_message', 'callback_query', 'message_reaction'] })
   w.put(`${TG}/polled`, `${w.NOW + 1000} chatZ`) // chat Z leads now
   await w.advance(10000)
   await w.tick()
@@ -397,7 +397,7 @@ test('a plain message: a file for it and a reaction', async () => {
   const w = world()
   w.feed([say(7, 'сколько вопросов ждёт?')])
   await w.tick()
-  expect(w.json(`${TG}/inbound/7.json`)).toEqual({ id: 7, text: 'сколько вопросов ждёт?', message_id: 67, at: w.NOW })
+  expect(w.json(`${TG}/inbound/7.json`)).toMatchObject({ id: 7, text: 'сколько вопросов ждёт?', message_id: 67, at: w.NOW, kind: 'message', raw: { message_id: 67, text: 'сколько вопросов ждёт?' } })
   expect(w.sent('setMessageReaction')[0]!.body).toEqual({ chat_id: '42', message_id: 67, reaction: [{ type: 'emoji', emoji: '👀' }] })
 })
 
@@ -416,7 +416,6 @@ for (const [what, beat] of [['the inbox chat running', (n: number) => String(n -
 }
 
 for (const [what, u] of [
-  ['a forwarded message', say(7, 'чужой текст', { forward_origin: { type: 'user' } })],
   ['a message in a group', { update_id: 7, message: { message_id: 67, chat: { id: 42, type: 'group' }, from: { id: 42 }, text: 'привет' } }],
   ['a message from a stranger', { update_id: 7, message: { message_id: 67, chat: { id: 99, type: 'private' }, from: { id: 99 }, text: 'привет' } }],
 ] as const) {
@@ -464,9 +463,9 @@ test('the computer was off over 23 h: one silent notice, since Telegram kept not
   expect(w.disk.get(`${TG}/lastok`)).toBe(String(w.NOW))
 })
 
-test('a gap under 23 h says nothing', async () => {
+test('a gap under an hour says nothing', async () => {
   const w = world()
-  w.put(`${TG}/lastok`, String(w.NOW - 2 * H))
+  w.put(`${TG}/lastok`, String(w.NOW - 0.5 * H))
   await w.tick()
   expect(w.sent('sendMessage')).toEqual([])
 })
@@ -529,3 +528,97 @@ test('Язык: русский in the profile counts, and the explanation hint f
     expect(JSON.stringify(edit['reply_markup'])).not.toContain(profile ? 'Details' : 'Подробнее')
   }
 })
+
+// ---- every kind of message is saved whole, before anything else (2026-11-30: the bot saw only text) ----
+
+test('a photo with no caption is saved as Telegram sent it, with no "text only" reply, and starts the turn', async () => {
+  const w = world()
+  const photo = [{ file_id: 'a', file_unique_id: 'ua', width: 90, height: 60 }, { file_id: 'b', file_unique_id: 'ub', width: 1280, height: 720 }]
+  w.feed([say(7, '', { text: undefined, photo })])
+  await w.tick()
+  await w.wait()
+  expect(w.json(`${TG}/inbound/7.json`)).toMatchObject({ id: 7, message_id: 67, kind: 'message', raw: { photo } })
+  expect(w.sent('sendMessage')).toEqual([])
+  expect(w.runs).toEqual([{ argv: ['telegram'], stdin: undefined }])
+})
+
+test('a voice note, a sticker, a location, a forward and a reply with media are each saved raw', async () => {
+  const w = world()
+  const kinds = [{ voice: { file_id: 'v', file_unique_id: 'uv', duration: 3 } }, { sticker: { file_id: 's', file_unique_id: 'us', emoji: '👍' } }, { location: { latitude: 1, longitude: 2 } }, { text: 'чужое', forward_origin: { type: 'user', sender_user: { id: 5, first_name: 'Вася' } } }, { text: 'это что?', reply_to_message: { message_id: 3, chat: { id: 42 }, photo: [{ file_id: 'p', file_unique_id: 'up', width: 1, height: 1 }] } }]
+  w.feed(kinds.map((k, i) => say(10 + i, '', { text: undefined, ...k })))
+  await w.tick()
+  for (const [i, k] of kinds.entries()) expect(w.json(`${TG}/inbound/${10 + i}.json`).raw).toMatchObject(k)
+  expect(w.disk.get(`${TG}/offset`)).toBe('15')
+})
+
+test('a forward is never taken for a command or an answer to a question', async () => {
+  const w = world()
+  w.item('chatB~t1')
+  w.ask(70)
+  w.feed([say(7, '/status', { forward_origin: { type: 'user' } }), say(8, 'да', { forward_origin: { type: 'user' }, reply_to_message: { message_id: 70 } })])
+  await w.tick()
+  expect(w.sent('sendMessage')).toEqual([])
+  expect(w.json(`${TG}/inbound/7.json`).raw.forward_origin).toEqual({ type: 'user' })
+  expect(w.json(`${TG}/asks/70.json`).closed).toBeUndefined()
+})
+
+test('an edited message is saved as an edit, and a reaction of his as a reaction with no turn of its own', async () => {
+  const w = world()
+  w.feed([{ update_id: 7, edited_message: { message_id: 67, chat: { id: 42, type: 'private' }, from: { id: 42 }, text: 'новый текст', edit_date: 1 } }, { update_id: 8, message_reaction: { chat: { id: 42 }, message_id: 900, user: { id: 42 }, new_reaction: [{ type: 'emoji', emoji: '👍' }] } }])
+  await w.tick()
+  await w.wait()
+  expect(w.json(`${TG}/inbound/7.json`)).toMatchObject({ kind: 'edit', raw: { text: 'новый текст' } })
+  expect(w.json(`${TG}/inbound/8.json`)).toMatchObject({ kind: 'reaction', message_id: 900 })
+  expect(w.runs.length).toBe(1)
+})
+
+test('a reaction of a stranger is ignored', async () => {
+  const w = world()
+  w.feed([{ update_id: 8, message_reaction: { chat: { id: 42 }, message_id: 900, user: { id: 99 }, new_reaction: [] } }])
+  await w.tick()
+  expect(w.inbound()).toEqual([])
+})
+
+test('a message that cannot be saved is not let go: the offset stays and the next poll brings it again', async () => {
+  let broken = true
+  const w = world({ failWrite: (p) => broken && p.endsWith('/inbound/7.json') })
+  w.feed([say(7, 'важное')])
+  await w.tick()
+  expect(w.disk.get(`${TG}/offset`)).toBeUndefined()
+  expect(w.inbound()).toEqual([])
+  broken = false
+  await w.tick()
+  expect(w.json(`${TG}/inbound/7.json`).text).toBe('важное')
+  expect(w.disk.get(`${TG}/offset`)).toBe('8')
+})
+
+test('the computer was off 1 to 23 h: one silent line says so, and the waiting messages are answered as usual', async () => {
+  const w = world()
+  w.put(`${TG}/lastok`, String(w.NOW - 5 * H))
+  w.feed([say(7, 'ты тут?')])
+  await w.tick()
+  const lines = w.sent('sendMessage').filter((c) => String(c.body['text']).includes('выключен'))
+  expect(lines.length).toBe(1)
+  expect(lines[0]!.body['text']).toContain('Компьютер был выключен 5 ч')
+  expect(lines[0]!.body['disable_notification']).toBe(true)
+  expect(w.inbound()).toEqual([`${TG}/inbound/7.json`])
+})
+
+test('retry-at: before it nothing runs, past it the turn starts again, never beside a running one', async () => {
+  const w = world()
+  w.put(`${TG}/retry-at`, String(w.NOW + 60_000))
+  await w.tick()
+  await w.wait()
+  expect(w.runs).toEqual([])
+  await w.advance(61_000)
+  w.put(`${TG}/headless.lock`, String(w.NOW - 1000))
+  await w.tick()
+  await w.wait()
+  expect(w.runs).toEqual([])
+  w.put(`${TG}/headless.lock`, '0')
+  await w.tick()
+  await w.wait()
+  expect(w.runs).toEqual([{ argv: ['telegram'], stdin: undefined }])
+  expect(w.disk.get(`${TG}/retry-at`)).toBe('0')
+})
+

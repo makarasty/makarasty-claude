@@ -96,10 +96,13 @@ Nothing is sent for routine steps (an edit, an agent starting or ending).
 
 ## What the person can write to the bot
 
-His messages are read by the hook engine of any running chat (no process at idle). Everything is plain text: the
-only command is `/start` (`/status` is a debug view). A message goes to the inbox chat, or to a headless inbox turn
-on Sonnet when no inbox chat runs, which does what he asks and replies; it can send a file, picture, video or voice
-note and a desktop screenshot:
+His messages are read by the hook engine of any running chat (no process at idle). The only command is `/start`
+(`/status` is a debug view); everything else is plain: text, pictures, files, voice notes (transcribed on this
+computer when a local speech-recognition program is set up), stickers, forwards, replies, edits, locations. A message goes to a headless
+turn on Sonnet (one long-lived session per account, lean flags; `inbox.mjs account add <name>` adds a subscription
+account used when `main` hits its limit; "на dev2: …" picks one), which does what he asks and replies; it can send
+a file, picture, video or voice note and a desktop screenshot. Everything the bot sends is also kept in
+`telegram/log.jsonl`, with message ids, as the chat's memory. Details: `docs/TELEGRAM.md`.
 
 ```bash
 node "${CLAUDE_PLUGIN_ROOT}/hooks/notify.mjs" file <path> [--as photo|video|voice|audio|animation|document] [--caption "..."]

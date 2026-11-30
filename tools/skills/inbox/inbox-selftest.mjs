@@ -693,9 +693,9 @@ try {
   // `telegram` takes no item id: from 1.19.52 to 1.19.62 it was refused with "needs an item id" and no message was answered.
   const inb = join(tmp, 'makarasty', 'telegram', 'inbound')
   mkdirSync(inb, { recursive: true }); writeFileSync(join(inb, '7001.json'), JSON.stringify({ id: 7001, text: 'ты тут?', message_id: 41, at: Date.now() }))
-  const tgRun = spawnSync(process.execPath, [cli, 'telegram'], { env: { ...env, INBOX_CLAUDE: process.execPath }, encoding: 'utf8', timeout: 60000 })
+  const tgRun = spawnSync(process.execPath, [cli, 'telegram'], { env: { ...env, INBOX_CLAUDE: process.execPath, INBOX_TG_NO_RELAUNCH: '1' }, encoding: 'utf8', timeout: 60000 })
   const tgMsg = JSON.parse(readFileSync(join(inb, '7001.json'), 'utf8'))
-  check('telegram runs with no item id, answers the waiting message and marks it done', tgRun.status === 0 && !tgRun.stderr.includes('needs an item id') && tgMsg.done > 0, tgRun.stderr)
+  check('telegram runs with no item id; a run that failed (here: node as the CLI) marks nothing done, a retry is set', tgRun.status === 0 && !tgRun.stderr.includes('needs an item id') && tgMsg.done === undefined && tgMsg.fails === 1, tgRun.stderr)
   // A job: his words, then a background session (here node, which fails on `--bg`): the failure still goes to his Telegram.
   const jenv = { ...env, INBOX_CLAUDE: process.execPath }
   const job = spawnSync(process.execPath, [cli, 'job', tmp, 'kitty video', '--said', 'короткое веселое видео про darkkitty'], { env: jenv, encoding: 'utf8' })
