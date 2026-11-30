@@ -1,5 +1,29 @@
 # Changelog
 
+## makarasty-tools 1.20.48 — 2026-11-30
+
+- **The Telegram bot sees every kind of message, keeps the chat's context and survives usage limits** (owner,
+  2026-11-30: «чтобы он все это видел, абсолютно весь API Telegram ... скриншоты, стикеры», «понимал контекст чата»,
+  «экономно, не перечитывал миллиарды инструкций, один чат, который компактится»; before, a photo without a caption was
+  answered «Понимаю только текст» and lost). The poller saves each message whole before the offset moves (photo, album,
+  voice, audio, video, video note, animation, sticker, document, location, venue, contact, poll, dice, forward, reply,
+  quote, edit, his reactions); the headless turn downloads files (<= 20 MB), transcribes voice locally with ffmpeg and
+  the owner's speech recognition (OxiYapper `bench`, path in `telegram/voice.json`; checked on a real clip: 5 s, 3 s of
+  it model load), groups albums, and frames forwards and replies as data, never as his words.
+  - Memory: `telegram/log.jsonl` holds both sides with message ids; one long-lived session per account, a short memory
+    written when it passes 100k tokens or 3 idle days (no fixed 24 h reset). The turn runs lean (`--setting-sources ""
+    --strict-mcp-config --disable-slash-commands`, a fixed system prompt, 7 tools): first call 9.9k tokens against
+    54.8k for a default `claude -p`.
+  - Accounts (owner's pick, 2026-11-30: «Автопереключение»): `inbox.mjs account add|list|remove`; a usage limit moves the
+    turn main -> dev -> dev2, the reply names the account, «на dev2:» forces one; all limited: one message with the
+    earliest reset, the messages wait and run after it.
+  - No more lost messages: a message is done only after a reply reached Telegram; a failed turn saves no session; a
+    crash or timeout gets a quiet retry, then its own text (limit, timeout and crash told apart). «Компьютер был
+    выключен N ч» after a gap over 1 h (owner's pick: wait for power-on, no cloud).
+  - Strict TypeScript: inbox core, cli, watcher, tg-watch and notify strings, render, plus the new tg-* modules; generated
+    declarations (`*.d.mts`) now sit beside every compiled skill. Not ported yet: `inbox.mjs` (the cross-chat inbox).
+  - Tests: tg-selftest 37 (fake Bot API, claude, ffmpeg and speech), inbox 199, watcher 13, notify 248, hook tests 638.
+
 ## makarasty-tools 1.20.47 — 2026-11-30
 
 - **history search answers at once** (owner: fast in daily use). search and session read the index as it stands and
