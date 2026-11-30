@@ -95,13 +95,31 @@ export function plainPush(cmd: string, tool: string): boolean {
 // The names the plain pushes of this line send (the destination side of `src:dst`; a full refs/... name says what it is).
 const plainNames = (cmd: string, tool: string): string[] => gitSubs(cmd, tool).map(({ sub }) => sub).filter((s) => /^push\s/u.test(s))
   .flatMap((s) => s.split(/\s+/u).slice(1).filter((w) => !w.startsWith('-')).slice(1).map((r) => r.split(':').pop() ?? r).filter((r) => !r.startsWith('refs/')))
-// A command that moves git to another tree (cd, -C, --git-dir): the session's tree is not the one that is pushed.
-const OTHER_TREE = /(^|[;&|\s])(cd|pushd|Set-Location|sl)\s|\s-C\s|--git-dir|--work-tree/iu
+// A command that names another tree (cd, -C, --git-dir, --work-tree): the refs to read are that tree's, not the session's.
+// Agents push as `git -C <repo> push ...` or `cd <repo> && git push ...`; both read the named repository. A tree named any other way
+// (a variable, a subshell, several of them) cannot be read from the text: undefined.
+const LOCATORS = /(?:^|[;&|\s])(?:cd|pushd|Set-Location|sl)\s|\s-C\s|--git-dir|--work-tree/giu
+const PATH = String.raw`("[^"]*"|'[^']*'|[^\s;&|"'()]+)`
+const GIT_AT = new RegExp(String.raw`(?:^|[;&|])\s*git\s+(-C|--git-dir|--work-tree)(?:=|\s+)${PATH}\s+push\b`, 'u')
+const CD_AT = new RegExp(String.raw`^\s*(?:cd|pushd|Set-Location|sl)\s+(?:-Path\s+)?${PATH}\s*(?:&&|;)`, 'iu')
+const UNSTATIC = /[$`%~*?<>\u0002]/u
+function repoArgs(cmd: string, tool: string): string[] | undefined {
+  const named = cmd.match(LOCATORS)?.length ?? 0
+  if (named === 0) return []
+  if (named > 1) return undefined
+  const at = GIT_AT.exec(cmd)
+  const flag = at?.[1], found = at?.[2] ?? CD_AT.exec(cmd)?.[1]
+  if (found === undefined || UNSTATIC.test(found) || (at !== null && gitSubs(cmd, tool).filter(({ sub }) => /^push(\s|$)/u.test(sub)).length > 1)) return undefined // a second push would run in the session's tree
+  const path = found.replace(/^(["'])(.*)\1$/u, '$2')
+  return flag === '--git-dir' ? [`--git-dir=${path}`] : ['-C', path]
+}
 // Whether a name of a plain push is a tag and no branch (local or remote-tracking) of that name. What cannot be read counts as a tag:
 // the guard asks for his word rather than guess, like for a push with no branch named.
 export async function pushesTag($: Pick<EngineInterface, 'process' | 'session'>, cmd: string, tool: string): Promise<boolean> {
-  if (OTHER_TREE.test(cmd)) return true
-  const r = await $.process.run(['git', '-C', await $.session.cwd(), 'show-ref'], { timeoutMs: 5000, env: { GIT_OPTIONAL_LOCKS: '0' } }).catch(() => undefined)
+  const repo = repoArgs(cmd, tool)
+  if (repo === undefined) return true
+  // `-C` adds up: the named path is read against the session's directory.
+  const r = await $.process.run(['git', '-C', await $.session.cwd(), ...repo, 'show-ref'], { timeoutMs: 5000, env: { GIT_OPTIONAL_LOCKS: '0' } }).catch(() => undefined)
   if (r?.exitCode !== 0 && r?.exitCode !== 1) return true // 1: a repository with no refs at all
   const refs = r.stdout.split(/\r?\n/u).map((l) => l.split(' ')[1] ?? '')
   return plainNames(cmd, tool).some((n) => refs.includes(`refs/tags/${n}`) && !refs.some((x) => x === `refs/heads/${n}` || (x.startsWith('refs/remotes/') && x.endsWith(`/${n}`))))
