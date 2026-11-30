@@ -402,7 +402,7 @@ node([n, '--arm', 'first']);
 writeFileSync(`${tmp}/slow-in`, '{"hook_event_name":"Stop","session_id":"s1","last_assistant_message":"done"}');
 const slowIn = openSync(`${tmp}/slow-in`, 'r');
 const slow = spawn(process.execPath, [n], { env: { ...process.env, NOTIFY_DRY_RUN: '', NOTIFY_TELEGRAM_API: `http://127.0.0.1:${s2.port}` }, stdio: [slowIn, 'ignore', 'ignore'] });
-const slowDone = new Promise((res) => slow.on('close', res));
+const slowDone = new Promise((res) => { slow.on('close', res) });
 sleep(0.7); node([n, '--arm', 'second']); await slowDone; closeSync(slowIn);
 check('a re-arm during a slow send survives it', '"label": "second"', read(marker));
 if (read(marker).includes('unsent')) bad("and takes none of the old send's state", read(marker)); else ok("and takes none of the old send's state");
@@ -568,14 +568,14 @@ const calls = (method: string) => tgLog().filter((c) => c.method === method);
 const resetLog = () =>{  rmSync(`${tmp}/porttg.log`, { force: true }); };
 const updatesFile = `${tmp}/porttg.updates`;
 // Async, so the setup child's events keep flowing while this waits.
-const until = async (cond: () => boolean, sec = 10) => { for (let i = 0; i < sec * 20 && !cond(); i++) await new Promise((res) => setTimeout(res, 50)); return cond(); };
+const until = async (cond: () => boolean, sec = 10) => { for (let i = 0; i < sec * 20 && !cond(); i++) await new Promise((res) => { setTimeout(res, 50) }); return cond(); };
 rmSync(conf, { force: true });
 node([n, '--arm', 'the', 'report']);
 hook('{"hook_event_name":"Stop","session_id":"s1","last_assistant_message":"report written"}', { NOTIFY_DRY_RUN: nowhere });
 const clip = `${tmp}/clipboard`, setupLog = `${tmp}/setup.out`, botTok = '987654321:' + body.slice(0, 36);
 const setupFd = openSync(setupLog, 'w');
 const setupProc = spawn(process.execPath, [n, 'setup'], { env: { ...process.env, NOTIFY_DRY_RUN: '', NOTIFY_TELEGRAM_API: api, NOTIFY_CLIPBOARD: clip, NOTIFY_NO_OPEN: '1' }, stdio: ['ignore', setupFd, setupFd] });
-const setupDone = new Promise<number>((res) => setupProc.on('close', (c) =>{  res(c ?? 128); }));
+const setupDone = new Promise<number>((res) => { setupProc.on('close', (c) =>{  res(c ?? 128); }) });
 if (await until(() => /^claude_[0-9a-f]{6}_bot$/u.test(read(clip).trim()))) ok('setup puts a bot username on the clipboard'); else bad('setup puts a bot username on the clipboard', read(clip));
 writeFileSync(clip, botTok); // what tapping the token in BotFather copies
 await until(() => /\?start=[0-9a-f]+\)/u.test(read(setupLog)));
@@ -587,7 +587,7 @@ writeFileSync(updatesFile, JSON.stringify([
   { update_id: 1, message: { message_id: 1, chat: { id: 99 }, from: { id: 99 }, text: '/start 000000000000' } },
   { update_id: 2, message: { message_id: 2, chat: { id: 42 }, from: { id: 42 }, text: `/start ${startCode}` } },
 ]));
-const setupExit = await Promise.race([setupDone, new Promise<number>((res) => setTimeout(() => { setupProc.kill(); res(-1); }, 20000))]);
+const setupExit = await Promise.race([setupDone, new Promise<number>((res) => { setTimeout(() => { setupProc.kill(); res(-1); }, 20000) })]);
 closeSync(setupFd);
 code('setup ends well', 0, setupExit);
 const saved = JSON.parse(read(conf) || '{}');

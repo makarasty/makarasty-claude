@@ -50,7 +50,7 @@ function world(on: On, o: { self?: string; session?: string; failSubmits?: numbe
   const under = (d: string) => [...disk.keys()].filter((k) => k.startsWith(`${R}/${d}/`) && !k.slice(R.length + d.length + 2).includes('/'))
   const reports = () => under('reports').filter((k) => k.endsWith('.json')).map((k) => reportOf(must(disk.get(k))))
   const items = () => under('items').map((k) => itemOf(must(disk.get(k))))
-  const until = async (f: () => boolean, what = '') => { for (let i = 0; i < 200 && !f(); i++) await new Promise((r) => setTimeout(r, 5)); expect([what, f()]).toEqual([what, true]) }
+  const until = async (f: () => boolean, what = '') => { for (let i = 0; i < 200 && !f(); i++) await new Promise((r) => { setTimeout(r, 5) }); expect([what, f()]).toEqual([what, true]) }
   return { clock, disk, mtimes, reports, items, submitted, contexts, until }
 }
 const turn = turnInput

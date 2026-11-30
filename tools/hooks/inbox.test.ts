@@ -23,6 +23,7 @@ function world(on: On, o: { on?: boolean; session?: string; self?: string; child
   let answerDialog: ((v: unknown) => void) | undefined
   const dialog = { shown: 0, closed: 0 }
   let wake: (() => void) | undefined
+  const parked = () => new Promise<void>((r) => { wake = r })
   mock.env(on, { CLAUDE_CONFIG_DIR: '/cfg', CLAUDE_CODE_HOST_SESSION_ID: 'local_aaaa', CLAUDE_CODE_ACCOUNT_UUID: 'acc1', MAKARASTY_SCREEN: 'off', ...o.env })
   const clock = mock.clock(on, { now: o.now ?? 1_000_000 })
   on('session.id', () => ({ value: o.session ?? 'chatA' }))
@@ -49,7 +50,7 @@ function world(on: On, o: { on?: boolean; session?: string; self?: string; child
     const ok = (stdout = '') => ({ value: { exitCode: 0, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } })
     if (cmd === 'wait') {
       const all = () => must(id).split(',').every((i) => disk.has(`/cfg/makarasty/inbox/answers/${i}.json`))
-      while (!all()) await new Promise<void>((r) => { wake = r })
+      while (!all()) await parked()
       cli.push(['wait-returned', must(id)])
       return ok(disk.get(ans) ?? '[]')
     }
@@ -74,7 +75,7 @@ function world(on: On, o: { on?: boolean; session?: string; self?: string; child
   const items = () => [...disk.keys()].filter((k) => k.startsWith('/cfg/makarasty/inbox/items/')).map((k) => itemOf(must(disk.get(k))))
   // The inbox chat's `inbox.mjs answer`: the first answer file wins.
   const inboxAnswers = (id: string, body: object) => { disk.set(`/cfg/makarasty/inbox/answers/${id}.json`, JSON.stringify({ id, at: 1, by: 'inbox', ...body })); wake?.() }
-  const until = async (f: () => boolean, what = '') => { for (let i = 0; i < 200 && !f(); i++) await new Promise((r) => setTimeout(r, 5)); expect([what, f(), JSON.stringify(cli), JSON.stringify(dialog)]).toEqual([what, true, JSON.stringify(cli), JSON.stringify(dialog)]) }
+  const until = async (f: () => boolean, what = '') => { for (let i = 0; i < 200 && !f(); i++) await new Promise((r) => { setTimeout(r, 5) }); expect([what, f(), JSON.stringify(cli), JSON.stringify(dialog)]).toEqual([what, true, JSON.stringify(cli), JSON.stringify(dialog)]) }
   return { dialog, clock, disk, submitted, contexts, cli, items, inboxAnswers, until, answerDialog: (v: unknown) => answerDialog?.(v) }
 }
 
@@ -120,7 +121,7 @@ test('an inbox answer `answer` kept but did not send (skipped: muted, archived) 
   w.disk.set('/cfg/makarasty/inbox/skipped/chatA~toolu_s1', 'the chat is muted')
   w.inboxAnswers('chatA~toolu_s1', { answers: { [Q]: 'SQLite' } })
   await w.until(() => w.cli.some((c) => c[0] === 'wait-returned'), 'returned')
-  await new Promise((r) => setTimeout(r, 30))
+  await new Promise((r) => { setTimeout(r, 30) })
   expect(w.dialog.closed).toBe(0)
   w.answerDialog({ result: { questions: QUESTIONS, answers: { [Q]: 'Postgres' } } })
   expect(answersOf((await call).result)).toEqual({ [Q]: 'Postgres' })
@@ -170,7 +171,7 @@ test('a Telegram message waiting: the inbox chat gets no prompt for it and leave
   w.disk.set(`${TG}/inbound/7.json`, JSON.stringify({ id: 7, text: 'сколько вопросов ждёт?', message_id: 55, at: 1_000_000 }))
   await $.prompt.submit(promptInput({ text: 'hi' })) // starts the timer
   await w.clock.advance(30000)
-  await new Promise((r) => setTimeout(r, 30))
+  await new Promise((r) => { setTimeout(r, 30) })
   expect(w.submitted.filter((s) => s.startsWith('[Telegram]'))).toEqual([])
   expect(parsed(must(w.disk.get(`${TG}/inbound/7.json`)))['taken']).toBeUndefined()
 })
@@ -201,7 +202,7 @@ test('no notify channel: the explanation is still written, but no push is tried 
   await w.clock.advance(3 * 60e3)
   await w.until(() => w.cli.some((c) => c[0] === 'channels'), 'channels asked')
   await w.until(() => !!must(w.items()[0]).explain, 'explain')
-  await new Promise((r) => setTimeout(r, 50))
+  await new Promise((r) => { setTimeout(r, 50) })
   expect(w.cli.filter((c) => c[0] === 'push').length).toBe(0)
   expect(w.disk.has('/cfg/makarasty/inbox/pushed/chatA~toolu_nc')).toBe(false)
   expect(JSON.stringify([...w.disk.values(), ...w.submitted])).not.toMatch(/pushed|sent to (the )?phone/iu)
@@ -222,7 +223,7 @@ for (const [what, marker, pushes] of pushCases) {
     w.disk.set('/cfg/makarasty/inbox/pushed/chatA~toolu_p', marker)
     await w.clock.advance(3 * 60e3)
     if (pushes) await w.until(() => w.cli.some((c) => c[0] === 'push'), what)
-    else await new Promise((r) => setTimeout(r, 50))
+    else await new Promise((r) => { setTimeout(r, 50) })
     expect([what, w.cli.filter((c) => c[0] === 'push').length]).toEqual([what, pushes ? 1 : 0])
   })
 }
@@ -346,7 +347,7 @@ test('the inbox chat asks a box and a card with the flag; answered in their chat
   const call = $.tool.call({ tool: 'AskUserQuestion', questions: qs, metadata: { source: 'inbox:chatB~box1,chatC~card1' }, tool_use_id: 'flagged' })
   await w.until(() => w.dialog.shown === 1, 'shown')
   w.inboxAnswers('chatB~box1', { by: 'chat' })
-  await new Promise((r) => setTimeout(r, 30))
+  await new Promise((r) => { setTimeout(r, 30) })
   expect(w.dialog.closed).toBe(0) // one of two answered: still open
   w.inboxAnswers('chatC~card1', { by: 'chat' })
   const r = await call

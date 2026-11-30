@@ -54,7 +54,7 @@ function world(on: On, o: { self?: string; session?: string; now?: number; failS
   const under = (d: string) => [...disk.keys()].filter((k) => k.startsWith(`${R}/${d}/`) && !k.slice(R.length + d.length + 2).includes('/'))
   const items = () => under('items').map((k) => itemOf(must(disk.get(k))))
   const reports = () => under('reports').filter((k) => k.endsWith('.json')).map((k) => reportOf(must(disk.get(k))))
-  const until = async (f: () => boolean, what = '') => { for (let i = 0; i < 200 && !f(); i++) await new Promise((r) => setTimeout(r, 5)); expect([what, f()]).toEqual([what, true]) }
+  const until = async (f: () => boolean, what = '') => { for (let i = 0; i < 200 && !f(); i++) await new Promise((r) => { setTimeout(r, 5) }); expect([what, f()]).toEqual([what, true]) }
   return { clock, disk, items, reports, submitted, contexts, sends, until, opened: () => opened, answerDialog: (v: unknown) => answerDialog?.(v) }
 }
 const turn = turnInput
@@ -242,7 +242,7 @@ test('a reload mid-turn (no turn seen by this copy) does not queue a wake behind
   on('command.register', () => ({ value: { command: 'inbox' } }))
   await $.session.start({ cwd: 'C:/work/app', surface: null, isInteractive: true }) // the reloaded copy's timer
   await w.clock.advance(15000)
-  await new Promise((r) => setTimeout(r, 50))
+  await new Promise((r) => { setTimeout(r, 50) })
   expect(w.submitted.filter((s) => s.startsWith('Inbox:'))).toEqual([])
   w.disk.set(`${R}/turn`, `idle ${100 * H}`)
   await w.clock.advance(15000)
@@ -293,7 +293,7 @@ test('a wake whose submit failed is sent again on the next tick', async ($, on) 
   on('command.register', () => ({ value: { command: 'inbox' } }))
   await $.session.start({ cwd: 'C:/work/app', surface: null, isInteractive: true })
   await w.clock.advance(15000)
-  await new Promise((r) => setTimeout(r, 50))
+  await new Promise((r) => { setTimeout(r, 50) })
   expect(w.submitted.filter((s) => s.startsWith('Inbox:'))).toEqual([])
   await w.clock.advance(15000)
   await w.until(() => w.submitted.some((s) => s.startsWith('Inbox: 1 new item')), 'woken after the failed submit')

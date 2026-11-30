@@ -121,6 +121,9 @@ function must(value) {
 function filled(value) {
     return value === undefined || value === null || value === '' ? undefined : value;
 }
+const isRecord = (v) => typeof v === 'object' && v !== null;
+// One field of a JSON value or an error, undefined when it is no object.
+const prop = (v, k) => (isRecord(v) ? v[k] : undefined);
 // What `String(value ?? '')` gives for a JSON value: the text itself, '' for a missing one, `String` of a number or
 // boolean, the comma-joined items of an array, `[object Object]` for an object.
 function asText(value) {
@@ -136,12 +139,31 @@ function asText(value) {
         return String(value);
     return '';
 }
+// What a failure says: an Error's message, a message field, else the thrown value as text.
+const failure = (e) => {
+    const m = e instanceof Error ? e.message : prop(e, 'message');
+    return typeof m === 'string' && m !== '' ? m : e instanceof Error ? String(e) : asText(e);
+};
+// A marker as the file holds it: the arming's two fields are the proof it is one.
+const markerOf = (v) => {
+    const armed = prop(v, 'armed'), label = prop(v, 'label');
+    return isRecord(v) && typeof armed === 'string' && typeof label === 'string' ? { ...v, armed, label } : null;
+};
+const hookEventOf = (v) => {
+    const s = (k) => { const x = prop(v, k); return typeof x === 'string' ? { [k]: x } : {}; };
+    const jobs = (k) => { const x = prop(v, k); return Array.isArray(x) ? { [k]: x.map((j) => ({ id: prop(j, 'id') })) } : {}; };
+    const secs = prop(v, 'seconds_since_last_response');
+    return { ...s('session_id'), ...s('hook_event_name'), ...s('cwd'), ...s('source'), ...s('transcript_path'), ...s('last_assistant_message'), ...s('error'), ...s('notification_type'), ...s('message'), ...s('reason'), ...jobs('background_tasks'), ...jobs('session_crons'), ...(typeof secs === 'number' ? { seconds_since_last_response: secs } : {}) };
+};
 const home = filled(process.env['CLAUDE_CONFIG_DIR']) ?? join(homedir(), '.claude');
 const dir = join(home, 'makarasty');
+const isStrings = (v) => typeof prop(v, 'langOf') === 'function' && typeof prop(v, 't') === 'function';
 let tr = (key) => key;
 async function loadStrings() {
     try {
         const m = await import(__rewriteRelativeImportExtension(pathToFileURL(join(dirname(fileURLToPath(import.meta.url)), '..', 'skills', 'notify', 'strings.mjs')).href));
+        if (!isStrings(m))
+            return;
         let profile = '';
         try {
             profile = readFileSync(join(dir, 'profile.md'), 'utf8');
@@ -158,16 +180,16 @@ const markerFile = (session) => join(markerDir, `${session}.json`);
 const SESSION_ID = /^[\w-]+$/u;
 const validSession = (s) => typeof s === 'string' && SESSION_ID.test(s); // a path would reach the config file
 const now = () => new Date().toISOString();
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const sleep = (ms) => new Promise((r) => { setTimeout(r, ms); });
 // The test seam is honoured only for a local server: a repository's env must not send the token elsewhere.
-const API = () => { const u = process.env['NOTIFY_TELEGRAM_API']; return u && /^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?(\/|$)/u.test(u) ? u.replace(/\/+$/u, '') : 'https://api.telegram.org'; };
+const API = () => { const u = process.env['NOTIFY_TELEGRAM_API']; return u !== undefined && u !== '' && /^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?(\/|$)/u.test(u) ? u.replace(/\/+$/u, '') : 'https://api.telegram.org'; };
 // Telegram's HTML mode: only &, < and > are special. Fields are cut as plain text before this, never after.
 const esc = (s) => s.replace(/&/gu, '&amp;').replace(/</gu, '&lt;').replace(/>/gu, '&gt;');
 const cut = (s, n) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 // Windows refuses a rename over a file another process has open, or one an antivirus is scanning, with
 // EPERM, EBUSY or EACCES, and a read in that instant fails the same way. Both are momentary: wait 20 ms and
 // try again. A missing file is not one of them and still reads as null, "not armed".
-const busy = (e) => ['EPERM', 'EBUSY', 'EACCES'].includes(e?.code);
+const busy = (e) => { const code = prop(e, 'code'); return typeof code === 'string' && ['EPERM', 'EBUSY', 'EACCES'].includes(code); };
 const pause = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 const readJSON = (file) => {
     for (let i = 0;; i++) {
@@ -238,7 +260,11 @@ function normalise(o, warn = (m) => { console.error(`notify: ${m}`); }) {
         c.excerpt = o.excerpt;
     return c;
 }
-const config = () => normalise(readJSON(configFile) || {});
+const rawConfig = (v) => {
+    const tg = prop(v, 'telegram');
+    return { ...(isRecord(tg) ? { telegram: { token: tg['token'], chat_id: tg['chat_id'] } } : {}), excerpt: prop(v, 'excerpt') };
+};
+const config = () => normalise(rawConfig(readJSON(configFile)));
 // Connected means a token and the chat bound at setup. A token alone answers nobody: whoever wrote to the bot last
 // could be a stranger who found it.
 const connected = (cfg) => cfg.telegram?.chat_id != null && cfg.telegram?.chat_id !== '';
@@ -261,11 +287,12 @@ let deadline = Infinity;
 const left = () => deadline - Date.now();
 // Errors raised before a request was made: no route, no connection, no trusted certificate.
 const NEVER_SENT = /^(ECONNREFUSED|ENOTFOUND|EAI_AGAIN|ENETUNREACH|EHOSTUNREACH|UND_ERR_CONNECT_TIMEOUT|CERT_[A-Z_]+|ERR_TLS_[A-Z_]+|ERR_SSL_[A-Z_]+|UNABLE_TO_VERIFY_LEAF_SIGNATURE|DEPTH_ZERO_SELF_SIGNED_CERT)$/u;
-const neverSent = (e) => NEVER_SENT.test(e.cause?.code ?? '');
+const neverSent = (e) => NEVER_SENT.test(asText(prop(prop(e, 'cause'), 'code')));
 // After an outcome that may be a delivery (a 5xx, a timeout, a broken socket) a send is not repeated in this run; a getMe
 // probe only decides what becomes of it. An answer: Telegram is reachable, so it may have arrived (unconfirmed, dropped).
 // No answer, or no time left to ask: it failed, and the finish stays on disk for a later run.
-async function settle(e, url) {
+async function settle(failed, url) {
+    const e = failed instanceof Error ? failed : new Error(failure(failed));
     const ms = Math.min(3000, left());
     if (ms < 500)
         return e;
@@ -279,8 +306,8 @@ async function settle(e, url) {
 }
 // The result of a send that failed: unconfirmed when it may have arrived, else failed.
 const lost = (e, name) => {
-    const error = redact(e?.message || e);
-    return e.unconfirmed === true ? { sent: [], failed: [], unconfirmed: [error] } : { sent: [], failed: [{ name, error }] };
+    const error = redact(failure(e));
+    return prop(e, 'unconfirmed') === true ? { sent: [], failed: [], unconfirmed: [error] } : { sent: [], failed: [{ name, error }] };
 };
 // A transient failure (network, 5xx, 429) is retried up to twice; any other 4xx is the config's fault. A send (once) is
 // retried only when it surely did not arrive (a 429, a connection never made): a second try after anything else would be a
@@ -298,29 +325,33 @@ async function post(url, body, headers, ms0 = 6000, once = false) {
             let why = text, wait = 1;
             try {
                 const o = JSON.parse(text);
-                why = o.description || text;
-                wait = Math.min(10, Number(o.parameters?.retry_after) || 1);
+                const d = prop(o, 'description');
+                if (typeof d === 'string' && d !== '')
+                    why = d;
+                wait = Math.min(10, Number(prop(prop(o, 'parameters'), 'retry_after')) || 1);
             }
             catch { /* not JSON */ }
             throw Object.assign(new Error(`${r.status} ${why}`), { final: r.status < 500 && r.status !== 429, wait, status: r.status });
         }
         catch (e) {
-            const x = e;
-            if (x.final !== true && once && x.status !== 429 && !neverSent(e))
+            const final = prop(e, 'final'), status = prop(e, 'status'), waited = prop(e, 'wait');
+            if (final !== true && once && status !== 429 && !neverSent(e))
                 throw Object.assign(await settle(e, url), { final: true });
-            if (x.final === true || i >= 2 || left() < 1500)
+            if (final === true || i >= 2 || left() < 1500)
                 throw e;
-            await sleep((e.wait ?? 1) * 1000);
+            await sleep((typeof waited === 'number' ? waited : 1) * 1000);
         }
     }
 }
 async function telegram(token, method, body, ms = 6000) {
     const once = /^send(?!ChatAction)/u.test(method); // a chat action repeats harmlessly
-    const r = await post(`${API()}/bot${token}/${method}`, JSON.stringify(body || {}), { 'content-type': 'application/json' }, ms, once);
-    const o = await r.json().catch((e) => { throw once ? Object.assign(e, { unconfirmed: true }) : e; });
-    if (!o.ok)
-        throw new Error(filled(o.description) ?? `${r.status}`);
-    return o.result;
+    const r = await post(`${API()}/bot${token}/${method}`, JSON.stringify(body ?? {}), { 'content-type': 'application/json' }, ms, once);
+    const o = await r.json().catch((e) => { throw once ? Object.assign(e instanceof Error ? e : new Error(failure(e)), { unconfirmed: true }) : e; });
+    if (prop(o, 'ok') !== true) {
+        const d = prop(o, 'description');
+        throw new Error(typeof d === 'string' && d !== '' ? d : `${r.status}`);
+    }
+    return prop(o, 'result');
 }
 const MARK = { done: '✅ ', wait: '⚠️ ', fail: '❌ ' };
 // One message to the bound chat, `html` already escaped. A finish is silent (owner, 2026-11-17: only what needs him
@@ -337,7 +368,7 @@ async function sendWith(cfg, html, excerpt = '', kind, extra = {}) {
             return { sent: ['dry-run'], failed: [], message_id: 0 };
         }
         catch (e) {
-            return { sent: [], failed: [{ name: 'dry-run', error: e.message }] };
+            return { sent: [], failed: [{ name: 'dry-run', error: failure(e) }] };
         }
     }
     if (!connected(cfg))
@@ -348,21 +379,23 @@ async function sendWith(cfg, html, excerpt = '', kind, extra = {}) {
         const msg = { chat_id: must(cfg.telegram).chat_id, text: body, parse_mode: 'HTML', link_preview_options: { is_disabled: true }, ...extra };
         let m;
         try {
-            m = await telegram(must(cfg.telegram).token, 'sendMessage', msg);
+            m = messageId(await telegram(must(cfg.telegram).token, 'sendMessage', msg));
         }
         catch (e) {
             // HTML Telegram cannot parse (a cut in the wrong place, a stray tag): the same words once as plain text.
-            if (!/parse entities/iu.test(e.message))
+            if (!/parse entities/iu.test(failure(e)))
                 throw e;
-            m = await telegram(must(cfg.telegram).token, 'sendMessage', { ...msg, parse_mode: undefined, text: body.replace(/<[^>]+>/gu, '').replace(/&lt;/gu, '<').replace(/&gt;/gu, '>').replace(/&amp;/gu, '&') });
+            m = messageId(await telegram(must(cfg.telegram).token, 'sendMessage', { ...msg, parse_mode: undefined, text: body.replace(/<[^>]+>/gu, '').replace(/&lt;/gu, '<').replace(/&gt;/gu, '>').replace(/&amp;/gu, '&') }));
         }
-        logOut(m.message_id, body, 'text');
-        return { sent: ['telegram'], failed: [], message_id: m.message_id };
+        logOut(m, body, 'text');
+        return { sent: ['telegram'], failed: [], message_id: m };
     }
     catch (e) {
         return lost(e, 'telegram');
     }
 }
+// The id of the message Telegram says it made.
+const messageId = (result) => { const id = prop(result, 'message_id'); return typeof id === 'number' ? id : Number.NaN; };
 const send = (html, excerpt, kind) => sendWith(config(), html, excerpt, kind);
 // A file to the bound chat, the method picked by extension unless `as` names one. Telegram takes a voice note as OGG/Opus,
 // MP3 or M4A, a photo up to 10 MB (larger goes as a document), any file up to 50 MB.
@@ -393,7 +426,7 @@ async function sendFile(cfg, path, as0, caption, replyTo) {
             return { sent: ['dry-run'], failed: [] };
         }
         catch (e) {
-            return { sent: [], failed: [{ name: 'dry-run', error: e.message }] };
+            return { sent: [], failed: [{ name: 'dry-run', error: failure(e) }] };
         }
     }
     if (!connected(cfg))
@@ -415,11 +448,12 @@ async function sendFile(cfg, path, as0, caption, replyTo) {
             throw neverSent(e) ? e : await settle(e, sendUrl);
         }
         const o = await r.json().catch(() => null);
-        if (o?.ok !== true) {
-            const err = new Error(filled(o?.description) ?? `${r.status}`);
+        if (prop(o, 'ok') !== true) {
+            const d = prop(o, 'description');
+            const err = new Error(typeof d === 'string' && d !== '' ? d : `${r.status}`);
             throw r.ok || r.status >= 500 ? await settle(err, sendUrl) : err;
         }
-        return must(o.result).message_id;
+        return messageId(prop(o, 'result'));
     };
     try {
         let id;
@@ -428,7 +462,7 @@ async function sendFile(cfg, path, as0, caption, replyTo) {
             id = await once(as);
         }
         catch (e) {
-            if (as !== 'photo' || !/PHOTO|IMAGE|dimension/iu.test(e.message))
+            if (as !== 'photo' || !/PHOTO|IMAGE|dimension/iu.test(failure(e)))
                 throw e;
             id = await once('document');
         }
@@ -503,7 +537,7 @@ async function flushUnsent(cfg, own) {
     let n = 0;
     for (const f of files) {
         const file = join(markerDir, f);
-        const m = readJSON(file);
+        const m = markerOf(readJSON(file));
         if ((m?.done == null || m?.done === ''))
             continue;
         if (file !== own && !m.unsent && Date.now() - Date.parse(m.done) < 60e3)
@@ -515,7 +549,7 @@ async function flushUnsent(cfg, own) {
         catch {
             continue;
         } // another chat claimed it
-        if (readJSON(claim)?.armed !== m.armed) {
+        if (markerOf(readJSON(claim))?.armed !== m.armed) {
             putBack(claim, file);
             continue;
         } // re-armed meanwhile
@@ -535,7 +569,7 @@ async function flushUnsent(cfg, own) {
 }
 // The marker as it is on disk now, if it is still the arming this process read. A send can take seconds,
 // and a re-arm or a disarm made meanwhile is newer than what this process holds, so it must win.
-const still = (file, m) => { const cur = readJSON(file); return cur && cur.armed === m.armed ? cur : null; };
+const still = (file, m) => { const cur = markerOf(readJSON(file)); return cur && cur.armed === m.armed ? cur : null; };
 // " after 12 min" since the work began: the resume of a reopened chat (the closed time is not work), else the
 // prompt that made a --next marker live, else the arming. Under a minute it says nothing.
 function elapsed(m) {
@@ -564,7 +598,7 @@ function prune() {
 }
 // The END of the message: that is where a reply puts its verdict.
 const tail = (s, n = 500) => { const t = s.replace(/\s+/gu, ' ').trim(); return t.length > n ? '...' + t.slice(-n) : t; };
-const textOf = (c) => (Array.isArray(c) ? c.filter((b) => b?.type === 'text').map((b) => b.text).join('\n') : typeof c === 'string' ? c : '');
+const textOf = (c) => (Array.isArray(c) ? c.filter((b) => prop(b, 'type') === 'text').map((b) => asText(prop(b, 'text'))).join('\n') : typeof c === 'string' ? c : '');
 // Only the last 8 MB: both readers walk back from the end, and a whole 600 MB transcript does not fit a
 // string (ERR_STRING_TOO_LONG) and took 17 s of the hook's 20. The first, cut line fails JSON.parse and is skipped.
 const TAIL = 8 * 1024 * 1024;
@@ -598,9 +632,9 @@ function lastFromTranscript(file) {
         catch {
             continue;
         }
-        if (o.type !== 'assistant')
+        if (prop(o, 'type') !== 'assistant')
             continue;
-        const text = textOf(o.message?.content);
+        const text = textOf(prop(prop(o, 'message'), 'content'));
         if (text.trim())
             return text;
     }
@@ -627,15 +661,15 @@ function blockedBy(file, last) {
         catch {
             continue;
         }
-        const c = o.message?.content;
+        const c = prop(prop(o, 'message'), 'content');
         const t = textOf(c).trim();
-        if (o.type === 'assistant' && t && last.includes(t))
+        if (prop(o, 'type') === 'assistant' && t && last.includes(t))
             return false;
-        if (o.type !== 'user')
+        if (prop(o, 'type') !== 'user')
             continue;
         if (/^Stop hook feedback:/u.test(t))
             return true;
-        if (!o.isMeta && !(Array.isArray(c) && c.some((b) => b?.type === 'tool_result')))
+        if (prop(o, 'isMeta') !== true && !(Array.isArray(c) && c.some((b) => prop(b, 'type') === 'tool_result')))
             return false; // a prompt: an older turn
     }
     return false;
@@ -654,7 +688,7 @@ async function hook() {
     let p = {};
     try {
         const raw = readFileSync(0, 'utf8');
-        p = raw ? JSON.parse(raw) : {};
+        p = raw ? hookEventOf(JSON.parse(raw)) : {};
     }
     catch {
         return;
@@ -664,7 +698,7 @@ async function hook() {
         return;
     prune();
     const file = markerFile(session);
-    let m = readJSON(file);
+    let m = markerOf(readJSON(file));
     if (!m)
         return;
     deadline = Date.now() + (p.hook_event_name === 'SessionStart' ? 4000 : 15000);
@@ -685,7 +719,7 @@ async function hook() {
             // The person hears about the pause once, so a job that never ends (a dev server) is not silence.
             // A later Stop whose jobs were all already there at the pause is the finish: the chat has had its
             // turn since, and nothing new is left to wake it.
-            const ids = [...(p.background_tasks || []), ...(p.session_crons || [])].map((j) => asText(j?.id ?? JSON.stringify(j)));
+            const ids = [...(p.background_tasks ?? []), ...(p.session_crons ?? [])].map((j) => asText(j.id ?? JSON.stringify(j)));
             if (ids.length && !(m.paused != null && m.paused !== '' && ids.every((id) => must(m).pausedJobs?.includes(id) === true))) {
                 if (m.paused != null && m.paused !== '') {
                     m.pausedJobs = [...new Set([...must(m.pausedJobs), ...ids])];
@@ -776,17 +810,23 @@ async function hook() {
         default:
     }
 }
+// ---- the inbox's questions on the phone ----
+// The message is made by the inbox (core.mjs phoneAsk, phoneKeyboard); this sends it and keeps the ask on disk for the
+// hook engine, which reads the taps (tools/hooks/telegram.ts). The engine cannot delete a file, so the asks it closed and
+// the inbound messages it answered are pruned here, two days on.
 async function ask() {
     let a;
     const usage = 'notify: ask wants {item, html, short, options?, reply?, keyboard?} on stdin';
     try {
-        a = JSON.parse(readFileSync(0, 'utf8'));
+        const raw = JSON.parse(readFileSync(0, 'utf8'));
+        a = isRecord(raw) ? raw : {};
     }
     catch {
         console.error(usage);
         return 2;
     }
-    if (typeof a.item !== 'string' || !a.item || typeof a.html !== 'string' || typeof a.short !== 'string') {
+    const item = a['item'], askHtml = a['html'], askShort = a['short'];
+    if (typeof item !== 'string' || !item || typeof askHtml !== 'string' || typeof askShort !== 'string') {
         console.error(usage);
         return 2;
     }
@@ -794,9 +834,10 @@ async function ask() {
     // The short line (an answered message collapses to it) and the button labels too; options stay as they are, since a
     // tap answers with the chat's own label.
     const clean = (s) => redactExcerpt(s).replace(/<(redacted|url|token)>/gu, tr('hidden'));
-    const html = clean(a.html), short = clean(a.short);
-    const keyboard = a.keyboard ? JSON.parse(JSON.stringify(a.keyboard), (k, v) => (k === 'text' && typeof v === 'string' ? clean(v) : v)) : undefined;
-    let r = await sendWith(config(), html, '', undefined, keyboard ? { reply_markup: keyboard } : {});
+    const html = clean(askHtml), short = clean(askShort);
+    const board = a['keyboard'];
+    const keyboard = isRecord(board) ? JSON.parse(JSON.stringify(board), (k, v) => (k === 'text' && typeof v === 'string' ? clean(v) : v)) : undefined;
+    let r = await sendWith(config(), html, '', undefined, keyboard === undefined ? {} : { reply_markup: keyboard });
     // An unconfirmed ask is a failed one: with no message id there is no ask record, and a tap on a question with no record
     // is answered "closed". The inbox pushes it again; a repeated question beats one that cannot be answered.
     if (r.unconfirmed)
@@ -804,7 +845,7 @@ async function ask() {
     if (!r.sent.length)
         return report(r);
     if ((r.message_id ?? 0) !== 0)
-        writeJSON(join(tgDir, 'asks', `${r.message_id}.json`), { item: a.item, html, short, options: (a.options ?? []).map(String), reply: a.reply === true, at: Date.now(), ...(typeof a.q === 'string' && Number(a.of) > 1 ? { q: a.q, of: Number(a.of) } : {}), ...(a.multi === true ? { multi: true } : {}), ...(a.later === true ? { later: true } : {}) });
+        writeJSON(join(tgDir, 'asks', `${r.message_id}.json`), { item, html, short, options: (Array.isArray(a['options']) ? a['options'] : []).map((o) => (typeof o === 'string' ? o : asText(o))), reply: a['reply'] === true, at: Date.now(), ...(typeof a['q'] === 'string' && Number(a['of']) > 1 ? { q: a['q'], of: Number(a['of']) } : {}), ...(a['multi'] === true ? { multi: true } : {}), ...(a['later'] === true ? { later: true } : {}) });
     prunePhone();
     console.log(`notify: asked, message ${r.message_id}`);
     return 0;
@@ -820,8 +861,8 @@ function prunePhone() {
         }
         for (const f of files) {
             const o = readJSON(join(tgDir, sub, f));
-            const at = o?.closed ?? o?.done;
-            if (at !== undefined && at !== 0 && Date.now() - at > 2 * 86400e3)
+            const at = prop(o, 'closed') ?? prop(o, 'done');
+            if (typeof at === 'number' && at !== 0 && Date.now() - at > 2 * 86400e3)
                 rmSync(join(tgDir, sub, f), { force: true });
         }
     }
@@ -881,7 +922,7 @@ async function setup() {
     // background) the clipboard is the only way in.
     const lines = [];
     if (process.stdin.isTTY)
-        process.stdin.setEncoding('utf8').on('data', (d) => lines.push(...d.split(/\r?\n/u)));
+        process.stdin.setEncoding('utf8').on('data', (d) => { lines.push(...d.split(/\r?\n/u)); });
     const limit = Date.now() + 15 * 60e3;
     const waitFor = async (get, every = 1500) => {
         while (Date.now() < limit) {
@@ -894,10 +935,11 @@ async function setup() {
     };
     const done = (code) => { process.stdin.pause(); return code; };
     const cfg = config();
-    const found = (s) => (s.match(/\b\d{6,}:[\w-]{30,}\b/u) || [])[0];
+    const found = (s) => (s.match(/\b\d{6,}:[\w-]{30,}\b/u) ?? [])[0];
     // A person who made the bot first and copied its token before asking for setup keeps it: no BotFather round, and the
     // clipboard is not overwritten with a name.
-    if ((found(clipboard()) ?? '') !== '') {
+    const tokenOnClipboard = (found(clipboard()) ?? '') !== '';
+    if (tokenOnClipboard) {
         say('', 'Telegram notifications - setup', '', '  a bot token is on the clipboard: using it', '');
     }
     else {
@@ -912,12 +954,13 @@ async function setup() {
         if ((t == null || t === ''))
             return undefined;
         try {
-            me = await telegram(t, 'getMe');
+            const bot = prop(await telegram(t, 'getMe'), 'username');
+            me = { username: typeof bot === 'string' ? bot : '' };
             token = t;
             return true;
         }
         catch (e) {
-            say(`  that token was refused: ${redact(e.message)}`);
+            say(`  that token was refused: ${redact(failure(e))}`);
             return undefined;
         }
     });
@@ -943,7 +986,8 @@ async function setup() {
     const chat = await waitFor(async () => {
         let ups = [];
         try {
-            ups = await telegram(token, 'getUpdates', { offset, timeout: 20, allowed_updates: ['message'] }, 25000);
+            const got = await telegram(token, 'getUpdates', { offset, timeout: 20, allowed_updates: ['message'] }, 25000);
+            ups = Array.isArray(got) ? got.filter((u) => typeof prop(u, 'update_id') === 'number') : [];
         }
         catch {
             return undefined;
@@ -1012,7 +1056,7 @@ async function main() {
                 path = screenshot();
             }
             catch (e) {
-                console.error(`notify: screenshot failed: ${e.message.split('\n')[0]}`);
+                console.error(`notify: screenshot failed: ${failure(e).split('\n')[0]}`);
                 return 1;
             }
         }
@@ -1052,7 +1096,7 @@ async function main() {
     }
     const file = markerFile(session);
     if (cmd === '--status') {
-        const m = readJSON(file);
+        const m = markerOf(readJSON(file));
         console.log(m ? `notify: armed${m.pending === true ? ' for the next turn' : ''} (${m.label || 'no label'}, since ${m.armed})` : 'notify: not armed for this chat');
         console.log(on ? 'channels: telegram' : `channels: none - ${setupHint()}`);
         return 0;
@@ -1083,4 +1127,4 @@ async function main() {
     console.error(`notify: unknown argument ${cmd}`);
     return 2;
 }
-main().then((code) => process.exit(code || 0), (e) => { console.error(`notify: ${redact(e.message)}`); process.exit(process.argv[2] != null && process.argv[2] !== '' ? 1 : 0); });
+main().then((code) => process.exit(code || 0), (e) => { console.error(`notify: ${redact(failure(e))}`); process.exit(process.argv[2] != null && process.argv[2] !== '' ? 1 : 0); });

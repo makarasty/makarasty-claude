@@ -258,7 +258,7 @@ test('stats: an answer that comes after the wait counts late, not named, and sen
   await w.clock.advance(1500)
   expect(await call).toEqual({ result: 'ok' })
   release()
-  for (let i = 0; i < 200 && (counts(w)?.late ?? 0) === 0; i++) await new Promise((r) => setTimeout(r, 5))
+  for (let i = 0; i < 200 && (counts(w)?.late ?? 0) === 0; i++) await new Promise((r) => { setTimeout(r, 5) })
   expect(counts(w)).toMatchObject({ named: 0, none: 0, failed: 0, late: 1, answered: 1 })
 })
 
