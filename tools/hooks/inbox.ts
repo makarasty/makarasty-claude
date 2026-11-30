@@ -1,5 +1,5 @@
-import type { EngineInterface, Register } from 'claude-code'
-import { PUSH_AFTER_MS, STALE_MS, body, clean, contextOf, continueAnswer, deliveryText, dueReports, excerptOf, explainPrompt, itemId, namesSource, overlaps, ownedBy, safe, sourceTag, toResult, undeliverable, type Answer as CoreAnswer, type Item, type Report as CoreReport } from '../skills/inbox/core.mjs'
+import type { EngineInterface, Next, Register, ToolCallInput, ToolCallResult } from 'claude-code'
+import { PUSH_AFTER_MS, STALE_MS, body, clean, contextOf, continueAnswer, deliveryText, dueReports, excerptOf, explainPrompt, itemId, namesSource, overlaps, ownedBy, safe, sourceTag, toResult, undeliverable, type Answer, type Item, type Report } from '../skills/inbox/core.mjs'
 import { find as secretIn } from './secret-guard.ts'
 import { deliveredYes, heardYes, notePrompt, noteTurnStart } from './push-guard.ts'
 import { configDir as claudeDir, deliveredPairs, readHeard, writeHeard, type Pair } from './consent.ts'
@@ -22,10 +22,6 @@ import { noteSkillPrompt } from './skill-router.ts'
 //      left a question (its item carries the recap), not for a /loop tick. The inbox chat is woken about reports in
 //      batches (core.mjs QUIET_MS / MAX_MS), with the next item wake, or when the person types there.
 // Measured need: 608 asks a month, p90 wait 23 min, 24.5% answered in free text, 32 "unclear" complaints [M63].
-
-// core.d.mts lags core.mjs's typedefs: these fields exist at run time (core.mjs Answer, Report).
-type Answer = CoreAnswer & { standing?: boolean }
-type Report = CoreReport & { urgent?: boolean; started?: boolean }
 
 type D = Pick<EngineInterface, 'env' | 'fs' | 'http' | 'process' | 'plugin' | 'session' | 'clock' | 'model' | 'prompt'>
 
@@ -93,8 +89,30 @@ async function continueRule($: D, dir: string): Promise<string | undefined> {
   return undefined
 }
 
-async function readJSON<T>($: D, path: string): Promise<T | undefined> {
-  try { return JSON.parse(String(await $.fs.read(path)).replace(/^﻿/, '')) as T } catch { return undefined }
+// What the files hold, read the guarded way: a torn or foreign file is nothing, never a wrong-shaped value.
+type Rec = Record<string, unknown>
+const isRec = (x: unknown): x is Rec => typeof x === 'object' && x !== null && !Array.isArray(x)
+const isItem = (x: unknown): x is Item => isRec(x) && typeof x['id'] === 'string' && typeof x['at'] === 'number' && typeof x['cwd'] === 'string' && (x['kind'] === 'ask' || x['kind'] === 'choice' || x['kind'] === 'card')
+const isAnswer = (x: unknown): x is Answer => isRec(x) && typeof x['id'] === 'string' && typeof x['at'] === 'number' && (x['by'] === 'inbox' || x['by'] === 'chat')
+const isReport = (x: unknown): x is Report => isRec(x) && typeof x['id'] === 'string' && typeof x['at'] === 'number'
+async function readJSON($: D, path: string): Promise<unknown> {
+  try { return JSON.parse((await $.fs.read(path)).replace(/^﻿/, '')) } catch { return undefined }
+}
+async function readRec($: D, path: string): Promise<Rec | undefined> {
+  const v = await readJSON($, path)
+  return isRec(v) ? v : undefined
+}
+async function readItem($: D, path: string): Promise<Item | undefined> {
+  const v = await readJSON($, path)
+  return isItem(v) ? v : undefined
+}
+async function readAnswer($: D, path: string): Promise<Answer | undefined> {
+  const v = await readJSON($, path)
+  return isAnswer(v) ? v : undefined
+}
+async function readReport($: D, path: string): Promise<Report | undefined> {
+  const v = await readJSON($, path)
+  return isReport(v) ? v : undefined
 }
 
 // Where an item or a report comes from: the chat (its first prompt), its folder, the desktop app's own id for it (a link
@@ -198,16 +216,33 @@ async function phoneUndelivered($: D, a: { root: string; session: string }): Pro
   for (const f of await $.fs.list(`${a.root}/answers`).catch(() => [])) {
     const id = f.name.slice(0, -5)
     if (!f.name.endsWith('.json') || !ownedBy(f.name, a.session) || (await $.fs.exists(`${a.root}/delivered/${id}`)) || (await $.fs.exists(`${a.root}/skipped/${id}`))) continue
-    const it = await readJSON<Item>($, `${a.root}/items/${id}.json`)
-    if (it?.phone && it.kind === 'choice' && (await readJSON<Answer>($, `${a.root}/answers/${f.name}`))?.by === 'inbox') return true
+    const it = await readItem($, `${a.root}/items/${id}.json`)
+    if (it?.phone && it.kind === 'choice' && (await readAnswer($, `${a.root}/answers/${f.name}`))?.by === 'inbox') return true
   }
   return false
 }
 // pushed/<id> is empty once pushed, or {fails, at} after a failed try (inbox.mjs push: 3 tries, 5 min apart).
 async function pushDue($: D, root: string, id: string, now: number): Promise<boolean> {
   if (!(await $.fs.exists(`${root}/pushed/${id}`))) return true
-  const m = await readJSON<{ fails: number; at: number }>($, `${root}/pushed/${id}`)
-  return !!m && m.fails < 3 && now - m.at >= 300000
+  const m = await readRec($, `${root}/pushed/${id}`)
+  return m !== undefined && typeof m['fails'] === 'number' && typeof m['at'] === 'number' && m['fails'] < 3 && now - m['at'] >= 300000
+}
+
+// The arguments of a tool the engine's table does not type (an MCP tool's are `[argument: string]: unknown`), read the guarded way.
+const fieldOf = (e: object, key: string): unknown => (isRec(e) ? e[key] : undefined)
+const textOf = (v: unknown): string | undefined => (typeof v === 'string' ? v : undefined)
+const labelsOf = (v: unknown): string[] => (Array.isArray(v)
+  ? v.filter(isRec).flatMap((x) => {
+    const label = textOf(x['label']) ?? textOf(x['action']) ?? ''
+    return label === '' ? [] : [label]
+  })
+  : [])
+
+function parseAnswer(text: string): Answer | undefined {
+  try {
+    const v: unknown = JSON.parse(text)
+    return isAnswer(v) ? v : undefined
+  } catch { return undefined }
 }
 
 export const register: Register = (on) => {
@@ -239,7 +274,7 @@ export const register: Register = (on) => {
     await supersede($, a, questions).catch(() => undefined)
     // A "continue?" for work already under way, and the person said continue questions are answered yes: answered at once.
     // The value says who answered, so the asking chat does not take it for the person's own words; auto.jsonl is what `list` shows him.
-    const standing = phone ? undefined : continueAnswer({ kind: 'ask', questions } as Item) // an inbox rule: a phone-only ask only waits
+    const standing = phone ? undefined : continueAnswer({ id: '', kind: 'ask', at: 0, session: '', cwd: '', chat: '', questions }) // an inbox rule: a phone-only ask only waits
     const rule = standing ? await continueRule($, a.dir) : undefined
     const got: { auto?: Answer } = {} // set in the callback: a bare `let` is narrowed to undefined after it
     const item = await newItem($, a, e.tool_use_id, { kind: 'ask', questions, ...(phone ? { phone: true } : {}) }, async (id) => {
@@ -257,15 +292,15 @@ export const register: Register = (on) => {
       await $.fs.write(`${a.root}/delivered/${item.id}`, String(await $.clock.now())).catch(() => undefined) // returned here, not to be delivered again
       return { result: toResult(item, auto) }
     }
-    let settled = false
+    const state = { settled: false }
     waited.add(item.id)
     try {
-    const dialog = next(e).then((r) => { settled = true; return { r } }, (err: unknown) => { settled = true; return { err } })
+    const dialog = next(e).then((r) => { state.settled = true; return { r } }, (err: unknown) => { state.settled = true; return { err } })
     const inbox = (async (): Promise<Answer | undefined> => {
-      while (!settled) {
+      while (!state.settled) {
         const r = await cli($, a.dir, ['wait', item.id, String(WAIT_MS - 10000)], WAIT_MS).catch(() => undefined)
         // An inbox answer `answer` kept but did not send (muted, archived: skipped/ is written first) never reaches the dialog.
-        if (r?.exitCode === 0) return (await $.fs.exists(`${a.root}/skipped/${item.id}`)) ? undefined : JSON.parse(r.stdout) as Answer
+        if (r?.exitCode === 0) return (await $.fs.exists(`${a.root}/skipped/${item.id}`)) ? undefined : parseAnswer(r.stdout)
         if (!r || r.exitCode !== 3) return undefined // the waiter cannot run: the dialog alone answers, as without the inbox
       }
       return undefined
@@ -279,7 +314,7 @@ export const register: Register = (on) => {
     // Answered here (or Esc): the item leaves the inbox; the waiter sees the answer file and exits.
     await cli($, a.dir, ['done', item.id]).catch(() => undefined)
     // An inbox answer that landed as the dialog closed is not the chat's answer: mark it taken so the tick does not deliver it.
-    if ((await readJSON<Answer>($, `${a.root}/answers/${item.id}.json`))?.by === 'inbox') await $.fs.write(`${a.root}/delivered/${item.id}`, String(await $.clock.now())).catch(() => undefined)
+    if ((await readAnswer($, `${a.root}/answers/${item.id}.json`))?.by === 'inbox') await $.fs.write(`${a.root}/delivered/${item.id}`, String(await $.clock.now())).catch(() => undefined)
     if ('err' in d) throw d.err
     return d.r
     } finally { waited.delete(item.id) }
@@ -287,7 +322,7 @@ export const register: Register = (on) => {
 
   on('tool.call', { tool: 'mcp__ccd_turn__wrap_up' }, async ($, e, next) => {
     const r = await next(e)
-    const input = e as unknown as { ask?: string; recap?: string; actions?: { label?: string; action?: string }[]; tool_use_id?: string; agentId?: string }
+    const input = { ask: textOf(fieldOf(e, 'ask')), recap: textOf(fieldOf(e, 'recap')), actions: labelsOf(fieldOf(e, 'actions')), tool_use_id: e.tool_use_id, agentId: e.agentId }
     if (!r.isError && !r.deny && !input.agentId) wrapRecap = (input.recap ?? '').trim()
     if (!input.ask?.trim() || r.isError || r.deny) return r
     const full = await active($)
@@ -296,7 +331,7 @@ export const register: Register = (on) => {
     const phone = watched ? undefined : await phoneOnly($).catch(() => undefined)
     const a = watched ?? phone
     if (a && (await reasked($, a, input.ask).catch(() => 'new')) === 'new') {
-      await newItem($, a, input.tool_use_id, { kind: 'choice', ask: input.ask, recap: input.recap, actions: (input.actions ?? []).map((x) => x.label ?? x.action ?? '').filter(Boolean), ...(phone ? { phone: true } : {}) }).catch(() => undefined)
+      await newItem($, a, input.tool_use_id, { kind: 'choice', ask: input.ask, recap: input.recap, actions: input.actions, ...(phone ? { phone: true } : {}) }).catch(() => undefined)
       if (phone) startPhone($)
     }
     return r
@@ -304,14 +339,14 @@ export const register: Register = (on) => {
 
   on('tool.call', { tool: 'mcp__ccd_session__start_session' }, async ($, e, next) => {
     const r = await next(e)
-    const input = e as unknown as { initiation?: string; title?: string; prompt?: string; background?: string; tool_use_id?: string; proposal_id?: string }
+    const input = { initiation: textOf(fieldOf(e, 'initiation')), title: textOf(fieldOf(e, 'title')), prompt: textOf(fieldOf(e, 'prompt')), background: textOf(fieldOf(e, 'background')), tool_use_id: e.tool_use_id, proposal_id: textOf(fieldOf(e, 'proposal_id')) }
     const text = r.text ?? (typeof r.result === 'string' ? r.result : JSON.stringify(r.result ?? ''))
     const taskId = /task_id:\s*(task_\w+)/.exec(text)?.[1]
     // The chat started its own proposal (start_session with its proposal_id, on his word here): its card is done, not
     // left open to reach the inbox and his phone later (2026-11-17: three started cards came to Telegram).
     if (input.proposal_id && !r.isError && !r.deny) {
       const a0 = await active($).catch(() => undefined)
-      for (const it of a0 ? await openItems($, a0).catch(() => []) : []) if (it.kind === 'card' && it.taskId === input.proposal_id) await cli($, a0!.dir, ['done', it.id]).catch(() => undefined)
+      if (a0) for (const it of await openItems($, a0).catch(() => [])) if (it.kind === 'card' && it.taskId === input.proposal_id) await cli($, a0.dir, ['done', it.id]).catch(() => undefined)
     }
     // A session the inbox chat starts reports its finishes here (the operator's rule: reports from the coordinator's chats).
     const started = !r.isError && !r.deny && input.initiation !== 'own_initiative' ? /local_[0-9a-f]{8}-[0-9a-f-]{27}/.exec(text)?.[0] : undefined
@@ -339,7 +374,7 @@ export const register: Register = (on) => {
   on('turn.complete', async ($, e, next) => {
     const r = await next(e)
     const recap = e.agentId ? undefined : wrapRecap
-    const origin = e.agentId ? undefined : turnOrigin
+    const turnFrom = e.agentId ? undefined : turnOrigin
     if (!e.agentId) { wrapRecap = undefined; turnOrigin = undefined; inTurn = false; heard = false; typedHere = undefined }
     await startInboxTimer($).catch(() => undefined)
     if (e.agentId) return r
@@ -362,7 +397,7 @@ export const register: Register = (on) => {
     // Every working turn of an enrolled chat: a plain reply with no wrap_up is a finish too (2026-11-12: a started tests session's second finish, a 6 min timeout, wrote nothing).
     // Not a turn the person typed (he is in that chat and sees it), not a /loop tick, and not a one-word reply with no recap.
     const quiet = e.reason !== 'error' && !recap && (e.answer ?? '').trim().split(/\s+/).filter(Boolean).length < 2
-    const reports = origin !== 'scheduled-trigger' && origin !== 'composer' && origin !== 'bridge' && !quiet && (await enrolled($, a))
+    const reports = turnFrom !== 'scheduled-trigger' && turnFrom !== 'composer' && turnFrom !== 'bridge' && !quiet && (await enrolled($, a))
     if (!q && !reports) return r
     const since = (await $.clock.now()) - (e.durationMs ?? 0) - 1000
     const asked = (await openItems($, a)).some((it) => it.at >= since && it.kind !== 'card') // a card is no question and no finish
@@ -432,7 +467,7 @@ export const register: Register = (on) => {
     on('tool.call', { tool: [tool] }, async ($, e, next) => {
       const me = await inboxSelf($).catch(() => undefined)
       if (!me) return next(e)
-      const to = String((e as unknown as { to?: string; session_id?: string }).to ?? (e as unknown as { session_id?: string }).session_id ?? '')
+      const to = textOf(fieldOf(e, 'to')) ?? textOf(fieldOf(e, 'session_id')) ?? ''
       // Not a chat: this chat's own subagents and its main loop. Agent ids are a + 15-17 hex; a teammate by another name is gated.
       if (to === 'main' || /^a[0-9a-f]{15,17}$/.test(to)) return next(e)
       if (to && (await mutedTarget($, me.root, to))) return { deny: `The person muted ${to}: the inbox writes nothing into it. Say so in one line.` }
@@ -447,12 +482,12 @@ export const register: Register = (on) => {
   // record (consent.ts Heard), written before the answer file. The model's own answer text is never the record.
   on('tool.call', { tool: /^(Bash|PowerShell)$/ }, async ($, e, next) => {
     const said = typedHere
-    const ids = said ? [...String((e as unknown as { command?: unknown }).command ?? '').matchAll(/inbox\.mjs["']?\s+answer\s+["']?([\w~-]+)/g)].map((m) => m[1]!) : []
+    const ids = said ? [...(textOf(fieldOf(e, 'command')) ?? '').matchAll(/inbox\.mjs["']?\s+answer\s+["']?([\w~-]+)/g)].flatMap((m) => (m[1] === undefined ? [] : [m[1]])) : []
     const me = ids.length ? await inboxSelf($).catch(() => undefined) : undefined
     if (me && said) {
       const now = await $.clock.now()
       for (const id of ids) {
-        const it = await readJSON<Item>($, `${me.root}/items/${id.split('~').map(safe).join('~')}.json`)
+        const it = await readItem($, `${me.root}/items/${id.split('~').map(safe).join('~')}.json`)
         if (it) await writeHeard($, me.root, it.id, { at: now, via: 'typed', pairs: questionsOf(it).map((question) => ({ question, answer: said })) }).catch(() => undefined)
       }
     }
@@ -470,17 +505,20 @@ export const ANSWERED_THERE = '[answered in its own chat]'
 export const REFRESH_MS = 10 * 60 * 1000
 export const NOT_YET = '[not answered yet: more items came in while this dialog waited; ask again with every open item, these first]'
 let openDialog: { since: number; refresh: () => void } | undefined
-async function inboxAsk($: D, e: { questions: readonly { question: string }[] }, next: (e: never) => Promise<unknown>, ids: string[]): Promise<never> {
+type AskCall = Extract<ToolCallInput, { tool: 'AskUserQuestion' }>
+type AskResult = ToolCallResult<'AskUserQuestion'>
+type AskNext = Next<'tool.call', AskCall>
+async function inboxAsk($: D, e: AskCall, next: AskNext, ids: string[]): Promise<AskResult> {
   const dir = await claudeDir($)
-  if (!ids.length || !dir) return next(e as never) as never
+  if (!ids.length || !dir) return next(e)
   const refreshed = new Promise<true>((r) => { void $.clock.now().then((since) => { openDialog = { since, refresh: () => { r(true) } } }) })
   try { return await inboxDialog($, e, next, ids, dir, refreshed) } finally { openDialog = undefined }
 }
-async function inboxDialog($: D, e: { questions: readonly { question: string }[] }, next: (e: never) => Promise<unknown>, ids: string[], dir: string, refreshed: Promise<true>): Promise<never> {
-  let settled = false
-  const dialog = next(e as never).then((r) => { settled = true; return { r } }, (err: unknown) => { settled = true; return { err } })
+async function inboxDialog($: D, e: AskCall, next: AskNext, ids: string[], dir: string, refreshed: Promise<true>): Promise<AskResult> {
+  const state = { settled: false }
+  const dialog = next(e).then((r) => { state.settled = true; return { r } }, (err: unknown) => { state.settled = true; return { err } })
   const there = (async (): Promise<boolean> => {
-    while (!settled) {
+    while (!state.settled) {
       const r = await cli($, dir, ['wait', ids.join(','), String(WAIT_MS - 10000)], WAIT_MS).catch(() => undefined)
       if (r?.exitCode === 0) return true
       if (!r || r.exitCode !== 3) return false
@@ -488,11 +526,11 @@ async function inboxDialog($: D, e: { questions: readonly { question: string }[]
     return false
   })()
   const won = await Promise.race([dialog.then((d) => ({ d })), there.then((t) => ({ t })), refreshed.then((f) => ({ f }))])
-  if ('f' in won) { settled = true; return { result: { questions: e.questions, answers: Object.fromEntries(e.questions.map((q) => [q.question, NOT_YET])) } } as never }
-  if ('t' in won && won.t) return { result: { questions: e.questions, answers: Object.fromEntries(e.questions.map((q) => [q.question, ANSWERED_THERE])) } } as never
+  if ('f' in won) { state.settled = true; return { result: { questions: e.questions, answers: Object.fromEntries(e.questions.map((q) => [q.question, NOT_YET])) } } }
+  if ('t' in won && won.t) return { result: { questions: e.questions, answers: Object.fromEntries(e.questions.map((q) => [q.question, ANSWERED_THERE])) } }
   const d = 'd' in won ? won.d : await dialog
   if ('err' in d) throw d.err
-  return d.r as never
+  return d.r
 }
 
 // The inbox chat asked a chat's question without the inbox flag, so its dialog stayed open after the person answered in
@@ -532,7 +570,7 @@ async function supersede($: D, a: { dir: string; root: string; session: string }
 
 // The inbox chat asks an item: every question starts with its source (core.mjs sourceTag), and every item it names is asked.
 async function sourceDeny($: D, me: { root: string }, questions: readonly { question: string }[], ids: string[]): Promise<string | undefined> {
-  const items = (await Promise.all(ids.map((id) => readJSON<Item>($, `${me.root}/items/${id.split('~').map(safe).join('~')}.json`)))).filter((x): x is Item => !!x)
+  const items = (await Promise.all(ids.map((id) => readItem($, `${me.root}/items/${id.split('~').map(safe).join('~')}.json`)))).filter((x): x is Item => !!x)
   if (!items.length) return undefined
   const bad = questions.filter((q) => !items.some((it) => namesSource(q.question, it)))
   const missed = items.filter((it) => !questions.some((q) => namesSource(q.question, it)))
@@ -565,8 +603,8 @@ async function startedName($: D, root: string, to: string): Promise<boolean> {
   const now = await $.clock.now()
   for (const f of await $.fs.list(`${root}/starts`).catch(() => [])) {
     if (!f.name.endsWith('.json') || (await $.fs.exists(`${root}/brief-sent/${f.name}`))) continue
-    const j = await readJSON<{ name?: string; state?: string; updated?: string }>($, `${root}/starts/${f.name}`)
-    if (j?.name === to && (j.state === 'imported' || j.state === 'done') && now - (Date.parse(String(j.updated)) || 0) < 30 * 60000) {
+    const j = await readRec($, `${root}/starts/${f.name}`)
+    if (j?.['name'] === to && (j['state'] === 'imported' || j['state'] === 'done') && now - (Date.parse(String(j['updated'])) || 0) < 30 * 60000) {
       await $.fs.write(`${root}/brief-sent/${f.name}`, String(now)).catch(() => undefined)
       return true // the brief, right after the start; later sends need his word
     }
@@ -575,9 +613,13 @@ async function startedName($: D, root: string, to: string): Promise<boolean> {
 }
 
 // The dialog's result holds at least one real answer of his (not a closed-by-itself marker).
+function answersOf(r: unknown): Rec {
+  const result = isRec(r) ? r['result'] : undefined
+  const answers = isRec(result) ? result['answers'] : undefined
+  return isRec(answers) ? answers : {}
+}
 function personAnswered(r: unknown): boolean {
-  const ans = (r as { result?: { answers?: Record<string, unknown> } } | undefined)?.result?.answers
-  return !!ans && Object.values(ans).some((v) => typeof v === 'string' && v.trim() !== '' && v !== NOT_YET && v !== ANSWERED_THERE)
+  return Object.values(answersOf(r)).some((v) => typeof v === 'string' && v.trim() !== '' && v !== NOT_YET && v !== ANSWERED_THERE)
 }
 
 const questionsOf = (it: Item): string[] => (it.kind === 'ask' ? (it.questions ?? []).map((q) => q.question) : it.kind === 'choice' ? [it.ask ?? ''] : [])
@@ -586,9 +628,9 @@ const questionsOf = (it: Item): string[] => (it.kind === 'ask' ? (it.questions ?
 // writes the answer file. A question goes to the one item whose source it names (two items of one chat: the one it
 // overlaps), with that source tag taken off, so the record holds the question as he read it.
 async function heardDialog($: D, root: string, ids: string[], r: unknown): Promise<void> {
-  const answers = Object.entries((r as { result?: { answers?: Record<string, unknown> } }).result?.answers ?? {})
+  const answers = Object.entries(answersOf(r))
     .filter((x): x is [string, string] => typeof x[1] === 'string' && x[1].trim() !== '' && x[1] !== NOT_YET && x[1] !== ANSWERED_THERE)
-  const items = (await Promise.all(ids.map((id) => readJSON<Item>($, `${root}/items/${id.split('~').map(safe).join('~')}.json`)))).filter((x): x is Item => !!x)
+  const items = (await Promise.all(ids.map((id) => readItem($, `${root}/items/${id.split('~').map(safe).join('~')}.json`)))).filter((x): x is Item => !!x)
   const now = await $.clock.now()
   for (const it of items) {
     const pairs: Pair[] = []
@@ -616,7 +658,7 @@ async function deliveredHeard($: D, text: string): Promise<boolean> {
     const id = f.name.slice(0, -5)
     const heardOf = await readHeard($, a.root, id)
     if (!heardOf || now - heardOf.at > STALE_MS) continue
-    const it = await readJSON<Item>($, `${a.root}/items/${id}.json`)
+    const it = await readItem($, `${a.root}/items/${id}.json`)
     if (it && questionsOf(it).some((q) => pairs.some((p) => p.question === q) && heardYes(q, heardOf))) return true
   }
   return false
@@ -625,7 +667,10 @@ async function deliveredHeard($: D, text: string): Promise<boolean> {
 // He wrote in this chat after the question (said.jsonl, what the hook keeps of his typing).
 async function typedAfter($: D, a: { root: string; session: string }, at: number): Promise<boolean> {
   for (const l of (await $.fs.read(`${a.root}/said.jsonl`).catch(() => '')).split(/\r?\n/)) {
-    try { const s = JSON.parse(l) as { at: number; session: string }; if (s.session === a.session && s.at > at) return true } catch { /* torn line */ }
+    try {
+      const s: unknown = JSON.parse(l)
+      if (isRec(s) && s['session'] === a.session && typeof s['at'] === 'number' && s['at'] > at) return true
+    } catch { /* torn line */ }
   }
   return false
 }
@@ -639,8 +684,9 @@ async function phonePicks($: D, a: { dir: string }, open: Item[]): Promise<strin
   for (const it of open) {
     if (it.kind !== 'ask') continue
     const p = `${a.dir}/makarasty/telegram/partial/${it.id}.json`
-    const told = (await readJSON<string[]>($, `${p}.told`)) ?? []
-    const fresh = Object.entries((await readJSON<Record<string, string>>($, p)) ?? {}).filter(([q, v]) => !LATER.includes(v) && !told.includes(q))
+    const toldRaw = await readJSON($, `${p}.told`)
+    const told = Array.isArray(toldRaw) ? toldRaw.filter((q): q is string => typeof q === 'string') : []
+    const fresh = Object.entries((await readRec($, p)) ?? {}).filter((x): x is [string, string] => typeof x[1] === 'string').filter(([q, v]) => !LATER.includes(v) && !told.includes(q))
     if (!fresh.length) continue
     await $.fs.write(`${p}.told`, JSON.stringify([...told, ...fresh.map(([q]) => q)]))
     parts.push(fresh.map(([q, v]) => `${JSON.stringify(q)}: ${JSON.stringify(v)}`).join('; '))
@@ -653,7 +699,7 @@ async function skipUndelivered($: D, a: { root: string; session: string }, why: 
   for (const f of await $.fs.list(`${a.root}/answers`).catch(() => [])) {
     const id = f.name.slice(0, -5)
     if (!f.name.endsWith('.json') || !ownedBy(id, a.session) || waited.has(id) || (await $.fs.exists(`${a.root}/delivered/${id}`)) || (await $.fs.exists(`${a.root}/skipped/${id}`)) || !(await thisCopy($, id, a.root))) continue
-    if ((await readJSON<Answer>($, `${a.root}/answers/${f.name}`))?.by === 'inbox' && (await readJSON<Item>($, `${a.root}/items/${id}.json`))?.kind !== 'card') await $.fs.write(`${a.root}/skipped/${id}`, why)
+    if ((await readAnswer($, `${a.root}/answers/${f.name}`))?.by === 'inbox' && (await readItem($, `${a.root}/items/${id}.json`))?.kind !== 'card') await $.fs.write(`${a.root}/skipped/${id}`, why)
   }
 }
 
@@ -696,7 +742,7 @@ const URGENT_EVERY_MS = 10 * 60 * 1000
 async function urgentRecently($: D, a: { root: string; session: string }, now: number): Promise<boolean> {
   for (const f of await $.fs.list(`${a.root}/reports`).catch(() => [])) {
     if (!f.name.endsWith('.json') || !ownedBy(f.name, a.session)) continue
-    const r = await readJSON<Report>($, `${a.root}/reports/${f.name}`)
+    const r = await readReport($, `${a.root}/reports/${f.name}`)
     if (r?.urgent && now - r.at < URGENT_EVERY_MS) return true
   }
   return false
@@ -739,7 +785,7 @@ async function waitingReports($: D, me: { root: string; session: string }): Prom
   for (const f of await $.fs.list(`${me.root}/reports`).catch(() => [])) {
     const id = f.name.slice(0, -5)
     if (!f.name.endsWith('.json') || ownedBy(id, me.session) || told.has(id) || seen.has(id)) continue
-    const r = await readJSON<Report>($, `${me.root}/reports/${f.name}`)
+    const r = await readReport($, `${me.root}/reports/${f.name}`)
     if (r && !(await $.fs.exists(`${me.root}/muted/${safe(r.session)}`)) && !(r.host && (await $.fs.exists(`${me.root}/muted/${safe(r.host)}`)))) out.push(r)
   }
   return out
@@ -764,9 +810,9 @@ async function reasked($: D, a: { dir: string; root: string; session: string }, 
   let queued = false
   for (const f of names) {
     if (!f.name.endsWith('.json') || !ownedBy(f.name, a.session)) continue
-    const it = await readJSON<Item>($, `${a.root}/items/${f.name}`)
+    const it = await readItem($, `${a.root}/items/${f.name}`)
     if (!it || it.kind !== 'choice' || !it.ask || !sameQuestion(ask, it.ask, SAME_ASK)) continue
-    const ans = await readJSON<Answer>($, `${a.root}/answers/${it.id}.json`)
+    const ans = await readAnswer($, `${a.root}/answers/${it.id}.json`)
     if (!ans) await cli($, a.dir, ['done', it.id, '[superseded: the chat asked it again]']).catch(() => undefined)
     else if (ans.by === 'inbox' && !(await $.fs.exists(`${a.root}/delivered/${it.id}`))) queued = true
   }
@@ -777,7 +823,7 @@ async function reasked($: D, a: { dir: string; root: string; session: string }, 
 async function thisCopy($: D, id: string, root: string): Promise<boolean> {
   const host = await $.env.get('CLAUDE_CODE_HOST_SESSION_ID')
   if (!host) return true
-  const it = await readJSON<Item>($, `${root}/items/${id}.json`)
+  const it = await readItem($, `${root}/items/${id}.json`)
   return !it?.host || it.host === host
 }
 
@@ -790,7 +836,7 @@ async function openItems($: D, a: { root: string; session: string }, mine = true
     if (mine && !(await thisCopy($, f.name.slice(0, -5), a.root))) continue
     const id = f.name.slice(0, -5)
     if (await $.fs.exists(`${a.root}/answers/${id}.json`)) continue
-    const it = await readJSON<Item>($, `${a.root}/items/${f.name}`)
+    const it = await readItem($, `${a.root}/items/${f.name}`)
     if (it) out.push(it)
   }
   return out
@@ -802,7 +848,7 @@ async function openItems($: D, a: { root: string; session: string }, mine = true
 export function proseQuestion(answer: string): string | undefined {
   // Trailing markdown, quotes, brackets and emoji after the "?" do not hide it; a "." inside a word ("config.json") is no
   // sentence end: only [.!?] followed by whitespace is.
-  const text = answer.replace(/```[\s\S]*?```/g, ' ').trim().replace(/[\s*_~`"'»”’)\]}>‍️\p{Extended_Pictographic}]+$/u, '')
+  const text = answer.replace(/```[\s\S]*?```/g, ' ').trim().replace(/(?:[\s*_~`"'»”’)\]}>\p{Extended_Pictographic}]|\u200d|\ufe0f)+$/u, '')
   if (!text.endsWith('?')) return undefined
   let start = 0
   for (const m of text.slice(0, -1).matchAll(/[.!?]\s|\n/g)) start = m.index + m[0].length
@@ -830,7 +876,7 @@ async function wake($: D, me: { dir: string; root: string; session: string }): P
     if (!f.name.endsWith('.json')) continue
     const id = f.name.slice(0, -5)
     if (ownedBy(id, me.session) || (await $.fs.exists(`${me.root}/answers/${id}.json`)) || (await $.fs.exists(`${me.root}/announced/${id}`))) continue
-    const it = await readJSON<Item>($, `${me.root}/items/${f.name}`)
+    const it = await readItem($, `${me.root}/items/${f.name}`)
     // No wake for what `list` would only close: a muted chat's item, or a box or found question over 12 h old. A phone-only ask is the phone's.
     if (!it || it.phone || (await $.fs.exists(`${me.root}/muted/${safe(it.session)}`)) || (it.host && (await $.fs.exists(`${me.root}/muted/${safe(it.host)}`))) || ((it.kind === 'choice' || it.found === 'scan') && undeliverable(it, { now }))) continue
     fresh.push(it)
@@ -876,7 +922,10 @@ async function capture($: D, raw: string, via?: 'telegram'): Promise<void> {
   const now = await $.clock.now()
   // Read-and-rewrite (no append in $.fs); two chats typing within milliseconds can lose a line.
   const old = (await $.fs.read(`${a.root}/said.jsonl`).catch(() => '')).split(/\r?\n/).filter((l) => {
-    try { return now - (JSON.parse(l) as { at: number }).at < SAID_KEEP_MS } catch { return false }
+    try {
+      const s: unknown = JSON.parse(l)
+      return isRec(s) && typeof s['at'] === 'number' && now - s['at'] < SAID_KEEP_MS
+    } catch { return false }
   })
   old.push(JSON.stringify({ at: now, session: a.session, text: text.slice(0, 4000), ...(via ? { via } : {}) }))
   await $.fs.write(`${a.root}/said.jsonl`, `${old.slice(-SAID_MAX).join('\n')}\n`)
@@ -895,9 +944,11 @@ async function drainStarts($: D, me: { dir: string; root: string }): Promise<voi
   let queued = false
   for (const f of await $.fs.list(`${me.root}/starts`).catch(() => [])) {
     if (!f.name.endsWith('.json')) continue
-    const j = await readJSON<{ state?: string; attempts?: number; updated?: number | string }>($, `${me.root}/starts/${f.name}`)
-    const upd = Number(j?.updated) || Date.parse(String(j?.updated ?? '')) || 0
-    if (j?.state === 'queued' || j?.state === 'cli-done' || (j?.state === 'failed' && (j.attempts ?? 0) < 3 && now - upd > RETRY_AFTER_MS)) { queued = true; break }
+    const j = await readRec($, `${me.root}/starts/${f.name}`)
+    const updated = j?.['updated']
+    const upd = Number(updated) || (typeof updated === 'string' ? Date.parse(updated) : 0) || 0
+    const attempts = typeof j?.['attempts'] === 'number' ? j['attempts'] : 0
+    if (j?.['state'] === 'queued' || j?.['state'] === 'cli-done' || (j?.['state'] === 'failed' && attempts < 3 && now - upd > RETRY_AFTER_MS)) { queued = true; break }
   }
   if (!queued) return
   draining = true
@@ -944,7 +995,7 @@ async function deliverAnswers($: D, a: { dir: string; root: string; session: str
     if (!f.name.endsWith('.json') || !ownedBy(f.name, a.session)) continue
     const id = f.name.slice(0, -5)
     if ((await $.fs.exists(`${a.root}/delivered/${id}`)) || (await $.fs.exists(`${a.root}/skipped/${id}`)) || !(await thisCopy($, id, a.root))) continue
-    const [ans, it] = [await readJSON<Answer>($, `${a.root}/answers/${f.name}`), await readJSON<Item>($, `${a.root}/items/${id}.json`)]
+    const [ans, it] = [await readAnswer($, `${a.root}/answers/${f.name}`), await readItem($, `${a.root}/items/${id}.json`)]
     if (!ans || !it || ans.by !== 'inbox' || (it.kind === 'ask' && it.found !== 'scan' && waited.has(id))) continue // a live dialog's answer goes back through its own hook
     // Into a chat that no longer waits for it (muted, he wrote there since, or the question is over 12 h old) it does not go.
     const card = it.kind === 'card' // a proposal: its answer only withdraws it, at any age (left standing it could be started twice)
@@ -985,7 +1036,7 @@ export async function tick($: D): Promise<void> {
       const r = await $.model.complete({ model: 'haiku', prompt: explainPrompt(it), maxTokens: 600, timeoutMs: 60000 }).catch(() => undefined)
       // Re-read after the model's wait (up to 60 s): `list` may have renamed the chat meanwhile, and an old copy would undo it.
       const explain = r?.isAnswered ? r.text.trim() : ''
-      const cur = explain ? await readJSON<Item>($, `${a.root}/items/${it.id}.json`) : undefined
+      const cur = explain ? await readItem($, `${a.root}/items/${it.id}.json`) : undefined
       if (cur) await $.fs.write(`${a.root}/items/${it.id}.json`, JSON.stringify({ ...cur, explain }))
     }
     // No notify channel: no attempt and no failure record. Asked only when an item is due, and an answer is kept 10 min,
