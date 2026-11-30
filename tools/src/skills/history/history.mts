@@ -14,7 +14,7 @@ import { statSync } from 'node:fs'
 import { allAdapters } from './adapters/index.mts'
 import { update } from './indexer.mts'
 import { DEFAULT_BUDGET_MS, openFresh } from './lib.mts'
-import { findSessions, search, sessionView } from './query.mts'
+import { findSessions, search, sessionView, type Mode, type SearchResult } from './query.mts'
 import { dbPath, Store, type SessionRow } from './store.mts'
 import { cut, envFlag, num, oneLine, parseSince, projectOf, stamp, str, tail2 } from './util.mts'
 
@@ -51,22 +51,36 @@ const intFlag = (a: Args, k: string, d: number): number => {
   return Number.isInteger(n) && n >= 0 ? n : fail(`--${k} takes a whole number`)
 }
 
+/** Smaller is a better answer: every word found, some words left out, any word, nothing. */
+const MODE_RANK: Record<Mode, number> = { all: 0, soft: 1, any: 2, none: 3 }
+
 function cmdSearch(a: Args): void {
   const q = a.words.join(' ')
   if (!q.trim()) fail('usage: history.mjs search <words> [--since 30d|all] [--agent claude,codex] [--account main] [--project <text>] [--limit 8] [--json]')
   const sinceMs = sinceOf(a)
   const agents = csv(a.flags.get('agent'))
-  const { store, note } = openFresh(sinceMs, DEFAULT_BUDGET_MS, agents)
-  try {
-    const r = search(store, { q, sinceMs, agents, account: a.flags.get('account'), project: a.flags.get('project'), limit: intFlag(a, 'limit', 8), sub: !a.flags.has('no-sub') })
-    if (a.flags.has('json')) { out(JSON.stringify({ mode: r.mode, hits: r.hits, note })); return }
-    out(`${r.hits.length} chats match ${r.terms.map((t) => `"${t}"`).join(r.mode === 'any' ? ' or ' : ' ')} (${a.flags.get('since') ?? '30d'}${r.mode === 'any' ? ', no chat had all the words' : ''})`)
-    for (const h of r.hits) {
-      out(`${label(h)} | ${h.project || '-'} | "${cut(h.title || '(untitled)', 60)}" ${shortId(h.agent, h.sid)} | ${stamp(h.ts)}${h.sub ? ' | subagent' : ''}${h.matches > 1 ? ` | ${h.matches} msgs` : ''} | ${cut(h.snippet, 200)}`)
-    }
-    if (r.hits.length) out('read one: node history.mjs session <id> --grep <word>')
-    if (note) out(note)
-  } finally { store.close() }
+  const run = (since: number): { r: SearchResult; note: string } => {
+    const { store, note } = openFresh(since, DEFAULT_BUDGET_MS, agents)
+    try {
+      return { r: search(store, { q, sinceMs: since, agents, account: a.flags.get('account'), project: a.flags.get('project'), limit: intFlag(a, 'limit', 8), sub: !a.flags.has('no-sub') }), note }
+    } finally { store.close() }
+  }
+  let { r, note } = run(sinceMs)
+  // A window that has no chat with every word: older chats are looked at too, and a fuller match there wins; the answer says so.
+  let widened = false
+  if (sinceMs > 0 && r.mode !== 'all') {
+    const w = run(0)
+    if (MODE_RANK[w.r.mode] < MODE_RANK[r.mode]) { r = w.r; note = w.note; widened = true }
+  }
+  if (a.flags.has('json')) { out(JSON.stringify({ mode: r.mode, dropped: r.dropped, widened, hits: r.hits, note })); return }
+  const window = widened ? 'all history, nothing in the last ' + (a.flags.get('since') ?? '30d') : (a.flags.get('since') ?? '30d')
+  const how = r.mode === 'any' ? ', no chat had all the words' : r.mode === 'soft' ? `, no chat had all the words: matched without ${r.dropped.map((t) => `"${t}"`).join(', ')}` : ''
+  out(`${r.hits.length} chats match ${r.terms.filter((t) => !r.dropped.includes(t)).map((t) => `"${t}"`).join(r.mode === 'any' ? ' or ' : ' ')} (${window}${how})`)
+  for (const h of r.hits) {
+    out(`${label(h)} | ${h.project || '-'} | "${cut(h.title || '(untitled)', 60)}" ${shortId(h.agent, h.sid)} | ${stamp(h.ts)}${h.sub ? ' | subagent' : ''}${h.matches > 1 ? ` | ${h.matches} msgs` : ''} | ${cut(h.snippet, 200)}`)
+  }
+  if (r.hits.length) out('read one: node history.mjs session <id> --grep <word>')
+  if (note) out(note)
 }
 
 function describe(s: SessionRow): string {

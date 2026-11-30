@@ -10,13 +10,26 @@ export interface SearchOpts {
     /** Include the messages subagents wrote. */
     sub: boolean;
 }
+/** `all`: every word in one message. `soft`: some words were left out (see `dropped`). `any`: at least one word. */
+export type Mode = 'all' | 'soft' | 'any' | 'none';
 export interface SearchResult {
     hits: Hit[];
-    mode: 'all' | 'any' | 'none';
+    mode: Mode;
     terms: string[];
+    dropped: string[];
 }
-/** Words and "quoted phrases" -> FTS5 terms. Every term is quoted, so the user's punctuation is never FTS syntax. */
-export declare function terms(q: string): string[];
+/** The stem of a Cyrillic word of 5+ letters (4+ letters must be left after the ending is cut); any other word comes back as is. */
+export declare function stem(word: string): string;
+export interface Term {
+    /** As the person wrote it, for the heading. */
+    word: string;
+    /** FTS5 expression for the word as written. */
+    exact: string;
+    /** FTS5 expression that also matches other forms of a Cyrillic word; the same as `exact` for any other word. */
+    stemmed: string;
+}
+/** Words and "quoted phrases" -> terms. Every term is quoted, so the user's punctuation is never FTS syntax. */
+export declare function terms(q: string): Term[];
 /** Better (more negative) bm25 first; an older message counts for less, down to half its weight. */
 export declare const blend: (bm25: number, ageDays: number) => number;
 export declare function search(store: Store, o: SearchOpts, now?: number): SearchResult;

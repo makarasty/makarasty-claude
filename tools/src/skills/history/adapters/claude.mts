@@ -81,7 +81,10 @@ export function claudeAdapter(): Adapter {
         const h = head(line)
         const isUser = h.includes('"type":"user"')
         const isTitle = !isUser && h.includes('"type":"custom-title"')
-        if (!isUser && !isTitle && !h.includes('"type":"assistant"')) return complete
+        // A model reply carries its `type` after the whole `message` (thinking, tool calls), far past the head of the line,
+        // so only the whole line says what it is; one without a text block has nothing to index and is not parsed.
+        const isReply = !isUser && !isTitle && line.includes('"type":"assistant"') && line.includes('"type":"text"')
+        if (!isUser && !isTitle && !isReply) return complete
         if (isUser && line.includes('"type":"tool_result"')) return complete
         const o = parseJson(line)
         if (!isObj(o)) return false

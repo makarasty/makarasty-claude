@@ -40,11 +40,15 @@ const iso = (ms: number): string => new Date(ms).toISOString()
 const S1 = '11111111-1111-4111-8111-111111111111'
 const S2 = '22222222-2222-4222-8222-222222222222'
 const S3 = '33333333-3333-4333-8333-333333333333'
+const S5 = '88888888-8888-4888-8888-888888888888'
+const S6 = '77777777-7777-4777-8777-777777777777'
 const C1 = '01a22451-0324-7821-b35f-6df618dc8fb3'
 const C2 = '01a0a9ab-26da-75f0-8eb0-09f9de1bb1e9'
 const j = (o: unknown): string => `${JSON.stringify(o)}\n`
 const user = (uuid: string, text: unknown, ts: number, extra = {}): string => j({ parentUuid: null, isSidechain: false, type: 'user', message: { role: 'user', content: text }, uuid, timestamp: iso(ts), cwd: 'C:\\work\\app', ...extra })
 const asst = (uuid: string, text: string, ts: number): string => j({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'thinking', thinking: 'x' }, { type: 'text', text }] }, uuid, timestamp: iso(ts) })
+// How Claude Code really writes a reply: `type` comes after the whole `message`, past the first 400 bytes of the line.
+const asstReal = (uuid: string, content: unknown[], ts: number): string => j({ parentUuid: null, isSidechain: false, message: { model: 'm', id: `msg_${uuid}`, type: 'message', role: 'assistant', content: [{ type: 'thinking', thinking: 't'.repeat(700), signature: 's'.repeat(300) }, ...content], usage: {} }, requestId: `req_${uuid}`, type: 'assistant', uuid, timestamp: iso(ts), cwd: 'C:\\work\\app' })
 
 const f1 = join(proj, `${S1}.jsonl`)
 writeFileSync(f1,
@@ -63,7 +67,12 @@ writeFileSync(join(prof, 'dev', 'claude-code-sessions', 'acc2', 'org', 'local_bb
   JSON.stringify({ sessionId: 'local_bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', cliSessionId: S2, title: 'Dev account chat', cwd: 'C:\\work\\app\\.claude\\worktrees\\agent-x' }))
 // Same text, one a month old and one a day old: the recent one ranks first.
 writeFileSync(join(proj, `${S2}.jsonl`), user('o1', 'ranking sample pelican', now - 2 * DAY))
-writeFileSync(join(proj, `${S3}.jsonl`), user('o2', 'ranking sample pelican', now - 40 * DAY))
+writeFileSync(join(proj, `${S3}.jsonl`), user('o2', 'ranking sample pelican', now - 40 * DAY) +
+  asstReal('r1', [{ type: 'text', text: 'the zeppelin decision was final' }], now - 40 * DAY + 1000) +
+  asstReal('r2', [{ type: 'tool_use', id: 't', name: 'Bash', input: { command: 'echo tool-only-gryphon' } }], now - 40 * DAY + 2000))
+// Two chats of the same age that say "removed" in two Russian forms; another folder, so the project checks do not count them.
+writeFileSync(join(proj, `${S5}.jsonl`), user('k1', 'кузнечик убрали', now - 2 * DAY, { cwd: 'C:\\other' }))
+writeFileSync(join(proj, `${S6}.jsonl`), user('k2', 'кузнечик убран', now - 2 * DAY, { cwd: 'C:\\other' }))
 // A file touched today that carries only old messages (a resumed chat): a window filters by message time.
 const old = join(proj, '44444444-4444-4444-8444-444444444444.jsonl')
 writeFileSync(old, user('o3', 'ancient marmot remark', now - 60 * DAY))
@@ -83,7 +92,7 @@ const store = new Store()
 const all = (): Adapter[] => [claudeAdapter(), codexAdapter()]
 const opts = { sinceMs: now - 90 * DAY, budgetMs: 60_000 }
 const r1 = update(store, all(), opts)
-check('first update reads every file and is not locked', !r1.locked && r1.filesSeen === 7 && r1.filesPending === 0, JSON.stringify(r1))
+check('first update reads every file and is not locked', !r1.locked && r1.filesSeen === 9 && r1.filesPending === 0, JSON.stringify(r1))
 const n = (sql: string): number => Number(store.one(sql)?.['n'])
 check('rows: text only (no tool result, no meta, no tool_use-only)', n("select count(*) n from msgs where sid='" + S1 + "' and sub=0") === 2, String(n("select count(*) n from msgs where sid='" + S1 + "'")))
 check('subagent row is flagged', n("select count(*) n from msgs where sid='" + S1 + "' and sub=1") === 1)
@@ -103,6 +112,16 @@ check('--account keeps only that account', q('pelican', { account: 'dev', sinceM
 check('--project matches the folder, worktrees fold into the main project', q('pelican', { project: 'work\\app' }).hits.length === 1 && q('pelican', { project: 'nothing-here' }).hits.length === 0)
 check('--agent codex searches Codex only', q('gazelle', { agents: ['codex'] }).hits.length === 2 && q('gazelle', { agents: ['claude'] }).hits.length === 0 && q('platypus').hits[0]?.agent === 'codex')
 check('words not in one chat fall back to any-word mode', q('quokka gazelle').mode === 'any' && q('quokka gazelle').hits.length === 3)
+const wide90 = { sinceMs: now - 90 * DAY }
+check('a reply written the way Claude Code writes it (type after message) is indexed, a tool-call-only one is not', q('zeppelin', wide90).hits[0]?.sid === S3 && n("select count(*) n from msgs where sid='" + S3 + "' and role='assistant'") === 1 && q('tool-only-gryphon', wide90).hits.length === 0)
+check('stem: a Cyrillic word finds its other forms', q('убрали', wide90).hits.length === 2 && q('убрать', wide90).hits.length === 2)
+check('stem: the form written ranks above the other forms', q('убрали', wide90).hits[0]?.sid === S5, JSON.stringify(q('убрали', wide90).hits.map((h) => h.sid.slice(0, 2))))
+check('stem: a Latin word is not stemmed', q('pelica', wide90).hits.length === 0)
+check('stop words are dropped before the words are joined', q('почему убрали кузнечик', wide90).mode === 'all' && q('почему убрали кузнечик', wide90).hits.length === 2)
+const soft = q('кузнечик убрали pelican', wide90)
+check('soft AND: three words never together drop the most common one that still finds a chat', soft.mode === 'soft' && soft.dropped.join() === 'pelican' && soft.hits.length === 2, JSON.stringify(soft.dropped))
+const absent = q('кузнечик zzzabsent', wide90)
+check('soft AND: a word no chat holds is dropped at once, even with two words', absent.mode === 'soft' && absent.dropped.join() === 'zzzabsent' && absent.hits.length === 2)
 
 // Incremental: an append is read from the old end only.
 const calls: number[] = []
@@ -159,7 +178,7 @@ if (first) {
   check('session view with the subagent', sessionView(store, first, { tail: 40, grep: [], sub: true }).total === 2)
   check('session grep keeps matching messages', sessionView(store, first, { tail: 40, grep: ['WOMBAT'], sub: false }).shown.length === 1 && sessionView(store, first, { tail: 40, grep: ['nope'], sub: false }).shown.length === 0)
 }
-check('project sessions: both agents, worktree folded into the project', projectSessions(store, 'C:\\work\\app', now - 90 * DAY).map((s) => s.agent).sort().join() === 'claude,claude,claude,codex,codex', projectSessions(store, 'C:\\work\\app', now - 90 * DAY).map((s) => s.agent).join())
+check('project sessions: both agents, worktree folded into the project', projectSessions(store, 'C:\\work\\app', now - 90 * DAY).map((s) => s.agent).sort().join() === 'claude,claude,claude,codex,codex', projectSessions(store, 'C:\\work\\app', now - 90 * DAY).map((s) => s.agent + s.sid.slice(0, 2)).join())
 store.close()
 
 // The CLI end to end.
@@ -173,6 +192,13 @@ const c3 = cli(['session', '11111111', '--grep', 'wombat', '--chars', '40'])
 const c4 = cli(['session', '11111111', '--grep', 'quokka'])
 check('CLI session --grep also reads subagent messages', c4.stdout.includes('assistant subagent] the subagent found a quokka'), c4.stdout)
 check('CLI session --grep truncates each message', c3.status === 0 && /^\[\d{4}-.* user\] .{1,40}$/um.test(c3.stdout) && c3.stdout.includes('with "wombat"'), c3.stdout + c3.stderr)
+const w1 = cli(['search', 'zeppelin'])
+check('CLI: nothing in the default 30 days, so older chats are searched and the answer says so', w1.status === 0 && w1.stdout.includes('all history, nothing in the last 30d') && w1.stdout.includes('[zeppelin]'), w1.stdout + w1.stderr)
+const w2 = jsonObj(cli(['search', 'zeppelin', '--json']).stdout)
+check('CLI --json says the window was widened', w2?.['widened'] === true && w2['mode'] === 'all', JSON.stringify(w2).slice(0, 200))
+const w3 = cli(['search', 'кузнечик убрали pelican', '--since', '90d'])
+check('CLI: a soft match names the words it left out', w3.stdout.includes('matched without "pelican"'), w3.stdout)
+check('CLI: an explicit window that has hits is not widened', !cli(['search', 'quokka', '--since', '90d']).stdout.includes('all history'))
 check('CLI bad --since is a usage error', cli(['search', 'x', '--since', 'soon']).status === 2)
 check('CLI stats names both agents', /claude: .*\n.*codex: /us.test(cli(['stats']).stdout))
 // Speed: a recent index answers at once and does not update first; an old one is updated before answering.

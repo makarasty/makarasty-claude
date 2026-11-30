@@ -16,9 +16,11 @@ node "${CLAUDE_SKILL_DIR}/history.mjs" session <id> [--grep <word>] [--tail 40] 
 ```
 
 - `search` prints one line per chat: agent/account, project, title and id, time, a snippet around the match. Ranked
-  by relevance, with recent chats ahead of old ones. The window is the last 30 days; `--since all` when the
-  thing may be older (older chats are noise by default). All the words must be in one message; when no chat has
-  them all, the output says it fell back to any word.
+  by relevance, with recent chats ahead of old ones. The window is the last 30 days; when no chat there has all the
+  words, older chats are searched too and the heading says so; `--since all` forces it. Filler words ("по", "как",
+  "the") are ignored and a Russian word also finds its other forms (убрали finds убран, убрать), the exact form
+  ranking first. All the words must be in one message; when no chat has them all, the heading names the words it
+  left out ("matched without ...") or says it fell back to any word.
 - `session <id>` prints that chat's messages, each cut to 400 characters, last 40 by default. `--grep` keeps
   only messages with those words, which is the cheap way to read the one place that matters. The id is the first
   8 characters from the search line (13 for Codex), or the app's `local_...` id. `--sub` adds subagent messages (`--grep` always includes them).
