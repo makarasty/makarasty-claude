@@ -147,7 +147,7 @@ export function mediaLine(m: MediaRef, withTranscript = true): string {
   const label = m.of === undefined ? m.kind : `${m.of} ${m.kind}`
   const base = `${label}${dims(m)}: ${where(m)}`
   if (m.transcript === undefined || !withTranscript) return base
-  return `${base}\n    transcript (machine speech recognition, may have errors): ${m.transcript}`
+  return `${base} | transcript (machine speech recognition, may have errors): ${JSON.stringify(m.transcript)}`
 }
 
 const clip = (text: string, max: number): string => (text.length > max ? `${text.slice(0, max - 1)}…` : text)
@@ -169,5 +169,7 @@ export function dataLines(inbound: Inbound, ownWords = false): string[] {
     for (const m of r.media) lines.push(`${tag} replied-to ${mediaLine(m)}`)
     for (const fact of r.facts) lines.push(`${tag} replied-to ${fact}`)
   }
-  return lines
+  // Whatever a message carries (a link text, a poll option, a contact name) ends up on one line: a newline inside it could
+  // start a line with "> ", which is how his own words are marked.
+  return lines.map((l) => clip(l.split(/\s+/u).join(' '), 2500))
 }

@@ -9,7 +9,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, statSync, writ
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { MAX_DOWNLOAD } from './tg-normalize.mjs';
-import { isObj, readJson, str, tgDir, baseDir } from './tg-store.mjs';
+import { baseDir, isObj, readJson, readText, str, tgDir } from './tg-store.mjs';
 const TOKEN = /^\d+:[\w-]{20,}$/u;
 export function botOf() {
     const cfg = readJson(join(baseDir(), 'notify.json'));
@@ -151,10 +151,10 @@ export async function transcribe(path) {
     const work = mkdtempSync(join(tmpdir(), 'tg-voice-'));
     try {
         const wav = join(work, 'clip.wav');
-        const cut = await exec(process.env['FFMPEG'] ?? 'ffmpeg', ['-y', '-v', 'error', '-i', path, '-ar', '16000', '-ac', '1', '-f', 'wav', wav], { timeoutMs: 120000 });
+        const cut = await exec(process.env['FFMPEG'] ?? 'ffmpeg', ['-y', '-v', 'error', '-i', path, '-ar', '16000', '-ac', '1', '-f', 'wav', wav], { timeoutMs: 60000 });
         if (cut.failed || cut.code !== 0 || !existsSync(wav))
             return { note: 'not transcribed: ffmpeg could not read the audio; the file is kept' };
-        const ran = await exec(voice.exe, ['bench', work, '--model', voice.model, '--gpu', 'auto', '--lang', voice.lang], { timeoutMs: 240000 });
+        const ran = await exec(voice.exe, ['bench', work, '--model', voice.model, '--gpu', 'auto', '--lang', voice.lang], { timeoutMs: 90000 });
         if (ran.failed || ran.timedOut)
             return { note: 'not transcribed: the speech recognition did not run in time; the file is kept' };
         for (const row of ran.stdout.split(/\r?\n/u)) {
@@ -176,10 +176,12 @@ export async function transcribe(path) {
     }
 }
 const SPOKEN = new Set(['voice', 'audio', 'video_note', 'video']);
-/** Downloads every file of a message and of the one it replies to, and transcribes what is spoken.
- *  True when something failed in a way worth another try (the network), so the turn waits a little rather than tell him "cannot see". */
-export async function fetchAll(inbound, bot) {
+/** Downloads every file of a message and of the one it replies to, and transcribes what is spoken. A download is kept on disk and a
+ *  transcript beside it (<file>.txt), so a retry starts where the last try stopped. `transient`: something failed in a way worth another
+ *  try (the network); `late`: the time for media ran out before everything was done. */
+export async function fetchAll(inbound, bot, deadline) {
     let transient = false;
+    let late = false;
     const parts = [{ id: inbound.messageId, media: inbound.media }];
     const replied = inbound.reply;
     if (replied !== undefined)
@@ -190,16 +192,39 @@ export async function fetchAll(inbound, bot) {
                 m.note = 'not downloaded: the bot is not set up on this computer';
                 continue;
             }
+            if (Date.now() > deadline) {
+                late = true;
+                m.note = 'not processed: ran out of time';
+                continue;
+            }
             if (await download(bot, m, part.id))
                 transient = true;
-            if (m.path !== undefined && SPOKEN.has(m.kind) && m.transcript === undefined) {
-                const said = await transcribe(m.path);
-                if ('text' in said)
-                    m.transcript = said.text;
-                else
-                    m.note = said.note;
+            if (m.path === undefined || !SPOKEN.has(m.kind) || m.transcript !== undefined)
+                continue;
+            const kept = `${m.path}.txt`;
+            const before = readText(kept);
+            if (before !== '') {
+                m.transcript = before;
+                continue;
             }
+            if (Date.now() > deadline) {
+                late = true;
+                m.note = 'not transcribed: ran out of time; the file is kept';
+                continue;
+            }
+            const said = await transcribe(m.path);
+            if ('text' in said) {
+                m.transcript = said.text;
+                try {
+                    writeFileSync(kept, said.text);
+                }
+                catch {
+                    // Not cached: the next try transcribes again.
+                }
+            }
+            else
+                m.note = said.note;
         }
     }
-    return transient;
+    return { transient, late };
 }

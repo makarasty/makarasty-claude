@@ -219,6 +219,10 @@ export type InboundFile = {
     done?: number;
     fails?: number;
     until?: number;
+    reply?: {
+        html: string;
+        to: number;
+    };
 };
 /** A line of telegram/log.jsonl: everything said in the chat, newest last. `id` is Telegram's message id (0: not sent for real). */
 export type LogLine = {

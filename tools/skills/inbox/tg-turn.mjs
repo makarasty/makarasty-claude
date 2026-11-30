@@ -10,7 +10,7 @@
 // One run at a time (headless.lock); what arrives during a run is taken by the next round (3 at most), or by a new run.
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { appendFileSync, closeSync, mkdirSync, openSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync, writeSync } from 'node:fs';
+import { appendFileSync, closeSync, linkSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync, writeSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -27,9 +27,12 @@ const pluginRoot = join(here, '..', '..');
 const notifyJs = join(pluginRoot, 'hooks', 'notify.mjs');
 const LOCK_STALE_MS = 10 * 60e3;
 const TAKEN_STALE_MS = 10 * 60e3;
-// The hook kills this process at 400 s: no claude call starts after the budget is spent.
-const BUDGET_MS = 380e3;
+// The hook kills this process at 400 s: media gets MEDIA_MS, the model until MODEL_END_MS, delivery (40 s at most) the rest.
+const MEDIA_MS = Number(process.env['INBOX_TG_MEDIA_MS']) || 100e3;
+const MODEL_END_MS = 330e3;
 const CALL_MS = 300e3;
+// If this run is killed, the poller starts the turn again once this long has passed.
+const SAFETY_MS = 12 * 60e3;
 const ALBUM_MS = 1500;
 const GIVE_UP_MS = 48 * 3600e3;
 const SESSION_IDLE_MS = 3 * 24 * 3600e3;
@@ -62,6 +65,9 @@ function asRecord(value) {
         if (n !== undefined)
             rec[key] = n;
     }
+    const reply = value['reply'];
+    if (isObj(reply) && str(reply['html']) !== undefined && num(reply['to']) !== undefined)
+        rec.reply = { html: str(reply['html']) ?? '', to: num(reply['to']) ?? 0 };
     const reaction = value['reaction'];
     if (isObj(reaction) && isObj(reaction['chat']) && num(reaction['message_id']) !== undefined) {
         const emoji = Array.isArray(reaction['new_reaction']) ? reaction['new_reaction'].flatMap((r) => (isObj(r) && str(r['emoji']) !== undefined ? [str(r['emoji']) ?? ''] : [])) : [];
@@ -109,6 +115,12 @@ function release(p, patch) {
     Object.assign(p.rec, patch);
     save(p);
 }
+/** The lock holds the time of its last heartbeat; the poller (telegram.ts) judges it by the same content and the same ten minutes. */
+const lockFresh = (lockFile, now) => {
+    const text = readText(lockFile);
+    // Empty: a run is writing it this very moment.
+    return text === '' || now - Number(text) < LOCK_STALE_MS;
+};
 function takeLock(lockFile) {
     for (let i = 0; i < 2; i++) {
         try {
@@ -120,14 +132,29 @@ function takeLock(lockFile) {
         catch (e) {
             if (!(e instanceof Error) || !('code' in e) || e.code !== 'EEXIST')
                 throw e;
+            if (lockFresh(lockFile, Date.now()))
+                return false;
+            // A stale lock goes by rename: of two runs that both found it stale, one rename wins. The loser may have moved a lock the
+            // winner has just made, so what it moved is looked at, and a live one is put back.
+            const gone = `${lockFile}.stale-${randomUUID()}`;
             try {
-                if (Date.now() - statSync(lockFile).mtimeMs < LOCK_STALE_MS)
-                    return false;
+                renameSync(lockFile, gone);
             }
             catch {
-                // Gone meanwhile: the next try takes it.
+                return false;
             }
-            rmSync(lockFile, { force: true });
+            const live = lockFresh(gone, Date.now());
+            if (live) {
+                try {
+                    linkSync(gone, lockFile);
+                }
+                catch {
+                    // Someone made a lock meanwhile: that one stands.
+                }
+            }
+            rmSync(gone, { force: true });
+            if (live)
+                return false;
         }
     }
     return false;
@@ -180,7 +207,7 @@ export function classify(ran, sid, now) {
         const parsed = JSON.parse(ran.stdout);
         if (isObj(parsed)) {
             text = str(parsed['result']) ?? '';
-            failed = failed || parsed['is_error'] === true;
+            failed = failed || parsed['is_error'] === true || num(parsed['api_error_status']) === 429;
             used = usageOf(parsed['usage']);
             session = str(parsed['session_id']) ?? sid;
         }
@@ -202,12 +229,13 @@ export function classify(ran, sid, now) {
 function argsFor(sid, resume, tools) {
     return [
         '-p', '--output-format', 'json', '--model', process.env['INBOX_TG_MODEL'] ?? 'sonnet', '--permission-mode', 'auto',
-        // User settings carry the owner's deny rules and the plugin guard hooks; a turn with Bash and PowerShell needs both.
+        // User settings carry the owner's deny rules and the plugin guard hooks; a turn with Bash and PowerShell needs both. His CLAUDE.md
+        // files stay out (CLAUDE_CODE_DISABLE_CLAUDE_MDS, below: 5k tokens a call), and the poller does not start inside the turn (MAKARASTY_TG_TURN).
         '--setting-sources', 'user', '--strict-mcp-config', '--disable-slash-commands', '--system-prompt', systemPrompt(pluginRoot), '--tools', tools,
         ...(resume ? ['--resume', sid] : ['--session-id', sid, '-n', 'Telegram inbox']),
     ];
 }
-const runClaude = (account, args, prompt, timeoutMs) => exec(mainCli(), args, { cwd: homedir(), env: { ...accountEnv(account), CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: '1' }, stdin: prompt, timeoutMs });
+const runClaude = (account, args, prompt, timeoutMs) => exec(mainCli(), args, { cwd: homedir(), env: { ...accountEnv(account), CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: '1', CLAUDE_CODE_DISABLE_CLAUDE_MDS: '1', CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1', MAKARASTY_TG_TURN: '1' }, stdin: prompt, timeoutMs });
 /** The memory a full session leaves for the next: a short note written by the session itself. */
 async function summarize(account, sid, deadline) {
     const left = deadline - Date.now();
@@ -235,7 +263,7 @@ async function turnOn(account, turn) {
         }
     }
     const context = contextLines(logRead(), { since: resume && sess !== undefined ? sess.lastAt : 0, skip: turn.ids, now, budget: 6500 });
-    const prompt = turnPrompt(turn.recs, { now, context, ...(resume || state.summary === undefined ? {} : { seed: state.summary.text }) });
+    const prompt = turnPrompt(turn.recs, { now, context, retry: turn.retry, ...(resume || state.summary === undefined ? {} : { seed: state.summary.text }) });
     const left = turn.deadline - Date.now();
     if (left < 20e3)
         return { kind: 'timeout' };
@@ -279,6 +307,8 @@ async function runAccounts(turn, forced) {
             return call;
         const until = call.kind === 'limit' ? (call.until ?? now + 30 * 60e3) : now + BAD_LOGIN_MS;
         skipped ??= { name: account.name, until };
+        // A limit can hit in the middle of a turn: the next account is told that an attempt came before it.
+        turn.retry = true;
     }
     const state = stateRead();
     let soonest = undefined;
@@ -303,7 +333,7 @@ function footerOf(out) {
 }
 // ---- the round ----
 const logText = (i) => [wordsOf(i) === '' ? i.text : wordsOf(i), ...i.media.map((m) => `[${m.kind}${m.transcript === undefined ? '' : `: ${m.transcript}`}]`), ...i.facts].filter((p) => p !== '').join(' ');
-async function ingest(batch) {
+async function ingest(batch, deadline) {
     const bot = botOf();
     const botId = bot === undefined ? undefined : Number(bot.token.split(':')[0]);
     const bots = new Set(botId === undefined || Number.isNaN(botId) ? [] : [botId]);
@@ -324,10 +354,12 @@ async function ingest(batch) {
             : normalize(rec.raw, rec.id, rec.kind === 'edit', bots, owner);
         if (inbound.at === 0)
             inbound.at = rec.at;
-        if (await fetchAll(inbound, bot) && (rec.fails ?? 0) < 2) {
-            // The network failed on a download: a minute later, not "I cannot see the picture".
-            release(p, { fails: (rec.fails ?? 0) + 1, until: now + 60e3 });
-            retrySet(now + 60e3);
+        const got = await fetchAll(inbound, bot, deadline);
+        if ((got.transient || got.late) && (rec.fails ?? 0) < 2) {
+            // The network failed, or the time for media ran out (what was fetched is kept): a little later, not "I cannot see the picture".
+            const wait = got.late ? 5e3 : 60e3;
+            release(p, { fails: (rec.fails ?? 0) + 1, until: now + wait });
+            retrySet(now + wait);
             deferred = true;
             continue;
         }
@@ -350,7 +382,7 @@ async function ingest(batch) {
         const before = log.find((l) => l.dir === 'in' && l.id === item.inbound.messageId);
         if (item.inbound.edited && before !== undefined)
             item.previous = before.text;
-        logAppend({ dir: 'in', id: item.inbound.messageId, at: item.inbound.at > 0 ? item.inbound.at : now, text: logText(item.inbound), files: pathsOf(item.inbound), ...(item.inbound.edited ? { edited: true } : {}) });
+        logAppend({ dir: 'in', id: item.inbound.messageId, at: item.inbound.at > 0 ? item.inbound.at : now, text: logText(item.inbound), files: pathsOf(item.inbound), ...(item.inbound.edited ? { edited: true } : {}), ...(item.inbound.forward === undefined ? {} : { kind: 'forward' }) });
     }
     return { items, deferred };
 }
@@ -375,6 +407,32 @@ async function settle(now) {
     }
     return readPending(now());
 }
+/** An answer already produced but not delivered: sent again as it is. The model is never asked twice for it. */
+async function resend(batch) {
+    const groups = new Map();
+    for (const p of batch) {
+        if (p.rec.reply === undefined)
+            continue;
+        const key = `${p.rec.reply.to}|${p.rec.reply.html}`;
+        groups.set(key, [...(groups.get(key) ?? []), p]);
+    }
+    let any = false;
+    for (const group of groups.values()) {
+        const reply = group[0]?.rec.reply;
+        if (reply === undefined)
+            continue;
+        if (await deliver(reply.html, reply.to)) {
+            for (const p of group) {
+                p.rec.done = Date.now();
+                save(p);
+            }
+            any = true;
+        }
+        else
+            retryLater(group);
+    }
+    return any;
+}
 async function round(t0) {
     const batch = await settle(Date.now);
     if (batch.length === 0)
@@ -384,9 +442,13 @@ async function round(t0) {
         p.rec.taken = now;
         save(p);
     }
-    const { items, deferred } = await ingest(batch);
+    const resent = await resend(batch);
+    const fresh = batch.filter((p) => p.rec.reply === undefined);
+    if (fresh.length === 0)
+        return resent;
+    const { items, deferred } = await ingest(fresh, Math.min(Date.now() + MEDIA_MS, t0 + MEDIA_MS + 20e3));
     if (items.length === 0)
-        return !deferred && batch.some((p) => p.rec.kind === 'reaction');
+        return !deferred && fresh.some((p) => p.rec.kind === 'reaction');
     remember(items, now);
     const names = accountsRead().map((a) => a.name);
     const firstWords = wordsOf(items[0]?.inbound ?? { messageId: 0, updateId: 0, at: 0, edited: false, text: '', links: [], media: [], facts: [] });
@@ -394,7 +456,8 @@ async function round(t0) {
     if (forced !== undefined && items[0] !== undefined)
         items[0].inbound.text = items[0].inbound.text.replace(/^\s*(?:на|on)\s+[a-z0-9_-]+\s*[:,—–-]\s*/iu, '');
     const recs = items.map((i) => ({ inbound: i.inbound, ...(i.p[0]?.rec.about === undefined ? {} : { about: i.p[0].rec.about }), ...(i.previous === undefined ? {} : { previous: i.previous }) }));
-    const turn = { recs, ids: new Set(items.flatMap((i) => [i.inbound.messageId, ...i.p.map((p) => p.rec.message_id)])), deadline: t0 + BUDGET_MS };
+    const retry = items.some((i) => i.p.some((p) => (p.rec.fails ?? 0) > 0));
+    const turn = { recs, ids: new Set(items.flatMap((i) => [i.inbound.messageId, ...i.p.map((p) => p.rec.message_id)])), deadline: t0 + MODEL_END_MS, retry };
     typing();
     const beat = setInterval(typing, 4500);
     let out;
@@ -411,8 +474,13 @@ async function round(t0) {
         save(p);
     } };
     if (out.kind === 'ok') {
-        const sent = await deliver(mdToTg(out.text) + (footerOf(out) === '' ? '' : `\n${footerOf(out)}`), replyTo);
-        if (sent) {
+        const html = mdToTg(out.text) + (footerOf(out) === '' ? '' : `\n${footerOf(out)}`);
+        // The answer is kept with the messages before it is sent: a send that fails is retried, the turn is not (its side effects happened once).
+        for (const p of all) {
+            p.rec.reply = { html, to: replyTo };
+            save(p);
+        }
+        if (await deliver(html, replyTo)) {
             finish();
             const state = stateRead();
             const sess = state.sessions[out.account];
@@ -423,21 +491,29 @@ async function round(t0) {
             }
             return true;
         }
-        return retryLater(all, 'send');
+        return retryLater(all);
     }
     if (out.kind === 'all-limited') {
         const state = stateRead();
-        // One honest message per reset time; the messages stay pending and the poller retries after it.
-        if (state.notifiedUntil !== out.until) {
+        const stale = all.filter((p) => Date.now() - p.rec.at > GIVE_UP_MS);
+        const waiting = all.filter((p) => !stale.includes(p));
+        // One honest message per reset time; the messages stay pending and the poller retries after it, for 48 h at most.
+        if (waiting.length > 0 && state.notifiedUntil !== out.until) {
             const said = await deliver(note(t(lang(), 'limitAll', { name: out.name, time: clock(out.until, Date.now()) })), replyTo);
             if (said) {
                 state.notifiedUntil = out.until;
                 stateWrite(state);
             }
         }
-        for (const p of all)
-            release(p, {});
-        retrySet(out.until + 20e3);
+        if (stale.length > 0 && await deliver(note(t(lang(), 'limitExpired')), replyTo))
+            for (const p of stale) {
+                p.rec.done = Date.now();
+                save(p);
+            }
+        for (const p of waiting)
+            release(p, { until: out.until + 20e3 });
+        if (waiting.length > 0)
+            retrySet(out.until + 20e3);
         return false;
     }
     // A timeout or a crash: one quiet retry, then he is told.
@@ -452,10 +528,10 @@ async function round(t0) {
         finish();
         return true;
     }
-    return retryLater(all, 'send');
+    return retryLater(all);
 }
 /** A reply that did not reach Telegram: the messages stay pending, tried again with a growing pause (never for ever: after 48 h they go). */
-function retryLater(all, _why) {
+function retryLater(all) {
     const now = Date.now();
     let next = Infinity;
     for (const p of all) {
@@ -473,6 +549,30 @@ function retryLater(all, _why) {
         retrySet(next);
     return false;
 }
+/** When the poller must come back: the earliest time a message still waiting is ready (none waiting: never). */
+function settleRetry() {
+    const now = Date.now();
+    let next = Infinity;
+    let files = [];
+    try {
+        files = readdirSync(inboundDir()).filter((f) => f.endsWith('.json'));
+    }
+    catch {
+        retryClear();
+        return;
+    }
+    for (const f of files) {
+        const rec = asRecord(readJson(join(inboundDir(), f)));
+        if (rec === undefined || rec.done !== undefined)
+            continue;
+        const ready = rec.until ?? (rec.taken === undefined ? now + 60e3 : rec.taken + TAKEN_STALE_MS);
+        next = Math.min(next, ready);
+    }
+    if (next === Infinity)
+        retryClear();
+    else
+        retrySet(next);
+}
 /** `inbox.mjs telegram`. */
 export async function telegramTurn() {
     const tg = tgDir();
@@ -480,11 +580,12 @@ export async function telegramTurn() {
     mkdirSync(inboundDir(), { recursive: true });
     if (!takeLock(lockFile))
         return 0;
-    retryClear();
+    // Until this run has finished, the poller comes back after SAFETY_MS: a run the hook kills at 400 s leaves its messages taken.
+    retrySet(Date.now() + SAFETY_MS);
     const t0 = Date.now();
     const touch = () => {
         try {
-            utimesSync(lockFile, new Date(), new Date());
+            writeFileSync(lockFile, String(Date.now()));
         }
         catch {
             // The lock is gone: the run ends soon.
@@ -502,6 +603,7 @@ export async function telegramTurn() {
     finally {
         clearInterval(keep);
         rmSync(lockFile, { force: true });
+        settleRetry();
         // What came during a long round would wait for his next message: a new run takes it now, outside the hook's time limit.
         if (readPending(Date.now()).length > 0 && process.env['INBOX_TG_NO_RELAUNCH'] === undefined)
             spawn(process.execPath, [join(here, 'inbox.mjs'), 'telegram'], { detached: true, stdio: 'ignore', windowsHide: true }).unref();

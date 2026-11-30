@@ -36,7 +36,11 @@ export declare function transcribe(path: string): Promise<{
 } | {
     note: string;
 }>;
-/** Downloads every file of a message and of the one it replies to, and transcribes what is spoken.
- *  True when something failed in a way worth another try (the network), so the turn waits a little rather than tell him "cannot see". */
-export declare function fetchAll(inbound: Inbound, bot: Bot | undefined): Promise<boolean>;
+/** Downloads every file of a message and of the one it replies to, and transcribes what is spoken. A download is kept on disk and a
+ *  transcript beside it (<file>.txt), so a retry starts where the last try stopped. `transient`: something failed in a way worth another
+ *  try (the network); `late`: the time for media ran out before everything was done. */
+export declare function fetchAll(inbound: Inbound, bot: Bot | undefined, deadline: number): Promise<{
+    transient: boolean;
+    late: boolean;
+}>;
 export {};

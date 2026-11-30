@@ -63,6 +63,7 @@ export const STRINGS = {
         explainNone: 'No explanation: the chat has left the inbox. Reply to this message with a question.',
         // inbox.mjs: the headless turn
         limitAll: 'Every account hit its usage limit. The earliest to reset is {name}, at {time}. Your messages wait here: I answer them after that.',
+        limitExpired: 'Your messages waited over 48 h for a usage limit to reset and were dropped: write again.',
         failTimeout: 'I could not answer in time: the turn ran over {min} min and was stopped. Write again, or split the task.',
         failCrash: 'I could not answer: the background assistant failed to run ({why}). Write again or open the inbox on the computer.',
         failSend: 'The answer was ready but could not be sent to Telegram: it is kept, and I retry.',
@@ -124,6 +125,7 @@ export const STRINGS = {
         explainHint: 'Непонятно — ответь на это сообщение вопросом.',
         explainNone: 'Пояснения нет: чат ушёл из инбокса. Ответь на это сообщение вопросом.',
         limitAll: 'Лимит у всех аккаунтов. Раньше всех сбросится {name}, в {time}. Сообщения ждут здесь: отвечу после сброса.',
+        limitExpired: 'Сообщения ждали сброса лимита больше 48 ч и сброшены: напиши ещё раз.',
         failTimeout: 'Не успел ответить: ход шёл больше {min} мин и был остановлен. Напиши ещё раз или раздели задачу.',
         failCrash: 'Не смог ответить: фоновый помощник не запустился ({why}). Напиши ещё раз или открой инбокс на компьютере.',
         failSend: 'Ответ был готов, но не ушёл в Telegram: он сохранён, пробую снова.',
