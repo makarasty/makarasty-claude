@@ -1,5 +1,5 @@
 import type { Register } from 'claude-code'
-import { must, filled } from './narrow.mjs'
+import { must, filled, fieldsOf } from './narrow.mjs'
 
 // Refuses a Glob or Grep rooted at a drive root, the home folder or its Desktop (the path, or the working folder when the
 // path is left out): ripgrep walks every project's node_modules and times out after 20 s, whatever the pattern. In 14 days
@@ -50,7 +50,7 @@ export const register: Register = on => {
     let deny: string | null = null
     try {
       if ((await $.env.get('MAKARASTY_SEARCH_GUARD')) !== 'off') {
-        const i = e as Record<string, unknown>
+        const i = fieldsOf(e)
         const home = str(await $.env.get('USERPROFILE')) || str(await $.env.get('HOME'))
         deny = check({ tool: e.tool, pattern: str(i['pattern']), path: str(i['path']), glob: str(i['glob']), type: str(i['type']) }, await $.session.cwd(), home)
       }

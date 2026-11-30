@@ -21,6 +21,13 @@ export function asText(value) {
         return String(value);
     return '';
 }
+// What an event or a tool input holds is only known to be JSON: these read it without a cast.
+export const isRecord = (value) => typeof value === 'object' && value !== null;
+export const isList = (value) => Array.isArray(value);
+// One field of an event or input, `undefined` when it is not an object.
+export const field = (value, key) => (isRecord(value) ? value[key] : undefined);
+// The fields of an event or input, none when it is not an object.
+export const fieldsOf = (value) => (isRecord(value) ? value : {});
 // `a || b` on strings, where an empty string counts as missing: `filled(a) ?? b`.
 export function filled(value) {
     return value === undefined || value === null || value === '' ? undefined : value;

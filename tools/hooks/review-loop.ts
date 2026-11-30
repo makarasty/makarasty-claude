@@ -1,5 +1,5 @@
 import type { Register } from 'claude-code'
-import { must, asText } from './narrow.mjs'
+import { must, asText, field } from './narrow.mjs'
 
 // A chat that runs its own "fresh reviewer, score, fix, repeat" loop never loads the review skill, so its stopping
 // rules never reach it: the Pulse chats of 11-19/20 spawned 57 hand-briefed reviewers with "Bar: 9+/10 with NO
@@ -36,7 +36,7 @@ export const register: Register = on => {
   on('tool.call', { tool: /^(Agent|Task)$/u }, async ($, e, next) => {
     const ran = await next(e)
     if (ran.deny !== undefined || (await $.env.get('MAKARASTY_REVIEW_LOOP')) === 'off') return ran
-    const text = observe(stateFor(await $.session.id()), asText((e as unknown as { prompt?: unknown }).prompt), `${$.plugin.root}/skills/review/SKILL.md`)
+    const text = observe(stateFor(await $.session.id()), asText(field(e, 'prompt')), `${$.plugin.root}/skills/review/SKILL.md`)
     return text != null && text !== '' ? { ...ran, context: [...(ran.context ?? []), text] } : ran
   }).catch((_$, e, next) => next(e))
 }

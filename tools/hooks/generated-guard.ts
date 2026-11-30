@@ -1,4 +1,5 @@
 import type { Register } from 'claude-code'
+import { fieldsOf } from './narrow.mjs'
 
 // Refuses a Write/Edit/MultiEdit/NotebookEdit of a compiled file. `<cwd>/src/build.sha256` (this plugin's build
 // manifest, lines `<64 hex>  <relpath>`) lists every source AND every output; an edit of an output (.mjs, .js) is
@@ -42,7 +43,7 @@ export const register: Register = on => {
   on('tool.call', { tool: /^(Write|Edit|MultiEdit|NotebookEdit)$/u }, async ($, e, next) => {
     let deny: string | null = null
     try {
-      const i = e as Record<string, unknown>
+      const i = fieldsOf(e)
       const path = str(i['file_path']) || str(i['notebook_path'])
       if (/\.m?js$/iu.test(path)) {
         const cwd = await $.session.cwd()

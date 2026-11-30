@@ -1,5 +1,5 @@
 import type { Register } from 'claude-code'
-import { must, filled, asText } from './narrow.mjs'
+import { must, filled, asText, field } from './narrow.mjs'
 
 // Refuses recursive deletes that reach past a named folder inside the project: `rm -rf ..`, `Remove-Item -Recurse *`,
 // `rd /s C:\`, `find / -delete`. One mistyped or empty path takes the project, the home folder or a drive with it, and
@@ -665,7 +665,7 @@ export function denial(command: string, tool: string, env: Env, outside?: string
 export const TOOLS = /^(Bash|PowerShell|Monitor|mcp__terminal__run_in_terminal)$/u
 export const register: Register = on => {
   on('tool.call', { tool: TOOLS }, async ($, e, next) => {
-    const command = asText((e as unknown as { command?: unknown }).command) // a Monitor on a ws has no command
+    const command = asText(field(e, 'command')) // a Monitor on a ws has no command
     // The person's terminal has an unknown shell (often PowerShell on Windows): either reading refuses.
     const tools = e.tool === 'mcp__terminal__run_in_terminal' ? ['Bash', 'PowerShell'] : [e.tool]
     if (!MAYBE.test(command)) return next(e)

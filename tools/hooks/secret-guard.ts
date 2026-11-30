@@ -1,5 +1,5 @@
 import type { Register } from 'claude-code'
-import { filled } from './narrow.mjs'
+import { filled, fieldsOf } from './narrow.mjs'
 
 // Refuses a Write/Edit/MultiEdit/NotebookEdit that puts a live-looking secret (API key, bot token, webhook URL,
 // private key) into a file inside the project. A file in the project is committed, pasted into chats and read by
@@ -124,7 +124,7 @@ const str = (v: unknown): string => (typeof v === 'string' ? v : '')
 // The path, the new text and the replaced text of each tool: Write content, Edit new_string/old_string,
 // MultiEdit edits[].new_string/old_string, NotebookEdit new_source.
 export function fields(e: object): { path: string; text: string; old: string } {
-  const i = e as Record<string, unknown>
+  const i = fieldsOf(e)
   const edits = Array.isArray(i['edits']) ? i['edits'].map((x) => x as Record<string, unknown> | null) : []
   return {
     path: str(i['file_path']) || str(i['notebook_path']),

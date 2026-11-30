@@ -1,5 +1,5 @@
 import type { Register } from 'claude-code'
-import { must } from './narrow.mjs'
+import { must, field, fieldsOf, isList, isRecord } from './narrow.mjs'
 
 // Refuses a question that only asks whether to go on with work the person already asked for ("Продолжать?",
 // "Довести до конца?", "Continue with the remaining tasks?"). People answer it yes, and an open ask blocks the chat's
@@ -36,9 +36,8 @@ export const OTHER_CHAT =
   'turn instead with one line on what to do there and the chat link [title](#local_<id>) with its account; their ' +
   '"done" comes as the next message.'
 const IN_CHAT = /(в|во|из)\s+(том\s+|другом\s+|соседнем\s+)?чат[еау]?\s*[«"'“([]|(in|from)\s+(the\s+|that\s+|another\s+)?chat\s*[«"'“([]|карточк[уиае]\s+(в|во)\s+(чат|другом)|the card in/iu
-export function sendsToChat(questions: readonly Q[]): boolean {
-  if (!Array.isArray(questions)) return false
-  return questions.some((q) => IN_CHAT.test(str(q?.question)))
+export function sendsToChat(questions: unknown): boolean {
+  return qsOf(questions).some((q) => IN_CHAT.test(str(q?.question)))
 }
 // A command inside the dialog cannot be copied from it, and a `&&` chain fails in Windows PowerShell 5.1. A command
 // line: a known tool with an argument that is a flag, a path or a chain, `cd <path>`, or a `&&` / `||` chain.
@@ -50,9 +49,8 @@ export const COMMAND =
 // ("12 процессов node из C:\Program Files", "Python в 17 чатах ... -X") as a command [M85].
 const TOOLS = '(?:npm|npx|pnpm|yarn|bun|bunx|node|deno|git|gh|python3?|pip|uv|cargo|dotnet|docker|claude|powershell|pwsh|cmd|bash|sh|curl|wget|winget|choco|scoop)'
 const CMD = new RegExp(`&&|\\|\\||(?:^|[\\s\`(«"'])cd\\s+["']?(?:[A-Za-z]:[\\\\/]|[~./\\\\])|(?:^|[\\s\`(«"'])${TOOLS}\\s+(?:(?:"[^"\\n]*"|'[^'\\n]*'|[^\\s,;а-яё"']+)\\s+){0,8}?(?:-{1,2}[A-Za-z]|[A-Za-z]:[\\\\/]|\\.{0,2}[\\\\/]\\S|\\S+\\.(?:m?[jt]s|json|ps1|sh|py)\\b)`, 'iu')
-export function holdsCommand(questions: readonly Q[]): boolean {
-  if (!Array.isArray(questions)) return false
-  return questions.some((q) => [str(q?.question), ...(Array.isArray(q?.options) ? q.options : []).flatMap((o: Opt) => [str(o?.label), str(o?.description)])].some((t) => CMD.test(t)))
+export function holdsCommand(questions: unknown): boolean {
+  return qsOf(questions).some((q) => [str(q?.question), ...optsOf(q).flatMap((o) => [str(o?.label), str(o?.description)])].some((t) => CMD.test(t)))
 }
 
 // Asking the person for a secret, or to run by hand what the agent could run here, stalls the chat on a question it
@@ -86,10 +84,9 @@ const BYHAND = new RegExp(`(?:${RUN})[^?!\\n]{0,60}(?:${BY})|(?:${BY})[^?!\\n]{0
 // The owner's rule is "ask me to start what you cannot start"; a question that only names a script or a command carries none of this.
 const VALUE_OF = /(?<![a-zа-яё])(?:какой|какая|какие|какое|какую|каков[а-яё]*|what|which)(?![a-zа-яё])/iu
 const OWN =/(?<![а-яё])(?:твой|твоя|твоё|твое|твоём|твоем|твоей|твои|твоих)\s+(?:сервис|окн|терминал|cmd|консол|dev|vite|приложени|процесс|сервер|браузер|аккаунт)|запускаешь (?:его|её|это|их) ты|не могу (?:сам |его )?(?:запустить|поднять|выполнить)|only you|your (?:own )?(?:service|terminal|window|app|process|dev server|server|account|browser)|(?:can'?t|cannot) (?:start|run|launch)/iu
-export function asksSelf(questions: readonly Q[]): boolean {
-  if (!Array.isArray(questions)) return false
-  return questions.some((q) => {
-    const labels = (Array.isArray(q?.options) ? q.options : []).map((o: Opt) => str(o?.label))
+export function asksSelf(questions: unknown): boolean {
+  return qsOf(questions).some((q) => {
+    const labels = optsOf(q).map((o) => str(o?.label))
     const t = [str(q?.question), ...labels].join('\n')
     const ask = lastSentence(str(q?.question))
     // A secret merely named in a longer ask sentence or a label ("Убрать GH_TOKEN", "Только по паролю") is a decision about it;
@@ -105,7 +102,7 @@ export function asksSelf(questions: readonly Q[]): boolean {
 const ACT = /(?<![a-zа-яё0-9_])(push|пуш|запуш|merge|мерж|смерж|влить|влей|депло|задепло|deploy|релиз|release|tag\b|delet|удал(?!ос|ас|ся)|убра|убер|сотр(?!удн)|стере(?!о)|стёр|стерл|очист|почист|корзин|wipe|eras|overwrit|перезапи|reset|сброс|revert|rollback|откат|force|оплат|pay\b|payment|купи|purchase|денег|деньг|money|\$|€|₽|prod\b|прод[еуа]?(?![а-яё])|продакшен|sign in|log in|войди|залогин|restart|перезапус|kill|pid\b|send|email|письм|отправ)/iu
 // "Отправить разработчику" is a route the agent offers beside a product choice, not a send the question is about.
 const LABEL_ACT = new RegExp(ACT.source.replace('|send|email|письм|отправ', ''), 'iu')
-export const stakedOne = (q: Q): boolean => ACT.test(lastSentence(str(q?.question))) || (Array.isArray(q?.options) ? q.options : []).some((o) => LABEL_ACT.test(str(o?.label)))
+export const stakedOne = (q: Q): boolean => ACT.test(lastSentence(str(q?.question))) || optsOf(q).some((o) => LABEL_ACT.test(str(o?.label)))
 
 // How the product or code should behave is not asked on a name or a grep: "сначала Reactivate" rested on a wrapper's name
 // while the rule it wrapped allowed only Disenrolled, and "запрещать везде" broke working pages [M76]. Such a question
@@ -119,12 +116,11 @@ export const BEHAVIOUR =
 // Not "что делать / что делаем": a plain decision (a Spotify update, the weekend plan, HTML reports) asks it too, 8 of 8 hits [M85].
 const BEHAVES = /(?<![a-zа-яё])(как (должн|правильно|делать|сделать|быть|забирать|тестировать|закрываем|растягивать|встаёт|встает)|должн|должен|что верно|чем чинить|насколько|как задумано|так задумано|это дефект|запрещ|запрет|разреш|ограничива|скрыва|скрыть|оставля|хранить|should|behav|allow|refuse|block)/iu
 // A stake question is the person's whatever it asks; the gate is for the rest.
-export function behaviour(questions: readonly Q[]): boolean {
-  if (!Array.isArray(questions)) return false
-  return questions.some((q) => !stakedOne(q) && BEHAVES.test([lastSentence(str(q?.question)), ...(Array.isArray(q?.options) ? q.options : []).map((o: Opt) => str(o?.label))].join('\n')))
+export function behaviour(questions: unknown): boolean {
+  return qsOf(questions).some((q) => !stakedOne(q) && BEHAVES.test([lastSentence(str(q?.question)), ...optsOf(q).map((o) => str(o?.label))].join('\n')))
 }
 export function investigated(meta: unknown): boolean {
-  const m = meta && typeof meta === 'object' ? (meta as Record<string, unknown>) : {}
+  const m = fieldsOf(meta)
   const src = /^\s*investigated\s*:([\s\S]*)$/iu.exec(str(m['source']))
   const t = must([str(m['investigated']), src ? must(src[1]) : ''].sort((a, b) => b.length - a.length)[0])
   return t.trim().length >= 80 && /(caller|вызыва|вызов|кто зов|callers|menu|меню)/iu.test(t) && /(git|histor|истори|коммит|commit)/iu.test(t) && /(usage|count|посчит|prod|прод|used|использ)/iu.test(t)
@@ -137,14 +133,12 @@ export const DEFERRED =
   'then ask again with its result in the question text.' + NOT_DROPPED
 // The agent's own voice ("сначала я смотрю", "сначала посчитать"); an option in the person's voice ("сначала посмотрю превью") is theirs.
 const DEFERS = /сначала,?\s+(я\s+(смотр|посмотр|провер|гляну|сверю|посчита|изуч|разбер|выясн)|посчитать|проверить,? (ошибк|есть ли|сколько)|посмотреть,? (логи|есть ли|сколько))|first,?\s+i('ll| will)?\s+(check|look|verify|count)/iu
-export function defers(questions: readonly Q[]): boolean {
-  if (!Array.isArray(questions)) return false
-  return questions.some((q) => (Array.isArray(q?.options) ? q.options : []).some((o: Opt) => DEFERS.test(`${str(o?.label)}\n${str(o?.description)}`)))
+export function defers(questions: unknown): boolean {
+  return qsOf(questions).some((q) => optsOf(q).some((o) => DEFERS.test(`${str(o?.label)}\n${str(o?.description)}`)))
 }
 
-export function pointsAbove(questions: readonly Q[]): boolean {
-  if (!Array.isArray(questions)) return false
-  return questions.some((q) => { const t = str(q?.question); return ABOVE.test(t) && !/#local_[0-9a-f-]{8,}|https?:\/\/|claude:\/\//iu.test(t) })
+export function pointsAbove(questions: unknown): boolean {
+  return qsOf(questions).some((q) => { const t = str(q?.question); return ABOVE.test(t) && !/#local_[0-9a-f-]{8,}|https?:\/\/|claude:\/\//iu.test(t) })
 }
 
 // Lower-case words, ё read as е; "keep going/on" is a go-on verb, a bare "keep" (keep them?) is a decision. Explicit letter ranges: without the `u` flag `\w` and `\b` do not see Cyrillic.
@@ -189,34 +183,41 @@ function reply(label: string): 'yes' | 'no' | null {
 }
 
 // True when the question asks only whether to keep going (see the top of the file).
-export function onlyContinue(question: string, options: readonly string[], context = ''): boolean {
-  if (typeof question !== 'string' || !Array.isArray(options) || question.length > 4000) return false
+export function onlyContinue(question: unknown, options: unknown, context = ''): boolean {
+  if (typeof question !== 'string' || !isList(options) || question.length > 4000) return false
   const ask = words(lastSentence(question))
   if (ask.length > 25 || !ask.some((w) => GO.test(w)) || !ask.every((w) => GO.test(w) || filler(w))) return false
-  if (STAKE.test(question) || AHEAD.test(str(context)) || options.some((o) => typeof o !== 'string' || STAKE.test(o))) return false
-  const kinds = options.map(reply)
+  const labels = options.filter((o): o is string => typeof o === 'string')
+  if (STAKE.test(question) || AHEAD.test(str(context)) || labels.length !== options.length || labels.some((o) => STAKE.test(o))) return false
+  const kinds = labels.map(reply)
   return kinds.includes('yes') && kinds.every((k) => k !== null)
 }
 
 type Opt = { label?: unknown; description?: unknown }
-type Q = { question?: unknown; header?: unknown; options?: readonly Opt[] }
+type Q = { question?: unknown; header?: unknown; options?: unknown }
+type Act = { label?: unknown; action?: unknown }
 const str = (v: unknown): string => (typeof v === 'string' ? v : '')
+// What a dialog or a box holds is only known to be JSON: each question, option and button is read field by field, and
+// what is not an object reads as empty.
+const optsOf = (q: Q): Opt[] => (isList(q.options) ? q.options.map((o): Opt => (isRecord(o) ? { label: o['label'], description: o['description'] } : {})) : [])
+const qsOf = (questions: unknown): Q[] => (isList(questions) ? questions.map((q): Q => (isRecord(q) ? { question: q['question'], header: q['header'], options: q['options'] } : {})) : [])
+const actsOf = (actions: unknown): Act[] => (isList(actions) ? actions.map((a): Act => (isRecord(a) ? { label: a['label'], action: a['action'] } : {})) : [])
+const sourceOf = (meta: unknown): string => str(isRecord(meta) ? meta['source'] : undefined)
 
 // The 1-based numbers of the continue-only questions in an AskUserQuestion input. Labels are judged as replies; the
 // header and the option descriptions only carry a stake ("Удалит 4 папки").
-export function continueQuestions(questions: readonly Q[]): number[] {
-  if (!Array.isArray(questions)) return []
-  return questions.flatMap((q, i) => {
-    const opts = Array.isArray(q?.options) ? q.options : []
-    return onlyContinue(str(q?.question), opts.map((o: Opt) => str(o?.label)), [str(q?.header), ...opts.map((o: Opt) => str(o?.description))].join(' ')) ? [i + 1] : []
+export function continueQuestions(questions: unknown): number[] {
+  return qsOf(questions).flatMap((q, i) => {
+    const opts = optsOf(q)
+    return onlyContinue(str(q.question), opts.map((o) => str(o.label)), [str(q.header), ...opts.map((o) => str(o.description))].join(' ')) ? [i + 1] : []
   })
 }
 
 // wrap_up: an ask whose buttons are all replies (an app action such as commit or create_pr is a real step).
-export function continueBox(ask: string, actions: readonly { label?: unknown; action?: unknown }[], recap = ''): boolean {
-  if (typeof ask !== 'string' || !ask.trim() || !Array.isArray(actions) || actions.some((a) => str(a?.action))) return false
+export function continueBox(ask: unknown, actions: unknown, recap = ''): boolean {
+  if (typeof ask !== 'string' || !ask.trim() || !isList(actions) || actsOf(actions).some((a) => str(a.action))) return false
   // A box with no buttons, or a bare "Продолжить?", is the same yes/no question.
-  return onlyContinue(ask, actions.length ? actions.map((a) => str(a?.label)) : ['Да', 'Нет'], recap)
+  return onlyContinue(ask, actions.length ? actsOf(actions).map((a) => str(a.label)) : ['Да', 'Нет'], recap)
 }
 
 // How a question reads to a person who opens the task for the first time: the owner's complaint six times in 30 days
@@ -238,15 +239,14 @@ const TRUNK = /(?<![a-zа-яё0-9_-])(?:main|master|мейн|мастер)(?![a-
 // A word that tells the person what the step costs or whether it can be taken back. Bounded: "сейчас", "часть" are not "час".
 const COST = /(?<![a-zа-яё])(?:простой(?![а-яё])|простои|простоя|даунтайм|downtime|недоступн|не будет (?:работать|доступ)|перестан|остановит|минут|секунд|час(?:а|ов|у|е)?(?![а-яё])|сутк|откат|вернуть|вернём|обратим|необратим|отмен(?:ить|а)|не затронет|не сломается|ничего не (?:сломается|пропадёт|потеряется)|без остановки|потер|корзин|бэкап|backup|копи[яюи]|резервн|undo|revert|roll ?back|undone|irreversible|reversible|unavailable|outage|minutes?|hours?|seconds?|won'?t affect|nothing (?:breaks|is lost)|can be (?:undone|restored)|\$\d|\d\s?(?:₽|руб|€|usd))/iu
 // What the question proposes: its text and its labels. An option description may name prod or a server as what it reads, so it only counts toward the cost.
-const proposed = (q: Q): string => [str(q?.question), ...(Array.isArray(q?.options) ? q.options : []).map((o: Opt) => str(o?.label))].join('\n')
-const described = (q: Q): string => (Array.isArray(q?.options) ? q.options : []).map((o: Opt) => str(o?.description)).join('\n')
+const proposed = (q: Q): string => [str(q?.question), ...optsOf(q).map((o) => str(o?.label))].join('\n')
+const described = (q: Q): string => optsOf(q).map((o) => str(o?.description)).join('\n')
 const stepTaken = (t: string): boolean => SHAPE_ACT.test(t) || (MERGE.test(t) && TRUNK.test(t))
 // A step proposed in `t` (the question and its labels) with no word on its cost in `t` or in `more` (option descriptions, a wrap_up recap).
 export const noCost = (t: string, more = ''): boolean => stepTaken(t) && !COST.test(`${t}\n${more}`)
 // The 1-based numbers of the questions of a dialog that propose a step and never name its cost.
-export function costless(questions: readonly Q[]): number[] {
-  if (!Array.isArray(questions)) return []
-  return questions.flatMap((q, i) => (noCost(proposed(q), described(q)) ? [i + 1] : []))
+export function costless(questions: unknown): number[] {
+  return qsOf(questions).flatMap((q, i) => (noCost(proposed(q), described(q)) ? [i + 1] : []))
 }
 // A Latin or ALLCAPS word, a dotted or hyphenated name (update.sh, update-2026-11) or a backticked token in a wrap_up ask.
 // The person has seen a term when the recap, a button or one of his last messages holds it; the rest is the chat's own.
@@ -268,13 +268,13 @@ const YESNO = /(?<![a-zа-яё])(?:да|yes|нет|no|ага|ок|ok|давай|
 const ACTED = /\b(?:git\s+(?:merge|push|pull)|ssh|scp|rsync|docker(?:[ -]compose)?\s+(?:up|down|restart|rm)|kubectl|pm2|systemctl|rm\s+-|migrate)\b|update\.sh|deploy|Remove-Item/iu
 const norm = (s: string): string => s.trim().toLowerCase()
 // The answers of a dialog that match no option label (a multi-select joins its labels with ", ") and say neither yes nor no.
-export function freeAnswers(questions: readonly Q[], answers: unknown): { question: string; answer: string }[] {
-  if (!Array.isArray(questions) || !answers || typeof answers !== 'object') return []
-  const given = answers as Record<string, unknown>
-  return questions.flatMap((q) => {
+export function freeAnswers(questions: unknown, answers: unknown): { question: string; answer: string }[] {
+  if (!isRecord(answers)) return []
+  const given = answers
+  return qsOf(questions).flatMap((q) => {
     const question = str(q?.question), answer = str(given[question]).trim()
     if (!answer || !(stepTaken(proposed(q)) || stakedOne(q))) return []
-    const labels = (Array.isArray(q?.options) ? q.options : []).map((o: Opt) => norm(str(o?.label)))
+    const labels = optsOf(q).map((o) => norm(str(o?.label)))
     if (labels.includes(norm(answer)) || answer.split(/\s*,\s*/u).every((a) => labels.includes(norm(a)))) return []
     return YESNO.test(answer) ? [] : [{ question, answer }]
   })
@@ -395,7 +395,7 @@ export async function askStop($: { env: { get(k: string): Promise<string | undef
   ledgerNow.sentBack = true
   return [...(left.length ? [reminder(left)] : []), ...(acted.length ? [openReminder(acted)] : [])].join('\n\n')
 }
-const askTexts = (qs: readonly Q[]): string[] => [...qs.map((q) => str(q?.question)), qs.map((q) => [str(q?.question), ...(Array.isArray(q?.options) ? q.options : []).map((o) => `${str(o?.label)} ${str(o?.description)}`)].join('\n')).join('\n')]
+const askTexts = (qs: readonly Q[]): string[] => [...qs.map((q) => str(q.question)), qs.map((q) => [str(q.question), ...optsOf(q).map((o) => `${str(o.label)} ${str(o.description)}`)].join('\n')).join('\n')]
 // Everything after next(e): a throw there must not run the dialog twice, so nothing here may throw.
 async function record($: Session, r: { deny?: string | undefined; isError?: boolean | undefined }, id: unknown, refused: () => string[], shown: () => string[], said = ''): Promise<void> {
   try {
@@ -407,14 +407,13 @@ async function record($: Session, r: { deny?: string | undefined; isError?: bool
 export const ledger: Register = (on) => {
   on('tool.call', { tool: 'AskUserQuestion' }, async ($, e, next) => {
     const r = await next(e)
-    const i = e as unknown as { agentId?: unknown; tool_use_id?: unknown; questions?: unknown }
-    if (i.agentId) return r
-    const qs = (Array.isArray(i.questions) ? i.questions : []) as readonly Q[]
-    await record($, r, i.tool_use_id, () => { const cont = new Set(continueQuestions(qs)); return qs.filter((_, n) => !cont.has(n + 1)).map((q) => str(q?.question)) }, () => askTexts(qs))
+    if (str(field(e, 'agentId')) !== '') return r
+    const qs = qsOf(field(e, 'questions'))
+    await record($, r, field(e, 'tool_use_id'), () => { const cont = new Set(continueQuestions(qs)); return qs.filter((_, n) => !cont.has(n + 1)).map((q) => str(q.question)) }, () => askTexts(qs))
     // After the passing ask has cleared what it covers: a stake question answered in his own words stays open.
     try {
-      const answers = (r as { result?: { answers?: unknown } })?.result?.answers
-      if (!('deny' in (r as object)) && await shapeOn($)) {
+      const answers = field(field(r, 'result'), 'answers')
+      if (!('deny' in r) && await shapeOn($)) {
         const [turn, session] = await where($)
         noteFree(ledgerNow, freeAnswers(qs, answers), turn, session)
       }
@@ -423,15 +422,15 @@ export const ledger: Register = (on) => {
   })
   on('tool.call', { tool: /^(Bash|PowerShell|mcp__terminal__run_in_terminal)$/u }, async (_$, e, next) => {
     const r = await next(e)
-    if (!('deny' in (r as object))) noteActed(ledgerNow, str((e as unknown as { command?: unknown }).command))
+    if (!('deny' in r)) noteActed(ledgerNow, str(field(e, 'command')))
     return r
   })
   on('tool.call', { tool: 'mcp__ccd_turn__wrap_up' }, async ($, e, next) => {
     const r = await next(e)
-    const i = e as unknown as { agentId?: unknown; tool_use_id?: unknown; recap?: unknown; ask?: unknown; actions?: unknown }
-    if (i.agentId) return r
-    const acts = (Array.isArray(i.actions) ? i.actions : []) as { label?: unknown; action?: unknown }[]
-    await record($, r, i.tool_use_id, () => (continueBox(str(i.ask), acts, str(i.recap)) ? [] : [str(i.ask)]), () => (str(i.ask).trim() ? [str(i.ask)] : []), str(i.recap))
+    const i = fieldsOf(e)
+    if (str(i['agentId']) !== '') return r
+    const acts = actsOf(i['actions'])
+    await record($, r, i['tool_use_id'], () => (continueBox(str(i['ask']), acts, str(i['recap'])) ? [] : [str(i['ask'])]), () => (str(i['ask']).trim() ? [str(i['ask'])] : []), str(i['recap']))
     return r
   })
 }
@@ -443,8 +442,8 @@ export const register: Register = (on) => {
     if (sendsToChat(e.questions)) return { deny: OTHER_CHAT }
     if (holdsCommand(e.questions)) return { deny: COMMAND }
     if (asksSelf(e.questions)) return { deny: SELF }
-    const meta = (e as { metadata?: unknown }).metadata
-    if ((await $.env.get('MAKARASTY_SCREEN')) !== 'off' && !continueQuestions(e.questions).length && !/^inbox(:|$)/u.test(str((meta as { source?: unknown } | undefined)?.source))) {
+    const meta: unknown = e.metadata
+    if ((await $.env.get('MAKARASTY_SCREEN')) !== 'off' && !continueQuestions(e.questions).length && !/^inbox(:|$)/u.test(sourceOf(meta))) {
       if (defers(e.questions)) return { deny: DEFERRED }
       if (behaviour(e.questions) && !investigated(meta)) return { deny: BEHAVIOUR }
     }
@@ -452,22 +451,22 @@ export const register: Register = (on) => {
     if (n.length && n.length === e.questions.length) return { deny: MESSAGE }
     if (n.length) return { deny: `${MESSAGE} Ask the other questions again without question ${n.join(', ')}.` }
     // A question the inbox relays from another chat already passed this check there.
-    const bare = (await shapeOn($)) && !/^inbox:/u.test(str((meta as { source?: unknown } | undefined)?.source)) ? costless(e.questions) : []
+    const bare = (await shapeOn($)) && !/^inbox:/u.test(sourceOf(meta)) ? costless(e.questions) : []
     return bare.length ? { deny: `${NO_COST} (question ${bare.join(', ')})` } : next(e)
   }).catch((_$, e, next) => next(e))
 
   on('tool.call', { tool: 'mcp__ccd_turn__wrap_up' }, async ($, e, next) => {
-    const i = e as unknown as { recap?: unknown; ask?: unknown; actions?: { label?: unknown; action?: unknown }[] }
+    const i = fieldsOf(e)
     if ((await $.env.get('MAKARASTY_ASK_GUARD')) === 'off') return next(e)
-    const acts = Array.isArray(i.actions) ? i.actions : []
-    if (continueBox(str(i.ask), acts, str(i.recap))) return { deny: BOX }
-    const ask = str(i.ask)
+    const acts = actsOf(i['actions'])
+    if (continueBox(str(i['ask']), acts, str(i['recap']))) return { deny: BOX }
+    const ask = str(i['ask'])
     if (!ask.trim() || !(await shapeOn($))) return next(e)
-    const labels = acts.map((a) => str(a?.label)).join('\n')
-    if (noCost(`${ask}\n${labels}`, str(i.recap))) return { deny: NO_COST }
+    const labels = acts.map((a) => str(a.label)).join('\n')
+    if (noCost(`${ask}\n${labels}`, str(i['recap']))) return { deny: NO_COST }
     // What the person has seen: the recap, the buttons, his last messages (a failed read leaves the recap and buttons).
     const said = (await $.session.messages().catch(() => [])).filter((m) => m.role === 'user').slice(-3).map((m) => m.text).join('\n')
-    const unseen = unseenTerms(ask, `${str(i.recap)}\n${labels}\n${said}`)
+    const unseen = unseenTerms(ask, `${str(i['recap'])}\n${labels}\n${said}`)
     return unseen.length ? { deny: `${UNSEEN}${unseen.slice(0, 5).map((t) => `«${t}»`).join(', ')}${UNSEEN_TAIL}` } : next(e)
   }).catch((_$, e, next) => next(e))
 }

@@ -1,4 +1,5 @@
 import type { Register } from 'claude-code'
+import { field } from './narrow.mjs'
 
 // The owner's 14 days of chats (to 2026-11-25): the harness refused an Edit 89 times with "File has not been read yet" and 49 times
 // with "File has been modified since read"; the file was almost always read in a shell (cat, sed -n, Get-Content) or rewritten by the
@@ -18,7 +19,7 @@ export const register: Register = on => {
     if (!STALE.test(textOf(ran))) return ran
     try {
       if ((await $.env.get('MAKARASTY_READ_GUARD')) === 'off') return ran
-      const path = (e as { file_path?: unknown }).file_path
+      const path = field(e, 'file_path')
       if (typeof path !== 'string' || !path) return ran
       const st = await $.fs.stat(path)
       if (st.kind !== 'file' || st.size > MAX_BYTES) return ran

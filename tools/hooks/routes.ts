@@ -1,5 +1,5 @@
 import type { Register } from 'claude-code'
-import { must, asText } from './narrow.mjs'
+import { must, asText, field, fieldsOf } from './narrow.mjs'
 
 // Where a finding goes, and where a brief item goes. A line that names a defect or a skipped check and stops there
 // ("я её не трогал", "не проверял") under a "всё закрыто" recap is the drop the person found most: the TaskNotesStream
@@ -120,31 +120,31 @@ export const register: Register = (on) => {
 
   on('tool.call', { tool: 'AskUserQuestion' }, async (_$, e, next) => {
     const r = await next(e)
-    if (!('deny' in (r as object))) turn.asked = true
+    if (!('deny' in r)) turn.asked = true
     return r
   }).catch((_$, e, next) => next(e))
 
   on('tool.call', { tool: /^(Write|Edit|MultiEdit)$/u }, async (_$, e, next) => {
     const r = await next(e)
-    if (!('deny' in (r as object)) && /findings/iu.test(asText((e as unknown as { file_path?: unknown }).file_path))) turn.recorded = true
+    if (!('deny' in r) && /findings/iu.test(asText(field(e, 'file_path')))) turn.recorded = true
     return r
   }).catch((_$, e, next) => next(e))
 
   on('tool.call', { tool: 'mcp__ccd_turn__wrap_up' }, async (_$, e, next) => {
-    const i = e as unknown as { recap?: unknown; ask?: unknown }
+    const i = fieldsOf(e)
     const r = await next(e)
-    if (!('deny' in (r as object))) { turn.recap = asText(i.recap); if (asText(i.ask).trim()) turn.asked = true }
+    if (!('deny' in r)) { turn.recap = asText(i['recap']); if (asText(i['ask']).trim()) turn.asked = true }
     return r
   }).catch((_$, e, next) => next(e))
 
   // A subagent brief, or a session brief (start_session's prompt and background). A fleet agent works from its task file,
   // which carries its own done criteria (docs/PROTOCOL.md).
   on('tool.call', { tool: /^(Agent|Task|mcp__ccd_session__start_session)$/u }, async ($, e, next) => {
-    const i = e as unknown as { prompt?: unknown; background?: unknown; subagent_type?: unknown }
-    const prompt = `${asText(i.prompt)}
-${asText(i.background)}`
+    const i = fieldsOf(e)
+    const prompt = `${asText(i['prompt'])}
+${asText(i['background'])}`
     if (!((await $.env.get('MAKARASTY_ROUTES')) === 'off')) {
-      if (!/^makarasty:fleet-/u.test(asText(i.subagent_type)) && briefLacksDone(prompt)) return { deny: briefDeny(prompt) }
+      if (!/^makarasty:fleet-/u.test(asText(i['subagent_type'])) && briefLacksDone(prompt)) return { deny: briefDeny(prompt) }
       if (briefLicensesAsk(prompt)) return { deny: LICENSE }
     }
     return next(e)
@@ -152,7 +152,7 @@ ${asText(i.background)}`
 
   on('classic.SubagentStop', async ($, e, next) => {
     const out = await next(e)
-    if (e.stop_hook_active || (out as { block?: unknown }).block || ((await $.env.get('MAKARASTY_ROUTES')) === 'off')) return out
+    if (e.stop_hook_active || out.block || ((await $.env.get('MAKARASTY_ROUTES')) === 'off')) return out
     const bad = unrouted(e.last_assistant_message ?? '')
     return bad.length ? { ...out, block: SUB + lines(bad) } : out
   })

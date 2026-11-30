@@ -1,5 +1,5 @@
 import type { Register } from 'claude-code'
-import { must, asText } from './narrow.mjs'
+import { must, asText, field } from './narrow.mjs'
 
 // Refuses killing a process BY NAME: `taskkill /IM`, `Stop-Process -Name`, `Get-Process x | Stop-Process`, `pkill`,
 // `killall`, `kill $(pgrep x)`. A name matches every process of that name, and on a shared box that includes other
@@ -189,7 +189,7 @@ export function denial(command: string, off: boolean, tool = 'Bash'): string | n
 export const TOOLS = /^(Bash|PowerShell|Monitor|mcp__terminal__run_in_terminal)$/u
 export const register: Register = on => {
   on('tool.call', { tool: TOOLS }, async ($, e, next) => {
-    const command = asText((e as unknown as { command?: unknown }).command) // a Monitor on a ws has no command
+    const command = asText(field(e, 'command')) // a Monitor on a ws has no command
     // The person's terminal has an unknown shell (often PowerShell on Windows): either reading refuses.
     const tools = e.tool === 'mcp__terminal__run_in_terminal' ? ['Bash', 'PowerShell'] : [e.tool]
     let deny: string | null = null

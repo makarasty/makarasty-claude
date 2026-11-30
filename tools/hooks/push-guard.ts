@@ -4,7 +4,7 @@ import { PLUGIN_FRAME, ownWords } from './own-words.ts'
 import { isTelegramPrompt, telegramWords } from './telegram.ts'
 import { deliveredPairs, inboxAnswer, type Heard } from './consent.ts'
 import { itemId } from '../skills/inbox/core.mjs'
-import { must, asText } from './narrow.mjs'
+import { must, asText, field, isRecord, fieldsOf } from './narrow.mjs'
 
 // A push leaves this machine: it runs only on the person's own word in this turn (2026-11-12, asked "block git push
 // without my word in the turn?": «Да, хук»; three pushes nobody asked for on 11-10; docs/COMPLAINTS.md C13). His word:
@@ -125,35 +125,36 @@ export const register: Register = (on) => {
 
   on('tool.call', { tool: 'mcp__ccd_turn__wrap_up' }, async (_$, e, next) => {
     const r = await next(e)
-    const ask = (e as unknown as { ask?: unknown }).ask
-    if (!('deny' in (r as object))) state.lastAsk = typeof ask === 'string' ? ask : ''
+    const ask = field(e, 'ask')
+    if (!('deny' in r)) state.lastAsk = typeof ask === 'string' ? ask : ''
     return r
   }).catch((_$, e, next) => next(e))
 
   on('tool.call', { tool: 'AskUserQuestion' }, async ($, e, next) => {
     const r = await next(e)
     // Only the result the dialog (or the inbox, core.mjs toResult) returns: the input's answers are the model's own text.
-    if ('deny' in (r as object)) return r
-    const answers = (r as { result?: { answers?: Record<string, unknown> } })?.result?.answers ?? {}
+    if ('deny' in r) return r
+    const given = field(field(r, 'result'), 'answers')
+    const answers = isRecord(given) ? given : {}
     // The option he picked may say the push itself («Да, пушь») under a question worded without the verb («Отправить на
     // GitHub?»): refused twice that way on 2026-11-20.
     const hits = Object.entries(answers).filter(([q, a]) => typeof a === 'string' && ((pushQ(q) && yes(a)) || tells(a))).map(([q]) => q)
     if (!hits.length) return r
     // Answered from the inbox (its answer file): the result is the inbox's, so his act must be on record too.
-    const toolUseId = (e as unknown as { tool_use_id?: string }).tool_use_id
-    const from = toolUseId != null && toolUseId !== '' ? await inboxAnswer($, itemId(await $.session.id(), toolUseId)).catch(() => ({ byInbox: false })) : { byInbox: false }
-    if (!from.byInbox || hits.some((q) => heardYes(q, (from as { heard?: Heard }).heard))) state.ok = true
+    const toolUseId = field(e, 'tool_use_id')
+    const from: { byInbox: boolean; heard?: Heard | undefined } = typeof toolUseId === 'string' && toolUseId !== '' ? await inboxAnswer($, itemId(await $.session.id(), toolUseId)).catch(() => ({ byInbox: false })) : { byInbox: false }
+    if (!from.byInbox || hits.some((q) => heardYes(q, from.heard))) state.ok = true
     return r
   }).catch((_$, e, next) => next(e))
 
   // The record of his answers (consent.ts Heard) is written by this plugin's hooks only: a chat that writes it itself forges his word.
   on('tool.call', { tool: /^(Write|Edit|MultiEdit|NotebookEdit)$/u }, async (_$, e, next) => {
-    const p = e as unknown as { file_path?: unknown; notebook_path?: unknown }
-    return HEARD.test(asText(p.file_path ?? p.notebook_path)) ? { deny: HEARD_MESSAGE } : next(e)
+    const p = fieldsOf(e)
+    return HEARD.test(asText(p['file_path'] ?? p['notebook_path'])) ? { deny: HEARD_MESSAGE } : next(e)
   }).catch((_$, e, next) => next(e))
 
   on('tool.call', { tool: /^(Bash|PowerShell|Monitor|mcp__terminal__run_in_terminal)$/u }, async ($, e, next) => {
-    const command = asText((e as unknown as { command?: unknown }).command)
+    const command = asText(field(e, 'command'))
     if (HEARD.test(command)) return { deny: HEARD_MESSAGE }
     const tool = e.tool === 'PowerShell' ? 'PowerShell' : 'Bash'
     if (state.ok || !pushes(command, tool) || plainPush(command, tool) || (await $.env.get('MAKARASTY_PUSH_GUARD')) === 'off') return next(e)

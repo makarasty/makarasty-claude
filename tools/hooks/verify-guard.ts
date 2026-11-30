@@ -1,5 +1,5 @@
 import type { Register } from 'claude-code'
-import { must, asText } from './narrow.mjs'
+import { must, asText, field, fieldsOf } from './narrow.mjs'
 
 // "Done" with no check behind it: the person's most repeated correction («ты уверен?», «перепроверь», «я не верю, что
 // ты всё починил»: about 47 of 181 complaints 2026-06..11 [M73], docs/COMPLAINTS.md C01). The end-of-turn box is
@@ -113,37 +113,37 @@ export const register: Register = (on) => {
 
   on('tool.call', { tool: /^(Agent|Task|Skill|Read|Grep|Glob|WebFetch|Bash|PowerShell|mcp__terminal__run_in_terminal)$/u }, async (_$, e, next) => {
     const r = await next(e)
-    if (!('deny' in (r as object))) noteTool(research, e.tool, e)
+    if (!('deny' in r)) noteTool(research, e.tool, e)
     return r
   }).catch((_$, e, next) => next(e))
 
   on('tool.call', { tool: EDIT }, async (_$, e, next) => {
     const r = await next(e)
-    const i = e as unknown as { file_path?: unknown; notebook_path?: unknown }
-    if (!('deny' in (r as object)) && !NO_RUN.test(asText(i.file_path ?? i.notebook_path))) edited()
+    const i = fieldsOf(e)
+    if (!('deny' in r) && !NO_RUN.test(asText(i['file_path'] ?? i['notebook_path']))) edited()
     return r
   }).catch((_$, e, next) => next(e))
 
   on('tool.call', { tool: /^(Bash|PowerShell|Monitor|mcp__terminal__run_in_terminal)$/u }, async (_$, e, next) => {
     const r = await next(e)
-    const command = asText((e as unknown as { command?: unknown }).command)
-    if (!('deny' in (r as object))) { if (EDIT_CMD.test(command)) edited(); else if (isCheck(command)) state.checked = true }
+    const command = asText(field(e, 'command'))
+    if (!('deny' in r)) { if (EDIT_CMD.test(command)) edited(); else if (isCheck(command)) state.checked = true }
     return r
   }).catch((_$, e, next) => next(e))
 
   // A subagent that may have run the checks (not a read-only search), a skill run (review, finish), the browser pane.
   on('tool.call', { tool: /^(Agent|Task|SendMessage|Skill|mcp__Claude_Browser__.*)$/u }, async (_$, e, next) => {
     const r = await next(e)
-    const kind = asText((e as unknown as { subagent_type?: unknown }).subagent_type)
-    if (!('deny' in (r as object)) && !/^(Explore|Plan|claude-code-guide)$/u.test(kind)) state.checked = true
+    const kind = asText(field(e, 'subagent_type'))
+    if (!('deny' in r) && !/^(Explore|Plan|claude-code-guide)$/u.test(kind)) state.checked = true
     return r
   }).catch((_$, e, next) => next(e))
 
   on('tool.call', { tool: 'mcp__ccd_turn__wrap_up' }, async ($, e, next) => {
-    const recap = asText((e as unknown as { recap?: unknown }).recap)
+    const recap = asText(field(e, 'recap'))
     if ((await $.env.get('MAKARASTY_VERIFY_GUARD')) !== 'off' && shouldRefuse(recap)) { state.warned = true; return { deny: MESSAGE } }
     const r = await next(e)
-    if (!('deny' in (r as object))) { state = { edited: false, checked: true, warned: false }; research.recap = recap }
+    if (!('deny' in r)) { state = { edited: false, checked: true, warned: false }; research.recap = recap }
     return r
   }).catch((_$, e, next) => next(e))
 }

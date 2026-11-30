@@ -1,7 +1,7 @@
 import type { EngineInterface, Register } from 'claude-code'
 import { PLUGIN_FRAME, ownWords } from './own-words.ts'
 import { configDir } from './consent.ts'
-import { must, asText } from './narrow.mjs'
+import { must, asText, field } from './narrow.mjs'
 
 // The skill router: a plugin skill the model forgets to call is a skill nobody gets. With 74 skills listed, Sonnet
 // called the right makarasty skill on 64% of plain requests and the misses were almost all "called none" [M80].
@@ -234,7 +234,7 @@ export const register: Register = (on) => {
     if ((await $.clock.now()) - t.at > HINT_TTL_MS) { t.done = true; return next(e) }
     t.calls++
     if (!LOOK.test(e.tool)) { if (!/plan|todo/iu.test(e.tool)) t.done = true; return next(e) }
-    if (plainAction(e.tool, (e as unknown as { command?: unknown }).command)) { t.done = true; return next(e) }
+    if (plainAction(e.tool, field(e, 'command'))) { t.done = true; return next(e) }
     // Wait once, on the first look-around call; later calls read the answer only if it has come.
     let s: Skill | undefined | null | 'late' = t.got
     if (s === undefined && !t.waited) { t.waited = true; s = await Promise.race([t.hint, late($, 1500)]); t.settled = true; if (s === 'late') t.lateWait = true }

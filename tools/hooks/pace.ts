@@ -1,5 +1,5 @@
 import type { Register } from 'claude-code'
-import { must, asText } from './narrow.mjs'
+import { must, asText, field, isList } from './narrow.mjs'
 
 // The owner, 2026-11-24: a coordinator held the push and the report of three finished items behind a fourth item's
 // 16:00 shots, scheduled three wakeups in that time, and started both only after «Предлагаю параллельно что-то
@@ -38,13 +38,14 @@ const noted = new Map<string, number>()
 export const register: Register = on => {
   on('tool.call', { tool: /^(mcp__ccd_turn__update_plan|TodoWrite)$/u }, async ($, e, next) => {
     const ran = await next(e)
-    const n = ((e as unknown as { items?: unknown[]; todos?: unknown[] }).items ?? (e as unknown as { todos?: unknown[] }).todos ?? []).length
+    const planned = field(e, 'items') ?? field(e, 'todos')
+    const n = isList(planned) ? planned.length : 0
     if (ran.deny !== undefined || n < PLAN_MIN || (await $.env.get('MAKARASTY_PACE')) === 'off') return ran
     return { ...ran, context: [...(ran.context ?? []), PLAN] }
   }).catch((_$, e, next) => next(e))
 
   on('tool.call', { tool: 'Write' }, async ($, e, next) => {
-    const path = asText((e as unknown as { file_path?: unknown }).file_path)
+    const path = asText(field(e, 'file_path'))
     const fresh = isNewSourcePath(path) && !(await $.fs.exists(path).catch(() => true))
     const ran = await next(e)
     if (!fresh || ran.deny !== undefined || ran.isError || (await $.env.get('MAKARASTY_PACE')) === 'off') return ran
@@ -57,7 +58,7 @@ export const register: Register = on => {
 
   on('tool.call', { tool: 'ScheduleWakeup' }, async ($, e, next) => {
     const ran = await next(e)
-    if (ran.deny !== undefined || (e as unknown as { stop?: boolean }).stop === true || (await $.env.get('MAKARASTY_PACE')) === 'off') return ran
+    if (ran.deny !== undefined || field(e, 'stop') === true || (await $.env.get('MAKARASTY_PACE')) === 'off') return ran
     return { ...ran, context: [...(ran.context ?? []), WAIT] }
   }).catch((_$, e, next) => next(e))
 }

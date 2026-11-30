@@ -1,5 +1,5 @@
 import type { Register } from 'claude-code'
-import { must, asText } from './narrow.mjs'
+import { must, asText, fieldsOf } from './narrow.mjs'
 
 // The owner's 14 days of chats (to 2026-11-25): the browser's javascript_tool timed out at 45 s 18 times while its pane was hidden, and
 // every one ran a script that waits (setTimeout, requestAnimationFrame, polling): a hidden page throttles timers and never draws a
@@ -32,8 +32,8 @@ export const register: Register = on => {
       else {
         sid = await $.session.id()
         const at = marks.get(sid)
-        const i = e as unknown as { text?: unknown; script?: unknown; code?: unknown }
-        if (at !== undefined && (await $.clock.now()) - at < TTL_MS && waits(asText(i.text ?? i.script ?? i.code))) return { deny: MESSAGE }
+        const i = fieldsOf(e)
+        if (at !== undefined && (await $.clock.now()) - at < TTL_MS && waits(asText(i['text'] ?? i['script'] ?? i['code']))) return { deny: MESSAGE }
       }
     } catch {
       pass = true
