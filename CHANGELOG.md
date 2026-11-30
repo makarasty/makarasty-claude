@@ -1,5 +1,14 @@
 # Changelog
 
+## makarasty-tools 1.20.46 — 2026-11-30
+
+- **walk, tune and the video engine are written in strict TypeScript** (phase B of the port). walk (12 files), tune (2)
+  and video/engine (2) now come from `tools/src/skills/*/*.mts`; walk builds in its own tsconfig with DOM types so DOM
+  globals do not leak into other skills. The in-page probes stay plain JS after compile and were run in a real browser:
+  walk selftest with the live cases 92 pass, 0 fail (81 without a browser), tune 16 pass. `__walk*` page variables
+  renamed `walk*`. Malformed walk.json, walk.jsonl, catalogue and tune input now fall back or stop with a message instead
+  of flowing through; config-driven regexes keep their old flags.
+
 ## makarasty-tools 1.20.45 — 2026-11-30
 
 - **history: one search over every account and agent** (owner, 2026-11-30: «чтобы оно читало историю более глобально,
