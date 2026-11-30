@@ -731,12 +731,10 @@ async function openFirstRow(page: PwPage, pageSel: string): Promise<void> {
     if (!safe) return;
     const before = await landedOf(page);
     lastAction.set(page, `open the first row on ${routeKey(before, BASE)}`);
-    // Only the record URL is read here: once the address changes and the record page is still, the window moves on.
+    // The full 1.5 s under the guard: a record page can write on a timer after it mounts, and this is the route's last act.
     await guarded(page, async () => {
         await cell.click({ timeout: 1500 }).catch(() => {});
-        const t0 = Date.now();
-        while (Date.now() - t0 < 1500 && (await landedOf(page).catch(() => before)) === before) await page.waitForTimeout(100);
-        if (Date.now() - t0 < 1500) await settle(page, 300, 1500 - (Date.now() - t0));
+        await page.waitForTimeout(1500);
     });
     const after = await landedOf(page);
     if (new URL(page.url()).origin === HOST && routeKey(after, BASE) !== routeKey(before, BASE)) learn([routeKey(after, BASE)]);
@@ -776,6 +774,11 @@ interface ClickTarget {
  * Returns false when the window had to leave the route.
  */
 async function safeClicks(page: PwPage, row: WalkRow, shot: Shot, pageSel: string, origin: number): Promise<boolean> {
+    // The caller keeps one write guard over this whole phase. Each close used to hold its own guard for 1.2 s; the
+    // last one is topped up to that, so a write a close sets off late is stopped as before (earlier closes are
+    // covered by the clicks after them).
+    let lastClose = 0;
+    const guardTail = (): Promise<void> => page.waitForTimeout(Math.max(0, 1200 - (Date.now() - lastClose)));
     const done: ClickRow[] = [];
     row.clicks = done;
     const scope = cfg.barSelector === '' ? pageSel : `${pageSel}, ${cfg.barSelector}`;
@@ -959,6 +962,7 @@ async function safeClicks(page: PwPage, row: WalkRow, shot: Shot, pageSel: strin
         done.push({ name, ...t, layers: layerHits, dialog, opening, moved, dead, blocked: blocked.length > 0 ? blocked.slice(0, 5) : undefined, probes });
         // A side panel is a toggle and its open state outlives the route: press it again rather than trust Escape.
         // Closing can write too (a save-on-close draft): the guard stays on through the re-click, Escape and a settle.
+        lastClose = Date.now();
         const closing = await guarded(page, async () => {
             if (t.kind === 'panel') await el.click({ timeout: 1500 }).catch(() => {});
             for (let i = 0; i < 2; i++) {
@@ -973,8 +977,12 @@ async function safeClicks(page: PwPage, row: WalkRow, shot: Shot, pageSel: strin
             await page.goto(ORIGIN + '/', { waitUntil: 'domcontentloaded' });
             return false;
         }
-        if (routeKey(await landedOf(page)) !== routeKey(before)) return false;
+        if (routeKey(await landedOf(page)) !== routeKey(before)) {
+            await guardTail();
+            return false;
+        }
     }
+    await guardTail();
     return true;
 }
 
@@ -1244,9 +1252,9 @@ async function walkOne(page: PwPage, route: string, retry = true): Promise<WalkR
             row.probesDark = await ev(page, probePage, probeOpts(pageSel));
             await setTheme(page, false);
             await page.setViewportSize(NARROW);
-            // Some layouts re-measure on a poll, not on resize: half a second showed the wide layout in a narrow window
-            // (an earlier walker of one app). 1.5 s stays the cap; a page still for 300 ms after the resize is taken sooner.
-            await settle(page, 300, 1500);
+            // Some layouts re-measure on a poll, not on resize: half a second showed the wide layout in a narrow window.
+            // A resize changes no node until that poll fires, so no stillness test can end this wait early.
+            await page.waitForTimeout(1500);
             await shot('narrow', { fullPage: cfg.fullPage });
             row.probesNarrow = await ev(page, probePage, probeOpts(pageSel));
             await page.setViewportSize(WIDE);
@@ -1257,7 +1265,13 @@ async function walkOne(page: PwPage, route: string, retry = true): Promise<WalkR
         let stayed = true;
         if (clicks) {
             const c0 = Date.now();
-            stayed = await safeClicks(page, row, shot, pageSel, origin);
+            // One guard over the whole phase as well: the per-click guards end once the page is still, and a write a
+            // click sets off later lands here, on the last click's list.
+            const late = await guarded(page, async () => {
+                stayed = await safeClicks(page, row, shot, pageSel, origin);
+            });
+            const last = row.clicks?.at(-1);
+            if (late.length > 0 && last !== undefined) last.blocked = [...new Set([...(last.blocked ?? []), ...late])].slice(0, 8);
             row.clickMs = Date.now() - c0;
         }
         if (stayed && patterns.some((p) => !p.filled)) await openFirstRow(page, pageSel);

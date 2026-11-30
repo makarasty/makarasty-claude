@@ -2,6 +2,7 @@ export interface PwRequest {
     method(): string;
     url(): string;
     postData(): string | null;
+    isNavigationRequest(): boolean;
 }
 export interface PwRoute {
     request(): PwRequest;
@@ -86,6 +87,8 @@ export interface PwContext {
         indexedDB?: boolean;
     }): Promise<unknown>;
     addInitScript<A>(script: (arg: A) => unknown, arg?: A): Promise<void>;
+    route(pattern: string, handler: (route: PwRoute) => unknown): Promise<void>;
+    unroute(pattern: string, handler: (route: PwRoute) => unknown): Promise<void>;
 }
 export interface PwPage {
     evaluate<R, A = undefined>(fn: (arg: A) => R, arg?: A): Promise<Awaited<R>>;

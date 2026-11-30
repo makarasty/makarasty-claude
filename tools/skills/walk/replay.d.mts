@@ -22,6 +22,8 @@ interface El {
     role: string;
     name: string;
     placeholder: string;
+    /** Which of the elements with this role, name and placeholder in the same listing it is: `.nth(n)`, not always the first. */
+    nth: number;
 }
 /** Every element line of a read_page or find result, by ref. */
 export declare function parseElements(text: string): Map<string, El>;

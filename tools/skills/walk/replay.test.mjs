@@ -115,7 +115,7 @@ describe('record: transcript to scenario', () => {
     });
     it('navigate goes to the url; a ref click finds the element by role and name from the find result', () => {
         assert.equal(by(1).code, 'await page.goto("http://localhost:4100/start");');
-        assert.equal(by(3).code, 'await page.getByRole("button", { name: "Save", exact: true }).first().click();');
+        assert.equal(by(3).code, 'await page.getByRole("button", { name: "Save", exact: true }).nth(0).click();');
     });
     it('a coordinate click is scaled from the screenshot frame to the viewport', () => {
         assert.match(by(5).code, /await page\.mouse\.click\(720, 405\);/u);
@@ -124,16 +124,16 @@ describe('record: transcript to scenario', () => {
     it('type, key (with repeat), form_input, javascript_tool, scroll, resize and wait become Playwright calls', () => {
         assert.equal(by(6).code, 'await page.keyboard.type("hello \\"q\\"");');
         assert.equal(by(7).code, ['for (let n = 0; n < 2; n++) {', '    await page.keyboard.press("Control+a");', '    await page.keyboard.press("Enter");', '}'].join('\n'));
-        assert.equal(by(8).code, 'await page.getByPlaceholder("Your name", { exact: true }).first().fill("Ann");');
+        assert.equal(by(8).code, 'await page.getByPlaceholder("Your name", { exact: true }).nth(0).fill("Ann");');
         assert.equal(by(9).code, 'await ctx.js(page, "const a = 1; a + 1");');
         assert.equal(by(10).code, 'await page.mouse.move(720, 405);\nawait page.mouse.wheel(0, 500);');
         assert.equal(by(11).code, 'await ctx.shot(\'screenshot\');');
-        assert.equal(by(12).code, 'await page.getByText("Total: 3", { exact: true }).first().hover();');
+        assert.equal(by(12).code, 'await page.getByText("Total: 3", { exact: true }).nth(0).hover();');
         assert.equal(by(13).code, 'await page.setViewportSize({ width: 1024, height: 768 });');
         assert.equal(by(14).code, 'await page.setViewportSize({ width: 375, height: 812 });');
         assert.equal(by(19).code, 'await ctx.saveText(await page.evaluate(\'document.body.innerText\'));');
-        assert.equal(by(20).code, 'await page.getByRole("combobox", { name: "Plan", exact: true }).first().selectOption("Pro");');
-        assert.equal(by(21).code, 'await page.getByRole("checkbox", { name: "Agree", exact: true }).first().check();');
+        assert.equal(by(20).code, 'await page.getByRole("combobox", { name: "Plan", exact: true }).nth(0).selectOption("Pro");');
+        assert.equal(by(21).code, 'await page.getByRole("checkbox", { name: "Agree", exact: true }).nth(0).check();');
         assert.equal(by(22).code, 'await page.waitForTimeout(2000);');
         assert.equal(by(2).kind, 'run');
         assert.match(by(23).code, /nothing to do in the browser/u);
@@ -163,13 +163,29 @@ describe('record: transcript to scenario', () => {
         const run = prop(refused, 'run');
         assert.ok(isAsyncFn(run));
         await assert.rejects(run, /not replayable: tabs_create/u);
-        assert.match(String(prop(steps[2], 'run')), /getByRole\("button", \{ name: "Save", exact: true \}\)\.first\(\)\.click\(\)/u);
+        assert.match(String(prop(steps[2], 'run')), /getByRole\("button", \{ name: "Save", exact: true \}\)\.nth\(0\)\.click\(\)/u);
     });
     it('parseElements reads a name, no name, a placeholder and an escaped quote', () => {
         const els = parseElements('button "Say \\"hi\\"" [ref_1] type="button"\n textbox [ref_2] placeholder="Find"\n- link "Home" [ref_3] href="/"');
-        assert.deepEqual(els.get('ref_1'), { role: 'button', name: 'Say "hi"', placeholder: '' });
-        assert.deepEqual(els.get('ref_2'), { role: 'textbox', name: '', placeholder: 'Find' });
-        assert.deepEqual(els.get('ref_3'), { role: 'link', name: 'Home', placeholder: '' });
+        assert.deepEqual(els.get('ref_1'), { role: 'button', name: 'Say "hi"', placeholder: '', nth: 0 });
+        assert.deepEqual(els.get('ref_2'), { role: 'textbox', name: '', placeholder: 'Find', nth: 0 });
+        assert.deepEqual(els.get('ref_3'), { role: 'link', name: 'Home', placeholder: '', nth: 0 });
+    });
+    it('a ref to the second of two same-named buttons clicks the second, not the first', () => {
+        const t = [prompt, ...call('d1', 'find', { query: 'Delete' }, 2000, '- button "Delete" [ref_1]\n- button "Delete" [ref_2]'), ...call('d2', 'computer', { action: 'left_click', ref: 'ref_2' }, 4000, 'clicked')].join('\n');
+        assert.equal(buildSteps(t).steps[1]?.body.join('\n'), 'await page.getByRole("button", { name: "Delete", exact: true }).nth(1).click();');
+    });
+    it('a line separator in transcript text cannot end a comment and run as code', async () => {
+        const t = [prompt, ...call('z1', 'computer', { action: 'zoom', region: ['x\u2028globalThis.walkReplayPwned = 7;//'] }, 2000, 'zoomed')].join('\n');
+        const text = toScenario(t, 'transcript.jsonl');
+        assert.equal(/[\u2028\u2029]/u.test(text), false);
+        const file = join(fresh('sep'), 'scenario.ts');
+        writeFileSync(file, text);
+        const mod = await import(__rewriteRelativeImportExtension(pathToFileURL(file).href));
+        const run = prop(arr(prop(mod, 'steps'))[0], 'run');
+        assert.ok(typeof run === 'function');
+        await Promise.resolve(Reflect.apply(run, undefined, [{}, { shot: () => Promise.resolve('') }])).catch(() => { });
+        assert.equal(Reflect.get(globalThis, 'walkReplayPwned'), undefined);
     });
 });
 describe('run refuses before it opens a browser', () => {
@@ -216,25 +232,30 @@ const PAGE = `<!doctype html><title>Demo</title><body>
 <button onclick="document.getElementById('o').textContent='clicked'">Add</button>
 <input aria-label="Name">
 <button onclick="fetch('/save',{method:'POST',body:'x'}).then(()=>{document.getElementById('o').textContent='saved'},()=>{document.getElementById('o').textContent='blocked'})">Save</button>
-<p id="o"></p></body>`;
+<p id="o"></p><a href="/popup" target="_blank">Popup</a> <a href="https://example.invalid/">Away</a></body>`;
+// A tab the scenario opens writes as it loads: the context-wide guard must stop it.
+const POPUP = '<!doctype html><title>Pop</title><body><script>fetch("/popup-save", { method: "POST", body: "x" });</script></body>';
 // The sign-in page flips a flag a moment after it loads, as a real one does once its session answers.
 const LOGIN = '<!doctype html><title>In</title><body><script>setTimeout(() => { document.body.dataset.in = "1"; }, 300);</script></body>';
 describe('replay in a real page', { skip: skipLive }, () => {
     let server;
     let base = '';
-    const hits = { post: 0, login: 0 };
+    const hits = { post: 0, login: 0, popup: 0 };
     const readJson = (file) => JSON.parse(readFileSync(file, 'utf8'));
     it('serves the page', async () => {
         const srv = createServer((req, res) => {
             if (req.method === 'POST') {
-                hits.post++;
+                if (req.url === '/popup-save')
+                    hits.popup++;
+                else
+                    hits.post++;
                 res.end('ok');
                 return;
             }
             if (req.url === '/login')
                 hits.login++;
             res.setHeader('content-type', 'text/html');
-            res.end(req.url === '/login' ? LOGIN : PAGE);
+            res.end(req.url === '/login' ? LOGIN : req.url === '/popup' ? POPUP : PAGE);
         });
         server = srv;
         await new Promise((done) => {
@@ -301,6 +322,25 @@ describe('replay in a real page', { skip: skipLive }, () => {
         const blocked = steps.flatMap((s) => arr(prop(s, 'blocked')));
         assert.deepEqual(blocked, [`POST ${base}/save`]);
         assert.equal(hits.post, 0, 'the server never saw the write');
+    });
+    it('guards a tab the scenario opens and stops a page load on another host', { timeout: 120000 }, async () => {
+        const t = [
+            prompt,
+            ...call('p01', 'navigate', { url: `${base}/` }, 3000, `navigated to ${base}/`),
+            ...call('p02', 'find', { query: 'links' }, 5000, '- link "Popup" [ref_1] href="/popup"\n- link "Away" [ref_2] href="https://example.invalid/"'),
+            ...call('p03', 'computer', { action: 'left_click', ref: 'ref_1' }, 7000, 'clicked'),
+            ...call('p04', 'computer', { action: 'wait', duration: 1 }, 9000, 'waited'),
+            ...call('p05', 'computer', { action: 'left_click', ref: 'ref_2' }, 11000, 'clicked'),
+            ...call('p06', 'computer', { action: 'wait', duration: 1 }, 13000, 'waited'),
+        ].join('\n');
+        const scenario = await record('live-popup', t);
+        const out = join(fresh('run'), 'out');
+        const r = await exec(['run', scenario, out, '--project', fresh('proj')]);
+        assert.equal(r.code, 0, r.out);
+        assert.equal(hits.popup, 0, 'the popup tab wrote past the guard');
+        const blocked = arr(prop(readJson(join(out, 'result.json')), 'steps')).flatMap((s) => arr(prop(s, 'blocked')));
+        assert.ok(blocked.some((b) => String(b) === `POST ${base}/popup-save`), JSON.stringify(blocked));
+        assert.ok(blocked.some((b) => String(b).startsWith('navigation to https://example.invalid')), JSON.stringify(blocked));
     });
     it('--allow-writes lets the write through', { timeout: 120000 }, async () => {
         const scenario = await record('live-writes', transcript());

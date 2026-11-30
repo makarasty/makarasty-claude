@@ -2,18 +2,20 @@
 
 ## makarasty-tools 1.20.58 — 2026-11-30
 
-- **walk waits for the page, not the clock.** Every fixed sleep on a route (the between-route sign-in re-read, the
-  three 600 ms ticks of the open loop, dark, narrow and back to wide, each hover, tile and safe click, the first-row
-  open) is now a wait for the page to be still: no DOM change, no request younger than 4 s, no short animation. The old
-  sleep is each wait's cap, so no wait runs longer than before; a hover waits for a new floating layer, a click that
-  changes nothing still waits 820 ms and is called dead, and the write guard now covers a click's shot and probes too.
-  Measured [M95]: the walker's end-to-end test 23 s → 14 s; 39 mockup pages of a real project 117-127 s → 61 s wall,
-  route median 7.1-7.6 s → 3.1-3.2 s, with every shot, click result, hover count and probe count unchanged. Not
-  measured on an app with a slow API.
+- **walk waits for the page, not the clock.** The fixed sleeps on a route (the between-route sign-in re-read, the
+  three 600 ms ticks of the open loop, dark and back to wide, each hover, tile and safe click) are now a wait for the
+  page to be still: no DOM change, no request younger than 4 s, no short animation. The old sleep is each wait's cap,
+  so no wait runs longer than before; a hover waits for a new floating layer, a click that changes nothing still waits
+  820 ms and is called dead. The narrow 1.5 s and the first-row 1.5 s stay fixed (a timer-driven layout, a record page
+  writing on a timer), and one write guard now spans the whole click phase plus 1.2 s after the last close. Measured
+  [M95]: the walker's end-to-end test 23 s → 16 s; 39 mockup pages of a real project 112-114 s → 74-75 s wall, route
+  median 6.7-6.8 s → 4.1-4.2 s, with every shot, click result, hover count and probe count unchanged. Not measured on
+  an app with a slow API.
 - **walk replay:** `replay.mjs record <transcript> <scenario.ts>` turns the browser calls of an agent's pane scenario into
-  a plain Playwright script (ref clicks by role and name, coordinates scaled, untranslatable calls fail loudly); `run`
-  replays it headless with the project's sign-in, writes blocked, and `result.json` with each step's time against the
-  agent's. A 20-call scenario: 36 s by the agent, 0.7 s replayed [M95].
+  a plain Playwright script (ref clicks by role, name and position, coordinates scaled, untranslatable calls fail
+  loudly); `run` replays it headless with the project's sign-in, writes blocked in every tab, page loads on another
+  host stopped, and `result.json` with each step's time against the agent's. A 20-call scenario: 36 s by the agent,
+  0.7 s replayed [M95].
 - Cheaper per-route modes were checked against the findings of two earlier walks: skipping dark/narrow probes or tile
   hovers loses no finding but saves at most 0.4-2.8 %, and hover dedupe that saves more loses unique tooltip findings;
   none was built [M95].

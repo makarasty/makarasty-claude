@@ -2027,15 +2027,18 @@ shared-dev-server cause in the Pulse project is that project's setup, recorded t
 - **Change:** each sleep became a wait for the page to be still (no DOM change, no request younger than 4 s, no finite
   animation under 2 s) with the old sleep as its cap; a hover waits for a new floating layer, a click for any change
   and then stillness (a click that does nothing still waits 820 ms and is called dead), a tile for its transitions.
-- **Before/after, the walker's own end-to-end test (3 pages, 2 windows, clicks on):** 23.1 and 22.7 s before, 14.2 and
-  14.6 s after, the same assertions (dead control flagged, delete never pressed, the write blocked).
+  Kept fixed after review: the narrow 1.5 s (a layout that re-measures on a timer changes no node until it fires) and
+  the first-row open 1.5 s (a record page can write on a timer; the guard must stay up). The click phase keeps one write
+  guard from the first click to 1.2 s after the last close, so no write an old click window blocked gets through.
+- **Before/after, the walker's own end-to-end test (3 pages, 2 windows, clicks on):** 23.1 and 22.7 s before, 15.8 and
+  15.9 s after, the same assertions (dead control flagged, delete never pressed, the write blocked).
 - **Before/after, 40 static mockup pages of a real project (39 distinct routes, 4 windows, default mode, alternated
-  old-new-new-old on a box with about 20 other chats):** wall 117 and 127 s before, 61 and 61 s after; route median 7.1
-  and 7.6 s before, 3.1 and 3.2 s after; open median 2.0 s before, 0.8 s after. Capture: on all 39 routes the shot list,
-  click results, hover and tile counts, probe candidate counts per field, error counts and the settled flag are equal
-  between every pair of runs. Pixels (walk's diff.mjs): two routes differ old against new in both rounds and never
-  within one arm: a mockup that plays a timed demo (0.8 % of the light shot, the demo caught at another moment) and a
-  16x32 px spot beside an outline on another (cause not traced); the other differences repeat between two old runs.
+  old-new-new-old on a box with about 20 other chats):** wall 114 and 112 s before, 75 and 74 s after (-34 %); route
+  median 6.8 and 6.7 s before, 4.2 and 4.1 s after; open median 1.95 s before, 0.75 s after. Capture: on all 39 routes
+  the shot list, click results, hover and tile counts, probe candidate counts per field, error counts and the settled
+  flag are equal between every pair of runs. Pixels (walk's diff.mjs): one route differs old against new in both rounds
+  and never within one arm, a mockup that plays a timed demo (0.8 % of the light shot, the demo caught at another
+  moment); the other differences repeat between two old runs. A first version that also cut the narrow wait ran 61 s.
 - **Cheaper modes, judged against 332 + 353 raw judge findings and 79 + 135 groups of the two earlier walks:** no finding
   rests only on dark or narrow probe data (skipping those probes when the light ones are empty saves at most 0.8-2.8 %,
   the shots stay), tile hover once per class loses none but saves at most 0.4 %; every hover-dedupe policy that saves

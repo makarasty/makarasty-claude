@@ -99,12 +99,19 @@ const unquote = (q) => {
 /** Every element line of a read_page or find result, by ref. */
 export function parseElements(text) {
     const out = new Map();
+    const seen = new Map();
     for (const line of text.split('\n')) {
         const m = EL_LINE.exec(line);
         if (!m)
             continue;
         const ph = /placeholder=("(?:[^"\\]|\\.)*")/u.exec(m[4] ?? '');
-        out.set(m[3] ?? '', { role: m[1] ?? '', name: m[2] === undefined ? '' : unquote(m[2]), placeholder: ph?.[1] === undefined ? '' : unquote(ph[1]) });
+        const role = m[1] ?? '';
+        const name = m[2] === undefined ? '' : unquote(m[2]);
+        const placeholder = ph?.[1] === undefined ? '' : unquote(ph[1]);
+        const key = JSON.stringify([role, name, placeholder]);
+        const nth = seen.get(key) ?? 0;
+        seen.set(key, nth + 1);
+        out.set(m[3] ?? '', { role, name, placeholder, nth });
     }
     return out;
 }
@@ -120,7 +127,8 @@ class NotReplayable extends Error {
 const refuse = (why) => {
     throw new NotReplayable(why);
 };
-const lit = (v) => JSON.stringify(v);
+// U+2028 and U+2029 pass JSON.stringify as they are and end a line inside a comment: escaped, so no transcript text runs as code.
+const lit = (v) => JSON.stringify(v).replace(/\u2028/gu, '\\u2028').replace(/\u2029/gu, '\\u2029');
 /** The Playwright expression for an element the agent named by ref; the ref means the latest read_page or find that listed it. */
 function locatorOf(ref, st) {
     const el = st.els.get(ref);
@@ -131,14 +139,14 @@ function locatorOf(ref, st) {
     const exact = cut ? '' : ', exact: true';
     if (el.name === '') {
         if (el.placeholder.trim() !== '')
-            return { code: `page.getByPlaceholder(${lit(el.placeholder)}, { exact: true }).first()`, role };
+            return { code: `page.getByPlaceholder(${lit(el.placeholder)}, { exact: true }).nth(${el.nth})`, role };
         if (ARIA.has(role))
-            return { code: `page.getByRole(${lit(role)}).first()`, role };
+            return { code: `page.getByRole(${lit(role)}).nth(${el.nth})`, role };
         return refuse(`${ref} is a nameless ${el.role}; nothing to find it by`);
     }
     if (ARIA.has(role))
-        return { code: `page.getByRole(${lit(role)}, { name: ${lit(el.name)}${exact} }).first()`, role };
-    return { code: `page.getByText(${lit(el.name)}${cut ? '' : ', { exact: true }'}).first()`, role };
+        return { code: `page.getByRole(${lit(role)}, { name: ${lit(el.name)}${exact} }).nth(${el.nth})`, role };
+    return { code: `page.getByText(${lit(el.name)}${cut ? '' : ', { exact: true }'}).nth(${el.nth})`, role };
 }
 const KEYS = {
     return: 'Enter', enter: 'Enter', esc: 'Escape', escape: 'Escape', tab: 'Tab', space: 'Space', backspace: 'Backspace', delete: 'Delete', del: 'Delete', home: 'Home', end: 'End',
@@ -190,7 +198,7 @@ function computer(input, st) {
             const keys = (str(input['text']) ?? '').split(/\s+/u).filter(Boolean).map(keyName);
             if (keys.length === 0)
                 return refuse('key without text');
-            const repeat = typeof input['repeat'] === 'number' && input['repeat'] > 1 ? input['repeat'] : 1;
+            const repeat = typeof input['repeat'] === 'number' && Number.isInteger(input['repeat']) && input['repeat'] > 1 ? Math.min(input['repeat'], 100) : 1;
             const presses = keys.map((k) => `await page.keyboard.press(${lit(k)});`);
             return repeat === 1 ? presses : [`for (let n = 0; n < ${repeat}; n++) {`, ...presses.map((l) => `    ${l}`), '}'];
         }
@@ -490,7 +498,7 @@ async function run(args) {
         console.error(`replay: Playwright not found in ${project} or one folder down (WALK_PLAYWRIGHT names another place).`);
         return 1;
     }
-    return replaySteps(await browser, steps, { meta, viewport, origins, outDir, state, allowWrites, cfg, file });
+    return replaySteps(await browser, steps, { meta, viewport, origins, outDir, state, allowWrites, allowRemote, cfg, file });
 }
 async function replaySteps(browser, steps, o) {
     const results = [];
@@ -524,6 +532,14 @@ async function replaySteps(browser, steps, o) {
         const allow = o.cfg.guard.allow === '' ? null : runtimeRegex(o.cfg.guard.allow, 'i');
         const guard = (r) => {
             const req = r.request();
+            // A click can lead off the local app: a page load on another host is stopped unless --allow-remote.
+            const to = /^https?:/u.test(req.url()) ? new URL(req.url()).origin : '';
+            if (!o.allowRemote && req.isNavigationRequest() && to !== '' && !isLocalOrigin(to)) {
+                const key = `navigation to ${to} (not a local dev host; --allow-remote lets it)`;
+                blocked.push(key);
+                everBlocked.add(key);
+                return r.abort('blockedbyclient');
+            }
             if (o.allowWrites || /^(GET|HEAD|OPTIONS)$/u.test(req.method()) || allow?.test(req.url()) === true)
                 return r.fallback();
             const key = `${req.method()} ${req.url().slice(0, 160)}`;
@@ -544,7 +560,8 @@ async function replaySteps(browser, steps, o) {
             if (!everBlocked.has(key) && failedRequests.length < 50)
                 failedRequests.push(key);
         });
-        await page.route('**/*', guard);
+        // On the context, not the page: a tab the scenario opens (target=_blank, window.open) is guarded too.
+        await context.route('**/*', guard);
         if (signInError === '') {
             const began = Date.now();
             for (const [n, step] of steps.entries()) {
@@ -592,7 +609,7 @@ async function replaySteps(browser, steps, o) {
             }
             wallMs = Date.now() - began;
         }
-        await page.unroute('**/*', guard).catch(() => { });
+        await context.unroute('**/*', guard).catch(() => { });
     }
     finally {
         await browser.close();
