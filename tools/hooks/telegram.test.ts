@@ -498,6 +498,15 @@ test('/status lists the open items, not the answered or the old ones, and says w
   expect(w.inbound()).toEqual([])
 })
 
+test('the account is on the status line and on the collapsed line of a tap; an ask with no account shows none', async () => {
+  const w = world()
+  w.item('chatB~t1', { at: w.NOW - 5 * 60000 }); w.ask(101, { account: 'dev2' })
+  w.feed([say(7, '/status'), tap(8, 42, 101, 'a1')])
+  await w.tick()
+  expect(str(w.nth('sendMessage')['text'])).toContain(`${Q} <i>reports-app · dev2 · 5 мин</i>`)
+  expect(w.nth('editMessageText')['text']).toBe(`<i>dev2 · ${Q} — SQLite</i>`)
+})
+
 test('a plain message: a file for it and a reaction', async () => {
   const w = world()
   w.feed([say(7, 'сколько вопросов ждёт?')])

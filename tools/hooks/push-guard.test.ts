@@ -244,10 +244,10 @@ test('git decides: a branch that is no tag, no default branch, to a configured r
   const ran = world(on, state)
   await $.prompt.submit(typed('исправь тест'))
   const ok = ['git push origin Max', 'git push origin feature', 'git push -u origin feat/x', 'git push origin HEAD', 'git push origin HEAD:Max', 'git push origin feature:Max']
-  const ask = ['git push origin v1.2.0', 'git push origin v1', 'git push origin v2', 'git push origin main', 'git push origin HEAD:main', 'git push origin develop', 'git push nowhere Max', 'git push origin unknown', 'git push origin v1:Max', 'git push origin Max:v1', 'git push origin new-one:Max',
+  const asked = ['git push origin v1.2.0', 'git push origin v1', 'git push origin v2', 'git push origin main', 'git push origin HEAD:main', 'git push origin develop', 'git push nowhere Max', 'git push origin unknown', 'git push origin v1:Max', 'git push origin Max:v1', 'git push origin new-one:Max',
     'git push origin HEAD:refs/tags/v1.2.0']
   for (const c of ok) expect([c, await $.tool.call(bash(c))]).toEqual([c, { result: 'ok' }])
-  for (const c of ask) expect([c, noReason(await $.tool.call(bash(c)))]).toEqual([c, { deny: MESSAGE }])
+  for (const c of asked) expect([c, noReason(await $.tool.call(bash(c)))]).toEqual([c, { deny: MESSAGE }])
   expect(ran).toEqual(ok)
 })
 test('git decides: HEAD on main, a detached HEAD, a master or default branch, a failed read: he is asked', async ($, on) => {
@@ -277,9 +277,9 @@ test('the push is read in the repository the line names (-C, a leading cd), agai
   const ran = world(on, { reads, refs: (argv) => (argv.includes('/repo/x') ? ['refs/heads/feature', 'refs/tags/v1'] : ['refs/heads/other']) })
   await $.prompt.submit(typed('исправь тест'))
   const ok = ['git -C /repo/x push origin feature', 'cd /repo/x && git push origin feature', "cd '/repo/x'; git push -u origin feature", 'Set-Location /repo/x; git push origin feature']
-  const ask = ['git -C /repo/x push origin v1', 'cd /repo/x && git push origin v1', 'git push origin feature', 'cd $X && git push origin feature', 'git -C /repo/x push origin feature; git push origin v1']
+  const asked = ['git -C /repo/x push origin v1', 'cd /repo/x && git push origin v1', 'git push origin feature', 'cd $X && git push origin feature', 'git -C /repo/x push origin feature; git push origin v1']
   for (const c of ok) expect([c, await $.tool.call(bash(c))]).toEqual([c, { result: 'ok' }])
-  for (const c of ask) expect([c, noReason(await $.tool.call(bash(c)))]).toEqual([c, { deny: MESSAGE }])
+  for (const c of asked) expect([c, noReason(await $.tool.call(bash(c)))]).toEqual([c, { deny: MESSAGE }])
   expect(ran).toEqual(ok)
   expect(reads[0]).toEqual(['git', '-C', '/work', '-C', '/repo/x', 'remote']) // the session's directory first, then the named path
 })

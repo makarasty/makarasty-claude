@@ -105,7 +105,7 @@ export function pushes(cmd: string, tool: string): boolean {
 export type PlainPush = { repo: string[]; remote: string; src: string; dst: string }
 
 // The text with every quoted string lifted out, so what is left is the shell's own words: a double-quoted string that would
-// run code ($( ), ${ }, a backtick) makes the line undefined; the others are kept in `quoted` and stand as \u0001<n>\u0001.
+// run code ($( ), ${ }, a backtick) makes the line undefined; the others are kept in `quoted` and stand as \uE000<n>\uE000.
 function mask(cmd: string): { text: string; quoted: string[] } | undefined {
   const quoted: string[] = []
   let text = ''
@@ -117,17 +117,17 @@ function mask(cmd: string): { text: string; quoted: string[] } | undefined {
     if (j >= cmd.length) return undefined // an unclosed quote
     const inner = cmd.slice(i + 1, j)
     if (c === '"' && /\$[({]|`/u.test(inner)) return undefined
-    text += `\u0001${quoted.length}\u0001`
+    text += `\uE000${quoted.length}\uE000`
     quoted.push(inner)
     i = j
   }
   return { text, quoted }
 }
-const TOKEN = String.raw`(\u0001\d+\u0001|[^\s;&|()\u0001<>]+)`
+const TOKEN = String.raw`(\uE000\d+\uE000|[^\s;&|()\uE000<>]+)`
 const CD = String.raw`(?:cd|pushd|Set-Location|Push-Location|sl)`
 // A place named in the line: a cd of any kind, -C, --git-dir, --work-tree, or a git config override.
 const PLACES = new RegExp(String.raw`(?:^|[;&|\s])(?:${CD}|popd|Pop-Location)(?=[\s;&|]|$)|\s-C\s|--git-dir|--work-tree`, 'giu')
-const SEGMENT = new RegExp(String.raw`(?:^|[;&|\n])\s*(?:timeout\s+\d+[smhd]?\s+)?git\s+(?:-C\s+${TOKEN}\s+)?push((?:\s+[^\s;&|()\u0001<>]+)*)\s*(?=$|[;&|\n])`, 'u')
+const SEGMENT = new RegExp(String.raw`(?:^|[;&|\n])\s*(?:timeout\s+\d+[smhd]?\s+)?git\s+(?:-C\s+${TOKEN}\s+)?push((?:\s+[^\s;&|()\uE000<>]+)*)\s*(?=$|[;&|\n])`, 'u')
 const LEADING_CD = new RegExp(String.raw`^\s*${CD}\s+(?:-(?:Literal)?Path\s+)?${TOKEN}\s*(?:&&|;)`, 'iu')
 // Why a line is not a plain push, so the refusal can say it. `form`: the shape of the line is what failed (other commands, a
 // variable, a flag), and the same push written alone might pass; otherwise the target itself needs his word.
@@ -152,7 +152,7 @@ function readPlain(cmd: string): PlainPush | Why {
   if (!m) return form('a quoted string that runs code ($( ), a backtick) or an unclosed quote')
   // A redirection (2>&1, > log, PowerShell *> log) is no word of the command: taken out before the line is cut at & and >.
   // The exit status a line reports on (`$?`, `$LASTEXITCODE`, `$env:TEMP`) runs nothing; any other `$` still does or may.
-  const text = m.text.replace(/\$(?:\?|LASTEXITCODE\b|env:\w+)/gu, 'V').replace(/[\d*]?>&\d+|[\d*]?>>?\s*(?:\u0001\d+\u0001|[\w./\\:-]+)/gu, ' ')
+  const text = m.text.replace(/\$(?:\?|LASTEXITCODE\b|env:\w+)/gu, 'V').replace(/[\d*]?>&\d+|[\d*]?>>?\s*(?:\uE000\d+\uE000|[\w./\\:-]+)/gu, ' ')
   const trick = TRICKS.find(([re]) => re.test(text))
   if (trick) return form(trick[1])
   const pushesOnLine = text.match(/\bgit\b[^;&|\n]*?\b(?:push|send-pack)\b/gu)?.length ?? 0
@@ -160,11 +160,14 @@ function readPlain(cmd: string): PlainPush | Why {
   const seg = SEGMENT.exec(text)
   if (!seg) return form('the push is not written as `git [-C path] push ...` at the start of a command (a prefix, a wrapper or a different subcommand)')
   const places = text.match(PLACES)?.length ?? 0
-  const lift = (t: string): string => t.replace(/^\u0001(\d+)\u0001$/u, (_all, n: string) => m.quoted[Number(n)] ?? '\u0000')
+  const lift = (t: string): string => t.replace(/^\uE000(\d+)\uE000$/u, (_all, n: string) => m.quoted[Number(n)] ?? '\uE001')
   let where: string | undefined
   if (places > 1) return form('more than one place named (cd, -C, --git-dir)')
-  if (places === 1) where = seg[1] !== undefined ? lift(seg[1]) : LEADING_CD.exec(text)?.[1] !== undefined ? lift(LEADING_CD.exec(text)?.[1] ?? '') : undefined
-  if (places === 1 && (where === undefined || where === '' || /[$`%~*?<>\u0000]/u.test(where))) return form('a folder (cd, -C) that is not a plain path in front of the push')
+  if (places === 1) {
+    const named = seg[1] ?? LEADING_CD.exec(text)?.[1]
+    where = named === undefined ? undefined : lift(named)
+  }
+  if (places === 1 && (where === undefined || where === '' || /[$`%~*?<>\uE001]/u.test(where))) return form('a folder (cd, -C) that is not a plain path in front of the push')
   const words = (seg[2] ?? '').split(/\s+/u).filter(Boolean)
   const badFlag = words.find((w) => w.startsWith('-') && !flagOk(w))
   if (badFlag !== undefined) return target(`flag ${badFlag} (only -u, --set-upstream, -q need no word)`)
@@ -196,9 +199,9 @@ export async function plainVerdict($: Git, cmd: string, _tool: string): Promise<
     const r = await $.process.run(['git', '-C', cwd, ...p.repo, ...args], { timeoutMs: 5000, env: { GIT_OPTIONAL_LOCKS: '0' } }).catch(() => undefined)
     return r?.exitCode === 0 ? r.stdout : undefined
   }
-  if (!(await git('remote'))?.split(/\r?\n/u).includes(p.remote)) return target(`"${p.remote}" is not a configured remote of this repository (or git could not be read)`)
+  if ((await git('remote'))?.split(/\r?\n/u).includes(p.remote) !== true) return target(`"${p.remote}" is not a configured remote of this repository (or git could not be read)`)
   const refs = (await git('show-ref'))?.split(/\r?\n/u).map((l) => l.split(' ')[1] ?? '')
-  if (!refs) return target('git could not list the refs of this repository')
+  if (refs === undefined) return target('git could not list the refs of this repository')
   // A branch: refs/heads/<name> exists and no tag carries the name (`git push origin v1.2.0` could be either).
   const branch = (n: string | undefined): n is string => n !== undefined && n !== '' && refs.includes(`refs/heads/${n}`) && !refs.includes(`refs/tags/${n}`)
   const why = (n: string): Why => target(refs.includes(`refs/tags/${n}`) ? `"${n}" is also a tag` : `"${n}" is not an existing local branch`)
