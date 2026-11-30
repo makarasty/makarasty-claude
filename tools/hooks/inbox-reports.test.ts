@@ -33,7 +33,7 @@ function world(on: On, o: { self?: string; session?: string; failSubmits?: numbe
   // The CLI's `done`, played on the same disk: it closes an item only if nothing answered it yet.
   on('process.run', (_$, e) => {
     if (e.argv[1] === '-e') return { value: { exitCode: { seen: 0, absent: 1, unreadable: 2 }[o.transcript ?? 'absent'], stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } } // the transcript look-up
-    const [, , cmd, id, ...rest] = e.argv as string[]
+    const [, , cmd, id, ...rest] = e.argv
     const ans = `${R}/answers/${id}.json`
     if (cmd === 'wait') return { value: { exitCode: 1, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } } // no waiter here: the dialog alone answers
     if (cmd === 'done' && !disk.has(ans)) disk.set(ans, JSON.stringify({ id, at: 0, by: 'chat', ...(rest.length ? { choice: rest.join(' ') } : {}) }))

@@ -1,7 +1,7 @@
 import { expect, mock, test } from 'claude-code/testing'
 import type { On } from 'claude-code'
-import { HINT, OFF_HINT, type SkillStats, skillStatsText, frontmatter, hintFor, newest, pick, plainAction, sawListing, system, worth } from './skill-router.ts'
-import { must } from './narrow.mjs'
+import { HINT, OFF_HINT, type SkillStats, skillStatsText, statsOf, frontmatter, hintFor, newest, pick, plainAction, sawListing, system, worth } from './skill-router.ts'
+import { must, asText, field, fieldsOf } from './narrow.mjs'
 import { promptInput } from './test-events.ts'
 declare const setTimeout: (f: (v?: unknown) => void, ms: number) => unknown // the test runtime has it
 const SKILLS = [{ name: 'makarasty-tools:commit', description: 'Commits this chat as you.' }, { name: 'makarasty:fleet-wait', description: 'Waits for a fleet.' }]
@@ -65,7 +65,7 @@ function world(on: On, reply: string | undefined, env: Record<string, string> = 
   on('session.cwd', () => ({ value: '/work' }))
   on('fs.exists', () => ({ value: false }))
   // The engine may hand a path on with the drive and backslashes of Windows.
-  const at = (e: unknown) => (e as { path: string }).path.replace(/^[A-Za-z]:/u, '').replaceAll('\\', '/')
+  const at = (e: unknown) => asText(field(e, 'path')).replace(/^[A-Za-z]:/u, '').replaceAll('\\', '/')
   on('fs.list', (_$, e) => ({ value: at(e).endsWith('/skills') ? [{ name: 'commit', kind: 'dir', size: 0, mtimeMs: 0, isLink: false }, { name: 'tune', kind: 'dir', size: 0, mtimeMs: 0, isLink: false }] : [] }))
   on('fs.read', (_$, e) => {
     const p = at(e)
@@ -76,8 +76,8 @@ function world(on: On, reply: string | undefined, env: Record<string, string> = 
   })
   on('fs.stat', () => ({ value: { kind: 'file', size: 1, mtimeMs: 999_000, isLink: false } }))
   const store = new Map<string, unknown>()
-  on('store.get', (_$, e) => ({ value: store.get((e as unknown as { key: string }).key) }))
-  on('store.set', (_$, e) => { const x = e as unknown as { key: string; value: unknown }; store.set(x.key, x.value); return { value: undefined } })
+  on('store.get', (_$, e) => ({ value: store.get(asText(field(e, 'key'))) }))
+  on('store.set', (_$, e) => { const x = fieldsOf(e); store.set(asText(x['key']), x['value']); return { value: undefined } })
   on('model.complete', async (_$, e) => {
     await gate
     asked.push(JSON.stringify((e as { system?: unknown }).system ?? ''))
@@ -227,7 +227,7 @@ test('a hint older than 60 s is dropped at the first call and at the end of the 
 })
 
 const today = '1970-01-01'
-const counts = (w: { store: Map<string, unknown> }) => (w.store.get('skillStats') as SkillStats | undefined)?.[today]
+const counts = (w: { store: Map<string, unknown> }) => statsOf(w.store.get('skillStats'))[today]
 
 test('stats: a named call counts named, with its time', async ($, on) => {
   const w = world(on, 'makarasty-tools:commit')
@@ -270,7 +270,7 @@ test('stats: only the last 7 days are kept, and skillStatsText names every outco
   w.store.set('skillStats', rec)
   await $.prompt.submit(typed('what does git commit --amend do?'))
   await $.tool.call(glob)
-  expect(Object.keys(w.store.get('skillStats') as SkillStats).sort()).toEqual([3, 4, 5, 6, 7, 8, 9].map(day))
+  expect(Object.keys(statsOf(w.store.get('skillStats'))).sort()).toEqual([3, 4, 5, 6, 7, 8, 9].map(day))
   const text = await skillStatsText({ store: { get: (k: string) => Promise.resolve(w.store.get(k)) }, clock: { now: () => Promise.resolve(0) } })
   expect(text).toContain(`${day(9)}: named 1, none 2, failed 3, late 4; answered 2, avg 150 ms`)
 })

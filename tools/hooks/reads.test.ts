@@ -1,5 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 import { READS, readsFor, withReads } from './reads.ts'
+import { field } from './narrow.mjs'
 
 const core = [{ id: 'engine:core', text: 'core', scope: 'shared' as const }]
 
@@ -17,5 +18,5 @@ test('it names only the tools the agent has', () => {
   expect(read).toMatch(/^Read files with the Read tool, not with/u)
   expect(read).not.toMatch(/Grep|Glob/u)
   expect(readsFor(['Read', 'Grep'])).toMatch(/^Read and search files with the Read and Grep tools, not with/u)
-  expect((withReads(core, ['Read', 'Edit'], false).at(-1) as { text: string }).text).toBe(read)
+  expect(field(withReads(core, ['Read', 'Edit'], false).at(-1), 'text')).toBe(read)
 })

@@ -22,7 +22,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync }
 import { basename, dirname, join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { pathToFileURL } from 'node:url';
-import { must } from './narrow.mjs';
+import { must, asText, field, isRecord } from './narrow.mjs';
 const fwd = (p) => p.split('\\').join('/');
 const self = resolve(import.meta.dirname);
 const tools = fwd(basename(dirname(self)) === 'src' ? resolve(self, '..', '..') : resolve(self, '..'));
@@ -38,7 +38,13 @@ const run = (file, args) => {
     return { out: (r.stdout ?? '').replace(/\n+$/u, ''), err: r.stderr ?? '', code: r.status ?? 128 };
 };
 const node = (arg) => run(process.execPath, [`${hooks}/antislop.mjs`, ...(arg != null && arg !== '' ? [arg] : [])]);
-const upstream = JSON.parse(read(`${vendored}/UPSTREAM.json`));
+const upstreamJson = JSON.parse(read(`${vendored}/UPSTREAM.json`));
+const rulesJson = field(upstreamJson, 'rules'), filesJson = field(upstreamJson, 'files');
+const upstream = {
+    tag: asText(field(upstreamJson, 'tag')), commit: asText(field(upstreamJson, 'commit')),
+    rules: { count: Number(field(rulesJson, 'count')), ids: asText(field(rulesJson, 'ids')) },
+    files: Object.fromEntries(isRecord(filesJson) ? Object.entries(filesJson).map(([k, v]) => [k, { sha256: asText(field(v, 'sha256')) }]) : []),
+};
 const pointer = read(`${hooks}/antislop.txt`);
 const BANNER = /^antislop: ON - rules v\d+\.\d+\.\d+ - UI work runs the hard gate - off: \/makarasty-tools:antislop off$/u;
 test('enable, status, disable print the state lines and move the flag', () => {
@@ -59,22 +65,26 @@ test('enable, status, disable print the state lines and move the flag', () => {
     assert.ok(!existsSync(flag));
     assert.equal(node('--bogus').code, 1);
 });
+const isRegister = (v) => typeof v === 'function';
 // The in-engine start hook (hooks/modes.ts) run on a real config dir and plugin root: the context a SessionStart adds.
 async function modesContext(root, cfgDir) {
-    const { register } = await import(__rewriteRelativeImportExtension(pathToFileURL(`${root}/hooks/modes.ts`).href));
+    const mod = await import(__rewriteRelativeImportExtension(pathToFileURL(`${root}/hooks/modes.ts`).href));
+    const register = field(mod, 'register');
+    if (!isRegister(register))
+        throw new Error('hooks/modes.ts has no register');
     const handlers = [];
     register((ev, matcher, fn) => { if (ev === 'classic.SessionStart' && matcher.source === 'startup')
         handlers.push(fn); }, {});
     const $ = {
-        env: { get: async (n) => (n === 'CLAUDE_CONFIG_DIR' ? cfgDir : undefined) },
-        fs: { exists: async (p) => existsSync(p), read: async (p) => readFileSync(p, 'utf8') },
+        env: { get: (n) => Promise.resolve(n === 'CLAUDE_CONFIG_DIR' ? cfgDir : undefined) },
+        fs: { exists: (p) => Promise.resolve(existsSync(p)), read: (p) => Promise.resolve(readFileSync(p, 'utf8')) },
         plugin: { root: resolve(root) },
     };
-    return (await must(handlers[0])($, { source: 'startup' }, async () => ({}))).additionalContext ?? [];
+    return (await must(handlers[0])($, { source: 'startup' }, () => Promise.resolve({}))).additionalContext ?? [];
 }
 test('plugin.json has no SessionStart hook; the in-engine hooks/modes.ts injects the root line and the pointer only while the flag exists', async () => {
     const plugin = JSON.parse(read(`${tools}/.claude-plugin/plugin.json`));
-    assert.equal(plugin.hooks?.SessionStart, undefined, 'no shell starts on session start');
+    assert.equal(field(field(plugin, 'hooks'), 'SessionStart'), undefined, 'no shell starts on session start');
     rmSync(flag, { force: true });
     assert.deepEqual(await modesContext(tools, cfg), []);
     mkdirSync(dirname(flag), { recursive: true });

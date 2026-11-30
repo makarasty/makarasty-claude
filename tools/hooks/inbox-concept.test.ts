@@ -1,5 +1,5 @@
 import { expect, mock, test } from 'claude-code/testing'
-import type { On } from 'claude-code'
+import type { On, ToolCallResult } from 'claude-code'
 import { namesSource, renderReports, sourceTag, undeliverable } from '../skills/inbox/core.mjs'
 import { STARTED_BRIEF } from './inbox.ts'
 import { must } from './narrow.mjs'
@@ -30,11 +30,11 @@ function world(on: On, o: { self?: string; session?: string; now?: number; failS
   })
   on('fs.stat', (_$, e) => (disk.has(plain(e.path)) ? { value: { kind: 'file' as const, size: 1, mtimeMs: 0, isLink: false } } : { deny: 'ENOENT' }))
   const sends: unknown[] = []
-  let answerDialog: ((v: unknown) => void) | undefined
+  let answerDialog: ((v: ToolCallResult) => void) | undefined
   let opened = 0
   on('process.run', (_$, e) => {
     if (e.argv[1] === '-e') return { value: { exitCode: 1, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } } // no tool_result: a dead dialog
-    const [, , cmd, id, ...rest] = e.argv as string[]
+    const [, , cmd, id, ...rest] = e.argv
     const ans = `${R}/answers/${id}.json`
     if (cmd === 'names') return { value: { exitCode: 0, stdout: [id, ...rest].filter((i) => (o.names?.[must(i)] ?? '') !== '').map((i) => `${i}\t${must(o.names)[must(i)]}`).join('\n'), stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
     if (cmd === 'wait') return { value: { exitCode: 1, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
@@ -42,7 +42,7 @@ function world(on: On, o: { self?: string; session?: string; now?: number; failS
     return { value: { exitCode: 0, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
   })
   on('tool.call', (_$, e) => {
-    if (e.tool === 'AskUserQuestion') return new Promise((r) => { opened++; answerDialog = r as (v: unknown) => void })
+    if (e.tool === 'AskUserQuestion') return new Promise<ToolCallResult>((r) => { opened++; answerDialog = r })
     if ((e.tool as string) === 'SendMessage') { sends.push(e); return { result: 'sent' } }
     return { result: 'Shown in the next-step box.' }
   })
@@ -55,7 +55,7 @@ function world(on: On, o: { self?: string; session?: string; now?: number; failS
   const items = () => under('items').map((k) => itemOf(must(disk.get(k))))
   const reports = () => under('reports').filter((k) => k.endsWith('.json')).map((k) => reportOf(must(disk.get(k))))
   const until = async (f: () => boolean, what = '') => { for (let i = 0; i < 200 && !f(); i++) await new Promise((r) => { setTimeout(r, 5) }); expect([what, f()]).toEqual([what, true]) }
-  return { clock, disk, items, reports, submitted, contexts, sends, until, opened: () => opened, answerDialog: (v: unknown) => answerDialog?.(v) }
+  return { clock, disk, items, reports, submitted, contexts, sends, until, opened: () => opened, answerDialog: (v: ToolCallResult) => answerDialog?.(v) }
 }
 const turn = turnInput
 const box = (id: string, at: number, extra: object = {}) => JSON.stringify({ id, kind: 'choice', at, session: 'chatA', cwd: 'C:/work/reports-app', chat: 'Сделай выгрузку отчётов (chatA)', ask: 'Запушить?', actions: ['Да'], ...extra })
@@ -344,7 +344,7 @@ test('1. the explanation written after the model\'s wait keeps a chat name `list
   })
   await $.prompt.submit(promptInput({ text: 'tick start', origin: { kind: 'plugin', name: 'other-plugin' } }))
   await w.clock.advance(15000)
-  await w.until(() => !!must(w.items()[0])?.explain, 'explained')
+  await w.until(() => (must(w.items()[0]).explain ?? '') !== '', 'explained')
   expect(must(w.items()[0]).chat).toBe('Выгрузка отчётов (chatA)')
 })
 

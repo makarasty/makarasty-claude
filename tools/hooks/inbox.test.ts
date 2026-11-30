@@ -1,6 +1,6 @@
 import { expect, mock, test } from 'claude-code/testing'
 import type { Engine } from 'claude-code/testing'
-import type { On } from 'claude-code'
+import type { On, ToolCallResult } from 'claude-code'
 import { render, sourceTag } from '../skills/inbox/core.mjs'
 import { MESSAGE as PUSH_MESSAGE } from './push-guard.ts'
 import { asText, must } from './narrow.mjs'
@@ -20,7 +20,7 @@ function world(on: On, o: { on?: boolean; session?: string; self?: string; child
   if (o.self != null && o.self !== '') disk.set('/cfg/makarasty/inbox/self', o.self)
   const submitted: string[] = []
   const cli: string[][] = []
-  let answerDialog: ((v: unknown) => void) | undefined
+  let answerDialog: ((v: ToolCallResult) => void) | undefined
   const dialog = { shown: 0, closed: 0 }
   let wake: (() => void) | undefined
   const parked = () => new Promise<void>((r) => { wake = r })
@@ -64,7 +64,7 @@ function world(on: On, o: { on?: boolean; session?: string; self?: string; child
     // The dialog: open until answered, closed when the engine abandons the call beneath (the hook answered first).
     if (e.tool === 'AskUserQuestion') {
       dialog.shown++
-      return new Promise((r, j) => { answerDialog = r as (v: unknown) => void; next.signal.addEventListener('abort', () => { dialog.closed++; j(new Error('closed')) }) })
+      return new Promise<ToolCallResult>((r, j) => { answerDialog = r; next.signal.addEventListener('abort', () => { dialog.closed++; j(new Error('closed')) }) })
     }
     if (e.tool === 'mcp__ccd_session__start_session') return { result: 'Proposed "Чистка логов" (task_id: task_ab12cd34)' }
     return { result: 'Shown in the next-step box.' }
@@ -76,7 +76,7 @@ function world(on: On, o: { on?: boolean; session?: string; self?: string; child
   // The inbox chat's `inbox.mjs answer`: the first answer file wins.
   const inboxAnswers = (id: string, body: object) => { disk.set(`/cfg/makarasty/inbox/answers/${id}.json`, JSON.stringify({ id, at: 1, by: 'inbox', ...body })); wake?.() }
   const until = async (f: () => boolean, what = '') => { for (let i = 0; i < 200 && !f(); i++) await new Promise((r) => { setTimeout(r, 5) }); expect([what, f(), JSON.stringify(cli), JSON.stringify(dialog)]).toEqual([what, true, JSON.stringify(cli), JSON.stringify(dialog)]) }
-  return { dialog, clock, disk, submitted, contexts, cli, items, inboxAnswers, until, answerDialog: (v: unknown) => answerDialog?.(v) }
+  return { dialog, clock, disk, submitted, contexts, cli, items, inboxAnswers, until, answerDialog: (v: ToolCallResult) => answerDialog?.(v) }
 }
 
 test('a question from chat A shows up in the inbox, and the inbox answer comes back to chat A as the dialog\'s own', async ($, on) => {
@@ -201,7 +201,7 @@ test('no notify channel: the explanation is still written, but no push is tried 
   await $.tool.call({ tool: 'mcp__ccd_turn__wrap_up', recap: 'r', ask: 'Удалить старые отчёты?', actions: [{ label: 'Да' }], tool_use_id: 'toolu_nc' })
   await w.clock.advance(3 * 60e3)
   await w.until(() => w.cli.some((c) => c[0] === 'channels'), 'channels asked')
-  await w.until(() => !!must(w.items()[0]).explain, 'explain')
+  await w.until(() => (must(w.items()[0]).explain ?? '') !== '', 'explain')
   await new Promise((r) => { setTimeout(r, 50) })
   expect(w.cli.filter((c) => c[0] === 'push').length).toBe(0)
   expect(w.disk.has('/cfg/makarasty/inbox/pushed/chatA~toolu_nc')).toBe(false)

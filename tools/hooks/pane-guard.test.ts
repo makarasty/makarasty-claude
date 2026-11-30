@@ -2,6 +2,7 @@ import { expect, mock, test } from 'claude-code/testing'
 import type { On } from 'claude-code'
 import { MESSAGE, TTL_MS, waits } from './pane-guard.ts'
 import { mcpCall } from './test-events.ts'
+import { field } from './narrow.mjs'
 
 const TOOL = 'mcp__Claude_Browser__javascript_tool'
 const HIDDEN = 'Error: javascript_tool timed out after 45s. The Browser pane is currently hidden. The script was sent to the page.'
@@ -21,7 +22,7 @@ function app(on: On, results: (string | null)[], clock: { now: number }, env: Re
 }
 const js = (text: string) => mcpCall(TOOL, { action: 'javascript_exec', text })
 const WAIT = 'await new Promise(r => setTimeout(r, 1500)); document.title'
-const deny = (r: unknown) => (r as { deny?: string }).deny
+const deny = (r: unknown): unknown => field(r, 'deny')
 
 test('which scripts wait: timers over a second, frames, intervals, polling; instant reads do not', () => {
   for (const s of [WAIT, 'setTimeout(() => go(), 5000)', 'requestAnimationFrame(f)', 'setInterval(f, 100)', 'while (!document.querySelector(".x")) await sleep(50)', 'await new Promise(r => setTimeout(r, ms))']) expect(waits(s)).toBe(true)

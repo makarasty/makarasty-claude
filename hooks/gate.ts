@@ -6,6 +6,10 @@ import type { EngineInterface, Register } from 'claude-code'
 // only a fleet chat reaches the same .mjs hooks with the same stdin and exit-code contract as before.
 
 // The command hooks' two matchers in one literal, so the engine filters before the module runs.
+// `a || b` on strings, where an empty string counts as missing.
+const filled = (v: string | undefined): string | undefined => (v === undefined || v === '' ? undefined : v)
+const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null
+const asString = (v: unknown): string => (typeof v === 'string' ? v : typeof v === 'number' || typeof v === 'boolean' ? String(v) : '')
 const WATCHED = /^(Bash|PowerShell|Monitor|Agent|Task|Skill|Edit|Write|MultiEdit|NotebookEdit)$|^mcp__(.*[Bb]rowser|claude-in-chrome)__/u
 const EDITS = /^(Edit|Write|MultiEdit|NotebookEdit)$/u
 
@@ -16,11 +20,11 @@ type Ran = { exitCode: number; stderr: string }
 // plugins cannot import each other): its run folder exists without FINISHED, and it was rewritten in the last two days.
 async function inFleet($: EngineInterface, sid: string): Promise<boolean> {
   if (!sid) return false
-  const cfg = (await $.env.get('CLAUDE_CONFIG_DIR'))
-    || `${(await $.env.get('USERPROFILE')) || (await $.env.get('HOME')) || ''}/.claude`
+  const cfg = filled(await $.env.get('CLAUDE_CONFIG_DIR'))
+    ?? `${filled(await $.env.get('USERPROFILE')) ?? filled(await $.env.get('HOME')) ?? ''}/.claude`
   const rec = `${cfg.replace(/\\/gu, '/').replace(/([^:/])\/+$/u, '$1')}/makarasty/fleet-sessions/${sid}`
   let run: string
-  try { run = (await $.fs.read(rec)).split('\n')[0]!.trim() } catch { return false }
+  try { run = ((await $.fs.read(rec)).split('\n')[0] ?? '').trim() } catch { return false }
   try {
     if (!run || (await $.fs.stat(run)).kind !== 'dir' || (await $.fs.exists(`${run}/FINISHED`))) return false
     // The record is written only at chips or a take-over, so a run that works for days outlives it: the run folder, and the
@@ -43,10 +47,11 @@ async function hook($: EngineInterface, file: string, payload: object, timeoutMs
 // The PROMPT line dispatch prints; a run path may hold a space.
 const DISPATCH = /^Read (.+?)\/tasks\/claimed\/([^/\s]+)\/(prompt|review)\.md and follow it/u
 
-type Row = { type?: string; message?: { content?: unknown } }
+type Row = Record<string, unknown>
 const textOf = (c: unknown): string => typeof c === 'string' ? c
-  : Array.isArray(c) ? c.map(b => (b && (b as { type?: string }).type === 'text' ? String((b as { text?: unknown }).text ?? '') : '')).join('\n') : ''
-const row = (l: string): Row | null => { try { return JSON.parse(l) } catch { return null } }
+  : Array.isArray(c) ? c.map((b: unknown) => (isRecord(b) && b['type'] === 'text' ? asString(b['text']) : '')).join('\n') : ''
+const row = (l: string): Row | null => { try { const v: unknown = JSON.parse(l); return isRecord(v) ? v : null } catch { return null } }
+const contentOf = (r: Row | null): unknown => { const m = r?.['message']; return isRecord(m) ? m['content'] : undefined }
 
 // The first user row from the head of the file: fs.read has no partial read and rejects over 4 MiB (172 of 6277 subagent
 // transcripts were), so a big transcript is opened by a node one-liner that reads 256 KiB. A prompt longer than that is not a dispatch line.
@@ -60,9 +65,9 @@ const HEAD = "const fs=require('fs'),fd=fs.openSync(process.argv[1],'r'),b=Buffe
 // The SubagentHandback call's message in these rows, last one first; undefined when there is none.
 function handbackIn(lines: string[]): string | undefined {
   for (let i = lines.length - 1; i >= 0; i--) {
-    const c = row(lines[i]!)?.message?.content
-    const hb = Array.isArray(c) ? c.find(b => b && (b as { type?: string; name?: string }).type === 'tool_use' && (b as { name?: string }).name === 'SubagentHandback') as { input?: { message?: unknown } } | undefined : undefined
-    if (hb) return String(hb.input?.message ?? '')
+    const c = contentOf(row(lines[i] ?? ''))
+    const hb: unknown = Array.isArray(c) ? c.find((b: unknown) => isRecord(b) && b['type'] === 'tool_use' && b['name'] === 'SubagentHandback') : undefined
+    if (isRecord(hb)) { const input = hb['input']; return asString(isRecord(input) ? input['message'] : undefined) }
   }
   return undefined
 }
@@ -74,18 +79,18 @@ async function firstPromptAndReply($: EngineInterface, path: string, last?: stri
   try { text = await $.fs.read(path) } catch {
     const out = await $.process.run(['node', '-e', HEAD, path], { timeoutMs: 5000 }).then(r => r.stdout.split('\n'), () => [])
     let hb: string | undefined
-    try { hb = out[1]?.trim() ? String(JSON.parse(out[1])) : undefined } catch { /* no tail */ }
-    return { first: textOf(row((out[0] ?? '').trim())?.message?.content), reply: hb ?? last ?? '', handback: hb !== undefined }
+    try { hb = (out[1]?.trim() ?? '') !== '' ? asString(JSON.parse(out[1] ?? '')) : undefined } catch { /* no tail */ }
+    return { first: textOf(contentOf(row((out[0] ?? '').trim()))), reply: hb ?? last ?? '', handback: hb !== undefined }
   }
   const lines = text.split('\n').filter(Boolean)
-  const first = textOf(row(lines.find(l => row(l)?.type === 'user') ?? '')?.message?.content)
+  const first = textOf(contentOf(row(lines.find(l => row(l)?.['type'] === 'user') ?? '')))
   // A subagent that ends with the SubagentHandback tool (any depth) has its reply in that call's input, not in a text
   // block: its transcript ends tool_use + tool_result, so the text fallback saw '' and every long reply passed [M61].
   const hb = handbackIn(lines)
   let reply = hb ?? last
   for (let i = lines.length - 1; reply === undefined && i >= 0; i--) {
-    const r = row(lines[i]!)
-    if (r?.type === 'assistant' && textOf(r.message?.content).trim()) reply = textOf(r.message?.content)
+    const r = row(lines[i] ?? '')
+    if (r?.['type'] === 'assistant' && textOf(contentOf(r)).trim() !== '') reply = textOf(contentOf(r))
   }
   return { first, reply: reply ?? '', handback: hb !== undefined }
 }
@@ -94,11 +99,12 @@ export const register: Register = on => {
   on('tool.call', { tool: WATCHED }, async ($, e, next) => {
     const sid = await $.session.id()
     if (!(await inFleet($, sid))) return next(e)
-    const { tool, tool_use_id: _id, agentId, consent: _c, ...input } = e as Record<string, unknown> & { tool: string; agentId?: string }
+    const { tool: _t, tool_use_id: _id, agentId: _a, consent: _c, ...input }: Record<string, unknown> = e
+    const { tool, agentId } = e
     const edit = EDITS.test(tool)
     const ran = await hook($, edit ? 'fleet-contract.mjs' : 'fleet-memory.mjs', {
       hook_event_name: 'PreToolUse', session_id: sid, cwd: await $.session.cwd(),
-      tool_name: tool, tool_input: input, ...(agentId ? { agent_id: agentId } : {}),
+      tool_name: tool, tool_input: input, ...(agentId !== undefined && agentId !== '' ? { agent_id: agentId } : {}),
     }, edit ? 5000 : 6000)
     return ran?.exitCode === 2 ? { deny: ran.stderr.trim() || 'refused by the fleet' } : next(e)
   }).catch((_$, e, next) => next(e))

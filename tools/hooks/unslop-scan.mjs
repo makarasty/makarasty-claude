@@ -242,6 +242,6 @@ try {
     }
 }
 catch (e) {
-    console.error(`unslop-scan: ${e.message}`);
+    console.error(`unslop-scan: ${e instanceof Error ? e.message : JSON.stringify(e)}`);
     process.exit(2);
 }

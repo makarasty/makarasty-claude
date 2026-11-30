@@ -151,7 +151,7 @@ export type Counts = { named: number; none: number; failed: number; late: number
 export type SkillStats = Record<string, Counts>
 const isCounts = (v: unknown): v is Counts => isRecord(v) && ['named', 'none', 'failed', 'late', 'answered', 'ms'].every((k) => typeof v[k] === 'number')
 // What the store holds under the stats key: the days whose counts are whole, none when it holds anything else.
-const statsOf = (v: unknown): SkillStats => (isRecord(v) ? Object.fromEntries(Object.entries(v).filter((day): day is [string, Counts] => isCounts(day[1]))) : {})
+export const statsOf = (v: unknown): SkillStats => (isRecord(v) ? Object.fromEntries(Object.entries(v).filter((day): day is [string, Counts] => isCounts(day[1]))) : {})
 const STATS_KEY = 'skillStats'
 const STATS_DAYS = 7
 let writes = Promise.resolve()

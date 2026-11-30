@@ -25,9 +25,19 @@ const pointer = () => readFileSync(join(hooks, 'antislop.txt'), 'utf8');
 // What the SessionStart hook prints before the pointer: the pointer names files relative to this root.
 const rootLine = () => `antislop root: ${dirname(hooks).split('\\').join('/')}`;
 const arg = process.argv[2];
+const isRecord = (v) => typeof v === 'object' && v !== null;
+// The pin as UPSTREAM.json holds it: a file entry without its hash makes the whole pin unreadable, like a parse failure.
 function upstream() {
     try {
-        return JSON.parse(readFileSync(join(vendored, 'UPSTREAM.json'), 'utf8'));
+        const raw = JSON.parse(readFileSync(join(vendored, 'UPSTREAM.json'), 'utf8'));
+        if (!isRecord(raw))
+            return {};
+        const { tag, commit, files } = raw;
+        const entries = isRecord(files) ? Object.entries(files) : undefined;
+        const hashed = entries?.map(([name, v]) => (isRecord(v) && typeof v['sha256'] === 'string' ? [name, { sha256: v['sha256'] }] : undefined));
+        if (hashed?.includes(undefined) === true)
+            return {};
+        return { ...(typeof tag === 'string' ? { tag } : {}), ...(typeof commit === 'string' ? { commit } : {}), ...(hashed === undefined ? {} : { files: Object.fromEntries(hashed.flatMap((h) => (h === undefined ? [] : [h]))) }) };
     }
     catch {
         return {};

@@ -20,7 +20,7 @@ import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readFileSyn
 import { basename, dirname, join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { pathToFileURL } from 'node:url';
-import { must, asText } from './narrow.mjs';
+import { must, asText, field, isList, isRecord } from './narrow.mjs';
 
 // Forward slashes everywhere: sh and node both take C:/x, and a backslash path pasted into a sh command
 // line or a JSON payload would need escaping.
@@ -82,10 +82,12 @@ const section = (title: string) =>{  console.log(`\n${title}`); };
 // The exact commands plugin.json runs, read from it: <event> <a substring of the command>. A script plugin.json no
 // longer runs by command (notify.mjs and context.mjs are started by the function hooks in gates.ts, which has its
 // own tests in gates.test.ts) is run directly with node; '' for any other absent command.
-interface PluginJson { hooks: Record<string, { hooks: { command: string }[] }[]> }
-const plugin = JSON.parse(readFileSync(`${here}/../.claude-plugin/plugin.json`, 'utf8')) as PluginJson;
+const plugin: unknown = JSON.parse(readFileSync(`${here}/../.claude-plugin/plugin.json`, 'utf8'));
+const jsonOf = (s: string): Record<string, unknown> => { const v: unknown = JSON.parse(s); return isRecord(v) ? v : {}; };
 const cmdOf = (ev: string, has: string): string => {
-  const c = (plugin.hooks?.[ev] ?? []).flatMap((g) => g.hooks.map((h) => h.command)).find((cmd) => cmd.includes(has));
+  const groups = field(field(plugin, 'hooks'), ev);
+  const commands = isList(groups) ? groups.flatMap((g: unknown) => { const hs = field(g, 'hooks'); return isList(hs) ? hs.map((h: unknown) => field(h, 'command')).filter((x: unknown): x is string => typeof x === 'string') : []; }) : [];
+  const c = commands.find((cmd) => cmd.includes(has));
   if (c === undefined) return /^(notify|context)\.mjs$/u.test(has) ? `node "${here}/${has}"` : '';
   return c.split('${CLAUDE_PLUGIN_ROOT}').join(`${here}/..`);
 };
@@ -195,7 +197,7 @@ hook('{"hook_event_name":"Stop","session_id":"s1","last_assistant_message":"The 
 check('the finish after a reopen says so', 'чат перезапускался', last());
 
 section('elapsed time, and the mark per kind');
-const armedAgo = (min: number) => { const o = JSON.parse(read(marker)); o.armed = new Date(Date.now() - min * 60e3).toISOString(); writeFileSync(marker, JSON.stringify(o)); };
+const armedAgo = (min: number) => { const o = jsonOf(read(marker)); o['armed'] = new Date(Date.now() - min * 60e3).toISOString(); writeFileSync(marker, JSON.stringify(o)); };
 node([n, '--arm', 'long', 'job']); armedAgo(12);
 hook('{"hook_event_name":"Notification","session_id":"s1","notification_type":"permission_prompt","message":"ok?"}');
 check('a needs-you ping says how long the work has run', 'long job · ждёт тебя · 12 мин: ok?', last());
@@ -563,7 +565,8 @@ http.createServer((q, r) => {
 section('setup, against a fake Telegram');
 const tg = server(tgScript, `${tmp}/porttg`);
 const api = `http://127.0.0.1:${tg.port}`;
-const tgLog = () => read(`${tmp}/porttg.log`).split('\n').filter(Boolean).map((l) => JSON.parse(l) as Call);
+const callOf = (l: string): Call => { const f = jsonOf(l); const b = f['body']; return { method: asText(f['method']), url: asText(f['url']), body: isRecord(b) ? b : {} }; };
+const tgLog = () => read(`${tmp}/porttg.log`).split('\n').filter(Boolean).map(callOf);
 const calls = (method: string) => tgLog().filter((c) => c.method === method);
 const resetLog = () =>{  rmSync(`${tmp}/porttg.log`, { force: true }); };
 const updatesFile = `${tmp}/porttg.updates`;
@@ -590,8 +593,8 @@ writeFileSync(updatesFile, JSON.stringify([
 const setupExit = await Promise.race([setupDone, new Promise<number>((res) => { setTimeout(() => { setupProc.kill(); res(-1); }, 20000) })]);
 closeSync(setupFd);
 code('setup ends well', 0, setupExit);
-const saved = JSON.parse(read(conf) || '{}');
-if (saved.telegram?.chat_id === '42' && saved.telegram?.token === botTok) ok('the chat that sent the code is saved, not the stranger'); else bad('the chat that sent the code is saved', read(conf));
+const saved = jsonOf(read(conf) || '{}');
+if (field(saved['telegram'], 'chat_id') === '42' && field(saved['telegram'], 'token') === botTok) ok('the chat that sent the code is saved, not the stranger'); else bad('the chat that sent the code is saved', read(conf));
 const sentTexts = calls('sendMessage').map((c) => `${asText(c.body['chat_id'])} ${asText(c.body['text'])}`).join('|');
 check('a test message went to that chat', '42 ⚠️ <b>Claude Code на ', sentTexts);
 check('and says it is connected', 'подключён.</b>', sentTexts);
@@ -621,12 +624,12 @@ const sm = calls('sendMessage')[0]?.body ?? {};
 if (sm['text'] === askIn.html && sm['parse_mode'] === 'HTML' && sm['chat_id'] === '42') ok('the question goes out as the inbox made it, HTML, to the bound chat'); else bad('the question goes out as the inbox made it', JSON.stringify(sm));
 if (JSON.stringify(sm['reply_markup']) === JSON.stringify(kbd)) ok('with its keyboard as given'); else bad('with its keyboard as given', JSON.stringify(sm['reply_markup']));
 if (sm['disable_notification'] === undefined) ok('and a question rings'); else bad('and a question rings', JSON.stringify(sm));
-const saved1 = JSON.parse(read(`${askDir}/${askId}.json`) || '{}');
-if (saved1.item === 'i1' && saved1.short === askIn.short && saved1.html === askIn.html && String(saved1.options) === 'Да,Нет' && saved1.reply === true && typeof saved1.at === 'number') ok('the ask is saved under its message id for the hook engine'); else bad('the ask is saved under its message id', JSON.stringify(saved1));
-if (saved1.multi === undefined && saved1.later === undefined) ok('a plain ask saves no multi-select or "Later" flag'); else bad('a plain ask saves no multi-select or "Later" flag', JSON.stringify(saved1));
+const saved1 = jsonOf(read(`${askDir}/${askId}.json`) || '{}');
+if (saved1['item'] === 'i1' && saved1['short'] === askIn.short && saved1['html'] === askIn.html && asText(saved1['options']) === 'Да,Нет' && saved1['reply'] === true && typeof saved1['at'] === 'number') ok('the ask is saved under its message id for the hook engine'); else bad('the ask is saved under its message id', JSON.stringify(saved1));
+if (saved1['multi'] === undefined && saved1['later'] === undefined) ok('a plain ask saves no multi-select or "Later" flag'); else bad('a plain ask saves no multi-select or "Later" flag', JSON.stringify(saved1));
 const a1b = node([n, 'ask'], { input: JSON.stringify({ ...askIn, item: 'i1b', q: 'Q', of: 2, multi: true, later: true }), env: liveTg });
-const saved1b = JSON.parse(read(`${askDir}/${/message (\d+)/u.exec(a1b.out)?.[1]}.json`) || '{}');
-if (saved1b.multi === true && saved1b.later === true && saved1b.of === 2) ok('one of several, multi-select: both flags are saved for the poller'); else bad('multi-select and "Later" flags are saved', JSON.stringify(saved1b));
+const saved1b = jsonOf(read(`${askDir}/${/message (\d+)/u.exec(a1b.out)?.[1]}.json`) || '{}');
+if (saved1b['multi'] === true && saved1b['later'] === true && saved1b['of'] === 2) ok('one of several, multi-select: both flags are saved for the poller'); else bad('multi-select and "Later" flags are saved', JSON.stringify(saved1b));
 
 // A question can carry what a chat printed: no secret leaves, in the message or in the saved copy.
 resetLog();
@@ -716,7 +719,7 @@ const okBody = { ok: true, result: { message_id: 5 } };
 const withScript = (name: string, script: object[]) => {
   writeFileSync(`${tmp}/${name}.script`, JSON.stringify(script));
   const s = server(scripted, `${tmp}/${name}`);
-  return { ...s, api: `http://127.0.0.1:${s.port}`, log: () => read(`${tmp}/${name}.log`).split('\n').filter(Boolean).map((l) => JSON.parse(l) as Call) };
+  return { ...s, api: `http://127.0.0.1:${s.port}`, log: () => read(`${tmp}/${name}.log`).split('\n').filter(Boolean).map(callOf) };
 };
 // A 429 asks to wait: one retry after retry_after, then it goes through.
 const s429 = withScript('s429', [{ status: 429, body: { ok: false, description: 'Too Many Requests: retry after 1', parameters: { retry_after: 1 } } }, { status: 200, body: okBody }]);
@@ -753,17 +756,21 @@ for (const good of ['http://127.0.0.1:9', 'http://localhost:9']) {
 }
 tg.srv.kill();
 
+type Registrar = (on: (ev: string, matcher: { source?: string }, fn: never) => void, options: object) => void;
+const isRegister = (v: unknown): v is Registrar => typeof v === 'function';
 // The in-engine start hook (hooks/modes.ts) on the temporary config dir and the plugin root: the context a SessionStart adds.
 async function modesContext(root: string, cfgDir: string): Promise<string[]> {
-    const { register } = await import(pathToFileURL(`${root}/hooks/modes.ts`).href);
+    const mod: unknown = await import(pathToFileURL(`${root}/hooks/modes.ts`).href);
+    const register = field(mod, 'register');
+    if (!isRegister(register)) throw new Error('hooks/modes.ts has no register');
     const handlers: ((...a: unknown[]) => Promise<{ additionalContext?: string[] }>)[] = [];
     register((ev: string, matcher: { source?: string }, fn: never) => { if (ev === 'classic.SessionStart' && matcher.source === 'startup') handlers.push(fn); }, {});
     const $ = {
-        env: { get: async (name: string) => (name === 'CLAUDE_CONFIG_DIR' ? cfgDir : undefined) },
-        fs: { exists: async (p: string) => existsSync(p), read: async (p: string) => readFileSync(p, 'utf8') },
+        env: { get: (name: string) => Promise.resolve(name === 'CLAUDE_CONFIG_DIR' ? cfgDir : undefined) },
+        fs: { exists: (p: string) => Promise.resolve(existsSync(p)), read: (p: string) => Promise.resolve(readFileSync(p, 'utf8')) },
         plugin: { root: resolve(root) },
     };
-    return (await must(handlers[0])($, { source: 'startup' }, async () => ({}))).additionalContext ?? [];
+    return (await must(handlers[0])($, { source: 'startup' }, () => Promise.resolve({}))).additionalContext ?? [];
 }
 section('unslop');
 const unslop = `${here}/unslop.mjs`;

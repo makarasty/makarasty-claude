@@ -2,6 +2,12 @@ import { expect, mock, test } from 'claude-code/testing'
 import type { On } from 'claude-code'
 
 const DAY = 86400000
+const must = <T>(v: T | undefined): T => { if (v === undefined) throw new TypeError('missing'); return v }
+// What the first run of the .mjs hook received on stdin, as the JSON object it is.
+const payload = (w: { runs: { stdin: string }[] }): Record<string, unknown> => {
+  const v: unknown = JSON.parse(must(w.runs[0]).stdin)
+  return typeof v === 'object' && v !== null ? Object.fromEntries(Object.entries(v)) : {}
+}
 const unix = (p: string): string => p.replaceAll('\\', '/')
 const entry = { kind: 'file' as const, size: 1, mtimeMs: 0, isLink: false }
 
@@ -20,10 +26,10 @@ function record(on: On, opts: Rec, transcript?: (path: string) => string | undef
   on('fs.stat', (_$, e) => {
     const p = unix(e.path)
     if (p.includes('/fleet-sessions/')) return { value: { ...entry, mtimeMs: 10 * DAY - (opts.age ?? 1000) } }
-    if (p.endsWith('/runs/r1') && !opts.gone) return { value: { ...entry, kind: 'dir' as const, mtimeMs: opts.runAge === undefined ? 0 : 10 * DAY - opts.runAge } }
+    if (p.endsWith('/runs/r1') && opts.gone !== true) return { value: { ...entry, kind: 'dir' as const, mtimeMs: opts.runAge === undefined ? 0 : 10 * DAY - opts.runAge } }
     return { deny: 'ENOENT' }
   })
-  on('fs.exists', (_$, e) => ({ value: unix(e.path).includes('/fleet-sessions/') ? opts.fleet : unix(e.path).endsWith('/runs/r1/FINISHED') && !!opts.finished }))
+  on('fs.exists', (_$, e) => ({ value: unix(e.path).includes('/fleet-sessions/') ? opts.fleet : unix(e.path).endsWith('/runs/r1/FINISHED') && opts.finished === true }))
   return { looked }
 }
 
@@ -36,7 +42,7 @@ function world(on: On, opts: Rec & { exitCode?: number; stderr?: string; cfg?: s
   on('classic.Stop', () => ({}))
   const { looked } = record(on, opts)
   on('process.run', (_$, e) => {
-    if (opts.noNode) throw new Error('node not found')
+    if (opts.noNode === true) throw new Error('node not found')
     runs.push({ argv: e.argv, stdin: e.init?.stdin ?? '' })
     return { value: { exitCode: opts.exitCode ?? 0, stdout: '', stderr: opts.stderr ?? '', isStdoutTruncated: false, isStderrTruncated: false } }
   })
@@ -70,7 +76,7 @@ test('a record whose run folder is gone is not a fleet chat: no hook runs', asyn
 test('an old record with a run folder touched in the last two days is still a fleet chat', async ($, on) => {
   const w = world(on, { fleet: true, age: 3 * DAY, runAge: 1000 })
   await $.tool.call({ tool: 'Bash', command: 'ls' })
-  expect(w.runs[0]!.argv[1]).toMatch(/hooks\/fleet-memory\.mjs$/u)
+  expect(must(w.runs[0]).argv[1]).toMatch(/hooks\/fleet-memory\.mjs$/u)
 })
 
 test('a record not rewritten for two days is not a fleet chat: no hook runs', async ($, on) => {
@@ -90,18 +96,18 @@ test('a fleet chat reaches the memory hook with the classic payload, and exit 2 
   const w = world(on, { fleet: true, exitCode: 2, stderr: 'RUN PAUSED\n' })
   const r = await $.tool.call({ tool: 'Bash', command: 'npm test' })
   expect(r.deny).toBe('RUN PAUSED')
-  expect(w.runs[0]!.argv[1]).toMatch(/hooks\/fleet-memory\.mjs$/u)
-  const p = JSON.parse(w.runs[0]!.stdin)
-  expect(p.hook_event_name).toBe('PreToolUse')
-  expect(p.tool_name).toBe('Bash')
-  expect(p.tool_input).toEqual({ command: 'npm test' })
+  expect(must(w.runs[0]).argv[1]).toMatch(/hooks\/fleet-memory\.mjs$/u)
+  const p = payload(w)
+  expect(p['hook_event_name']).toBe('PreToolUse')
+  expect(p['tool_name']).toBe('Bash')
+  expect(p['tool_input']).toEqual({ command: 'npm test' })
 })
 
 test('an edit in a fleet chat goes to the contract hook, and exit 0 lets it through', async ($, on) => {
   const w = world(on, { fleet: true })
   const r = await $.tool.call({ tool: 'Write', file_path: '/a', content: 'x' })
   expect(r.isError).not.toBe(true)
-  expect(w.runs[0]!.argv[1]).toMatch(/hooks\/fleet-contract\.mjs$/u)
+  expect(must(w.runs[0]).argv[1]).toMatch(/hooks\/fleet-contract\.mjs$/u)
 })
 
 test('a hook that cannot start does not block the call', async ($, on) => {
@@ -114,7 +120,7 @@ test('the stop guard blocks a fleet worker and leaves any other chat alone', asy
   const w = world(on, { fleet: true, exitCode: 2, stderr: 'claim still open' })
   const held = await $.classic.Stop({ stop_hook_active: false })
   expect(held.block).toBe('claim still open')
-  expect(w.runs[0]!.argv[1]).toMatch(/hooks\/fleet-guard\.mjs$/u)
+  expect(must(w.runs[0]).argv[1]).toMatch(/hooks\/fleet-guard\.mjs$/u)
 })
 
 test('outside a fleet the stop guard runs nothing', async ($, on) => {
@@ -134,9 +140,9 @@ test('a subagent call carries its agent id to the hook as agent_id', async ($, o
   const w = world(on, { fleet: true })
   const call = { tool: 'Bash', command: 'ls', agentId: 'a1b2' } as const // agentId is not in $.tool.call's declared input; a variable is not checked for extra keys
   await $.tool.call(call)
-  const p = JSON.parse(w.runs[0]!.stdin)
-  expect(p.agent_id).toBe('a1b2')
-  expect(p.tool_input).toEqual({ command: 'ls' })
+  const p = payload(w)
+  expect(p['agent_id']).toBe('a1b2')
+  expect(p['tool_input']).toEqual({ command: 'ls' })
 })
 
 // ---- SubagentStop: a dispatched worker's reply stays short ----
@@ -153,7 +159,7 @@ function stopWorld(on: On, opts: { fleet: boolean; first?: string; last?: string
   on('classic.SubagentStop', () => ({}))
   const text = jsonl(opts.first ?? DISPATCH, opts.last ?? 'DONE')
   // big: fs.read rejects a transcript over 4 MiB, so the head comes from a node one-liner.
-  record(on, { fleet: opts.fleet }, p => (p.endsWith('/a.jsonl') && !opts.big ? text : undefined))
+  record(on, { fleet: opts.fleet }, p => (p.endsWith('/a.jsonl') && opts.big !== true ? text : undefined))
   const ran: string[][] = []
   on('process.run', (_$, e) => {
     ran.push([...e.argv])
@@ -214,7 +220,7 @@ test('a transcript over 4 MiB is still checked: the prompt from its head, the re
   expect(r.block).toContain('5 lines')
   expect(r.block).toContain('C:/runs/r1/reports/t7.md')
   expect(w.ran).toHaveLength(1)
-  expect(w.ran[0]![3]).toBe('/a.jsonl')
+  expect(must(w.ran[0])[3]).toBe('/a.jsonl')
 })
 
 test('a transcript over 4 MiB with a short reply passes', async ($, on) => {

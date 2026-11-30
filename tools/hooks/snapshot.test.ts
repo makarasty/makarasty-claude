@@ -70,7 +70,7 @@ test('hook: a risky line is saved for before it runs, a safe one is not, and a f
   on('fs.stat', () => ({ value: { kind: 'file', size: 3, mtimeMs: 7, isLink: false } }))
   let broken = false
   on('process.run', (_$, e) => {
-    const argv = (e as unknown as { argv: string[] }).argv
+    const argv = e.argv
     order.push(must(argv[1]))
     if (broken) return { deny: 'spawn git ENOENT' }
     return { value: { exitCode: 0, stdout: argv[1] === 'status' ? ' M a.ts\0' : argv[1] === 'rev-parse' ? '/hookrepo\n' : 'h\n', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }

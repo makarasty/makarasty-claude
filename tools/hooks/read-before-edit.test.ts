@@ -1,6 +1,7 @@
 import { expect, mock, test } from 'claude-code/testing'
 import type { On } from 'claude-code'
 import { MAX_BYTES, NOTE } from './read-before-edit.ts'
+import { field, isList, asText } from './narrow.mjs'
 
 const NOT_READ = 'File has not been read yet. Read it first before writing to it.'
 const MODIFIED = 'File has been modified since read, either by the user or by a linter. Read it again before attempting to write it.'
@@ -22,8 +23,8 @@ function app(on: On, o: { errors?: string[]; size?: number; env?: Record<string,
   return log
 }
 const edit = (file_path = 'C:/r/a.md') => ({ tool: 'Edit' as const, file_path, old_string: 'x', new_string: 'y' })
-const ctx = (r: unknown) => (r as { context?: string[] }).context ?? []
-const textOf = (r: unknown) => ((r as { text?: string }).text ?? (r as { result?: string }).result ?? '')
+const ctx = (r: unknown): readonly unknown[] => { const c = field(r, 'context'); return isList(c) ? c : [] }
+const textOf = (r: unknown): string => asText(field(r, 'text') ?? field(r, 'result'))
 const errored = (r: unknown) => /not been read|modified since|not found/u.test(textOf(r))
 
 test('not read yet: the file is read, the edit runs again and passes with a note', async ($, on) => {

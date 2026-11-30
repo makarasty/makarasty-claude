@@ -1,5 +1,6 @@
 import { expect, mock, test } from 'claude-code/testing'
 import { check, denial, type Env, TOOLS } from './delete-guard.ts'
+import { asText, field } from './narrow.mjs'
 
 const WIN: Env = { cwd: 'C:\\Users\\dev\\proj', home: 'C:\\Users\\dev', tmp: 'C:\\Users\\dev\\AppData\\Local\\Temp' }
 const NIX: Env = { cwd: '/home/dev/proj', home: '/home/dev', tmp: '/tmp' }
@@ -480,7 +481,7 @@ test('hook: a recursive delete of another git repository, or a folder holding on
   on('session.cwd', () => ({ value: DEEP.cwd }))
   const repos = new Set(['C:/Users/dev/work/neighbour/.git', 'C:/src/app/.git'])
   // The engine may hand the path on in its own spelling (backslashes on Windows).
-  const at = (e: unknown): string => (e as { path: string }).path.replaceAll('\\', '/')
+  const at = (e: unknown): string => asText(field(e, 'path')).replaceAll('\\', '/')
   on('fs.exists', (_$, e) => ({ value: repos.has(at(e)) }))
   on('fs.list', (_$, e) => ({ value: at(e) === 'C:/src' ? [{ name: 'app', kind: 'dir', size: 0, mtimeMs: 0, isLink: false }] : [] }))
   on('fs.read', () => ({ deny: 'ENOENT' }))
