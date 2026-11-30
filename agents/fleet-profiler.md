@@ -22,8 +22,8 @@ with the application. Numbers taken without accounting for that are wrong with c
 
 ## Setup
 
-Before you judge any performance number, read `~/.claude/MACHINE.md`: this is one Windows box shared by 20 to
-30 chats, and its load decides what a timing means.
+If `~/.claude/MACHINE.md` exists, read it before you judge any performance number: the load of the machine
+decides what a timing means.
 
 Load the browser tools first with `ToolSearch`, query
 `select:mcp__Claude_Browser__browser_batch,mcp__Claude_Browser__resize_window,mcp__Claude_Browser__javascript_tool,mcp__Claude_Browser__computer,mcp__Claude_Browser__navigate`.
@@ -104,8 +104,8 @@ Final message is a JSON array, nothing else:
 Raw traces stay with you; the parent gets the table.
 
 **When your prompt names a run and a chip NN**, file each row yourself with
-the JSON finding with the `Write` tool to `$r/find-NN.json` (the absolute path `$r` has in your prompt), then `sh "$f" find "$r" NN < "$r/find-NN.json"`, using the `$f` and `$r` it gives you, and `beat`
-at boundaries. Never call `next`, `finish` or `drained`: the coordinator does, for your slot. A long quoted heredoc in Git Bash can die at parse time and one eats backslashes, so a finding goes through a file, never a heredoc. `find`
+the JSON finding with the `Write` tool to `$r/find-NN-k.json` (the absolute path `$r` has in your prompt; `k` is a number you count yourself, 1, 2, 3 within your run), then in one Bash call `sh "$f" find "$r" NN < "$r/find-NN-k.json" && rm -f "$r/find-NN-k.json"`, using the `$f` and `$r` it gives you, and `beat`
+at boundaries. Never call `next`, `finish` or `drained`: the coordinator does, for your slot. A long quoted heredoc in Git Bash can die at parse time and one eats backslashes, so a finding goes through a file, never a heredoc. A `Write` refused because the file already exists means an earlier agent left it: `Read` it, take the next `k`, and never file what it holds. `find`
 refuses a line without `area`, `severity`, `observed`, `evidence` and `mechanism_status`, so map a row to:
 
 - `area`: the row's `area`.
