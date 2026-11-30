@@ -173,14 +173,16 @@ Done when `git status -sb` shows neither `ahead` nor `behind`, and the CI runs o
 - Not checkable: `gh` missing, `gh auth status` failing, or a remote that is not on GitHub. Say "CI not checked:
   <reason>" and finish; that is not a failure of this step.
 - Find the runs of the pushed commit, not the branch's latest: `gh run list --commit <sha> --json
-  databaseId,name,status,conclusion`. Right after a push the list is often empty, so poll it every 10 s for up to
-  60 s in one Bash call (Git Bash), not one model turn per look:
-  `for i in 1 2 3 4 5 6; do o=$(gh run list --commit <sha> --json databaseId,name,status,conclusion); [ "$o" != "[]" ] && { echo "$o"; break; }; sleep 10; done`. Still empty: "no CI run appeared
-  for this commit (CI not visible or not configured)"; that is never "green".
+  databaseId,name,status,conclusion`. Right after a push the list is often empty, so wait for it without a turn per look and
+  without a foreground `sleep` (the harness blocks one): start a Monitor (or a `run_in_background` Bash command) on an
+  until-loop that runs that `gh run list --commit <sha>` every 10 s and prints the list when it is not `[]`, giving up
+  after 60 s. Still empty: "no CI run appeared for this commit (CI not visible or not configured)"; that is never
+  "green".
 - Wait for every run of that commit, not one: `gh run watch <id> --exit-status` for each, started together with
   `run_in_background` (or Monitor), each under a kill-after of about twice the workflow's typical duration (from
   `gh run list --workflow <name> --limit 5 --json startedAt,updatedAt`), else 30 minutes. A hit limit is reported
-  as "TIMED OUT, CI still running", not retried.
+  as "TIMED OUT, CI still running", not retried. Wait for each background completion notification: the turn does not
+  end, and the reply is not written, before every run has finished or timed out.
 - Report each run's name and conclusion. A red run is fixed in the same task: `gh run view <id> --log-failed`, fix,
   commit, push, look again, at most 3 rounds; then report the run still red with its failing lines. A fix push
   follows the rule above: a work branch pushes, the default branch needs the person's word.

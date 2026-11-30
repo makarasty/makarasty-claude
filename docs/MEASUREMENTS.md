@@ -2003,6 +2003,10 @@ shared-dev-server cause in the Pulse project is that project's setup, recorded t
   comment readers added no real finding beyond the single pass.
 - **Tokens:** 4.42M for the 35 reader runs (about 100-190K per run, the single pass the largest at 0.97M over 7 cases),
   0.90M for the 7 judges.
+- **What was and was not measured:** the 5 of 9 belongs to the type-design reader as that plugin ships it. The
+  review skill's state-and-guards finder is a new prompt modelled on it and has not been run on these cases; its
+  silent-failure finder is modelled on the reader that caught 3 of 9. Run the 7 cases against the shipped briefs to
+  confirm before trusting the numbers for them.
 - **Rule:** the review skill adds a state-and-guards reader only for diffs that touch persisted state, marks,
   consent or selection, or a guard, and a silent-failure reader only for error handling, retries, network sends or
   "sent"/"done" records; other diffs keep the single pass.

@@ -16,7 +16,8 @@ skill texts, and the header comments that tell a reader how a part behaves. Note
 HEAD` now; the report is tied to it, because other chats commit while this runs.
 
 Open the report file first: `docdrift-<hash>.md` in the chat's scratchpad folder when the session names one; never a file in the
-checked-out repo. With no scratchpad, keep the report in chat only. Put the hash and the scope in its first lines and name its
+checked-out repo. With no scratchpad, keep the report in chat only. The file is one Write, which is not pre-approved: a permission
+prompt there is expected, and a refusal means the report stays in chat. Put the hash and the scope in its first lines and name its
 path in your first chat line. A run that is cut off, by a budget or by the person, still leaves everything read so far.
 The skill edits no doc unless the person asks (section 4); the readers are read-only; its only other file is this report.
 
