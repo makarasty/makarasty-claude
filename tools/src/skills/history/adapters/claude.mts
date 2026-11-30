@@ -4,6 +4,7 @@
 import { existsSync, readdirSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
+import { indexable } from '../mask.mts'
 import { profileRecords } from '../profiles.mts'
 import type { Adapter, ParseResult, Row, SessionMeta, SourceFile } from '../types.mts'
 import { envFirst, head, isObj, num, parseJson, scanLines, str, withFile, type Obj } from '../util.mts'
@@ -38,7 +39,7 @@ function rowOf(o: Obj, sid: string, sub: boolean): Row | undefined {
   if (!text || text.startsWith('<local-command-')) return undefined
   const ts = Date.parse(str(o['timestamp']) ?? '')
   if (!Number.isFinite(ts)) return undefined
-  return { uid: str(o['uuid']) ?? null, sid, ts, role, sub, text: text.slice(0, MAX_TEXT) }
+  return { uid: str(o['uuid']) ?? null, sid, ts, role, sub, text: indexable(text, MAX_TEXT) }
 }
 
 export function claudeAdapter(): Adapter {

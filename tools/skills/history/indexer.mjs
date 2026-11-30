@@ -2,11 +2,14 @@
 import { closeSync, existsSync, openSync, readFileSync, readSync, unlinkSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
-import { historyDir, INDEX_VERSION, REREAD_AGENTS } from './store.mjs';
+import { historyDir } from './store.mjs';
 import { num, parseJson, isObj } from './util.mjs';
 const SLICE = 32 << 20;
 const LOCK_STALE_MS = 15 * 60e3;
+/** A breaker that died holding the break lock must not block takeovers for long. */
+const BREAK_STALE_MS = 30e3;
 const lockPath = () => join(historyDir(), 'index.lock');
+const breakPath = () => `${lockPath()}.break`;
 function pidAlive(pid) {
     try {
         process.kill(pid, 0);
@@ -16,49 +19,67 @@ function pidAlive(pid) {
         return !(e instanceof Error && 'code' in e && e.code === 'ESRCH');
     }
 }
-const readLock = (p) => { try {
-    return parseJson(readFileSync(p, 'utf8'));
-}
-catch {
-    return undefined;
-} };
+const readLock = (p) => {
+    try {
+        const v = parseJson(readFileSync(p, 'utf8'));
+        return isObj(v) ? { pid: num(v['pid']), at: num(v['at']), token: typeof v['token'] === 'string' ? v['token'] : undefined } : undefined;
+    }
+    catch {
+        return undefined;
+    }
+};
+const isStale = (cur, limit) => cur === undefined || cur.at === undefined || Date.now() - cur.at > limit || (cur.pid !== undefined && !pidAlive(cur.pid));
 /** True while a live indexer holds the lock (a dead or very old one does not count). */
 export function lockHeld() {
     const cur = readLock(lockPath());
-    if (!isObj(cur))
-        return false;
-    const pid = num(cur['pid']);
-    const at = num(cur['at']);
-    return at !== undefined && Date.now() - at <= LOCK_STALE_MS && (pid === undefined || pidAlive(pid));
+    return cur !== undefined && !isStale(cur, LOCK_STALE_MS);
 }
-/** One indexer at a time: a second chat finds the lock and searches the index as it is. */
+/** The lock file is created exclusively (it either exists or this call made it); `token` tells its owner's file from any other. */
+function createLock(token) {
+    try {
+        writeFileSync(lockPath(), JSON.stringify({ pid: process.pid, at: Date.now(), token }), { flag: 'wx' });
+        return true;
+    }
+    catch {
+        return false;
+    }
+}
+function removeFile(p) {
+    try {
+        unlinkSync(p);
+    }
+    catch {
+        // already gone: another process removed it first
+    }
+}
+/**
+ * One indexer at a time: a second chat finds the lock and searches the index as it is. Only the owner removes a live lock
+ * (release checks the token). A lock left by a dead or very old process is removed by one breaker at a time, under its own
+ * exclusive file, and only after reading it again under that file, so a lock another process has just made is never removed.
+ */
 export function takeLock() {
-    const p = lockPath();
-    for (let attempt = 0; attempt < 2; attempt++) {
+    const token = `${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    const release = () => { if (readLock(lockPath())?.token === token)
+        removeFile(lockPath()); };
+    for (let attempt = 0; attempt < 3; attempt++) {
+        if (createLock(token))
+            return release;
+        if (!isStale(readLock(lockPath()), LOCK_STALE_MS))
+            return undefined;
         try {
-            writeFileSync(p, JSON.stringify({ pid: process.pid, at: Date.now() }), { flag: 'wx' });
-            return () => {
-                try {
-                    unlinkSync(p);
-                }
-                catch {
-                    // already gone
-                }
-            };
+            writeFileSync(breakPath(), JSON.stringify({ pid: process.pid, at: Date.now() }), { flag: 'wx' });
         }
         catch {
-            const cur = readLock(p);
-            const pid = isObj(cur) ? num(cur['pid']) : undefined;
-            const at = isObj(cur) ? num(cur['at']) : undefined;
-            const stale = at === undefined || Date.now() - at > LOCK_STALE_MS || (pid !== undefined && !pidAlive(pid));
-            if (!stale)
-                return undefined;
-            try {
-                unlinkSync(p);
-            }
-            catch {
-                return undefined;
-            }
+            if (isStale(readLock(breakPath()), BREAK_STALE_MS))
+                removeFile(breakPath());
+            return undefined;
+        }
+        try {
+            if (isStale(readLock(lockPath()), LOCK_STALE_MS))
+                removeFile(lockPath());
+        }
+        finally {
+            removeFile(breakPath());
         }
     }
     return undefined;
@@ -81,32 +102,10 @@ function headOf(path) {
         closeSync(fd);
     }
 }
-/** True when the index was written by older adapters and still has to be read again (an empty one is just stamped). */
-export function needsRebuild(store) {
-    return store.getMeta('index_version') !== INDEX_VERSION && store.hasFiles();
-}
-/**
- * The earliest file time the re-read must reach, or undefined when the index is current. The files are queued once per
- * version, so a run cut short by its time budget goes on where it stopped instead of starting over.
- */
-function startRebuild(store) {
-    if (store.getMeta('index_version') === INDEX_VERSION)
-        return undefined;
-    if (!store.hasFiles()) {
-        store.setMeta('index_version', INDEX_VERSION);
-        return undefined;
-    }
-    if (store.getMeta('requeued_version') !== INDEX_VERSION) {
-        const oldest = REREAD_AGENTS.map((a) => store.requeue(a)).filter((m) => m !== undefined);
-        store.setMeta('rebuild_since_ms', String(oldest.length ? Math.min(...oldest) : 0));
-        store.setMeta('requeued_version', INDEX_VERSION);
-    }
-    return Number(store.getMeta('rebuild_since_ms') ?? 0);
-}
 export function update(store, adapters, opts) {
     const t0 = Date.now();
     const deadline = t0 + opts.budgetMs;
-    const res = { locked: false, filesSeen: 0, filesPending: 0, rowsAdded: 0, filesReset: 0, filesDropped: 0, rebuilding: false, ms: 0 };
+    const res = { locked: false, filesSeen: 0, filesPending: 0, rowsAdded: 0, filesReset: 0, filesDropped: 0, ms: 0 };
     const unlock = takeLock();
     if (!unlock) {
         res.locked = true;
@@ -114,9 +113,7 @@ export function update(store, adapters, opts) {
         return res;
     }
     try {
-        const rebuildSince = startRebuild(store);
-        res.rebuilding = rebuildSince !== undefined;
-        const sinceMs = rebuildSince === undefined ? opts.sinceMs : Math.min(opts.sinceMs, rebuildSince);
+        const sinceMs = opts.sinceMs;
         const use = adapters.filter((a) => opts.agents === undefined || opts.agents.length === 0 || opts.agents.includes(a.agent));
         // Chat records are read again only when they changed since the last refresh (a minute of slack for clock skew).
         for (const a of use) {
@@ -163,9 +160,6 @@ export function update(store, adapters, opts) {
             const was = store.getMeta('covered_since_ms');
             store.setMeta('covered_since_ms', String(was === undefined ? sinceMs : Math.min(Number(was), sinceMs)));
         }
-        // Only a pass that read every file again (and the Claude adapter ran) ends the rebuild.
-        if (rebuildSince !== undefined && res.filesPending === 0 && REREAD_AGENTS.every((g) => use.some((a) => a.agent === g)))
-            store.setMeta('index_version', INDEX_VERSION);
         return res;
     }
     finally {

@@ -6,6 +6,7 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import * as zlib from 'node:zlib'
+import { indexable } from '../mask.mts'
 import type { Adapter, ParseResult, Row, SessionMeta, SourceFile } from '../types.mts'
 import { bufferSource, envFirst, head, isObj, orElse, num, parseJson, scanLines, str, withFile, type Obj, type Source } from '../util.mts'
 
@@ -27,7 +28,7 @@ function rowOf(o: Obj, sid: string, ts: number): Row | undefined {
     if (t !== undefined && !INJECTED.some((x) => t.startsWith(x))) parts.push(t)
   }
   const text = parts.join('\n').trim()
-  return text ? { uid: str(p['id']) ?? null, sid, ts, role: p['role'], sub: false, text: text.slice(0, MAX_TEXT) } : undefined
+  return text ? { uid: str(p['id']) ?? null, sid, ts, role: p['role'], sub: false, text: indexable(text, MAX_TEXT) } : undefined
 }
 
 function scan(src: Source, file: SourceFile, from: number, deadlineMs: number, maxBytes: number): ParseResult {

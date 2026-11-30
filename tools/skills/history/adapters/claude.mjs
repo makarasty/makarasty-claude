@@ -4,6 +4,7 @@
 import { existsSync, readdirSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
+import { indexable } from '../mask.mjs';
 import { profileRecords } from '../profiles.mjs';
 import { envFirst, head, isObj, num, parseJson, scanLines, str, withFile } from '../util.mjs';
 export const configDir = () => envFirst(['CLAUDE_CONFIG_DIR'], join(homedir(), '.claude'));
@@ -53,7 +54,7 @@ function rowOf(o, sid, sub) {
     const ts = Date.parse(str(o['timestamp']) ?? '');
     if (!Number.isFinite(ts))
         return undefined;
-    return { uid: str(o['uuid']) ?? null, sid, ts, role, sub, text: text.slice(0, MAX_TEXT) };
+    return { uid: str(o['uuid']) ?? null, sid, ts, role, sub, text: indexable(text, MAX_TEXT) };
 }
 export function claudeAdapter() {
     const skipped = {};

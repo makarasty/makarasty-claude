@@ -2,7 +2,7 @@
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { allAdapters } from './adapters/index.mjs';
-import { lockHeld, needsRebuild, update } from './indexer.mjs';
+import { lockHeld, update } from './indexer.mjs';
 import { Store } from './store.mjs';
 import { envFlag, num, stamp } from './util.mjs';
 export const DEFAULT_BUDGET_MS = 3000;
@@ -19,11 +19,6 @@ export function openFresh(sinceMs, budgetMs = DEFAULT_BUDGET_MS, agents = []) {
     const store = new Store();
     if (envFlag('HISTORY_NO_UPDATE'))
         return { store, note: '' };
-    // Written by older adapters: the rows it has still answer, a detached update reads everything again, no search waits for it.
-    if (needsRebuild(store)) {
-        startBackgroundUpdate(sinceMs);
-        return { store, note: 'индекс перестраивается (новый формат), результаты неполные: повторите поиск через минуту' };
-    }
     const now = Date.now();
     const at = num(Number(store.getMeta('updated_ms'))) ?? 0;
     const coveredRaw = store.getMeta('covered_since_ms');

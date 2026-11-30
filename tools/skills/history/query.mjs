@@ -1,6 +1,8 @@
 // Reading the index: ranked search over every agent, one chat's messages, and the chats of one project.
 import { toSession } from './store.mjs';
 import { cut, num, oneLine, projectOf, str, tail2 } from './util.mjs';
+/** More words than this are a sentence, not a search; each one is also a join. */
+export const MAX_TERMS = 8;
 const HALF_LIFE_DAYS = 14;
 const CANDIDATES = 300;
 /** An exact word counts this much more than the same word found only through its stem. */
@@ -12,13 +14,18 @@ const STOP = new Set(('и в во не на с со а но да к у же за
 const ENDINGS = ('ться ется ится ются ятся ами ями ого его ому ему ыми ими ать ять еть ить оть уть ыть ешь ишь ает яет ует ают яют ой ей ий ый ая яя ое ее ые ие ом ем ам ям ах ях ов ев ою ею ию ия ья ью ть ти ет ут ют ит ат ят ли ла ло ал ял ил ел ул ся сь ым им ых их ую юю а я у ю е ы и о ь й')
     .split(' ').sort((a, b) => b.length - a.length);
 const CYRILLIC = /^[Ѐ-ӿ]+$/u;
-/** The stem of a Cyrillic word of 5+ letters (4+ letters must be left after the ending is cut); any other word comes back as is. */
+/**
+ * What a Cyrillic word of 4+ letters is searched by, as a prefix: the word without its ending when one is cut (3+ letters
+ * must stay), else the word itself. So чата, чаты and чатов meet on чат*, and сервер and серверов on сервер*; both
+ * directions work because a word with no ending is a prefix of its own forms. Shorter words and other scripts come back
+ * unchanged and are matched exactly.
+ */
 export function stem(word) {
     const w = word.toLowerCase();
-    if (w.length < 5 || !CYRILLIC.test(w))
+    if (w.length < 4 || !CYRILLIC.test(w))
         return w;
     for (const e of ENDINGS)
-        if (w.endsWith(e) && w.length - e.length >= 4)
+        if (w.endsWith(e) && w.length - e.length >= 3)
             return w.slice(0, -e.length);
     return w;
 }
@@ -34,11 +41,11 @@ export function terms(q) {
             continue;
         const parts = t.split(/[^\p{L}\p{N}]+/u).filter(Boolean);
         const last = parts.at(-1) ?? '';
-        const st = phrase ? last.toLowerCase() : stem(last);
-        const stemmed = st === last.toLowerCase() ? quote(t) : `${quote([...parts.slice(0, -1), st].join(' '))}*`;
+        const prefix = !phrase && last.length >= 4 && CYRILLIC.test(last);
+        const stemmed = prefix ? `${quote([...parts.slice(0, -1), stem(last)].join(' '))}*` : quote(t);
         const term = { word: t, exact: quote(t), stemmed };
         all.push(term);
-        if (phrase || !STOP.has(t.toLowerCase()))
+        if (phrase || !STOP.has(t.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '')))
             kept.push(term);
     }
     return kept.length ? kept : all;
@@ -64,18 +71,18 @@ function filters(o) {
         sql.push('m.sub = 0');
     return { sql: sql.join(' and '), params };
 }
-/** How many messages hold the term, counted up to a cap: enough to tell a rare word from a common one, and cheap. */
-function frequency(store, t) {
-    return Number(store.one('select count(*) n from (select rowid from msgs_fts where msgs_fts match ? limit 5000)', t.stemmed)?.['n'] ?? 0);
-}
 export function search(store, o, now = Date.now()) {
-    const ts = terms(o.q);
+    const all = terms(o.q);
+    const ts = all.slice(0, MAX_TERMS);
+    const ignored = all.slice(MAX_TERMS).map((t) => t.word);
     if (!ts.length)
-        return { hits: [], mode: 'none', terms: [], dropped: [] };
+        return { hits: [], mode: 'none', terms: [], dropped: [], ignored };
     const f = filters(o);
+    const from = 'from msgs_fts join msgs m on m.id = msgs_fts.rowid left join sessions s on s.agent = m.agent and s.sid = m.sid';
     const run = (match) => store.all(`select m.id, m.agent, m.sid, m.ts, m.sub, bm25(msgs_fts) bm, snippet(msgs_fts, 0, '[', ']', '…', 24) sn, s.account, s.cwd, s.title
-     from msgs_fts join msgs m on m.id = msgs_fts.rowid left join sessions s on s.agent = m.agent and s.sid = m.sid
-     where msgs_fts match ? and ${f.sql} order by bm25(msgs_fts) limit ${CANDIDATES}`, match, ...f.params);
+     ${from} where msgs_fts match ? and ${f.sql} order by bm25(msgs_fts) limit ${CANDIDATES}`, match, ...f.params);
+    // Counted under the same window, agent, account and project as the search, up to a cap: enough to tell a rare word from a common one.
+    const frequency = (t) => Number(store.one(`select count(*) n from (select m.id ${from} where msgs_fts match ? and ${f.sql} limit 5000)`, t.stemmed, ...f.params)?.['n'] ?? 0);
     // Rows matching all (or, with OR, any) of `use` through the stems; the ones that also match the words as written rank higher.
     const gather = (use, op) => {
         const rows = run(use.map((t) => t.stemmed).join(` ${op} `));
@@ -85,22 +92,16 @@ export function search(store, o, now = Date.now()) {
         return rows.map((r) => ({ r, exact: exactIds.has(num(r['id'])) }));
     };
     let mode = 'all';
-    let dropped = [];
+    let dropped;
     let rows = gather(ts, 'AND');
     if (!rows.length && ts.length > 1) {
-        // Soft AND: a word no chat holds goes first, then (with three words or more) the most common one, one at a time;
-        // only when none of that finds a chat does it fall back to any word.
-        const freq = new Map(ts.map((t) => [t, frequency(store, t)]));
+        // Soft AND drops one word, never more: a word no chat holds first, then (with three words or more) the most common
+        // one, one at a time. Only when none of that finds a chat does it fall back to any word.
+        const freq = new Map(ts.map((t) => [t, frequency(t)]));
         const absent = ts.filter((t) => freq.get(t) === 0);
-        const tries = [];
-        if (absent.length > 0 && absent.length < ts.length)
-            tries.push(absent);
-        if (ts.length >= 3)
-            for (const t of [...ts].sort((a, b) => (freq.get(b) ?? 0) - (freq.get(a) ?? 0)))
-                if (!absent.includes(t))
-                    tries.push([...absent, t]);
+        const tries = absent.length > 0 ? (absent.length === 1 ? absent : []) : ts.length >= 3 ? [...ts].sort((x, y) => (freq.get(y) ?? 0) - (freq.get(x) ?? 0)) : [];
         for (const drop of tries) {
-            const got = gather(ts.filter((t) => !drop.includes(t)), 'AND');
+            const got = gather(ts.filter((t) => t !== drop), 'AND');
             if (got.length) {
                 rows = got;
                 mode = 'soft';
@@ -137,7 +138,7 @@ export function search(store, o, now = Date.now()) {
     for (const h of hits)
         if (!h.title)
             h.title = firstPrompt(store, h.agent, h.sid);
-    return { hits, mode: rows.length ? mode : 'none', terms: ts.map((t) => t.word), dropped: dropped.map((t) => t.word) };
+    return { hits, mode: rows.length ? mode : 'none', terms: ts.map((t) => t.word), dropped: dropped ? [dropped.word] : [], ignored };
 }
 /** A chat with no title of its own is named by what it was first asked. */
 export function firstPrompt(store, agent, sid) {

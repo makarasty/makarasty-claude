@@ -2,7 +2,7 @@
 import { spawn } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { allAdapters } from './adapters/index.mts'
-import { lockHeld, needsRebuild, update, type UpdateResult } from './indexer.mts'
+import { lockHeld, update, type UpdateResult } from './indexer.mts'
 import { Store } from './store.mts'
 import { envFlag, num, stamp } from './util.mts'
 
@@ -22,11 +22,6 @@ export interface Fresh { store: Store; res?: UpdateResult; note: string }
 export function openFresh(sinceMs: number, budgetMs = DEFAULT_BUDGET_MS, agents: string[] = []): Fresh {
   const store = new Store()
   if (envFlag('HISTORY_NO_UPDATE')) return { store, note: '' }
-  // Written by older adapters: the rows it has still answer, a detached update reads everything again, no search waits for it.
-  if (needsRebuild(store)) {
-    startBackgroundUpdate(sinceMs)
-    return { store, note: 'индекс перестраивается (новый формат), результаты неполные: повторите поиск через минуту' }
-  }
   const now = Date.now()
   const at = num(Number(store.getMeta('updated_ms'))) ?? 0
   const coveredRaw = store.getMeta('covered_since_ms')

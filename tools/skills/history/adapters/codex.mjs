@@ -6,6 +6,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import * as zlib from 'node:zlib';
+import { indexable } from '../mask.mjs';
 import { bufferSource, envFirst, head, isObj, orElse, num, parseJson, scanLines, str, withFile } from '../util.mjs';
 export const codexDir = () => envFirst(['CODEX_HOME'], join(homedir(), '.codex'));
 const MAX_TEXT = 16000;
@@ -31,7 +32,7 @@ function rowOf(o, sid, ts) {
             parts.push(t);
     }
     const text = parts.join('\n').trim();
-    return text ? { uid: str(p['id']) ?? null, sid, ts, role: p['role'], sub: false, text: text.slice(0, MAX_TEXT) } : undefined;
+    return text ? { uid: str(p['id']) ?? null, sid, ts, role: p['role'], sub: false, text: indexable(text, MAX_TEXT) } : undefined;
 }
 function scan(src, file, from, deadlineMs, maxBytes) {
     const rows = [];

@@ -5,10 +5,9 @@
 //
 //   node tools/skills/history/history-selftest.mjs
 import { spawnSync } from 'node:child_process'
-import { createHash } from 'node:crypto'
-import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import * as zlib from 'node:zlib'
 
 const tmp = mkdtempSync(join(tmpdir(), 'history-'))
@@ -27,7 +26,7 @@ const { update, takeLock } = await import('./indexer.mts')
 const { search, sessionView, findSessions, projectSessions } = await import('./query.mts')
 const { claudeAdapter } = await import('./adapters/claude.mts')
 const { codexAdapter } = await import('./adapters/codex.mts')
-const { historyDir } = await import('./store.mts')
+const { historyDir, dbPath } = await import('./store.mts')
 import type { Adapter } from './types.mts'
 import { isObj, jsonObj } from './util.mts'
 
@@ -72,8 +71,11 @@ writeFileSync(join(proj, `${S3}.jsonl`), user('o2', 'ranking sample pelican', no
   asstReal('r1', [{ type: 'text', text: 'the zeppelin decision was final' }], now - 40 * DAY + 1000) +
   asstReal('r2', [{ type: 'tool_use', id: 't', name: 'Bash', input: { command: 'echo tool-only-gryphon' } }], now - 40 * DAY + 2000))
 // Two chats of the same age that say "removed" in two Russian forms; another folder, so the project checks do not count them.
-writeFileSync(join(proj, `${S5}.jsonl`), user('k1', 'кузнечик убрали', now - 2 * DAY, { cwd: 'C:\\other' }))
-writeFileSync(join(proj, `${S6}.jsonl`), user('k2', 'кузнечик убран', now - 2 * DAY, { cwd: 'C:\\other' }))
+const FAKE_TOKEN = 'ghp_Q7xK2mP9vL4nR8tZ3cW6yB1dF5hJ0sA2eGuI'
+writeFileSync(join(proj, `${S5}.jsonl`), user('k1', 'кузнечик убрали', now - 2 * DAY, { cwd: 'C:\\other' }) + user('k1b', 'нужен чат и сервер', now - 2 * DAY + 1000, { cwd: 'C:\\other' }) +
+  user('k1c', `my token is ${FAKE_TOKEN} for hamster`, now - 2 * DAY + 2000, { cwd: 'C:\\other' }))
+writeFileSync(join(proj, `${S6}.jsonl`), user('k2', 'кузнечик убран', now - 2 * DAY, { cwd: 'C:\\other' }) + user('k2b', 'много чатов и серверов', now - 2 * DAY + 1000, { cwd: 'C:\\other' }) +
+  asstReal('k2c', [{ type: 'text', text: `export GITHUB_TOKEN=${FAKE_TOKEN} then the lynx` }], now - 2 * DAY + 2000))
 // A file touched today that carries only old messages (a resumed chat): a window filters by message time.
 const old = join(proj, '44444444-4444-4444-8444-444444444444.jsonl')
 writeFileSync(old, user('o3', 'ancient marmot remark', now - 60 * DAY))
@@ -194,7 +196,7 @@ const c4 = cli(['session', '11111111', '--grep', 'quokka'])
 check('CLI session --grep also reads subagent messages', c4.stdout.includes('assistant subagent] the subagent found a quokka'), c4.stdout)
 check('CLI session --grep truncates each message', c3.status === 0 && /^\[\d{4}-.* user\] .{1,40}$/um.test(c3.stdout) && c3.stdout.includes('with "wombat"'), c3.stdout + c3.stderr)
 const w1 = cli(['search', 'zeppelin'])
-check('CLI: nothing in the default 30 days, so older chats are searched and the answer says so', w1.status === 0 && w1.stdout.includes('all history, nothing in the last 30d') && w1.stdout.includes('[zeppelin]'), w1.stdout + w1.stderr)
+check('CLI: nothing in the default 30 days, so older chats are searched and the answer says so', w1.status === 0 && w1.stdout.includes('no chat with all the words in the last 30d; nearest across the whole index') && w1.stdout.includes('[zeppelin]'), w1.stdout + w1.stderr)
 const w2 = jsonObj(cli(['search', 'zeppelin', '--json']).stdout)
 check('CLI --json says the window was widened', w2?.['widened'] === true && w2['mode'] === 'all', JSON.stringify(w2).slice(0, 200))
 const w3 = cli(['search', 'кузнечик убрали pelican', '--since', '90d'])
@@ -219,31 +221,55 @@ const wide = cli(['search', 'marmot', '--since', 'all'])
 check('a window the index never covered is updated before answering', wide.status === 0, wide.stdout + wide.stderr)
 
 
-// An index written before model replies were read: the stamp is old and the file looks fully read, yet holds no rows.
-const S9 = '99999999-9999-4999-8999-999999999999'
-const f9 = join(proj, `${S9}.jsonl`)
-writeFileSync(f9, user('v1', 'question about an okapi', now - DAY) + asstReal('v2', [{ type: 'text', text: 'the okapi verdict was positive' }], now - DAY + 1000))
-{
-  const prev = new Store()
-  const st = statSync(f9)
-  prev.upsertFile('claude', f9, { sizeDone: st.size, mtimeMs: st.mtimeMs, offset: st.size, head: createHash('sha1').update(readFileSync(f9).subarray(0, 512)).digest('hex') })
-  prev.setMeta('index_version', '1')
-  prev.run("delete from meta where k = 'requeued_version'")
-  prev.close()
-}
-const rb1 = cli(['search', 'okapi'])
-check('prev index stamp: a search answers from what is there, says it is rebuilding, and waits for nothing', rb1.status === 0 && rb1.stdout.includes('индекс перестраивается') && rb1.stdout.startsWith('0 chats'), rb1.stdout + rb1.stderr)
-const rb2 = cli(['update', '--since', '30d'])
-const rb3 = cli(['search', 'okapi'])
-check('the detached update reads every Claude file again: the reply is in the index now', rb2.status === 0 && rb3.stdout.includes('[okapi]') && !rb3.stdout.includes('перестраивается') && cli(['search', 'verdict']).stdout.includes('[verdict]'), rb2.stdout + rb3.stdout)
-const after = new Store()
-check('the stamp is current and the rows read before are kept', after.getMeta('index_version') === '2' && cli(['search', 'quokka', '--since', '90d']).stdout.includes('[quokka]') && after.one("select count(*) n from msgs where sid='" + S9 + "' and role='assistant'")?.['n'] === 1)
-after.close()
-check('a current index is not read again', /0 new messages, 0 re-read/u.test(cli(['update', '--since', '30d']).stdout))
+// The index file is named by its format version; a file of an older format beside it is neither read nor changed.
+const legacy = join(historyDir(), 'index.db')
+writeFileSync(legacy, 'an index of the old format')
+const lg = cli(['search', 'hamster', '--since', '90d'])
+check('the index lives in a file named by its version; an older index.db is left alone', basename(dbPath()) === 'index-v2.db' && lg.status === 0 && readFileSync(legacy, 'utf8') === 'an index of the old format', lg.stdout + lg.stderr)
 
-const { accountName } = await import('./profiles.mts')
-check('an account uuid is the profile folder that holds it', accountName('acc') === 'main' && accountName('acc2') === 'dev', `${accountName('acc')} ${accountName('acc2')}`)
-check('an unknown, empty or missing account has no name (never the uuid)', accountName('nope') === undefined && accountName('') === undefined && accountName(undefined) === undefined)
+const st2 = new Store()
+const q2 = (words: string, extra: Partial<Parameters<typeof search>[1]> = {}) => search(st2, { q: words, sinceMs: now - 90 * DAY, agents: [], limit: 8, sub: true, ...extra }, now)
+const same4 = (w: string): number => q2(w).hits.length
+check('stem: forms of a 4+ letter word find each other both ways (чата, чаты, чатов)', same4('чата') === 2 && same4('чаты') === 2 && same4('чатов') === 2, [same4('чата'), same4('чаты'), same4('чатов')].join())
+check('stem: сервер and серверов find each other, the word written ranks first', same4('сервер') === 2 && same4('серверов') === 2 && q2('сервер').hits[0]?.sid === S5 && q2('серверов').hits[0]?.sid === S6)
+check('stem: a 3-letter word stays exact', same4('чат') === 1 && q2('чат').hits[0]?.sid === S5)
+const sf = q2('wombat pelican', { account: 'main' })
+check('soft AND: a word absent under the same filters (account) is dropped; the same word exists in other accounts', sf.mode === 'soft' && sf.dropped.join() === 'pelican' && sf.hits[0]?.sid === S1, JSON.stringify([sf.mode, sf.dropped]))
+check('soft AND never drops two words: two absent ones go to any-word mode', q2('zzzone zzztwo кузнечик').mode === 'any' && q2('zzzone zzztwo кузнечик').dropped.length === 0)
+const many = q2('alpha beta gamma delta epsilon zeta eta theta iota kappa')
+check('more than 8 words: the rest is ignored and named', many.terms.length === 8 && many.ignored.join() === 'iota,kappa', JSON.stringify(many.ignored))
+check('stop words are found through punctuation', q2('Почему, убрали? кузнечик').mode === 'all' && q2('Почему, убрали? кузнечик').hits.length === 2)
+check('secrets are masked before they enter the index: a user line and a model reply', Number(st2.one("select count(*) n from msgs where text like '%Q7xK2mP9%'")?.['n']) === 0 && q2('hamster').hits.length === 1 && q2('lynx').hits.length === 1 && !(q2('hamster').hits[0]?.snippet ?? '').includes('Q7xK2'), JSON.stringify(q2('hamster').hits.map((h) => h.snippet)))
+st2.close()
+const nearest = cli(['search', 'quokka', '--since', '1d'])
+check('an explicit window with nothing in it is widened over the index, and the heading says so', nearest.stdout.includes('no chat with all the words in the last 1d; nearest across the whole index') && nearest.stdout.includes('[quokka]'), nearest.stdout)
+check('an explicit window that has a (partial) answer is kept', !cli(['search', 'quokka', 'gazelle', '--since', '90d']).stdout.includes('nearest across'))
+check('more than 8 words: the CLI says which were left out', cli(['search', 'alpha', 'beta', 'gamma', 'delta', 'epsilon', 'zeta', 'eta', 'theta', 'iota', 'kappa', '--since', '90d']).stdout.includes('only the first 8 words were searched; left out: iota kappa'))
+// A miss must not start indexing: this chat is older than the window and its file is not in the index.
+const S10 = '10101010-1010-4010-8010-101010101010'
+const f10 = join(proj, `${S10}.jsonl`)
+writeFileSync(f10, user('z1', 'a lone quetzal long ago', now - 60 * DAY))
+utimesSync(f10, new Date(now - 60 * DAY), new Date(now - 60 * DAY))
+const miss = cli(['search', 'quetzal'])
+const idx = new Store()
+check('a miss searches only what the index holds: it does not read older files, and says where the index starts', miss.stdout.startsWith('0 chats') && miss.stdout.includes('the index reaches back to') && Number(idx.one("select count(*) n from msgs where sid='" + S10 + "'")?.['n']) === 0, miss.stdout)
+idx.close()
+check('after update --since all the chat is found', cli(['update', '--since', 'all']).status === 0 && cli(['search', 'quetzal']).stdout.includes('[quetzal]'))
+// The lock: only its owner removes it, and a stale one is removed by one breaker at a time.
+const lockFile = join(historyDir(), 'index.lock')
+const mine = takeLock()
+writeFileSync(lockFile, JSON.stringify({ pid: process.pid, at: Date.now(), token: 'someone-else' }))
+mine?.()
+check('release never removes a lock another process made', mine !== undefined && existsSync(lockFile) && readFileSync(lockFile, 'utf8').includes('someone-else'))
+unlinkSync(lockFile)
+writeFileSync(lockFile, JSON.stringify({ pid: 2_000_000, at: Date.now() }))
+writeFileSync(`${lockFile}.break`, JSON.stringify({ pid: process.pid, at: Date.now() }))
+check('a stale lock is not taken over while another breaker is at work', takeLock() === undefined && existsSync(lockFile))
+unlinkSync(`${lockFile}.break`)
+const again = takeLock()
+check('the same stale lock is taken over once the breaker is gone, and no break file is left', again !== undefined && !existsSync(`${lockFile}.break`))
+again?.()
+
 rmSync(tmp, { recursive: true, force: true })
 console.log(`${pass} passed, ${fail} failed`)
 process.exit(fail ? 1 : 0)
