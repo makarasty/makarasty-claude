@@ -12,11 +12,13 @@ filled in when this skill loads; type it as shown in each call, since a shell va
 gone in the next), rules in
 `rules.json` beside it, this machine's own rules in `~/.claude/makarasty/cleanup-rules.json` on top. The
 script measures, checks live chats and running programs, and acts only on the ids picked; the chat explains,
-asks and reports. Reasoning each run from scratch was tried: a judge overruled cheap scouts on 13 of the 14
+asks and reports. The catalog only knows places it was taught (a 227 GB build folder outside any repo went unseen), so a
+disk question starts with the size map, `machine.mjs map`: one read-only walk of every folder, with sizes on disk.
+Reasoning each run from scratch was tried: a judge overruled cheap scouts on 13 of the 14
 places they disagreed on, so a place enters the catalog only with its evidence (step 5).
 
-The argument picks the areas: `processes` is call 1 below, `disk` is calls 2 and 3 (with call 1's junction
-line), `all` is every call, `deep` is step 5. With no argument the words decide: disk space ("мало
+The argument picks the areas: `processes` is call 1 below, `disk` is calls 2, 3 and 4 (with call 1's junction
+line): the map and the catalog scan together, then scouts on the map's big rows. `all` is every call, `deep` adds step 5. With no argument the words decide: disk space ("мало
 места", "что жрёт диск", "освободи место") is `disk`, memory or slowness is `processes`, "почисти комп" is
 `all`.
 
@@ -80,8 +82,17 @@ merged into `origin/HEAD` (not into whatever the main checkout is on), with unpu
 files named; folders under `<repo>/.claude/worktrees/` that git does not list; a worktree living inside a
 session's scratch folder.
 
-**Call 3, Bash, in the background**: `node "${CLAUDE_SKILL_DIR}/machine.mjs" scan` (about 2 minutes, up to 3 with `--json`; read
-only; a 10-minute timeout; wait for it before the report). A timeout or empty output is reported as it is,
+**Call 3, Bash, two commands in the background at once** (disk questions): `node "${CLAUDE_SKILL_DIR}/machine.mjs" map --json <scratch>/map.json`
+(20-60 s a drive, read only, every local drive; `--drives C,D`, `--depth 4`, `--min 1GB`; a drive that passes 60 s is
+reported as TIMED OUT, not retried) and `node "${CLAUDE_SKILL_DIR}/machine.mjs" scan --map <scratch>/map.json`
+(about 2 minutes, up to 3 with `--json`; read only; a 10-minute timeout; wait for it before the report). The map prints the
+folders of 1 GB and more that have no big folder inside (their sizes add up to the walked total; a `rest` row is a
+folder's own files and small folders), the top 30 files, the folders it could not read, and a line reconciling the walked
+size and `$MFT` with the drive's used space, so a gap is visible. A row a catalog rule already names says
+`[catalog rule: <id>]`. `scan --map` waits up to 2 minutes for the map file and adds its rows that no catalog item lists
+as `owner` items: picked by their own number only ("все" never covers them), always to the local trash or the Recycle
+Bin, never deleted for good; a system file (`pagefile.sys`, `C:\Windows`), a top folder, a git checkout and anything a
+live chat or program holds is listed as held. Without a map the list is the catalog only, and says so. A timeout or empty output is reported as it is,
 not retried. A non-zero exit prints why: the process list could not be read, PowerShell is in Constrained
 Language Mode, another apply holds the lock, or a rules file is malformed (its path and rule are named).
 For the operator's own `cleanup-rules.json`: say so, and on their yes run again with `--rules` pointing at a
@@ -114,6 +125,10 @@ Linux and macOS: the shipped rules are Windows-only for now (each has `os`); the
 acted on, loose files (files lying beside the repos, outside any of them) are listed, and scratch (`$TMPDIR/claude/<project>/<uuid>/`, not live, over a day
 old) and package caches (each tool's own clean command) are found by hand.
 
+**Call 4, scouts** (disk questions; the map is the input): follow `deep-scan.md`: one cheap agent per big map row, each
+returning one line per item with why it should NOT be deleted, why it could go, and a verdict. The sizes in the
+report are the map's, never a scout's. No judge unless the operator asks.
+
 Done when each area has a list or says "nothing found".
 
 ## 2. Picks
@@ -129,6 +144,8 @@ empty it, and an unmeasured tool may too. Caches are cleaned by their own tool (
 `pip cache purge`, `uv cache clean`, `bun pm cache rm`). A stale worktree or merged branch of a repo is one pick whose command is `/makarasty-tools:prune`, run
 only on the yes: it moves them to an undoable local trash and never follows a junction. A fleet run's own
 worktree is removed through its run's `fleet.sh clean`.
+
+Map items (owner, `map:` ids) are reported per item from the scouts' lines: the size from the map, what it is and which program made it, why to keep it (the evidence the scout checked), why it could go, how it comes back. Say `keep` ones too: the operator wants to see what is not touched and why, and decides by number through the same `select` step. A map item no scout covered is listed with its path and size and the words "not looked at". Catalog `safe` items keep the flow below.
 
 Disk items from the scan are picks as they stand: the script already measured them and holds what is in
 use, so their command is their script id. Group them the way the operator thinks: one line per `safe` and
@@ -178,9 +195,9 @@ trees, children first - when that census file contains `--pid` (makarasty 1.5.14
 ignores the filter and ends every eligible line, so then go pid by pid as below). Every other chosen process - a `CLOSED CHAT SERVING` line the operator named, a line
 the census left alone, a pid found by hand - is ended pid by pid with `taskkill /PID <n> /F` (`taskkill //PID <n> //F` from Git Bash), children first,
 never `/T`, which follows reused pids. Then list again.
-Files found by hand are the operator's to remove, and they stay recoverable: print `node "${CLAUDE_SKILL_DIR}/machine.mjs" trash <path ...>` for the chosen items
+Files found by hand are the operator's to remove, and they stay recoverable. They need the same consent as a scan item: `node "${CLAUDE_SKILL_DIR}/machine.mjs" offer <path ...>` prints the numbered list (its plan is `cleanup-hand`), the operator answers once by number, `node "${CLAUDE_SKILL_DIR}/../lib/confirm.mjs" select cleanup-hand` reads it, and only then `node "${CLAUDE_SKILL_DIR}/machine.mjs" trash <path ...>` runs for the granted paths (it refuses with exit 2 without that grant)
 (the local trash on the `~/.claude` drive, else the Recycle Bin when it surely fits, else kept; it refuses a top folder, a held path and a folder that holds a `.git`: that is `/makarasty-tools:prune`; a path is judged by its real long form, junctions and 8.3 names resolved), never `rm` for personal files. Only a regenerable cache found by hand
-may get a delete command.
+may get a delete command. Map items go through `apply <map:id>` with the `cleanup` grant, like any scan item.
 
 Scan items are deleted only with the operator's own answer, read by a script from this chat, not reported by you.
 A bare "да" after a list of more than one item is never enough, and `#N` is not read: numbers, "все", "все кроме N" or
@@ -237,8 +254,4 @@ outcome from `apply` or a written `.bat`, and the operator has the commands for 
 
 ## 5. New places (`deep`)
 
-The catalog only knows places it was taught. When the operator asks for a deep look ("найди мусор везде",
-`deep`), or the scan finds under 1 GB outside the owner tier while a drive is over 90% full, first save `scan --json` to a file in the
-scratch folder, then follow `deep-scan.md` beside this file: cheap scouts per area, one strong judge, and a
-place the judge confirms becomes a rule in `~/.claude/makarasty/cleanup-rules.json`, so the next ordinary
-scan finds it in a minute.
+The map and scouts of calls 3 and 4 already look at every folder. `deep` is for turning what they found into catalog rules: when the operator asks ("найди мусор везде", `deep`), or a drive is still over 90% full after the report, run `deep-scan.md` section 3 on the places the operator confirmed are junk, so the next ordinary scan finds them in a minute.

@@ -841,7 +841,12 @@ const notInCatalog = (rows: readonly MapRow[], catalog: readonly Item[]): MapRow
 
 /** The catalog rule that names a path (the path is a rule's own, or inside one), for the map's "covered" mark. */
 export function coverOf(rules: readonly Rule[]): (path: string) => string | undefined {
-    const roots = rules.filter((r) => r.off !== true && (r.os === undefined || r.os === process.platform)).flatMap((r) => [...(r.paths ?? []), ...(r.parents ?? [])].flatMap(expand).map((p) => ({ id: r.id, p })));
+    const live = rules.filter((r) => r.off !== true && (r.os === undefined || r.os === process.platform));
+    // a rule of versions names the folder holding the versions, but only its old ones go
+    const roots = live.flatMap((r) => [
+        ...(r.paths ?? []).flatMap(expand).map((p) => ({ id: r.id, p })),
+        ...(r.parents ?? []).flatMap(expand).map((p) => ({ id: `${r.id} (its old versions only)`, p }))
+    ]);
     return (path) => roots.find((x) => inside(path, x.p))?.id;
 }
 
@@ -1503,7 +1508,7 @@ async function main(argv: string[]): Promise<void> {
     const jv = argv[ji + 1];
     if (argv[0] === 'map' && ji >= 0 && jv !== undefined && !jv.startsWith('--')) {
         jsonOut = jv;
-        argv.splice(ji + 1, 1);
+        argv.splice(ji, 2);
     }
     const json = flag('--json');
     const extra = opt('--rules');
@@ -1555,7 +1560,7 @@ async function main(argv: string[]): Promise<void> {
             return;
         }
         const ctx = gather();
-        const items = mapItems(rep.drives.flatMap((d) => [...d.rows, ...d.files]).filter((r) => r.covered === undefined), ctx, { measureParts: false });
+        const items = mapItems(rep.drives.flatMap((d) => [...d.rows, ...d.files]).filter((r) => r.kind !== 'rest'), ctx, { measureParts: false });
         planOf(items);
         const s: Summary = { items, heldOnly: [], omitted: { small: 0, young: 0 }, roots: [], repos: 0, live: ctx.sessions.filter((x) => x.live).length, hidden: 0 };
         say(rep, () => [...format(rep), ...show(s)]);
