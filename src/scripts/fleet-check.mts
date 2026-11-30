@@ -6,8 +6,8 @@
 //   node scripts/fleet-check.mjs types      the six typechecks only (no output written)
 //   node scripts/fleet-check.mjs lint       the six lint runs only
 //
-// Exit 0 = no type error and no lint error (lint warnings are the per-file baseline in .oxlintrc.json and are
-// only counted). Exit 1 = at least one error, printed. Exit 2 = the tools are not installed.
+// Exit 0 = no type error and no lint error (there is no warning baseline: a rule is an error or off in .oxlintrc.json;
+// a warning, if one ever shows, is only counted). Exit 1 = at least one error, printed. Exit 2 = the tools are not installed.
 //
 // The function hooks (tools/hooks/*.ts, hooks/*.ts) are typed by declaration files the host writes into
 // .claude-plugin/types (git-ignored); where those are absent their two checks are skipped, not failed.

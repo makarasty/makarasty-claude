@@ -6,6 +6,7 @@ import { configDir as claudeDir, deliveredPairs, readHeard, writeHeard, type Pai
 import { PLUGIN_FRAME, ownWords } from './own-words.ts'
 import { LATER, bot, isTelegramPrompt, startTelegram, stopTelegram, telegramTick, telegramWords } from './telegram.ts'
 import { noteSkillPrompt } from './skill-router.ts'
+import { filled, has } from './narrow.mjs'
 
 // The cross-chat inbox (skill /makarasty-tools:inbox, layout in skills/inbox/core.mjs). Off unless
 // <config>/makarasty/inbox.on exists. In every watched chat (one the inbox started or he named: `marked`) it:
@@ -31,7 +32,7 @@ const WAIT_MS = 590000 // one waiter lives at most this long, then is started ag
 // The inbox's folder when it is on and this chat is not the inbox itself, else undefined.
 async function active($: D): Promise<{ dir: string; root: string; session: string } | undefined> {
   const dir = await claudeDir($)
-  if (!dir || !(await $.fs.exists(`${dir}/makarasty/inbox.on`))) return undefined
+  if (!has(dir) || !(await $.fs.exists(`${dir}/makarasty/inbox.on`))) return undefined
   const root = `${dir}/makarasty/inbox`, session = await $.session.id()
   const self = await $.fs.read(`${root}/self`).catch(() => '')
   return self.trim() === session ? undefined : { dir, root, session }
@@ -44,13 +45,13 @@ async function active($: D): Promise<{ dir: string; root: string; session: strin
 export const PHONE_ASK_MIN = 5
 async function phoneAfterMs($: D): Promise<number | undefined> {
   const v = ((await $.env.get('MAKARASTY_PHONE_ASK')) ?? '').trim()
-  if (/^(off|0|no|false)$/i.test(v)) return undefined
+  if (/^(off|0|no|false)$/iu.test(v)) return undefined
   return (Number(v) > 0 ? Number(v) : PHONE_ASK_MIN) * 60000
 }
 async function phoneOnly($: D): Promise<{ dir: string; root: string; session: string } | undefined> {
-  if (!(await phoneAfterMs($))) return undefined
+  if ((await phoneAfterMs($)) === undefined) return undefined
   const dir = await claudeDir($)
-  if (!dir || !(await bot($, dir).catch(() => undefined))) return undefined
+  if (!has(dir) || !(await bot($, dir).catch(() => undefined))) return undefined
   const root = `${dir}/makarasty/inbox`, session = await $.session.id()
   if ((await $.fs.read(`${root}/self`).catch(() => '')).trim() === session) return undefined
   const a = { dir, root, session }
@@ -63,7 +64,7 @@ async function phoneOnly($: D): Promise<{ dir: string; root: string; session: st
 // The same folder when the inbox is on and this chat IS the inbox (the last chat that ran `inbox.mjs list`).
 async function inboxSelf($: D): Promise<{ dir: string; root: string; session: string } | undefined> {
   const dir = await claudeDir($)
-  if (!dir || !(await $.fs.exists(`${dir}/makarasty/inbox.on`))) return undefined
+  if (!has(dir) || !(await $.fs.exists(`${dir}/makarasty/inbox.on`))) return undefined
   const root = `${dir}/makarasty/inbox`, session = await $.session.id()
   const self = await $.fs.read(`${root}/self`).catch(() => '')
   return self.trim() === session ? { dir, root, session } : undefined
@@ -81,9 +82,9 @@ async function continueRule($: D, dir: string): Promise<string | undefined> {
   for (const f of ['profile.md', 'answers.md']) {
     const text = (await $.fs.read(`${dir}/makarasty/${f}`).catch(() => ''))
     // Sentence by sentence (a profile line often holds several): the rule and the negation are judged in the same sentence.
-    for (const raw of text.split(/[.;!?\n]+/)) {
-      const l = raw.replace(/^[\s\-*•>]+/, '').trim()
-      if ((/\bcontinue questions?\b[^\n]*\banswered yes\b/i.test(l) || /^continue:\s*yes\b/i.test(l)) && !/never|не |нет|ask me|спрашивай/i.test(l)) return l
+    for (const raw of text.split(/[.;!?\n]+/u)) {
+      const l = raw.replace(/^[\s\-*•>]+/u, '').trim()
+      if ((/\bcontinue questions?\b[^\n]*\banswered yes\b/iu.test(l) || /^continue:\s*yes\b/iu.test(l)) && !/never|не |нет|ask me|спрашивай/iu.test(l)) return l
     }
   }
   return undefined
@@ -92,7 +93,7 @@ async function continueRule($: D, dir: string): Promise<string | undefined> {
 // What the files hold, read the guarded way: a torn or foreign file is nothing, never a wrong-shaped value.
 type Rec = Record<string, unknown>
 async function readJSON($: D, path: string): Promise<unknown> {
-  try { return JSON.parse((await $.fs.read(path)).replace(/^﻿/, '')) } catch { return undefined }
+  try { return JSON.parse((await $.fs.read(path)).replace(/^﻿/u, '')) } catch { return undefined }
 }
 async function readRec($: D, path: string): Promise<Rec | undefined> {
   const v = await readJSON($, path)
@@ -117,7 +118,7 @@ async function origin($: D, a: { session: string }, msgs: readonly { role: strin
   const first = msgs.map((m) => (m.role === 'user' ? clean(m.text) : '')).find(Boolean) ?? ''
   return {
     session: a.session, cwd: await $.session.cwd(), chat: `${first.slice(0, 70)}${first.length > 70 ? '…' : ''} (${a.session.slice(0, 8)})`,
-    host: (await $.env.get('CLAUDE_CODE_HOST_SESSION_ID')) || undefined, account: (await $.env.get('CLAUDE_CODE_ACCOUNT_UUID')) || undefined,
+    host: filled(await $.env.get('CLAUDE_CODE_HOST_SESSION_ID')), account: filled(await $.env.get('CLAUDE_CODE_ACCOUNT_UUID')),
   }
 }
 
@@ -190,7 +191,7 @@ async function phoneTick($: D): Promise<void> {
     await deliverOnce($, a).catch(() => undefined)
     const now = await $.clock.now()
     for (const it of await openItems($, a)) {
-      if (!it.phone) continue
+      if (it.phone !== true) continue
       left = true
       if (now - it.at < after || !(await pushDue($, a.root, it.id, now))) continue
       await cli($, a.dir, ['push', it.id]).catch(() => undefined)
@@ -213,7 +214,7 @@ async function phoneUndelivered($: D, a: { root: string; session: string }): Pro
     const id = f.name.slice(0, -5)
     if (!f.name.endsWith('.json') || !ownedBy(f.name, a.session) || (await $.fs.exists(`${a.root}/delivered/${id}`)) || (await $.fs.exists(`${a.root}/skipped/${id}`))) continue
     const it = await readItem($, `${a.root}/items/${id}.json`)
-    if (it?.phone && it.kind === 'choice' && (await readAnswer($, `${a.root}/answers/${f.name}`))?.by === 'inbox') return true
+    if (it?.phone === true && it.kind === 'choice' && (await readAnswer($, `${a.root}/answers/${f.name}`))?.by === 'inbox') return true
   }
   return false
 }
@@ -250,7 +251,7 @@ export const register: Register = (on) => {
     const me = await inboxSelf($).catch(() => undefined)
     if (me) {
       const deny = (await inboxChatDeny($, me, source)) ?? (await sourceDeny($, me, e.questions, flagged))
-      if (deny) return { deny }
+      if (has(deny)) return { deny }
     }
     if (me || source === 'inbox' || source.startsWith('inbox:')) {
       const r = await (me && !source ? next(e) : inboxAsk($, e, next, flagged))
@@ -274,13 +275,13 @@ export const register: Register = (on) => {
     const rule = standing ? await continueRule($, a.dir) : undefined
     const got: { auto?: Answer } = {} // set in the callback: a bare `let` is narrowed to undefined after it
     const item = await newItem($, a, e.tool_use_id, { kind: 'ask', questions, ...(phone ? { phone: true } : {}) }, async (id) => {
-      if (!standing || !rule || (await $.fs.exists(`${a.root}/answers/${id}.json`))) return
+      if (!standing || !has(rule) || (await $.fs.exists(`${a.root}/answers/${id}.json`))) return
       const by = (label: string) => `${label} [answered by the person's standing rule: "${rule}"]`
       got.auto = { id, at: await $.clock.now(), by: 'inbox', answers: Object.fromEntries(Object.entries(standing).map(([q, l]) => [q, by(l)])), standing: true }
       await $.fs.write(`${a.root}/answers/${id}.json`, JSON.stringify(got.auto))
     })
     const auto = got.auto
-    if (auto && standing && rule) {
+    if (auto && standing && has(rule)) {
       // Read-and-rewrite (no append in $.fs); two chats auto-answering within milliseconds can lose a line.
       const old = (await $.fs.read(`${a.root}/auto.jsonl`).catch(() => ''))
       const lines = Object.entries(standing).map(([question, label]) => JSON.stringify({ at: auto.at, id: item.id, chat: item.chat, question, label, rule }))
@@ -319,8 +320,8 @@ export const register: Register = (on) => {
   on('tool.call', { tool: 'mcp__ccd_turn__wrap_up' }, async ($, e, next) => {
     const r = await next(e)
     const input = { ask: textOf(fieldOf(e, 'ask')), recap: textOf(fieldOf(e, 'recap')), actions: labelsOf(fieldOf(e, 'actions')), tool_use_id: e.tool_use_id, agentId: e.agentId }
-    if (!r.isError && !r.deny && !input.agentId) wrapRecap = (input.recap ?? '').trim()
-    if (!input.ask?.trim() || r.isError || r.deny) return r
+    if (!r.isError && !has(r.deny) && !has(input.agentId)) wrapRecap = (input.recap ?? '').trim()
+    if (input.ask === undefined || input.ask.trim() === '' || r.isError || has(r.deny)) return r
     const full = await active($)
     if (full) startTimer($)
     const watched = full && !(await silent($, full)) ? full : undefined
@@ -337,18 +338,18 @@ export const register: Register = (on) => {
     const r = await next(e)
     const input = { initiation: textOf(fieldOf(e, 'initiation')), title: textOf(fieldOf(e, 'title')), prompt: textOf(fieldOf(e, 'prompt')), background: textOf(fieldOf(e, 'background')), tool_use_id: e.tool_use_id, proposal_id: textOf(fieldOf(e, 'proposal_id')) }
     const text = r.text ?? (typeof r.result === 'string' ? r.result : JSON.stringify(r.result ?? ''))
-    const taskId = /task_id:\s*(task_\w+)/.exec(text)?.[1]
+    const taskId = /task_id:\s*(task_\w+)/u.exec(text)?.[1]
     // The chat started its own proposal (start_session with its proposal_id, on his word here): its card is done, not
     // left open to reach the inbox and his phone later (2026-11-17: three started cards came to Telegram).
-    if (input.proposal_id && !r.isError && !r.deny) {
+    if (has(input.proposal_id) && !r.isError && !has(r.deny)) {
       const a0 = await active($).catch(() => undefined)
       if (a0) for (const it of await openItems($, a0).catch(() => [])) if (it.kind === 'card' && it.taskId === input.proposal_id) await cli($, a0.dir, ['done', it.id]).catch(() => undefined)
     }
     // A session the inbox chat starts reports its finishes here (the operator's rule: reports from the coordinator's chats).
-    const started = !r.isError && !r.deny && input.initiation !== 'own_initiative' ? /local_[0-9a-f]{8}-[0-9a-f-]{27}/.exec(text)?.[0] : undefined
-    const me = started ? await inboxSelf($).catch(() => undefined) : undefined
-    if (me && started) await $.fs.write(`${me.root}/reports/on/${started}`, `started ${await $.clock.now()}`).catch(() => undefined)
-    if (input.initiation !== 'own_initiative' || !taskId || r.isError || r.deny) return r
+    const started = !r.isError && !has(r.deny) && input.initiation !== 'own_initiative' ? /local_[0-9a-f]{8}-[0-9a-f-]{27}/u.exec(text)?.[0] : undefined
+    const me = has(started) ? await inboxSelf($).catch(() => undefined) : undefined
+    if (me && has(started)) await $.fs.write(`${me.root}/reports/on/${started}`, `started ${await $.clock.now()}`).catch(() => undefined)
+    if (input.initiation !== 'own_initiative' || !has(taskId) || r.isError || has(r.deny)) return r
     const a = await active($)
     if (a) startTimer($)
     if (a && !(await silent($, a))) await newItem($, a, input.tool_use_id, { kind: 'card', title: input.title, brief: input.prompt, background: input.background, taskId }).catch(() => undefined)
@@ -369,11 +370,11 @@ export const register: Register = (on) => {
   // A working turn of a chat switched on for reports, with no question left: one finish report.
   on('turn.complete', async ($, e, next) => {
     const r = await next(e)
-    const recap = e.agentId ? undefined : wrapRecap
-    const turnFrom = e.agentId ? undefined : turnOrigin
-    if (!e.agentId) { wrapRecap = undefined; turnOrigin = undefined; inTurn = false; heard = false; typedHere = undefined }
+    const recap = has(e.agentId) ? undefined : wrapRecap
+    const turnFrom = has(e.agentId) ? undefined : turnOrigin
+    if (!has(e.agentId)) { wrapRecap = undefined; turnOrigin = undefined; inTurn = false; heard = false; typedHere = undefined }
     await startInboxTimer($).catch(() => undefined)
-    if (e.agentId) return r
+    if (has(e.agentId)) return r
     const me = await inboxSelf($).catch(() => undefined)
     if (me) {
       await $.fs.write(`${me.root}/turn`, `idle ${await $.clock.now()}`).catch(() => undefined)
@@ -392,12 +393,12 @@ export const register: Register = (on) => {
     const q = e.reason === 'answer' ? proseQuestion(e.answer ?? '') : undefined
     // Every working turn of an enrolled chat: a plain reply with no wrap_up is a finish too (2026-11-12: a started tests session's second finish, a 6 min timeout, wrote nothing).
     // Not a turn the person typed (he is in that chat and sees it), not a /loop tick, and not a one-word reply with no recap.
-    const quiet = e.reason !== 'error' && !recap && (e.answer ?? '').trim().split(/\s+/).filter(Boolean).length < 2
+    const quiet = e.reason !== 'error' && !has(recap) && (e.answer ?? '').trim().split(/\s+/u).filter(Boolean).length < 2
     const reports = turnFrom !== 'scheduled-trigger' && turnFrom !== 'composer' && turnFrom !== 'bridge' && !quiet && (await enrolled($, a))
-    if (!q && !reports) return r
+    if (!has(q) && !reports) return r
     const since = (await $.clock.now()) - (e.durationMs ?? 0) - 1000
     const asked = (await openItems($, a)).some((it) => it.at >= since && it.kind !== 'card') // a card is no question and no finish
-    if (q && !asked) {
+    if (has(q) && !asked) {
       startTimer($)
       const tail = (e.answer ?? '').trim()
       if ((await reasked($, a, q).catch(() => 'new')) === 'new') await newItem($, a, `turn-${e.turnId}`, { kind: 'choice', ask: q, recap: tail.length > 700 ? `…${tail.slice(-700)}` : tail, actions: [] }).catch(() => undefined)
@@ -413,8 +414,8 @@ export const register: Register = (on) => {
     notePrompt(e) // push-guard's turn word: the engine takes one prompt.submit hook per module, and this is it
     await noteSkillPrompt($, e).catch(() => undefined) // starts the skill router's small model; never waits for it
     if (!timer && ((await active($).catch(() => undefined)) || (await inboxSelf($).catch(() => undefined)))) startTimer($)
-    if (!e.turnId) turnOrigin = e.origin?.kind // a prompt that starts a turn (one delivered into a running turn does not)
-    const started = /started your suggested background task (task_\w+)/.exec(e.text)?.[1]
+    if (!has(e.turnId)) turnOrigin = e.origin?.kind // a prompt that starts a turn (one delivered into a running turn does not)
+    const started = /started your suggested background task (task_\w+)/u.exec(e.text)?.[1]
     const typed = e.origin?.kind === 'composer' || e.origin?.kind === 'bridge'
     if (typed) await capture($, e.text).catch(() => undefined)
     // His message from Telegram is his word (owner, 2026-11-17: «Да, как с клавиатуры»): a start's consent and a send's.
@@ -437,13 +438,13 @@ export const register: Register = (on) => {
     // runs: a plugin reload drops the timer, and the ask then stayed on the phone 12 h after he had answered here.
     const a = (await active($).catch(() => undefined)) ?? (phoneTimer || his ? await phoneOnly($).catch(() => undefined) : undefined)
     let phone: string | undefined
-    if (a && (his || started)) {
+    if (a && (his || has(started))) {
       const open = await openItems($, a)
       if (his) phone = await phonePicks($, a, open).catch(() => undefined)
       for (const it of open) {
         // He writes here: every question of this chat but a card (it stays a proposal) and a dialog still open here is
         // answered by what he writes, so the inbox stops asking it.
-        if ((his && it.kind !== 'card' && !waited.has(it.id)) || (started && it.kind === 'card' && it.taskId === started)) await cli($, a.dir, ['done', it.id]).catch(() => undefined)
+        if ((his && it.kind !== 'card' && !waited.has(it.id)) || (has(started) && it.kind === 'card' && it.taskId === started)) await cli($, a.dir, ['done', it.id]).catch(() => undefined)
       }
       // An inbox answer still waiting for this chat's idle moment is not sent once he wrote here himself (owner, 2026-11-13).
       if (his) await skipUndelivered($, a, 'you wrote in that chat after the question').catch(() => undefined)
@@ -453,7 +454,7 @@ export const register: Register = (on) => {
       briefed = true
       return next({ ...e, context: [...(e.context ?? []), STARTED_BRIEF] })
     }
-    return next(phone ? { ...e, context: [...(e.context ?? []), phone] } : e)
+    return next(has(phone) ? { ...e, context: [...(e.context ?? []), phone] } : e)
   }).catch((_$, e, next) => next(e))
 
   // The inbox writes into another chat only on the person's command (owner, 2026-11-13: a finished chat asked him for X, the
@@ -465,7 +466,7 @@ export const register: Register = (on) => {
       if (!me) return next(e)
       const to = textOf(fieldOf(e, 'to')) ?? textOf(fieldOf(e, 'session_id')) ?? ''
       // Not a chat: this chat's own subagents and its main loop. Agent ids are a + 15-17 hex; a teammate by another name is gated.
-      if (to === 'main' || /^a[0-9a-f]{15,17}$/.test(to)) return next(e)
+      if (to === 'main' || /^a[0-9a-f]{15,17}$/u.test(to)) return next(e)
       if (to && (await mutedTarget($, me.root, to))) return { deny: `The person muted ${to}: the inbox writes nothing into it. Say so in one line.` }
       // The brief of a chat `inbox.mjs start` made (a relaunch, a start drained later): that start had his word or his standing answer.
       if (await startedName($, me.root, to)) return next(e)
@@ -476,11 +477,11 @@ export const register: Register = (on) => {
 
   // The inbox chat answers an item with `inbox.mjs answer <id>` in a turn the person typed: what he typed is the answer on
   // record (consent.ts Heard), written before the answer file. The model's own answer text is never the record.
-  on('tool.call', { tool: /^(Bash|PowerShell)$/ }, async ($, e, next) => {
+  on('tool.call', { tool: /^(Bash|PowerShell)$/u }, async ($, e, next) => {
     const said = typedHere
-    const ids = said ? [...(textOf(fieldOf(e, 'command')) ?? '').matchAll(/inbox\.mjs["']?\s+answer\s+["']?([\w~-]+)/g)].flatMap((m) => (m[1] === undefined ? [] : [m[1]])) : []
+    const ids = has(said) ? [...(textOf(fieldOf(e, 'command')) ?? '').matchAll(/inbox\.mjs["']?\s+answer\s+["']?([\w~-]+)/gu)].flatMap((m) => (m[1] === undefined ? [] : [m[1]])) : []
     const me = ids.length ? await inboxSelf($).catch(() => undefined) : undefined
-    if (me && said) {
+    if (me && has(said)) {
       const now = await $.clock.now()
       for (const id of ids) {
         const it = await readItem($, `${me.root}/items/${id.split('~').map(safe).join('~')}.json`)
@@ -506,7 +507,7 @@ type AskResult = ToolCallResult<'AskUserQuestion'>
 type AskNext = Next<'tool.call', AskCall>
 async function inboxAsk($: D, e: AskCall, next: AskNext, ids: string[]): Promise<AskResult> {
   const dir = await claudeDir($)
-  if (!ids.length || !dir) return next(e)
+  if (!ids.length || !has(dir)) return next(e)
   const refreshed = new Promise<true>((r) => { void $.clock.now().then((since) => { openDialog = { since, refresh: () => { r(true) } } }) })
   try { return await inboxDialog($, e, next, ids, dir, refreshed) } finally { openDialog = undefined }
 }
@@ -552,7 +553,7 @@ export function sameQuestion(a: string, b: string, min = 0.5): boolean {
 // By the app id when there is one: a session cloned to another account is a second chat, muted on its own.
 async function muted($: D, a: { root: string; session: string }): Promise<boolean> {
   const host = await $.env.get('CLAUDE_CODE_HOST_SESSION_ID')
-  return $.fs.exists(`${a.root}/muted/${safe(host || a.session)}`)
+  return $.fs.exists(`${a.root}/muted/${safe(filled(host) ?? a.session)}`)
 }
 const silent = async ($: D, a: { dir: string; root: string; session: string }) => (await muted($, a).catch(() => false)) || (await holding($, a).catch(() => false)) || !(await enrolled($, a).catch(() => false))
 
@@ -589,7 +590,7 @@ async function mutedTarget($: D, root: string, to: string): Promise<boolean> {
   if (t.length < 4) return false
   for (const f of await $.fs.list(`${root}/muted`).catch(() => [])) {
     const title = (await $.fs.read(`${root}/muted/${f.name}`).catch(() => '')).trim().toLowerCase()
-    if (title.length >= 4 && !/^\d{4}-\d\d-\d\d/.test(title) && title === t) return true
+    if (title.length >= 4 && !/^\d{4}-\d\d-\d\d/u.test(title) && title === t) return true
   }
   return false
 }
@@ -636,7 +637,7 @@ async function heardDialog($: D, root: string, ids: string[], r: unknown): Promi
       if (near.length !== 1 || near[0] !== it) continue
       let cut = 1
       while (cut < q.length && !namesSource(q.slice(0, cut), it)) cut++
-      pairs.push({ question: q.slice(cut).replace(/^[\s:·—-]+/, ''), answer })
+      pairs.push({ question: q.slice(cut).replace(/^[\s:·—-]+/u, ''), answer })
     }
     if (pairs.length) await writeHeard($, root, it.id, { at: now, via: 'dialog', pairs })
   }
@@ -662,7 +663,7 @@ async function deliveredHeard($: D, text: string): Promise<boolean> {
 
 // He wrote in this chat after the question (said.jsonl, what the hook keeps of his typing).
 async function typedAfter($: D, a: { root: string; session: string }, at: number): Promise<boolean> {
-  for (const l of (await $.fs.read(`${a.root}/said.jsonl`).catch(() => '')).split(/\r?\n/)) {
+  for (const l of (await $.fs.read(`${a.root}/said.jsonl`).catch(() => '')).split(/\r?\n/u)) {
     try {
       const s: unknown = JSON.parse(l)
       if (isRec(s) && s['session'] === a.session && typeof s['at'] === 'number' && s['at'] > at) return true
@@ -706,7 +707,7 @@ async function holding($: D, a: { dir: string; session: string }): Promise<boole
   for (const f of [`${a.dir}/makarasty/hold/${a.session}/index.md`, `${a.dir}/makarasty/hold/${a.session}.md`]) {
     const t = await $.fs.read(f).catch(() => '')
     if (!t) continue
-    if (!/^\s*collecting\b/.test(t)) return false
+    if (!/^\s*collecting\b/u.test(t)) return false
     const m = await $.fs.stat(f).then((s) => s.mtimeMs, () => undefined) // as gates.ts: a list untouched for a day is stale
     return m === undefined || (await $.clock.now()) - m < 86400000
   }
@@ -719,7 +720,7 @@ async function holding($: D, a: { dir: string; session: string }): Promise<boole
 // notification, a fleet coordinator, from waking more than once in 10 min.
 async function startedBy($: D, a: { root: string; session: string }): Promise<boolean> {
   for (const id of [a.session, await $.env.get('CLAUDE_CODE_HOST_SESSION_ID')]) {
-    if (id && (await $.fs.read(`${a.root}/reports/on/${safe(id)}`).catch(() => '')).startsWith('started')) return true
+    if (has(id) && (await $.fs.read(`${a.root}/reports/on/${safe(id)}`).catch(() => '')).startsWith('started')) return true
   }
   return false
 }
@@ -730,7 +731,7 @@ const HIS_STEP = /(?<!\p{L})(you need to|you must|your turn|please run|run (this
 // Said of nobody's duty: "nothing you need to do", "if you must", «если тебе нужно», «ничего делать не нужно».
 const NOT_HIS_STEP = /(?<!\p{L})(nothing|no need|not need|don't need|do not need|if|unless|when|whether|ничего|не нужно|не надо|если|когда)(?!\p{L})/iu
 function waitsOnPerson(answer: string): boolean {
-  return proseQuestion(answer) !== undefined || answer.slice(-500).split(/[.;!?\n]+/).some((sentence) => HIS_STEP.test(sentence) && !NOT_HIS_STEP.test(sentence))
+  return proseQuestion(answer) !== undefined || answer.slice(-500).split(/[.;!?\n]+/u).some((sentence) => HIS_STEP.test(sentence) && !NOT_HIS_STEP.test(sentence))
 }
 
 // One urgent wake per chat per 10 min: its later urgent reports in the window wait for the batch.
@@ -739,7 +740,7 @@ async function urgentRecently($: D, a: { root: string; session: string }, now: n
   for (const f of await $.fs.list(`${a.root}/reports`).catch(() => [])) {
     if (!f.name.endsWith('.json') || !ownedBy(f.name, a.session)) continue
     const r = await readReport($, `${a.root}/reports/${f.name}`)
-    if (r?.urgent && now - r.at < URGENT_EVERY_MS) return true
+    if (r?.urgent === true && now - r.at < URGENT_EVERY_MS) return true
   }
   return false
 }
@@ -749,7 +750,7 @@ async function urgentRecently($: D, a: { root: string; session: string }, now: n
 // работаю... он мне никак не должен мешать»). An `auto` mark, left by the old 30-minute rule, counts for nothing.
 async function marked($: D, root: string, ids: (string | undefined)[]): Promise<boolean> {
   for (const id of ids) {
-    const m = id ? await $.fs.read(`${root}/reports/on/${safe(id)}`).then(String, () => undefined) : undefined
+    const m = has(id) ? await $.fs.read(`${root}/reports/on/${safe(id)}`).then(String, () => undefined) : undefined
     if (m !== undefined && !m.startsWith('auto')) return true
   }
   return false
@@ -767,7 +768,7 @@ async function finishReport($: D, a: { root: string; session: string }, e: { ans
   const hit = secretIn(`${recap ?? ''}\n${answer}`)
   const rep: Report = {
     id: itemId(a.session, `turn-${e.turnId}`), at: now, ...(await origin($, a, await $.session.messages().catch(() => []))),
-    ...(hit ? { excerpt: `[a ${hit.kind} in the reply: open the chat]` } : { recap: recap || undefined, excerpt: excerptOf(answer) || undefined }),
+    ...(hit ? { excerpt: `[a ${hit.kind} in the reply: open the chat]` } : { recap: filled(recap), excerpt: excerptOf(answer) || undefined }),
     ...(e.reason === 'error' ? { error: true } : {}), ...(urgent ? { urgent: true } : {}), ...(started ? { started: true } : {}),
   }
   await $.fs.write(`${a.root}/reports/${rep.id}.json`, JSON.stringify(rep))
@@ -782,13 +783,13 @@ async function waitingReports($: D, me: { root: string; session: string }): Prom
     const id = f.name.slice(0, -5)
     if (!f.name.endsWith('.json') || ownedBy(id, me.session) || told.has(id) || seen.has(id)) continue
     const r = await readReport($, `${me.root}/reports/${f.name}`)
-    if (r && !(await $.fs.exists(`${me.root}/muted/${safe(r.session)}`)) && !(r.host && (await $.fs.exists(`${me.root}/muted/${safe(r.host)}`)))) out.push(r)
+    if (r && !(await $.fs.exists(`${me.root}/muted/${safe(r.session)}`)) && !(has(r.host) && (await $.fs.exists(`${me.root}/muted/${safe(r.host)}`)))) out.push(r)
   }
   return out
 }
 
 function finishedLine(reports: Report[]): string {
-  const projects = [...new Set(reports.map((r) => r.cwd.split(/[\\/]/).filter(Boolean).pop()))].join(', ')
+  const projects = [...new Set(reports.map((r) => r.cwd.split(/[\\/]/u).filter(Boolean).pop()))].join(', ')
   const chats = new Set(reports.map((r) => r.session)).size
   return `${chats} chat${chats > 1 ? 's' : ''} finished work (${reports.length} finish report${reports.length > 1 ? 's' : ''}: ${projects}).`
 }
@@ -807,7 +808,7 @@ async function reasked($: D, a: { dir: string; root: string; session: string }, 
   for (const f of names) {
     if (!f.name.endsWith('.json') || !ownedBy(f.name, a.session)) continue
     const it = await readItem($, `${a.root}/items/${f.name}`)
-    if (!it || it.kind !== 'choice' || !it.ask || !sameQuestion(ask, it.ask, SAME_ASK)) continue
+    if (!it || it.kind !== 'choice' || !has(it.ask) || !sameQuestion(ask, it.ask, SAME_ASK)) continue
     const ans = await readAnswer($, `${a.root}/answers/${it.id}.json`)
     if (!ans) await cli($, a.dir, ['done', it.id, '[superseded: the chat asked it again]']).catch(() => undefined)
     else if (ans.by === 'inbox' && !(await $.fs.exists(`${a.root}/delivered/${it.id}`))) queued = true
@@ -818,9 +819,9 @@ async function reasked($: D, a: { dir: string; root: string; session: string }, 
 // A session cloned to another account runs as two chats with one session id: an item belongs to the copy whose app id it carries.
 async function thisCopy($: D, id: string, root: string): Promise<boolean> {
   const host = await $.env.get('CLAUDE_CODE_HOST_SESSION_ID')
-  if (!host) return true
+  if (!has(host)) return true
   const it = await readItem($, `${root}/items/${id}.json`)
-  return !it?.host || it.host === host
+  return it?.host === undefined || it.host === '' || it.host === host
 }
 
 // Unanswered items of this chat (mine) or of every other chat (!mine).
@@ -844,11 +845,11 @@ async function openItems($: D, a: { root: string; session: string }, mine = true
 export function proseQuestion(answer: string): string | undefined {
   // Trailing markdown, quotes, brackets and emoji after the "?" do not hide it; a "." inside a word ("config.json") is no
   // sentence end: only [.!?] followed by whitespace is.
-  const text = answer.replace(/```[\s\S]*?```/g, ' ').trim().replace(/(?:[\s*_~`"'»”’)\]}>\p{Extended_Pictographic}]|\u200d|\ufe0f)+$/u, '')
+  const text = answer.replace(/```[\s\S]*?```/gu, ' ').trim().replace(/(?:[\s*_~`"'»”’)\]}>\p{Extended_Pictographic}]|\u200d|\ufe0f)+$/u, '')
   if (!text.endsWith('?')) return undefined
   let start = 0
-  for (const m of text.slice(0, -1).matchAll(/[.!?]\s|\n/g)) start = m.index + m[0].length
-  const q = text.slice(start).replace(/^[\s*_\-\d.)]+/, '').trim()
+  for (const m of text.slice(0, -1).matchAll(/[.!?]\s|\n/gu)) start = m.index + m[0].length
+  const q = text.slice(start).replace(/^[\s*_\-\d.)]+/u, '').trim()
   return q && /\p{L}{2,}/u.test(q) && q.length > 3 ? q.slice(0, 400) : undefined
 }
 
@@ -865,7 +866,7 @@ async function wake($: D, me: { dir: string; root: string; session: string }): P
   const now = await $.clock.now()
   if (inTurn && !(openDialog && now - openDialog.since >= REFRESH_MS)) return // built when it is sent, from what is still open then
   // A reload mid-turn loses inTurn: the turn file says busy (as the watchdog reads it), so no prompt is queued behind it.
-  const t = /^busy (\d+)/.exec((await $.fs.read(`${me.root}/turn`).catch(() => '')).trim())
+  const t = /^busy (\d+)/u.exec((await $.fs.read(`${me.root}/turn`).catch(() => '')).trim())
   if (!inTurn && t && now - Number(t[1]) < CRASH_MS) return
   const fresh: Item[] = []
   for (const f of await $.fs.list(`${me.root}/items`).catch(() => [])) {
@@ -874,7 +875,7 @@ async function wake($: D, me: { dir: string; root: string; session: string }): P
     if (ownedBy(id, me.session) || (await $.fs.exists(`${me.root}/answers/${id}.json`)) || (await $.fs.exists(`${me.root}/announced/${id}`))) continue
     const it = await readItem($, `${me.root}/items/${f.name}`)
     // No wake for what `list` would only close: a muted chat's item, or a box or found question over 12 h old. A phone-only ask is the phone's.
-    if (!it || it.phone || (await $.fs.exists(`${me.root}/muted/${safe(it.session)}`)) || (it.host && (await $.fs.exists(`${me.root}/muted/${safe(it.host)}`))) || ((it.kind === 'choice' || it.found === 'scan') && undeliverable(it, { now }))) continue
+    if (!it || it.phone === true || (await $.fs.exists(`${me.root}/muted/${safe(it.session)}`)) || (has(it.host) && (await $.fs.exists(`${me.root}/muted/${safe(it.host)}`))) || ((it.kind === 'choice' || it.found === 'scan') && has(undeliverable(it, { now })))) continue
     fresh.push(it)
   }
   if (inTurn) {
@@ -889,7 +890,7 @@ async function wake($: D, me: { dir: string; root: string; session: string }): P
   // Each chat by its app title (`inbox.mjs names` renames the item files as `list` does): the first prompt of a started chat is its brief.
   if (fresh.length) {
     const r = await cli($, me.dir, ['names', ...fresh.map((it) => it.id)]).catch(() => undefined)
-    for (const l of r?.exitCode === 0 ? r.stdout.split('\n') : []) { const [id, chat] = l.split('\t'); const it = fresh.find((x) => x.id === id); if (it && chat?.trim()) it.chat = chat.trim() }
+    for (const l of r?.exitCode === 0 ? r.stdout.split('\n') : []) { const [id, chat] = l.split('\t'); const it = fresh.find((x) => x.id === id); if (it && chat !== undefined && chat.trim() !== '') it.chat = chat.trim() }
   }
   const lines = fresh.map((it) => `- ${sourceTag(it)}: ${it.kind === 'ask' ? it.questions?.[0]?.question : it.kind === 'choice' ? it.ask : `card "${it.title}"`}`)
   await $.prompt.submit({ text: fresh.length
@@ -905,7 +906,7 @@ async function wake($: D, me: { dir: string; root: string; session: string }): P
 export const SAID_KEEP_MS = 86400000
 const SAID_MAX = 200
 // The plugin's own prompts and other sessions' messages, read on his words (a paste or reminder that quotes them is gone by then).
-const NOT_SAID = /^\s*(Inbox: \d|The person answered your|<cross-session-message|Another Claude session sent a message)/
+const NOT_SAID = /^\s*(Inbox: \d|The person answered your|<cross-session-message|Another Claude session sent a message)/u
 function hisWords(raw: string): boolean {
   const text = ownWords(raw)
   return !!text.trim() && !NOT_SAID.test(text) && !PLUGIN_FRAME.test(text)
@@ -917,7 +918,7 @@ async function capture($: D, raw: string, via?: 'telegram'): Promise<void> {
   if (!a) return
   const now = await $.clock.now()
   // Read-and-rewrite (no append in $.fs); two chats typing within milliseconds can lose a line.
-  const old = (await $.fs.read(`${a.root}/said.jsonl`).catch(() => '')).split(/\r?\n/).filter((l) => {
+  const old = (await $.fs.read(`${a.root}/said.jsonl`).catch(() => '')).split(/\r?\n/u).filter((l) => {
     try {
       const s: unknown = JSON.parse(l)
       return isRec(s) && typeof s['at'] === 'number' && now - s['at'] < SAID_KEEP_MS
@@ -975,7 +976,7 @@ async function markTurn($: D, state: 'busy' | 'idle'): Promise<{ dir: string; ro
 async function chatBusy($: D, a: { root: string; session: string }): Promise<boolean> {
   if (inTurn) return true
   const now = await $.clock.now()
-  const m = /^(busy|idle) (\d+)/.exec((await $.fs.read(`${a.root}/turns/${safe(a.session)}`).catch(() => '')).trim())
+  const m = /^(busy|idle) (\d+)/u.exec((await $.fs.read(`${a.root}/turns/${safe(a.session)}`).catch(() => '')).trim())
   if (m) return m[1] === 'busy' && now - Number(m[2]) < BUSY_MAX_MS
   firstSeen ??= now
   return !turnCompleted && now - firstSeen < UNKNOWN_BUSY_MS
@@ -996,12 +997,12 @@ async function deliverAnswers($: D, a: { dir: string; root: string; session: str
     // Into a chat that no longer waits for it (muted, he wrote there since, or the question is over 12 h old) it does not go.
     const card = it.kind === 'card' // a proposal: its answer only withdraws it, at any age (left standing it could be started twice)
     const why = undeliverable(it, { now: await $.clock.now(), prompt: !card, muted: await muted($, a).catch(() => false), typedAfter: !card && (await typedAfter($, a, it.at).catch(() => false)) })
-    if (why) { await $.fs.write(`${a.root}/skipped/${id}`, why).catch(() => undefined); if (why.includes('muted')) await $.fs.write(`${a.root}/skipped-seen/${id}`, '').catch(() => undefined); continue }
+    if (has(why)) { await $.fs.write(`${a.root}/skipped/${id}`, why).catch(() => undefined); if (why.includes('muted')) await $.fs.write(`${a.root}/skipped-seen/${id}`, '').catch(() => undefined); continue }
     if (await chatBusy($, a)) return // before the transcript scan below: a busy chat would rescan every tick for nothing
     if (it.kind === 'ask' && it.found !== 'scan') {
       // A dead dialog only if the chat never got the answer: older waiter paths wrote no delivered/<id>, so look for the dialog's tool_result.
       if ((await $.clock.now()) - (ans.at || 0) > 86400000) continue
-      if (/^\d+$/.test(id.slice(id.indexOf('~') + 1))) continue // a time-based id (the dialog had no tool use id) cannot be looked up: uncertain, skip
+      if (/^\d+$/u.test(id.slice(id.indexOf('~') + 1))) continue // a time-based id (the dialog had no tool use id) cannot be looked up: uncertain, skip
       const seen = await $.process.run(['node', '-e', TOOL_RESULT_SEEN, a.dir, a.session, id.slice(id.indexOf('~') + 1)], { timeoutMs: 60000 }).catch(() => undefined)
       if (seen?.exitCode === 0) await $.fs.write(`${a.root}/delivered/${id}`, String(await $.clock.now())).catch(() => undefined)
       if (seen?.exitCode !== 1) continue // seen, or the transcript cannot be read: never deliver on uncertainty
@@ -1028,17 +1029,17 @@ export async function tick($: D): Promise<void> {
   await deliverOnce($, a).catch(() => undefined)
   for (const it of await openItems($, a)) {
     if (now - it.at < PUSH_AFTER_MS || !(await pushDue($, a.root, it.id, now))) continue
-    if (!it.explain) {
+    if (!has(it.explain)) {
       const r = await $.model.complete({ model: 'haiku', prompt: explainPrompt(it), maxTokens: 600, timeoutMs: 60000 }).catch(() => undefined)
       // Re-read after the model's wait (up to 60 s): `list` may have renamed the chat meanwhile, and an old copy would undo it.
-      const explain = r?.isAnswered ? r.text.trim() : ''
+      const explain = r?.isAnswered === true ? r.text.trim() : ''
       const cur = explain ? await readItem($, `${a.root}/items/${it.id}.json`) : undefined
       if (cur) await $.fs.write(`${a.root}/items/${it.id}.json`, JSON.stringify({ ...cur, explain }))
     }
     // No notify channel: no attempt and no failure record. Asked only when an item is due, and an answer is kept 10 min,
     // since with no channel an open item stays due on every 15 s tick.
     if (channel === undefined) {
-      if (now - chan.at >= 600000) chan = { at: now, yes: !/^channels: none/m.test(((await cli($, a.dir, ['channels']).catch(() => undefined))?.stdout ?? '')) }
+      if (now - chan.at >= 600000) chan = { at: now, yes: !/^channels: none/mu.test(((await cli($, a.dir, ['channels']).catch(() => undefined))?.stdout ?? '')) }
       channel = chan.yes
     }
     if (channel) await cli($, a.dir, ['push', it.id]).catch(() => undefined)

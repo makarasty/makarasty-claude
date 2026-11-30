@@ -1,17 +1,26 @@
 import { expect, test } from 'claude-code/testing'
+import { asText, field, isList, must } from './narrow.mjs'
 import { telegramTick } from './telegram.ts'
+import { parsed, type Json } from './test-events.ts'
 
-declare const setTimeout: (f: (v?: unknown) => void, ms: number) => unknown // the test runtime has it; the hook types do not
+declare const setTimeout: (f: () => void, ms: number) => unknown // the test runtime has it; the hook types do not
 // The Telegram poll, called directly with a hand-made hook-side `$` (`$.fs.read(path)`): a test's own `$` is the engine's
 // driver, which has no fs, env or http to mock. The disk is a Map, the clock a number the test moves, every Bot API call goes to a
 // fake `http.fetch` and every process the poll starts to a fake `process.run`.
-type Call = { method: string; body: Record<string, any> }
+type Call = { method: string; body: Json }
 const TOKEN = '123456789:Zq8Lm3Vb7Nx2Wc5Rt9Yh4Js6'
 const H = 3600e3
 const Q = 'Какую базу взять?'
 const TG = '/cfg/makarasty/telegram'
 const INBOX = '/cfg/makarasty/inbox'
 let worlds = 0
+const done = <T>(value: T): Promise<T> => Promise.resolve(value)
+const str = (value: unknown): string => (typeof value === 'string' ? value : '')
+// The buttons of an inline keyboard, row by row.
+const buttons = (markup: unknown): { text: string; callback_data: string }[][] => {
+  const rows = field(markup, 'inline_keyboard')
+  return isList(rows) ? rows.map((row) => (isList(row) ? row.map((b) => ({ text: str(field(b, 'text')), callback_data: str(field(b, 'callback_data')) })) : [])) : []
+}
 
 // o.config: notify.json text (null: none). o.steal: another session overwrites the poll claim at once. o.getUpdates: the
 // n-th getUpdates answer (status and body); by default the same `updates` list every time, as Telegram does until the offset moves.
@@ -32,51 +41,66 @@ function world(o: { config?: string | null; profile?: string | null; steal?: boo
   let gets = 0
   const reply = (status: number, body: object) => ({ status, ok: status < 300, headers: {}, text: JSON.stringify(body) })
   const $ = {
-    env: { get: async (name: string) => (name === 'CLAUDE_CONFIG_DIR' ? '/cfg' : o.env?.[name]) },
+    env: { get: (name: string) => done(name === 'CLAUDE_CONFIG_DIR' ? '/cfg' : o.env?.[name]) },
     fs: {
-      read: async (p: string) => { if (!disk.has(p)) throw new Error('ENOENT'); return disk.get(p)! },
-      write: async (p: string, text: string) => { if (o.failWrite?.(p)) throw new Error('EIO'); writes.push(p); disk.set(p, text); if (o.steal && p === `${TG}/polled`) disk.set(p, '1 someone-else') },
-      exists: async (p: string) => disk.has(p),
-      list: async (p: string) => {
+      read: (p: string) => {
+        const text = disk.get(p)
+        return text === undefined ? Promise.reject(new Error('ENOENT')) : done(text)
+      },
+      write: (p: string, text: string) => {
+        if (o.failWrite?.(p) === true) return Promise.reject(new Error('EIO'))
+        writes.push(p); disk.set(p, text); if (o.steal === true && p === `${TG}/polled`) disk.set(p, '1 someone-else')
+        return done(undefined)
+      },
+      exists: (p: string) => done(disk.has(p)),
+      list: (p: string) => {
         const names = [...disk.keys()].filter((k) => k.startsWith(`${p}/`) && !k.slice(p.length + 1).includes('/')).map((k) => k.slice(p.length + 1))
-        if (!names.length) throw new Error('ENOENT')
-        return names.map((name) => ({ name, kind: 'file', size: 1, mtimeMs: 0, isLink: false }))
+        if (!names.length) return Promise.reject(new Error('ENOENT'))
+        return done(names.map((name) => ({ name, kind: 'file', size: 1, mtimeMs: 0, isLink: false })))
       },
     },
     http: {
-      fetch: async (url: string, init?: { body?: string }) => {
-        const method = url.split('/').pop()!
+      fetch: (url: string, init?: { body?: string }) => {
+        const method = must(url.split('/').pop())
         expect(url.startsWith(`https://api.telegram.org/bot${TOKEN}/`)).toBe(true)
-        calls.push({ method, body: JSON.parse(init?.body ?? '{}') })
+        calls.push({ method, body: parsed(init?.body ?? '{}') })
         log.push(method)
-        if (method === 'getUpdates') { const [status, body] = o.getUpdates ? o.getUpdates(++gets) : [200, { ok: true, result: updates }]; return reply(status, body) }
-        if (method === 'sendMessage') return reply(200, { ok: true, result: { message_id: 900 + calls.length } })
-        return reply(200, { ok: true, result: true })
+        if (method === 'getUpdates') { const [status, body] = o.getUpdates ? o.getUpdates(++gets) : [200, { ok: true, result: updates }]; return done(reply(status, body)) }
+        if (method === 'sendMessage') return done(reply(200, { ok: true, result: { message_id: 900 + calls.length } }))
+        return done(reply(200, { ok: true, result: true }))
       },
     },
     process: {
-      run: async (argv: string[], init?: { stdin?: string }) => {
-        expect(argv[1]).toMatch(/skills\/inbox\/inbox\.mjs$/)
+      run: (argv: string[], init?: { stdin?: string }) => {
+        expect(argv[1]).toMatch(/skills\/inbox\/inbox\.mjs$/u)
         runs.push({ argv: argv.slice(2), stdin: init?.stdin })
         log.push(`run:${argv[2]}`)
-        return { exitCode: 0, stdout: `inbox: answered ${argv[3]}\n`, stderr: '', isStdoutTruncated: false, isStderrTruncated: false }
+        return done({ exitCode: 0, stdout: `inbox: answered ${argv[3]}\n`, stderr: '', isStdoutTruncated: false, isStderrTruncated: false })
       },
     },
     plugin: { root: '/plugin/tools' },
-    session: { id: async () => 'chatA' },
-    clock: { now: async () => t, sleep: async (ms: number) => { t += ms }, every: () => ({ cancel() { /* the 3 s timer after traffic is not run here */ } }) },
-    model: { complete: async (r: { prompt: string }) => { completions.push(r.prompt); return { isAnswered: true as const, text: o.model ? o.model(r.prompt) : 'Чат делает выгрузку и спрашивает, какую базу взять.' } } },
+    session: { id: () => done('chatA') },
+    clock: { now: () => done(t), sleep: (ms: number) => { t += ms; return done(undefined) }, every: () => ({ cancel() { /* the 3 s timer after traffic is not run here */ } }) },
+    model: { complete: (r: { prompt: string }) => { completions.push(r.prompt); return done({ isAnswered: true as const, text: o.model ? o.model(r.prompt) : 'Чат делает выгрузку и спрашивает, какую базу взять.' }) } },
   }
+  // The poll uses a few parts of the engine (fs, env, http, process, clock, model, session), the double has those and no more: the one place a test hands it a narrower object than the engine.
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion
   const tick = () => telegramTick($ as never)
-  const advance = async (ms: number) => { t += ms }
-  const wait = () => new Promise((r) => setTimeout(r, 30))
-  const json = <T = any>(p: string): T => JSON.parse(disk.get(p) ?? 'null')
-  const put = (p: string, o: unknown) => disk.set(p, typeof o === 'string' ? o : JSON.stringify(o))
+  const advance = (ms: number): void => { t += ms }
+  const wait = () => new Promise<void>((resolve) => { setTimeout(resolve, 30) })
+  const json = (p: string): Json => parsed(disk.get(p) ?? 'null')
+  const list = (p: string): readonly unknown[] => {
+    const v: unknown = JSON.parse(disk.get(p) ?? 'null')
+    return isList(v) ? v : []
+  }
+  const put = (p: string, v: unknown) => disk.set(p, typeof v === 'string' ? v : JSON.stringify(v))
   const item = (id: string, extra: object = {}) => put(`${INBOX}/items/${id}.json`, { id, kind: 'ask', at: NOW, session: 'chatB', cwd: String.raw`C:\work\reports-app`, chat: 'c', context: '', questions: [{ question: Q, header: 'База', multiSelect: false, options: [{ label: 'Postgres', description: '' }, { label: 'SQLite', description: '' }] }], ...extra })
   const ask = (msg: number, extra: object = {}) => put(`${TG}/asks/${msg}.json`, { item: 'chatB~t1', html: `<b>${Q}</b>\n<i>reports-app · вопрос · 5 мин</i>`, short: Q, options: ['Postgres', 'SQLite'], reply: true, at: NOW, ...extra })
   const inbound = () => [...disk.keys()].filter((k) => k.startsWith(`${TG}/inbound/`))
   const sent = (method: string) => calls.filter((c) => c.method === method)
-  return { NOW, disk, calls, log, writes, runs, completions, advance, tick, wait, json, put, item, ask, inbound, sent, feed: (u: object[]) => { updates = u } }
+  // The body of the n-th call of a method (the last one for n = -1).
+  const nth = (method: string, n = 0): Json => must(sent(method).at(n)).body
+  return { NOW, disk, calls, log, writes, runs, completions, advance, tick, wait, json, list, put, item, ask, inbound, sent, nth, feed: (u: object[]) => { updates = u } }
 }
 
 const tap = (id: number, from: number, msg: number, data: string) => ({ update_id: id, callback_query: { id: `cb${id}`, from: { id: from }, data, message: { message_id: msg, chat: { id: 42 } } } })
@@ -95,27 +119,27 @@ test('the leader long-polls again at once; another chat waits while the lease is
   await w.tick()
   await w.tick()
   expect(w.sent('getUpdates').length).toBe(2) // its own lease: the next long poll right after the last
-  expect(w.sent('getUpdates')[0]!.body).toMatchObject({ offset: 0, timeout: 20, allowed_updates: ['message', 'edited_message', 'callback_query', 'message_reaction'] })
+  expect(w.nth('getUpdates')).toMatchObject({ offset: 0, timeout: 20, allowed_updates: ['message', 'edited_message', 'callback_query', 'message_reaction'] })
   w.put(`${TG}/polled`, `${w.NOW + 1000} chatZ`) // chat Z leads now
-  await w.advance(10000)
+  w.advance(10000)
   await w.tick()
   expect(w.sent('getUpdates').length).toBe(2)
-  await w.advance(25000)
+  w.advance(25000)
   await w.tick()
   expect(w.sent('getUpdates').length).toBe(3)
-  expect(w.disk.get(`${TG}/polled`)).toMatch(/ chatA$/)
+  expect(w.disk.get(`${TG}/polled`)).toMatch(/ chatA$/u)
 })
 
 test('a request with no HTTP answer (the engine cannot hold a long one): short polls, 2 s apart', async () => {
   let n = 0
   const w = world({ getUpdates: () => { if (++n === 1) throw new Error('socket hang up'); return [200, { ok: true, result: [] }] } })
   await w.tick()
-  await w.advance(500)
+  w.advance(500)
   await w.tick()
   expect(w.sent('getUpdates').map((c) => c.body['timeout'])).toEqual([20]) // 2 s apart
-  await w.advance(2000)
+  w.advance(2000)
   await w.tick()
-  await w.advance(2000)
+  w.advance(2000)
   await w.tick()
   expect(w.sent('getUpdates').map((c) => c.body['timeout'])).toEqual([20, 0, 0])
 })
@@ -126,10 +150,10 @@ test('a tap on a question already answered in the app: "already answered" at onc
   w.put(`${INBOX}/answers/chatB~t1.json`, { id: 'chatB~t1', at: 1, by: 'chat' })
   w.feed([tap(1, 42, 70, 'a1')])
   await w.tick()
-  expect(w.sent('answerCallbackQuery')[0]!.body['text']).toBe('Уже отвечено в приложении')
+  expect(w.nth('answerCallbackQuery')['text']).toBe('Уже отвечено в приложении')
   expect(w.runs).toEqual([])
-  expect(w.sent('editMessageText')[0]!.body['text']).toContain('отвечено в приложении')
-  expect(w.json(`${TG}/log.json`)[0]).toMatchObject({ update: 1, kind: 'tap-answered', poll: 'long' })
+  expect(w.nth('editMessageText')['text']).toContain('отвечено в приложении')
+  expect(w.list(`${TG}/log.json`)[0]).toMatchObject({ update: 1, kind: 'tap-answered', poll: 'long' })
 })
 
 test('a claim another session overwrote right after this one wrote it: this one does not poll', async () => {
@@ -145,9 +169,9 @@ test('a tap of the bound user: acknowledged first, then the item answered with t
   await w.tick()
   expect(w.log).toEqual(['getUpdates', 'answerCallbackQuery', 'run:answer', 'editMessageText'])
   expect(w.runs).toEqual([{ argv: ['answer', 'chatB~t1'], stdin: 'SQLite' }])
-  expect(w.sent('answerCallbackQuery')[0]!.body).toMatchObject({ callback_query_id: 'cb7' })
-  expect(w.sent('editMessageText')[0]!.body).toMatchObject({ chat_id: '42', message_id: 101, text: `<i>${Q} — SQLite</i>`, parse_mode: 'HTML' })
-  expect(typeof w.json(`${TG}/asks/101.json`).closed).toBe('number')
+  expect(w.nth('answerCallbackQuery')).toMatchObject({ callback_query_id: 'cb7' })
+  expect(w.nth('editMessageText')).toMatchObject({ chat_id: '42', message_id: 101, text: `<i>${Q} — SQLite</i>`, parse_mode: 'HTML' })
+  expect(typeof w.json(`${TG}/asks/101.json`)['closed']).toBe('number')
   expect(w.disk.get(`${TG}/offset`)).toBe('8')
 })
 
@@ -158,10 +182,10 @@ test('a dialog of two questions, one message each: the first tap only collapses 
   w.feed([tap(7, 42, 101, 'a1')])
   await w.tick()
   expect(w.runs).toEqual([])
-  expect(w.sent('editMessageText')[0]!.body['text']).toBe(`<i>${Q} — SQLite</i>`)
-  w.put(`${TG}/asks/102.json`, { ...w.json<object>(`${TG}/asks/102.json`), q: 'Какой порт?', of: 2 })
+  expect(w.nth('editMessageText')['text']).toBe(`<i>${Q} — SQLite</i>`)
+  w.put(`${TG}/asks/102.json`, { ...w.json(`${TG}/asks/102.json`), q: 'Какой порт?', of: 2 })
   w.feed([tap(8, 42, 102, 'a0')])
-  await w.advance(20000)
+  w.advance(20000)
   await w.tick()
   expect(w.runs).toEqual([{ argv: ['answer', 'chatB~t1'], stdin: JSON.stringify({ [Q]: 'SQLite', 'Какой порт?': '5432' }) }])
 })
@@ -175,10 +199,10 @@ test('a plain message that is one of the options: answered with that option, col
   expect(w.completions[0]).toContain(`#1 ${Q} · reports-app · вопрос · 5 мин (options: "Postgres" | "SQLite")`)
   expect(w.completions[0]).toContain('<<<\nsqlite\n>>>')
   expect(w.runs).toEqual([{ argv: ['answer', 'chatB~t1'], stdin: 'SQLite' }])
-  expect(w.sent('editMessageText')[0]!.body['text']).toBe(`<i>${Q} — SQLite</i>`)
-  expect(w.sent('setMessageReaction')[0]!.body['reaction']).toEqual([{ type: 'emoji', emoji: '👍' }])
+  expect(w.nth('editMessageText')['text']).toBe(`<i>${Q} — SQLite</i>`)
+  expect(w.nth('setMessageReaction')['reaction']).toEqual([{ type: 'emoji', emoji: '👍' }])
   expect(w.inbound()).toEqual([])
-  expect(w.json(`${TG}/log.json`)[0]).toMatchObject({ kind: 'plain-answer' })
+  expect(w.list(`${TG}/log.json`)[0]).toMatchObject({ kind: 'plain-answer' })
 })
 
 // Review 2026-11-27: "Да, но сначала бэкап" must reach the chat whole, never as the bare option "Да".
@@ -199,7 +223,7 @@ test('a plain message that answers a question and asks for more: answered, and t
   await w.tick()
   await w.wait()
   expect(w.runs).toEqual([{ argv: ['answer', 'chatB~t1'], stdin: 'постгрес, и скинь скриншот' }, { argv: ['telegram'], stdin: undefined }])
-  expect(w.json(`${TG}/inbound/7.json`).about).toEqual({ item: 'chatB~t1', short: Q, answered: true })
+  expect(w.json(`${TG}/inbound/7.json`)['about']).toEqual({ item: 'chatB~t1', short: Q, answered: true })
 })
 
 // Red team 2026-11-27: a bare "да" with yes/no questions of two chats could approve the wrong chat's push.
@@ -210,8 +234,8 @@ test('a plain message the model ties to questions of two different chats: none a
   w.feed([say(7, 'да')])
   await w.tick()
   expect(w.runs).toEqual([])
-  expect(w.sent('sendMessage')[0]!.body['text']).toContain('ответь реплаем на нужный')
-  expect(w.json(`${TG}/log.json`)[0]).toMatchObject({ kind: 'plain-ambiguous' })
+  expect(w.nth('sendMessage')['text']).toContain('ответь реплаем на нужный')
+  expect(w.list(`${TG}/log.json`)[0]).toMatchObject({ kind: 'plain-ambiguous' })
 })
 
 test('a model that echoes the question list answers nothing', async () => {
@@ -231,7 +255,7 @@ for (const [what, text, reply] of [['a message the model ties to no question', '
     await w.tick()
     expect(w.runs.filter((r) => r.argv[0] === 'answer')).toEqual([])
     expect(w.inbound()).toEqual([`${TG}/inbound/7.json`])
-    expect(w.json(`${TG}/asks/101.json`).closed).toBeUndefined()
+    expect(w.json(`${TG}/asks/101.json`)['closed']).toBeUndefined()
     if (text.endsWith('?')) expect(w.completions).toEqual([]) // a question about it never goes to the model
   })
 }
@@ -272,7 +296,7 @@ test('"Later" on an ask that has no such button answers nothing', async () => {
   w.feed([tap(7, 42, 101, 's')])
   await w.tick()
   expect(w.runs).toEqual([])
-  expect(w.sent('answerCallbackQuery')[0]!.body['text']).toBe('Уже закрыто')
+  expect(w.nth('answerCallbackQuery')['text']).toBe('Уже закрыто')
 })
 
 test('a multi-select question: taps tick and untick, Done sends every ticked option', async () => {
@@ -281,11 +305,11 @@ test('a multi-select question: taps tick and untick, Done sends every ticked opt
   w.feed([tap(7, 42, 101, 'a0'), tap(8, 42, 101, 'a2'), tap(9, 42, 101, 'a0'), tap(10, 42, 101, 'a1')])
   await w.tick()
   expect(w.runs).toEqual([])
-  expect(w.json(`${TG}/asks/101.json`).sel).toEqual([1, 2])
-  const kb = w.sent('editMessageReplyMarkup').at(-1)!.body['reply_markup'].inline_keyboard as { text: string; callback_data: string }[][]
+  expect(w.json(`${TG}/asks/101.json`)['sel']).toEqual([1, 2])
+  const kb = buttons(w.nth('editMessageReplyMarkup', -1)['reply_markup'])
   expect(kb.map((r) => r.map((b) => b.text))).toEqual([['☐ Postgres'], ['☑ SQLite'], ['☑ MySQL'], ['✅ Готово', '❔ Подробнее']])
   w.feed([tap(11, 42, 101, 'd')])
-  await w.advance(20000)
+  w.advance(20000)
   await w.tick()
   expect(w.runs).toEqual([{ argv: ['answer', 'chatB~t1'], stdin: 'SQLite, MySQL' }])
 })
@@ -295,7 +319,7 @@ test('a message while the headless inbox is busy with an earlier one: a silent "
   w.put(`${TG}/headless.lock`, String(w.NOW - 60_000))
   w.feed([say(7, 'что нового?')])
   await w.tick()
-  const q = w.sent('sendMessage')[0]!.body
+  const q = w.nth('sendMessage')
   expect(q).toMatchObject({ disable_notification: true, reply_parameters: { message_id: 67 } })
   expect(q['text']).toContain('В очереди')
 })
@@ -317,7 +341,7 @@ test('a tap of another user is refused and reaches no inbox', async () => {
   expect(w.runs).toEqual([])
   expect(w.sent('editMessageText')).toEqual([])
   expect(w.sent('answerCallbackQuery').length).toBe(1)
-  expect(w.json(`${TG}/asks/101.json`).closed).toBeUndefined()
+  expect(w.json(`${TG}/asks/101.json`)['closed']).toBeUndefined()
 })
 
 test('"Подробнее" with no explanation yet: a small model writes it into the item, the buttons stay without that one', async () => {
@@ -326,12 +350,12 @@ test('"Подробнее" with no explanation yet: a small model writes it into
   w.feed([tap(7, 42, 101, 'm')])
   await w.tick()
   expect(w.completions.length).toBe(1)
-  const edit = w.sent('editMessageText')[0]!.body
+  const edit = w.nth('editMessageText')
   expect(edit['text']).toContain('<blockquote>Чат делает выгрузку и спрашивает, какую базу взять.</blockquote>')
-  expect((edit['reply_markup'].inline_keyboard as { callback_data: string }[][]).flat().map((b) => b.callback_data)).toEqual(['a0', 'a1'])
-  expect(w.json(`${INBOX}/items/chatB~t1.json`).explain).toBe('Чат делает выгрузку и спрашивает, какую базу взять.')
+  expect(buttons(edit['reply_markup']).flat().map((b) => b.callback_data)).toEqual(['a0', 'a1'])
+  expect(w.json(`${INBOX}/items/chatB~t1.json`)['explain']).toBe('Чат делает выгрузку и спрашивает, какую базу взять.')
   expect(w.json(`${TG}/asks/101.json`)).toMatchObject({ more: true })
-  expect(w.json(`${TG}/asks/101.json`).closed).toBeUndefined()
+  expect(w.json(`${TG}/asks/101.json`)['closed']).toBeUndefined()
   expect(w.runs).toEqual([])
 })
 
@@ -341,7 +365,7 @@ test('"Подробнее" on an item that already has its explanation: no model
   w.feed([tap(7, 42, 101, 'm')])
   await w.tick()
   expect(w.completions.length).toBe(0)
-  expect(w.sent('editMessageText')[0]!.body['text']).toContain('<blockquote>Уже объяснено.</blockquote>')
+  expect(w.nth('editMessageText')['text']).toContain('<blockquote>Уже объяснено.</blockquote>')
 })
 
 test('a text reply to an ask that takes a free answer answers the item with those words', async () => {
@@ -350,9 +374,9 @@ test('a text reply to an ask that takes a free answer answers the item with thos
   w.feed([say(7, 'в пятницу', { reply_to_message: { message_id: 101 } })])
   await w.tick()
   expect(w.runs.filter((r) => r.argv[0] === 'answer')).toEqual([{ argv: ['answer', 'chatB~t1'], stdin: 'в пятницу' }])
-  expect(w.sent('editMessageText')[0]!.body['text']).toBe(`<i>${Q} — в пятницу</i>`)
+  expect(w.nth('editMessageText')['text']).toBe(`<i>${Q} — в пятницу</i>`)
   expect(w.inbound()).toEqual([])
-  expect(typeof w.json(`${TG}/asks/101.json`).closed).toBe('number')
+  expect(typeof w.json(`${TG}/asks/101.json`)['closed']).toBe('number')
 })
 
 for (const [what, text, extra] of [['a reply ending in a question mark', 'а почему не MySQL?', {}], ['a reply to an ask that takes no free answer', 'пока не знаю', { reply: false }]] as const) {
@@ -364,7 +388,7 @@ for (const [what, text, extra] of [['a reply ending in a question mark', 'а п�
     expect(w.runs.filter((r) => r.argv[0] === 'answer')).toEqual([])
     expect(w.inbound()).toEqual([`${TG}/inbound/7.json`])
     expect(w.json(`${TG}/inbound/7.json`)).toMatchObject({ id: 7, text, message_id: 67, about: { item: 'chatB~t1', short: Q } })
-    expect(w.json(`${TG}/asks/101.json`).closed).toBeUndefined()
+    expect(w.json(`${TG}/asks/101.json`)['closed']).toBeUndefined()
   })
 }
 
@@ -387,7 +411,7 @@ test('/status lists the open items, not the answered or the old ones, and says w
   w.item('chatD~t3', { at: w.NOW - 13 * H })
   w.feed([say(7, '/status')])
   await w.tick()
-  const text = w.sent('sendMessage')[0]!.body['text'] as string
+  const text = str(w.nth('sendMessage')['text'])
   expect(text).toContain('<b>Ждут ответа: 1</b>')
   expect(text).toContain(`${Q} <i>reports-app · 5 мин</i>`)
   expect(text).toContain('не запущен')
@@ -399,7 +423,7 @@ test('a plain message: a file for it and a reaction', async () => {
   w.feed([say(7, 'сколько вопросов ждёт?')])
   await w.tick()
   expect(w.json(`${TG}/inbound/7.json`)).toMatchObject({ id: 7, text: 'сколько вопросов ждёт?', message_id: 67, at: w.NOW, kind: 'message', raw: { message_id: 67, text: 'сколько вопросов ждёт?' } })
-  expect(w.sent('setMessageReaction')[0]!.body).toEqual({ chat_id: '42', message_id: 67, reaction: [{ type: 'emoji', emoji: '👀' }] })
+  expect(w.nth('setMessageReaction')).toEqual({ chat_id: '42', message_id: 67, reaction: [{ type: 'emoji', emoji: '👀' }] })
 })
 
 // Always the headless inbox, the inbox chat running or not (2026-11-18: a working Opus chat paid a turn per message).
@@ -407,7 +431,7 @@ for (const [what, beat] of [['the inbox chat running', (n: number) => String(n -
   test(`a plain message with ${what}: the headless inbox turn is started`, async () => {
     const w = world()
     const b = beat(w.NOW)
-    if (b) w.put(`${INBOX}/beat`, b)
+    if (b !== undefined) w.put(`${INBOX}/beat`, b)
     w.feed([say(7, 'что нового?')])
     await w.tick()
     await w.wait()
@@ -435,20 +459,20 @@ test('the same update twice (a second poller, or a batch not yet confirmed) is h
   const w = world()
   w.feed([say(7, '/start')])
   await w.tick()
-  await w.advance(20000)
+  w.advance(20000)
   await w.tick()
   await w.wait()
   expect(w.sent('sendMessage').length).toBe(1)
-  expect(JSON.parse(w.disk.get(`${TG}/seen.json`)!)).toEqual([7])
+  expect(w.list(`${TG}/seen.json`)).toEqual([7])
 })
 
 test('a 401 pauses the poll for 10 minutes', async () => {
   const w = world({ getUpdates: (n) => (n === 1 ? [401, { ok: false, description: 'Unauthorized' }] : [200, { ok: true, result: [] }]) })
   await w.tick()
-  await w.advance(5 * 60000)
+  w.advance(5 * 60000)
   await w.tick()
   expect(w.sent('getUpdates').length).toBe(1)
-  await w.advance(6 * 60000)
+  w.advance(6 * 60000)
   await w.tick()
   expect(w.sent('getUpdates').length).toBe(2)
 })
@@ -459,8 +483,8 @@ test('the computer was off over 23 h: one silent notice, since Telegram kept not
   await w.tick()
   const notice = w.sent('sendMessage')
   expect(notice.length).toBe(1)
-  expect(notice[0]!.body['text']).toContain('Компьютер был недоступен 24 ч')
-  expect(notice[0]!.body['disable_notification']).toBe(true)
+  expect(must(notice[0]).body['text']).toContain('Компьютер был недоступен 24 ч')
+  expect(must(notice[0]).body['disable_notification']).toBe(true)
   expect(w.disk.get(`${TG}/lastok`)).toBe(String(w.NOW))
 })
 
@@ -480,10 +504,10 @@ test('the sweep collapses an ask past 12 h, one answered on the computer and one
   w.ask(203, { item: 'i-gone', short: 'S-gone' })
   w.ask(204, { item: 'i-fresh', short: 'S-fresh' })
   await w.tick()
-  const edits = Object.fromEntries(w.sent('editMessageText').map((c) => [c.body['message_id'], c.body['text']]))
+  const edits = Object.fromEntries(w.sent('editMessageText').map((c) => [asText(c.body['message_id']), c.body['text']]))
   expect(edits).toEqual({ 201: '<i>S-old — устарело</i>', 202: '<i>S-ans — отвечено на компьютере</i>', 203: '<i>S-gone — закрыто</i>' })
-  for (const id of [201, 202, 203]) expect(typeof w.json(`${TG}/asks/${id}.json`).closed).toBe('number')
-  expect(w.json(`${TG}/asks/204.json`).closed).toBeUndefined()
+  for (const id of [201, 202, 203]) expect(typeof w.json(`${TG}/asks/${id}.json`)['closed']).toBe('number')
+  expect(w.json(`${TG}/asks/204.json`)['closed']).toBeUndefined()
 })
 
 // The language of every word: no profile is English, "Language: Russian" is the Russian texts above.
@@ -494,7 +518,7 @@ test('no profile: a tap is acknowledged and collapsed in English', async () => {
   w.feed([tap(1, 42, 70, 'a1'), tap(2, 42, 70, 'a9')])
   await w.tick()
   expect(w.sent('answerCallbackQuery').map((c) => c.body['text'])).toEqual(['Already answered in the app', 'Already closed'])
-  expect(w.sent('editMessageText')[0]!.body['text']).toContain('answered in the app')
+  expect(w.nth('editMessageText')['text']).toContain('answered in the app')
 })
 
 test('no profile: /start and /status are English; Language: Russian gives the Russian ones', async () => {
@@ -502,17 +526,17 @@ test('no profile: /start and /status are English; Language: Russian gives the Ru
   en.item('chatB~t1', { at: en.NOW - 5 * 60000 })
   en.feed([say(7, '/start'), say(8, '/status')])
   await en.tick()
-  const [help, status] = en.sent('sendMessage').map((c) => c.body['text'] as string)
+  const [help, status] = en.sent('sendMessage').map((c) => str(c.body['text']))
   expect(help).toContain('<b>What the bot does</b>')
   expect(status).toContain('<b>Waiting for an answer: 1</b>')
   expect(status).toContain(`${Q} <i>reports-app · 5 min</i>`)
   expect(status).toContain('the inbox is not running')
-  expect(help).not.toMatch(/\/ideas|\/status|idea/)
-  for (const text of [help, status]) expect(text).not.toMatch(/Что умеет|Ждут|Идей|мин|запущен/) // the question itself (Q) is the chat's own Russian text
+  expect(help).not.toMatch(/\/ideas|\/status|idea/u)
+  for (const text of [help, status]) expect(text).not.toMatch(/Что умеет|Ждут|Идей|мин|запущен/u) // the question itself (Q) is the chat's own Russian text
   const ru = world()
   ru.feed([say(7, '/start')])
   await ru.tick()
-  const [rhelp] = ru.sent('sendMessage').map((c) => c.body['text'] as string)
+  const [rhelp] = ru.sent('sendMessage').map((c) => str(c.body['text']))
   expect(rhelp).toContain('<b>Что умеет бот</b>')
   expect(rhelp).toContain('• пиши что угодно обычным текстом')
   expect(rhelp).toContain('• «❔ Подробнее» — пояснение к вопросу')
@@ -524,9 +548,9 @@ test('Язык: русский in the profile counts, and the explanation hint f
     w.item('chatB~t1', { explain: 'x' }); w.ask(101)
     w.feed([tap(1, 42, 101, 'm')])
     await w.tick()
-    const edit = w.sent('editMessageText')[0]!.body
+    const edit = w.nth('editMessageText')
     expect(edit['text']).toContain(hint)
-    expect(JSON.stringify(edit['reply_markup'])).not.toContain(profile ? 'Details' : 'Подробнее')
+    expect(JSON.stringify(edit['reply_markup'])).not.toContain(profile === null ? 'Подробнее' : 'Details')
   }
 })
 
@@ -548,7 +572,7 @@ test('a voice note, a sticker, a location, a forward and a reply with media are 
   const kinds = [{ voice: { file_id: 'v', file_unique_id: 'uv', duration: 3 } }, { sticker: { file_id: 's', file_unique_id: 'us', emoji: '👍' } }, { location: { latitude: 1, longitude: 2 } }, { text: 'чужое', forward_origin: { type: 'user', sender_user: { id: 5, first_name: 'Вася' } } }, { text: 'это что?', reply_to_message: { message_id: 3, chat: { id: 42 }, photo: [{ file_id: 'p', file_unique_id: 'up', width: 1, height: 1 }] } }]
   w.feed(kinds.map((k, i) => say(10 + i, '', { text: undefined, ...k })))
   await w.tick()
-  for (const [i, k] of kinds.entries()) expect(w.json(`${TG}/inbound/${10 + i}.json`).raw).toMatchObject(k)
+  for (const [i, k] of kinds.entries()) expect(w.json(`${TG}/inbound/${10 + i}.json`)['raw']).toMatchObject(k)
   expect(w.disk.get(`${TG}/offset`)).toBe('15')
 })
 
@@ -559,8 +583,8 @@ test('a forward is never taken for a command or an answer to a question', async 
   w.feed([say(7, '/status', { forward_origin: { type: 'user' } }), say(8, 'да', { forward_origin: { type: 'user' }, reply_to_message: { message_id: 70 } })])
   await w.tick()
   expect(w.sent('sendMessage')).toEqual([])
-  expect(w.json(`${TG}/inbound/7.json`).raw.forward_origin).toEqual({ type: 'user' })
-  expect(w.json(`${TG}/asks/70.json`).closed).toBeUndefined()
+  expect(field(w.json(`${TG}/inbound/7.json`)['raw'], 'forward_origin')).toEqual({ type: 'user' })
+  expect(w.json(`${TG}/asks/70.json`)['closed']).toBeUndefined()
 })
 
 test('an edited message is saved as an edit, and a reaction of his as a reaction with no turn of its own', async () => {
@@ -589,7 +613,7 @@ test('a message that cannot be saved is not let go: the offset stays and the nex
   expect(w.inbound()).toEqual([])
   broken = false
   await w.tick()
-  expect(w.json(`${TG}/inbound/7.json`).text).toBe('важное')
+  expect(w.json(`${TG}/inbound/7.json`)['text']).toBe('важное')
   expect(w.disk.get(`${TG}/offset`)).toBe('8')
 })
 
@@ -601,9 +625,9 @@ test('a message is written down as seen only after it is saved; a hook cut off i
   expect(w.writes.some((p) => p.endsWith('/inbound/7.json'))).toBe(true)
   expect(w.disk.get(`${TG}/seen.json`)).toBeUndefined()
   expect(w.disk.get(`${TG}/offset`)).toBeUndefined()
-  w.put(`${TG}/inbound/7.json`, { ...w.json<Record<string, unknown>>(`${TG}/inbound/7.json`), taken: 5, done: 6 })
+  w.put(`${TG}/inbound/7.json`, { ...w.json(`${TG}/inbound/7.json`), taken: 5, done: 6 })
   cut = false
-  await w.advance(1000)
+  w.advance(1000)
   await w.tick()
   expect(w.json(`${TG}/inbound/7.json`)).toMatchObject({ text: 'не потеряй', taken: 5, done: 6 })
   expect(w.writes.indexOf(`${TG}/seen.json`)).toBeGreaterThan(w.writes.lastIndexOf(`${TG}/inbound/7.json`))
@@ -624,8 +648,8 @@ test('the computer was off 1 to 23 h: one silent line says so, and the waiting m
   await w.tick()
   const lines = w.sent('sendMessage').filter((c) => String(c.body['text']).includes('выключен'))
   expect(lines.length).toBe(1)
-  expect(lines[0]!.body['text']).toContain('Компьютер был выключен 5 ч')
-  expect(lines[0]!.body['disable_notification']).toBe(true)
+  expect(must(lines[0]).body['text']).toContain('Компьютер был выключен 5 ч')
+  expect(must(lines[0]).body['disable_notification']).toBe(true)
   expect(w.inbound()).toEqual([`${TG}/inbound/7.json`])
 })
 
@@ -635,7 +659,7 @@ test('retry-at: before it nothing runs, past it the turn starts again, never bes
   await w.tick()
   await w.wait()
   expect(w.runs).toEqual([])
-  await w.advance(61_000)
+  w.advance(61_000)
   w.put(`${TG}/headless.lock`, String(w.NOW - 1000))
   await w.tick()
   await w.wait()

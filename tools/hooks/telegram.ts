@@ -4,6 +4,7 @@ import { collapsed, esc, explainHtml, helpHtml, note, phoneKeyboard, statusHtml 
 import { STRINGS, langOf, t } from '../skills/notify/strings.mjs'
 import type { InboundFile, TgUpdate } from '../skills/inbox/tg-types.mjs'
 import { writeHeard } from './consent.ts'
+import { filled, has } from './narrow.mjs'
 
 // The Telegram side of notify, read inside the hook engine: `$.http.fetch`, so polling starts no process. Every chat with
 // the inbox on runs a 1 s timer here (startTelegram, from inbox.ts), its own: the inbox timer can be busy for a minute
@@ -48,13 +49,13 @@ const failedTries = new Map<number, number>()
 
 async function configDir($: D): Promise<string | undefined> {
   const cfg = await $.env.get('CLAUDE_CONFIG_DIR')
-  if (cfg) return cfg.replace(/[\\/]+$/, '')
-  const home = (await $.env.get('USERPROFILE')) || (await $.env.get('HOME'))
-  return home ? `${home.replace(/[\\/]+$/, '')}/.claude` : undefined
+  if (has(cfg)) return cfg.replace(/[\\/]+$/u, '')
+  const home = filled(await $.env.get('USERPROFILE')) ?? filled(await $.env.get('HOME'))
+  return home === undefined ? undefined : `${home.replace(/[\\/]+$/u, '')}/.claude`
 }
 async function readJSON($: D, p: string): Promise<unknown> {
   try {
-    const parsed: unknown = JSON.parse((await $.fs.read(p)).replace(/^﻿/, ''))
+    const parsed: unknown = JSON.parse((await $.fs.read(p)).replace(/^﻿/u, ''))
     return parsed
   } catch { return undefined }
 }
@@ -74,7 +75,7 @@ export async function bot($: D, dir: string): Promise<{ token: string; me: strin
   const tg = isObj(c) ? c['telegram'] : undefined
   const token = isObj(tg) ? tg['token'] : undefined
   const me = isObj(tg) ? tg['chat_id'] : undefined
-  return typeof token === 'string' && /^\d+:[\w-]{20,}$/.test(token) && (typeof me === 'string' || typeof me === 'number') && String(me) !== '' ? { token, me: String(me) } : undefined
+  return typeof token === 'string' && /^\d+:[\w-]{20,}$/u.test(token) && (typeof me === 'string' || typeof me === 'number') && String(me) !== '' ? { token, me: String(me) } : undefined
 }
 
 // One Bot API call: the `result` as Telegram sent it. A 429 waits what Telegram asks (up to 5 s); an HTML message Telegram
@@ -92,8 +93,8 @@ async function call($: D, token: string, method: string, body: Record<string, un
     const params = o['parameters']
     const retryAfter = isObj(params) && typeof params['retry_after'] === 'number' ? params['retry_after'] : 1
     if (r.status === 429 && i === 0) { await $.clock.sleep(Math.min(5, retryAfter) * 1000); continue }
-    if (r.status === 400 && /parse entities/i.test(description) && body['parse_mode'] && i === 0) {
-      body = { ...body, parse_mode: undefined, text: typeof body['text'] === 'string' ? body['text'].replace(/<[^>]+>/g, '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&') : body['text'] }
+    if (r.status === 400 && /parse entities/iu.test(description) && Boolean(body['parse_mode']) && i === 0) {
+      body = { ...body, parse_mode: undefined, text: typeof body['text'] === 'string' ? body['text'].replace(/<[^>]+>/gu, '').replace(/&lt;/gu, '<').replace(/&gt;/gu, '>').replace(/&amp;/gu, '&') : body['text'] }
       continue
     }
     throw Object.assign(new Error(`${r.status} ${description}`.trim()), { status: r.status })
@@ -127,7 +128,7 @@ async function pollOnce($: D, now: number): Promise<void> {
   // The headless turn loads this plugin too (its user settings carry the guard hooks): it must never poll or answer from inside.
   if ((await $.env.get('MAKARASTY_TG_TURN')) !== undefined) return
   const dir = await configDir($)
-  if (!dir) return
+  if (!has(dir)) return
   const b = await bot($, dir)
   if (!b) { unset = now; return }
   const tg = `${dir}/makarasty/telegram`
@@ -240,17 +241,17 @@ async function handle($: D, dir: string, b: { token: string; me: string }, u: Up
       await close($, `${tg}/asks/${msg}.json`, a)
       return 'tap-answered'
     }
-    const i = Number(/^a?(\d+)$/.exec(cq.data ?? '')?.[1] ?? NaN)
-    if (a.multi && a.options[i] !== undefined) {
+    const i = Number(/^a?(\d+)$/u.exec(cq.data ?? '')?.[1] ?? NaN)
+    if (a.multi === true && a.options[i] !== undefined) {
       // A multi-select question: the tap ticks or unticks; nothing is answered until "Done".
       const was = a.sel ?? [], ticked = { ...a, sel: was.includes(i) ? was.filter((x) => x !== i) : [...was, i].sort((x, y) => x - y) }
       await $.fs.write(`${tg}/asks/${msg}.json`, JSON.stringify(ticked))
       await ack('')
-      await call($, b.token, 'editMessageReplyMarkup', { chat_id: b.me, message_id: msg, reply_markup: keyboardOf(ticked, !a.more, L) }).catch(() => undefined)
+      await call($, b.token, 'editMessageReplyMarkup', { chat_id: b.me, message_id: msg, reply_markup: keyboardOf(ticked, a.more !== true, L) }).catch(() => undefined)
       return 'tick'
     }
-    const later = cq.data === 's' && !!a.later
-    const pick = later ? t(L, 'laterAnswer') : cq.data === 'd' && a.multi ? (a.sel ?? []).map((x) => a.options[x]).filter(Boolean).join(', ') || t(L, 'noneSelected') : a.options[i]
+    const later = cq.data === 's' && a.later === true
+    const pick = later ? t(L, 'laterAnswer') : cq.data === 'd' && a.multi === true ? (a.sel ?? []).map((x) => a.options[x]).filter(Boolean).join(', ') || t(L, 'noneSelected') : a.options[i]
     if (pick === undefined) { await ack(t(L, 'ackClosed')); return 'tap-closed' }
     await ack(t(L, later ? 'ackLater' : 'ackTaken'))
     await answer($, dir, b, msg, a, pick, undefined, later ? t(L, 'outLater') : pick)
@@ -272,7 +273,7 @@ async function handle($: D, dir: string, b: { token: string; me: string }, u: Up
   const typed = m.text !== undefined && m.forward_origin === undefined && !edited
   // Plain text only for these (owner, 2026-11-17): /start says so; /status is a debug view, in no menu. Anything else, a
   // task in Obsidian or an "idea" included, is the inbox model's to do.
-  const command = typed ? /^\/(\w+)(?:@\w+)?\s*$/.exec(text) : null
+  const command = typed ? /^\/(\w+)(?:@\w+)?\s*$/u.exec(text) : null
   if (command?.[1] !== undefined && ['start', 'help'].includes(command[1])) { await send($, b, helpHtml(L)).catch(() => undefined); return 'help' }
   if (command?.[1] === 'status') { await send($, b, await status($, dir, now, L)).catch(() => undefined); return 'status' }
   let about: Ask | undefined
@@ -281,10 +282,10 @@ async function handle($: D, dir: string, b: { token: string; me: string }, u: Up
     try {
       // A reply to an ask: a question about it goes to the inbox; anything else is the answer, where a free answer fits.
       about = m.reply_to_message ? await openAsk($, `${tg}/asks/${m.reply_to_message.message_id}.json`) : undefined
-      if (about && m.reply_to_message && !/[?？]\s*$/.test(text) && about.reply) { await answer($, dir, b, m.reply_to_message.message_id, about, text, m.message_id); return 'reply' }
+      if (about && m.reply_to_message && !/[?？]\s*$/u.test(text) && about.reply) { await answer($, dir, b, m.reply_to_message.message_id, about, text, m.message_id); return 'reply' }
       // Not a reply, while questions wait on the phone: he often just writes the answer as his next message (owner, 2026-11-27:
       // the question stayed up after he had answered it that way). The questions it answers are answered with his words.
-      if (!m.reply_to_message && !text.startsWith('/') && !/[?？]\s*$/.test(text)) {
+      if (!m.reply_to_message && !text.startsWith('/') && !/[?？]\s*$/u.test(text)) {
         const routed = await routePlain($, tg, `${dir}/makarasty/inbox`, text, now, t(L, 'hidden'))
         // Questions of two different chats: a "да" could be either's push, so none is answered and he picks by Reply.
         if (new Set(routed.hits.map((h) => h.a.item)).size > 1) { await send($, b, note(t(L, 'whichQuestion')), replyTo(m.message_id)).catch(() => undefined); return 'plain-ambiguous' }
@@ -325,7 +326,7 @@ async function status($: D, dir: string, now: number, L: string): Promise<string
   }
   const beat = Number(await $.fs.read(`${root}/beat`).catch(() => "0")) || 0
   const q = (it: Item) => (it.kind === 'ask' ? it.questions?.[0]?.question : it.kind === 'choice' ? it.ask : t(L, 'statusCard', { title: it.title ?? '' })) ?? ''
-  const proj = (cwd: string) => cwd.replace(/[\\/]+$/, '').split(/[\\/]/).pop() ?? cwd
+  const proj = (cwd: string) => cwd.replace(/[\\/]+$/u, '').split(/[\\/]/u).pop() ?? cwd
   const items = open.sort((x, y) => x.at - y.at).slice(0, 8).map((it) => ({ question: redact(q(it), t(L, 'hidden')).slice(0, 80), where: proj(it.cwd), age: t(L, 'ageMin', { n: Math.max(1, Math.round((now - it.at) / 60000)) }) }))
   return statusHtml(L, open.length, items, now - beat < ALIVE_MS)
 }
@@ -337,14 +338,14 @@ async function status($: D, dir: string, now: number, L: string): Promise<string
 async function routePlain($: D, tg: string, root: string, text: string, now: number, hidden: string): Promise<{ hits: { msg: number; a: Ask; pick: string }[]; more: boolean }> {
   const open: { msg: number; a: Ask }[] = []
   for (const f of await $.fs.list(`${tg}/asks`).catch(() => [])) {
-    if (!/^\d+\.json$/.test(f.name)) continue
+    if (!/^\d+\.json$/u.test(f.name)) continue
     const a = await openAsk($, `${tg}/asks/${f.name}`)
-    if (!a?.reply || now - a.at > STALE_MS || (await $.fs.exists(`${root}/answers/${a.item}.json`)) || !(await $.fs.exists(`${root}/items/${a.item}.json`))) continue
+    if (a?.reply !== true || now - a.at > STALE_MS || (await $.fs.exists(`${root}/answers/${a.item}.json`)) || !(await $.fs.exists(`${root}/items/${a.item}.json`))) continue
     open.push({ msg: Number(f.name.slice(0, -5)), a })
   }
   if (!open.length) return { hits: [], more: true }
   open.sort((x, y) => x.msg - y.msg).splice(0, Math.max(0, open.length - 8))
-  const plain = (h: string) => h.split('\n').slice(0, 2).join(' · ').replace(/<[^>]+>/g, '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&')
+  const plain = (h: string) => h.split('\n').slice(0, 2).join(' · ').replace(/<[^>]+>/gu, '').replace(/&lt;/gu, '<').replace(/&gt;/gu, '>').replace(/&amp;/gu, '&')
   const prompt = [
     'Questions are waiting on the person\'s phone, numbered (question · project · position):',
     ...open.map((o, n) => `#${n + 1} ${redact(plain(o.a.html), hidden)}${o.a.options.length ? ` (options: ${o.a.options.map((x) => JSON.stringify(x)).join(' | ')})` : ''}`),
@@ -354,17 +355,17 @@ async function routePlain($: D, tg: string, root: string, text: string, now: num
     'which question he means. Add a last line MORE when the message also asks for something beyond these answers. Nothing else.',
   ].join('\n')
   const r = await $.model.complete({ model: 'haiku', prompt, maxTokens: 200, timeoutMs: 30000 }).catch(() => undefined)
-  if (!r?.isAnswered) return { hits: [], more: true }
+  if (r?.isAnswered !== true) return { hits: [], more: true }
   const hits: { msg: number; a: Ask; pick: string }[] = []
   // The answer is his message as he wrote it; an option only when the whole message is that option ("sqlite" → "SQLite"):
   // "Да, но сначала бэкап" must reach the chat whole, not as "Да".
-  const norm = (s: string) => s.toLowerCase().replace(/[\s"'«».!]+/g, ' ').trim()
+  const norm = (s: string) => s.toLowerCase().replace(/[\s"'«».!]+/gu, ' ').trim()
   for (const line of r.text.split('\n')) {
-    const o = open[Number(/^\s*ANSWER\s+#?(\d+)\s*$/i.exec(line)?.[1] ?? 0) - 1]
+    const o = open[Number(/^\s*ANSWER\s+#?(\d+)\s*$/iu.exec(line)?.[1] ?? 0) - 1]
     if (!o || hits.some((h) => h.msg === o.msg)) continue
-    hits.push({ ...o, pick: (!o.a.multi && o.a.options.find((x) => norm(x) === norm(text))) || text })
+    hits.push({ ...o, pick: (o.a.multi === true ? undefined : filled(o.a.options.find((x) => norm(x) === norm(text)))) ?? text })
   }
-  return { hits, more: !hits.length || /^\s*MORE\s*$/m.test(r.text) }
+  return { hits, more: !hits.length || /^\s*MORE\s*$/mu.test(r.text) }
 }
 
 // The keyboard of an open ask as it stands: ticks of a multi-select, "Later" of one question of several.
@@ -378,7 +379,7 @@ async function answer($: D, dir: string, b: { token: string; me: string }, msg: 
   const it = await readItem($, `${dir}/makarasty/inbox/items/${a.item}.json`)
   const question = (it?.kind === 'choice' ? it.ask : it?.questions?.[0]?.question) ?? a.short
   let stdin = pick, pairs = [{ question, answer: pick }]
-  if (a.q) {
+  if (has(a.q)) {
     // One of several questions, one message each: the item is answered once every one of them has his pick.
     const p = `${dir}/makarasty/telegram/partial/${a.item}.json`
     const prior = await readJSON($, p)
@@ -396,11 +397,11 @@ async function answer($: D, dir: string, b: { token: string; me: string }, msg: 
   }
   await writeHeard($, `${dir}/makarasty/inbox`, a.item, { at: await $.clock.now(), via: 'phone', pairs }).catch(() => undefined)
   const r = await $.process.run(['node', `${$.plugin.root}/skills/inbox/inbox.mjs`, 'answer', a.item], { stdin, timeoutMs: 20000, env: { CLAUDE_CONFIG_DIR: dir } }).catch(() => undefined)
-  const line = `${r?.stdout ?? ''}\n${r?.stderr ?? ''}`.trim().split('\n').filter(Boolean).pop()?.replace(/^inbox: /, '') ?? t(L, 'outFailed')
+  const line = `${r?.stdout ?? ''}\n${r?.stderr ?? ''}`.trim().split('\n').filter(Boolean).pop()?.replace(/^inbox: /u, '') ?? t(L, 'outFailed')
   const sent = r?.exitCode === 0 && !line.includes('NOT SENT')
-  const outcome = sent ? label : line.includes('already answered') ? t(L, 'outAlready', { pick: label }) : t(L, 'outNotSent', { pick: label, why: line.replace(/^answered \S+, NOT SENT to the chat: /, '') })
+  const outcome = sent ? label : line.includes('already answered') ? t(L, 'outAlready', { pick: label }) : t(L, 'outNotSent', { pick: label, why: line.replace(/^answered \S+, NOT SENT to the chat: /u, '') })
   await call($, b.token, 'editMessageText', { chat_id: b.me, message_id: msg, text: collapsed(a.short, outcome), parse_mode: 'HTML' }).catch(() => undefined)
-  if (replyId && !sent) await send($, b, esc(outcome), replyTo(replyId)).catch(() => undefined)
+  if (replyId !== undefined && replyId !== 0 && !sent) await send($, b, esc(outcome), replyTo(replyId)).catch(() => undefined)
   await close($, `${dir}/makarasty/telegram/asks/${msg}.json`, a)
 }
 
@@ -410,13 +411,13 @@ async function explain($: D, dir: string, b: { token: string; me: string }, msg:
   const file = `${dir}/makarasty/inbox/items/${a.item}.json`
   const it = await readItem($, file)
   let text = it?.explain
-  if (it && !text) {
+  if (it && !has(text)) {
     const r = await $.model.complete({ model: 'haiku', prompt: explainPrompt(it), maxTokens: 600, timeoutMs: 60000 }).catch(() => undefined)
-    text = r?.isAnswered ? r.text.trim() : undefined
-    const cur = text ? await readItem($, file) : undefined
-    if (cur && text) await $.fs.write(file, JSON.stringify({ ...cur, explain: text }))
+    text = r?.isAnswered === true ? r.text.trim() : undefined
+    const cur = has(text) ? await readItem($, file) : undefined
+    if (cur && has(text)) await $.fs.write(file, JSON.stringify({ ...cur, explain: text }))
   }
-  const body = explainHtml(L, a.html, text ? redact(text, t(L, 'hidden')).slice(0, 1500) : undefined)
+  const body = explainHtml(L, a.html, has(text) ? redact(text, t(L, 'hidden')).slice(0, 1500) : undefined)
   await call($, b.token, 'editMessageText', { chat_id: b.me, message_id: msg, text: body, parse_mode: 'HTML', reply_markup: keyboardOf(a, false, L) }).catch(() => undefined)
   await $.fs.write(`${dir}/makarasty/telegram/asks/${msg}.json`, JSON.stringify({ ...a, html: body, more: true }))
 }
@@ -425,7 +426,7 @@ async function explain($: D, dir: string, b: { token: string; me: string }, msg:
 async function sweep($: D, dir: string, b: { token: string; me: string }, now: number): Promise<void> {
   const tg = `${dir}/makarasty/telegram`, root = `${dir}/makarasty/inbox`, L = await lang($, dir)
   for (const f of await $.fs.list(`${tg}/asks`).catch(() => [])) {
-    if (!/^\d+\.json$/.test(f.name)) continue
+    if (!/^\d+\.json$/u.test(f.name)) continue
     const a = await openAsk($, `${tg}/asks/${f.name}`)
     if (!a) continue
     const why = (await $.fs.exists(`${root}/answers/${a.item}.json`)) ? t(L, 'outAnsweredPc') : (await $.fs.exists(`${root}/items/${a.item}.json`)) ? now - a.at > STALE_MS ? t(L, 'outStale') : '' : t(L, 'outClosed')
@@ -436,19 +437,19 @@ async function sweep($: D, dir: string, b: { token: string; me: string }, now: n
 }
 
 // $.fs has no delete: a closed ask keeps its file with `closed`, and notify.mjs ask prunes closed files after two days.
-async function openAsk($: D, p: string): Promise<Ask | undefined> { const a = await readJSON($, p); return isAsk(a) && !a.closed ? a : undefined }
+async function openAsk($: D, p: string): Promise<Ask | undefined> { const a = await readJSON($, p); return isAsk(a) && (a.closed ?? 0) === 0 ? a : undefined }
 async function close($: D, p: string, a: Ask): Promise<void> { await $.fs.write(p, JSON.stringify({ ...a, closed: await $.clock.now() })).catch(() => undefined) }
 
 export { TG_PROMPT, isTelegramPrompt, telegramWords }
 
 // The secret shapes notify.mjs blanks in an excerpt, for what the engine sends (an explanation, an inbox answer).
 const SECRETS = [
-  /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/g,
-  /\b\d{5,}:[\w-]{20,}/g, /(?<![A-Za-z0-9])sk-(?:ant-)?[\w-]{20,}/g, /sk_(?:live|test)_[A-Za-z0-9]{16,}/g,
-  /gh[pousr]_[A-Za-z0-9]{30,}|github_pat_\w{22,}/g, /(?:AKIA|ASIA)[0-9A-Z]{16}/g, /xox[abposr]-[A-Za-z0-9-]{10,}/g,
-  /AIza[\w-]{35}/g, /eyJ[\w-]{10,}\.eyJ[\w.-]*/g, /glpat-[\w-]{20,}/g, /npm_[A-Za-z0-9]{36}/g, /SG\.[\w-]{22}\.[\w-]{43}/g,
-  /discord(?:app)?\.com\/api\/webhooks\/\d+\/[\w-]{20,}/gi,
+  /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/gu,
+  /\b\d{5,}:[\w-]{20,}/gu, /(?<![A-Za-z0-9])sk-(?:ant-)?[\w-]{20,}/gu, /sk_(?:live|test)_[A-Za-z0-9]{16,}/gu,
+  /gh[pousr]_[A-Za-z0-9]{30,}|github_pat_\w{22,}/gu, /(?:AKIA|ASIA)[0-9A-Z]{16}/gu, /xox[abposr]-[A-Za-z0-9-]{10,}/gu,
+  /AIza[\w-]{35}/gu, /eyJ[\w-]{10,}\.eyJ[\w.-]*/gu, /glpat-[\w-]{20,}/gu, /npm_[A-Za-z0-9]{36}/gu, /SG\.[\w-]{22}\.[\w-]{43}/gu,
+  /discord(?:app)?\.com\/api\/webhooks\/\d+\/[\w-]{20,}/giu,
 ]
 export const redact = (s: string, mask: string): string => SECRETS.reduce((text, re) => text.replace(re, mask), s)
-  .replace(/(["']?(?:api[_-]?key|secret|token|password|bearer)["']?)([ \t]*[:=]?[ \t]*)("[^"\n]+"|'[^'\n]+'|\S+)/gi,
-    (all, k: string, sep: string, v: string) => (sep.trim() || /^bearer/i.test(k)) && (/^["']/.test(v) || (v.length >= 8 && /\d/.test(v))) ? `${k}${sep}${mask}` : all)
+  .replace(/(["']?(?:api[_-]?key|secret|token|password|bearer)["']?)([ \t]*[:=]?[ \t]*)("[^"\n]+"|'[^'\n]+'|\S+)/giu,
+    (all, k: string, sep: string, v: string) => (sep.trim() || /^bearer/iu.test(k)) && (/^["']/u.test(v) || (v.length >= 8 && /\d/u.test(v))) ? `${k}${sep}${mask}` : all)

@@ -29,3 +29,8 @@ export const fieldsOf = (value: unknown): Record<string, unknown> => (isRecord(v
 export function filled(value: string | null | undefined): string | undefined {
   return value === undefined || value === null || value === '' ? undefined : value
 }
+
+// `if (value)` on a string that may be missing: true for a text with something in it, and narrows to `string`.
+export function has(value: string | null | undefined): value is string {
+  return value !== undefined && value !== null && value !== ''
+}

@@ -32,3 +32,7 @@ export const fieldsOf = (value) => (isRecord(value) ? value : {});
 export function filled(value) {
     return value === undefined || value === null || value === '' ? undefined : value;
 }
+// `if (value)` on a string that may be missing: true for a text with something in it, and narrows to `string`.
+export function has(value) {
+    return value !== undefined && value !== null && value !== '';
+}

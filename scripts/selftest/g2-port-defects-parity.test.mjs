@@ -854,8 +854,8 @@ else {
     skip('type check and build parity', 'no compiler in src/node_modules (npm install --prefix src)');
 }
 // Every TypeScript tree, not only the three the build emits: the function hooks (hooks/*.ts, tools/hooks/*.ts)
-// with the full strict set, and the typed lint over all five. Warnings are the per-file baseline in
-// .oxlintrc.json; an error, in a new file or in a rule a file did not have, fails here.
+// with the full strict set, and the typed lint over all five. There is no warning baseline: a rule is an error or off in
+// .oxlintrc.json; an error in any file, new or old, fails here.
 if (exists(`${ROOT}/src/node_modules/oxlint/bin/oxlint`)) {
     o = node([`${SCRIPTS}/fleet-check.mjs`]);
     code('every TypeScript tree type-checks under the full strict set and lints with no error (npm run check --prefix src)', 0, o.code);
