@@ -1,10 +1,10 @@
 import { expect, mock, test } from 'claude-code/testing'
-import { check, denial, register, type Env } from './delete-guard.ts'
+import { check, denial, type Env, TOOLS } from './delete-guard.ts'
 
 const WIN: Env = { cwd: 'C:\\Users\\dev\\proj', home: 'C:\\Users\\dev', tmp: 'C:\\Users\\dev\\AppData\\Local\\Temp' }
 const NIX: Env = { cwd: '/home/dev/proj', home: '/home/dev', tmp: '/tmp' }
 const DEEP: Env = { ...WIN, cwd: 'C:\\Users\\dev\\work\\proj' }
-const enc = (s: string): string => btoa([...s].map((c) => `${c}\0`).join(''))
+const enc = (s: string): string => btoa(Array.from(s).map((c) => `${c}\0`).join(''))
 
 // Every one of these deletes more than a named folder inside the project.
 const BLOCK = ['rm -rf .', 'rm -rf ./', 'rm -rf ..', 'rm -rf ../x', 'rm -rf *', 'rm -rf ./*', 'rm -rf .*', 'rm -rf ~', 'rm -rf ~/', 'rm -rf ~/*',
@@ -344,9 +344,8 @@ test('a folder outside the project runs, unless it is the project, holds it, or 
   expect(stop.filter((c) => (check(c, 'Bash', DEEP) ?? '') === '')).toEqual([])
 })
 
-const matcher = (register: (on: never, options: never) => unknown): RegExp => { let m!: RegExp; register((((_e: string, o: { tool: RegExp }) => { m = o.tool; return { catch: () => {} } }) as never), {} as never); return m }
 test('Monitor is a shell: its command is read like Bash', async () => {
-  expect(matcher(register).test('Monitor')).toBe(true)
+  expect(TOOLS.test('Monitor')).toBe(true)
   expect(denial('rm -rf ..', 'Monitor', WIN)).toContain('delete-guard')
   expect(denial('rm -rf dist', 'Monitor', WIN)).toBeNull()
 })
@@ -421,7 +420,7 @@ test('hook: rimraf is not filtered out early, and the terminal tool is read as B
   on('session.cwd', () => ({ value: WIN.cwd }))
   on('fs.exists', () => ({ value: false }))
   on('fs.read', () => ({ deny: 'ENOENT' }))
-  const call = (tool: string, command: string) => $.tool.call({ tool, command } as never)
+  const call = (tool: 'Bash' | 'mcp__terminal__run_in_terminal', command: string) => $.tool.call({ tool, command })
   expect(await call('Bash', 'npx rimraf .')).toEqual({ deny: expect.stringContaining('delete-guard') })
   expect(await call('mcp__terminal__run_in_terminal', 'rm -rf ..')).toEqual({ deny: expect.stringContaining('delete-guard') })
   // `$env:TEMP` is a variable only PowerShell resolves: the Bash reading lets it run, the PowerShell one refuses
@@ -485,7 +484,7 @@ test('hook: a recursive delete of another git repository, or a folder holding on
   on('fs.exists', (_$, e) => ({ value: repos.has(at(e)) }))
   on('fs.list', (_$, e) => ({ value: at(e) === 'C:/src' ? [{ name: 'app', kind: 'dir', size: 0, mtimeMs: 0, isLink: false }] : [] }))
   on('fs.read', () => ({ deny: 'ENOENT' }))
-  const call = (command: string) => $.tool.call({ tool: 'Bash', command } as never)
+  const call = (command: string) => $.tool.call({ tool: 'Bash', command })
   expect(await call('rm -rf ../neighbour')).toEqual({ deny: expect.stringContaining('another git repository') })
   expect(await call(`python -c "import shutil; shutil.rmtree('../neighbour')"`)).toEqual({ deny: expect.stringContaining('C:/Users/dev/work/neighbour') })
   expect(await call('rm -rf C:/src')).toEqual({ deny: expect.stringContaining('C:/src/app') })

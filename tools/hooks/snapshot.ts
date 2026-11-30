@@ -1,5 +1,5 @@
 import type { Register } from 'claude-code'
-import { filled } from './narrow.mjs'
+import { filled, asText } from './narrow.mjs'
 
 // Saves the project's uncommitted files before a shell line that may overwrite or delete what no guard can read: `> file`,
 // `mv`, `cp`, `sed -i`, `Set-Content`, an interpreter's code, a delete delete-guard let through. Several chats share one
@@ -80,7 +80,7 @@ export async function snapshot(run: Run, stat: Stat, cwd: string, index: string,
 
 export const register: Register = on => {
   on('tool.call', { tool: /^(Bash|PowerShell|mcp__terminal__run_in_terminal)$/u }, async ($, e, next) => {
-    const command = String((e as unknown as { command?: unknown }).command ?? '')
+    const command = asText((e as unknown as { command?: unknown }).command)
     if (!risky(command)) return next(e)
     try {
       if ((await $.env.get('MAKARASTY_SNAPSHOT')) !== 'off') {

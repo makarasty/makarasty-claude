@@ -37,7 +37,7 @@ export type { Proc }
 // A heredoc fed to a shell (`bash <<EOF`) is code and is skipped too; upgrade if a run hides there.
 function noDocs(src: string, ps: boolean): string {
   if (ps) return src.replace(/@'[\s\S]*?'@|@"[\s\S]*?"@/gu, ' ')
-  let out = '', pos = 0, tries = 0
+  let out = '', from = 0, tries = 0
   const re = /(?<!<)<<(?!<)-?[ \t]*['"]?(\w+)['"]?/gu
   for (let m = re.exec(src); m && tries < 50; m = re.exec(src)) {
     tries++
@@ -47,11 +47,11 @@ function noDocs(src: string, ps: boolean): string {
     end.lastIndex = nl
     const t = end.exec(src)
     if (!t) continue
-    out += src.slice(pos, nl) + '\n'
-    pos = t.index + t[0].length
-    re.lastIndex = pos
+    out += src.slice(from, nl) + '\n'
+    from = t.index + t[0].length
+    re.lastIndex = from
   }
-  return out + src.slice(pos)
+  return out + src.slice(from)
 }
 
 function segments(src: string, ps: boolean): Seg[] {
@@ -247,9 +247,10 @@ function analyze(W: string[], live: boolean, ps: boolean, depth = 0, timeout = f
       // `cmd //c` is Git Bash's cmd /c; Windows PowerShell also takes its command as the first bare word (`powershell "npm test"`).
       const isPs = /^(powershell|pwsh)$/u.test(t)
       const ss = isPs ? psStart(W, i + 1) : [((k) => k < 0 ? -1 : k + 1)(W.findIndex((a, n) => n > i && /^(-[a-z]*c|\/{1,2}[ck]|-command)$/iu.test(a)))]
+      const limit = timeout
       const found = ss.filter((s) => s >= 0 && W[s] !== undefined).flatMap((s) => {
         const inner = /^(cmd|powershell|pwsh)$/u.test(t) ? W.slice(s).join(' ') : must(W[s])
-        return segments(inner, /^(powershell|pwsh)$/u.test(t)).map((g) => analyze(g.words, live, /^(powershell|pwsh)$/u.test(t), depth + 1, timeout))
+        return segments(inner, /^(powershell|pwsh)$/u.test(t)).map((g) => analyze(g.words, live, /^(powershell|pwsh)$/u.test(t), depth + 1, limit))
       }).find((r) => r.heavy)
       return found ?? no
     }
@@ -387,8 +388,10 @@ export const isWindows = (os?: string, comspec?: string, sysroot?: string): bool
 // The middle column is seconds since CreationDate, empty when CIM has none.
 export const WIN_LIST = "Get-CimInstance Win32_Process -Property ProcessId,CommandLine,CreationDate -Filter 'Name=''node.exe'' OR Name=''bun.exe'' OR Name=''python.exe'' OR Name=''java.exe'' OR Name=''cargo.exe'' OR Name=''pytest.exe''' | ForEach-Object { '' + $_.ProcessId + [char]9 + $(if ($_.CreationDate) { [int]((Get-Date) - $_.CreationDate).TotalSeconds } else { '' }) + [char]9 + $_.CommandLine }"
 
+// The tools it reads the command of.
+export const TOOLS = /^(Bash|PowerShell|Monitor)$/u
 export const register: Register = on => {
-  on('tool.call', { tool: /^(Bash|PowerShell|Monitor)$/u }, async ($, e, next) => {
+  on('tool.call', { tool: TOOLS }, async ($, e, next) => {
     const command = (e.tool === 'Bash' || e.tool === 'PowerShell' || e.tool === 'Monitor' ? e.command : '') ?? '' // a Monitor on a ws has no command
     // Cheap look first (the lexer), the process listing only for a line that is a heavy verify run.
     if (!heavy(command, e.tool).length) return next(e)

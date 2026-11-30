@@ -1,5 +1,5 @@
 import { expect, mock, test } from 'claude-code/testing'
-import { check, denial, register } from './git-guard.ts'
+import { check, denial, TOOLS } from './git-guard.ts'
 import { must } from './narrow.mjs'
 
 const BLOCK = ['git stash', 'git stash -u', 'git stash pop', 'cd x && git stash', 'git -C ../r stash', 'git reset --hard HEAD~1',
@@ -489,9 +489,8 @@ test('PowerShell: any later segment that names GIT_INDEX_FILE without a scratch 
   expect(check(pre + "$env:GIT_INDEX_FILE='y'; git add -A", 'PowerShell', MAIN)).toBeNull()
 })
 
-const matcher = (register: (on: never, options: never) => unknown): RegExp => { let m!: RegExp; register((((_e: string, o: { tool: RegExp }) => { m = o.tool; return { catch: () => {} } }) as never), {} as never); return m }
 test('Monitor is a shell: its command is read like Bash', () => {
-  expect(matcher(register).test('Monitor')).toBe(true)
+  expect(TOOLS.test('Monitor')).toBe(true)
   expect(denial('git reset --hard', false, 'Monitor')).toContain('git reset')
   expect(denial('git status', false, 'Monitor')).toBeNull()
 })
@@ -597,7 +596,7 @@ test('hook: the terminal tool is read as Bash and as PowerShell', async ($, on) 
   on('session.cwd', () => ({ value: 'C:/work/app' }))
   on('fs.exists', () => ({ value: false }))
   on('fs.read', () => ({ deny: 'ENOENT' }))
-  const call = (command: string) => $.tool.call({ tool: 'mcp__terminal__run_in_terminal', command } as never)
+  const call = (command: string) => $.tool.call({ tool: 'mcp__terminal__run_in_terminal', command })
   expect(await call('git stash')).toEqual({ deny: expect.stringContaining('git-guard') })
   expect(await call('git stash -h')).toEqual({ result: 'ok' })
   expect(await call('git status')).toEqual({ result: 'ok' })

@@ -18,7 +18,7 @@ async function mode($: Dollar, flag: string, file: string, head = ''): Promise<s
   try {
     const dir = await flagDir($)
     if ((dir == null || dir === '') || !(await $.fs.exists(`${dir}/${flag}`))) return undefined
-    return head + String(await $.fs.read(`${$.plugin.root}/hooks/${file}`))
+    return head + (await $.fs.read(`${$.plugin.root}/hooks/${file}`))
   } catch { return undefined }
 }
 

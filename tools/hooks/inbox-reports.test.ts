@@ -3,6 +3,7 @@ import type { Engine } from 'claude-code/testing'
 import type { On } from 'claude-code'
 import { MAX_MS, QUIET_MS, dueReports, renderReports } from '../skills/inbox/core.mjs'
 import { must } from './narrow.mjs'
+import { promptInput, turnInput, mcpCall } from './test-events.ts'
 declare const setTimeout: (f: (v?: unknown) => void, ms: number) => unknown // the test runtime has it
 
 // Finish reports: a chat switched on for them writes one per working turn; the inbox chat is woken about them in
@@ -52,8 +53,8 @@ function world(on: On, o: { self?: string; session?: string; failSubmits?: numbe
   const until = async (f: () => boolean, what = '') => { for (let i = 0; i < 200 && !f(); i++) await new Promise((r) => setTimeout(r, 5)); expect([what, f()]).toEqual([what, true]) }
   return { clock, disk, mtimes, reports, items, submitted, contexts, until }
 }
-const turn = (answer: string, extra: object = {}) => ({ answer, reason: 'answer', durationMs: 5000, isAborted: false, turnId: 't1', ...extra }) as never
-const wrap = (recap: string, extra: object = {}) => ({ tool: 'mcp__ccd_turn__wrap_up', recap, tool_use_id: 'w1', ...extra }) as never
+const turn = turnInput
+const wrap = (recap: string, extra: Record<string, unknown> = {}) => mcpCall('mcp__ccd_turn__wrap_up', { recap, tool_use_id: 'w1', ...extra })
 
 test('opt-in: a chat not switched on writes no report; switched on, a working turn writes one, outside items', async ($, on) => {
   const w = world(on, { watched: false })
@@ -77,7 +78,7 @@ test('switched on by its app id: a plain reply with no wrap_up is a finish; a su
   await $.tool.call(wrap('сабагент', { agentId: 'sub1' }))
   await $.turn.complete(turn('Работа сабагента закончена.', { turnId: 'sub', agentId: 'sub1' }))
   await $.turn.complete(turn('Ответ без вызова wrap_up.', { turnId: 'b' }))
-  await $.prompt.submit({ text: '/loop tick', origin: { kind: 'scheduled-trigger' } } as never)
+  await $.prompt.submit(promptInput({ text: '/loop tick', origin: { kind: 'scheduled-trigger' } }))
   await $.tool.call(wrap('тик'))
   await $.turn.complete(turn('Тик закончен.', { turnId: 'c' }))
   expect(w.reports().map((r) => r.id).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))).toEqual(['chatA~turn-a', 'chatA~turn-b'])
@@ -87,12 +88,12 @@ test('switched on by its app id: a plain reply with no wrap_up is a finish; a su
 test('a turn the person typed (composer, bridge) writes no report, errors included; the next one from elsewhere does', async ($, on) => {
   const w = world(on)
   w.disk.set(`${R}/reports/on/chatA`, 'started 1')
-  await $.prompt.submit({ text: 'дальше', origin: { kind: 'composer' } } as never)
+  await $.prompt.submit(promptInput({ text: 'дальше', origin: { kind: 'composer' } }))
   await $.turn.complete(turn('Сделал, всё прошло хорошо.', { turnId: 'd1' }))
-  await $.prompt.submit({ text: 'ещё', origin: { kind: 'bridge' } } as never)
+  await $.prompt.submit(promptInput({ text: 'ещё', origin: { kind: 'bridge' } }))
   await $.turn.complete(turn('', { turnId: 'd2', reason: 'error' }))
   expect(w.reports()).toEqual([])
-  await $.prompt.submit({ text: 'task finished', origin: { kind: 'task-notification' } } as never)
+  await $.prompt.submit(promptInput({ text: 'task finished', origin: { kind: 'task-notification' } }))
   await $.turn.complete(turn('', { turnId: 'd3', reason: 'error' }))
   expect(w.reports()).toMatchObject([{ id: 'chatA~turn-d3', error: true, urgent: true }])
 })
@@ -144,7 +145,7 @@ test('the inbox chat: reports never wake one by one; one wake per batch, none ag
   const w = world(on, { self: 'inbox', session: 'inbox' })
   const now = 10_000_000 // the mock clock's start
   const put = (id: string, at: number) => w.disk.set(`${R}/reports/${id}.json`, JSON.stringify({ id, at, session: id.split('~')[0], cwd: 'C:/work/proj-alpha', chat: 'c' }))
-  await $.prompt.submit({ text: 'hi' } as never) // starts the timer
+  await $.prompt.submit(promptInput({ text: 'hi' })) // starts the timer
   put('chatB~turn-1', now)
   put('chatC~turn-1', now + 60e3)
   put('inbox~turn-1', now) // its own: never
@@ -165,12 +166,12 @@ test('the inbox chat: an item wake carries the waiting reports; a typed prompt c
   const now = 10_000_000 // the mock clock's start
   w.disk.set(`${R}/reports/chatB~turn-1.json`, JSON.stringify({ id: 'chatB~turn-1', at: now, session: 'chatB', cwd: 'C:/work/vize', chat: 'c' }))
   w.disk.set(`${R}/items/chatD~t1.json`, JSON.stringify({ id: 'chatD~t1', kind: 'choice', at: now, session: 'chatD', cwd: 'C:/work/app', chat: 'c', ask: 'Запушить?' }))
-  await $.prompt.submit({ text: 'hi' } as never)
+  await $.prompt.submit(promptInput({ text: 'hi' }))
   await w.clock.advance(15000)
   await w.until(() => w.submitted.some((s) => s.startsWith('Inbox: 1 new item')), 'item wake')
   expect(w.submitted.find((s) => s.startsWith('Inbox: 1 new item'))).toContain('Also: 1 chat finished work (1 finish report: vize)')
   w.disk.set(`${R}/reports/chatE~turn-1.json`, JSON.stringify({ id: 'chatE~turn-1', at: now, session: 'chatE', cwd: 'C:/work/proj-gamma', chat: 'c' }))
-  await $.prompt.submit({ text: 'что нового?', origin: { kind: 'composer' } } as never)
+  await $.prompt.submit(promptInput({ text: 'что нового?', origin: { kind: 'composer' } }))
   expect(w.contexts.at(-1)?.join(' ')).toContain('1 chat finished work (1 finish report: proj-gamma)')
   for (let i = 0; i < 80; i++) await w.clock.advance(15000) // shown with the prompt: no batch wake later
   expect(w.submitted.filter((s) => s.startsWith('Inbox:'))).toHaveLength(1)
@@ -178,7 +179,7 @@ test('the inbox chat: an item wake carries the waiting reports; a typed prompt c
 
 test('the inbox chat switches on every session it starts, and marks its turns busy and idle for the watchdog', async ($, on) => {
   const w = world(on, { self: 'inbox', session: 'inbox' })
-  await $.tool.call({ tool: 'mcp__ccd_session__start_session', initiation: 'user_asked', title: 'Деплой', prompt: 'p', tool_use_id: 's1' } as never)
+  await $.tool.call({ tool: 'mcp__ccd_session__start_session', initiation: 'user_asked', title: 'Деплой', prompt: 'p', tool_use_id: 's1' })
   expect(w.disk.get(`${R}/reports/on/local_12345678-aaaa-bbbb-cccc-1234567890ab`)).toMatch(/^started /u)
   await $.turn.start({ text: 'x', turnId: 'u1' })
   expect(w.disk.get(`${R}/turn`)).toMatch(/^busy \d+$/u)
@@ -192,7 +193,7 @@ test('the inbox chat gets no wake while its turn runs, and none for items answer
   const w = world(on, { self: 'inbox', session: 'inbox' })
   const now = 10_000_000 // the mock clock's start
   const put = (id: string) => w.disk.set(`${R}/items/${id}.json`, JSON.stringify({ id, kind: 'choice', at: now, session: id.split('~')[0], cwd: 'C:/work/app', chat: 'c', ask: `${id}?` }))
-  await $.prompt.submit({ text: 'hi' } as never) // starts the timer
+  await $.prompt.submit(promptInput({ text: 'hi' })) // starts the timer
   await $.turn.start({ text: 'x', turnId: 'long' })
   put('chatB~t1')
   put('chatC~t2')
@@ -219,7 +220,7 @@ test('the inbox chat gets no wake while its turn runs, and none for items answer
 
 // 2026-11-12, 46 inbox items of 20 chats: three times a chat asked its box again (the same decision, 80-100% the same
 // words) and the person answered both copies. Different questions of one chat overlapped 50% at most.
-const box = (ask: string, id: string) => ({ tool: 'mcp__ccd_turn__wrap_up', recap: 'r', ask, actions: [{ label: 'Да' }], tool_use_id: id }) as never
+const box = (ask: string, id: string) => mcpCall('mcp__ccd_turn__wrap_up', { recap: 'r', ask, actions: [{ label: 'Да' }], tool_use_id: id })
 const ASK1 = 'Закоммитить инбокс 1.19.14 вместе с незакоммиченной работой других чатов в этих файлах?'
 const ASK2 = 'Закоммитить инбокс 1.19.14–1.19.15 вместе с незакоммиченной работой других чатов в этих файлах?'
 
@@ -284,7 +285,7 @@ test('a hold chat also files no wrap_up box and no card; a collecting list untou
   const hold = '/cfg/makarasty/hold/chatA/index.md'
   w.disk.set(hold, 'collecting until абрикос\n')
   await $.tool.call(box('Это баг или так задумано?', 'hb1'))
-  await $.tool.call({ tool: 'mcp__ccd_session__start_session', initiation: 'own_initiative', title: 'Карточка', prompt: 'p', tool_use_id: 'hc1' } as never)
+  await $.tool.call({ tool: 'mcp__ccd_session__start_session', initiation: 'own_initiative', title: 'Карточка', prompt: 'p', tool_use_id: 'hc1' })
   expect(w.items()).toEqual([])
   w.mtimes.set(hold, 10_000_000 - 25 * 3600e3) // forgotten: gates.ts ignores it too
   await $.tool.call(box('Это баг или так задумано?', 'hb2'))
@@ -294,16 +295,16 @@ test('a hold chat also files no wrap_up box and no card; a collecting list untou
 test('a card filed this turn hides neither the turn prose question nor its finish report; a scheduled turn origin does not leak into the next', async ($, on) => {
   const w = world(on)
   w.disk.set(`${R}/reports/on/chatA`, 'x')
-  await $.tool.call({ tool: 'mcp__ccd_session__start_session', initiation: 'own_initiative', title: 'Карточка', prompt: 'p', tool_use_id: 'c1' } as never)
+  await $.tool.call({ tool: 'mcp__ccd_session__start_session', initiation: 'own_initiative', title: 'Карточка', prompt: 'p', tool_use_id: 'c1' })
   await $.turn.complete(turn('Готово. Удалить временный лог?', { turnId: 'k1' }))
   expect(w.items().map((i) => [i.kind, i.ask])).toEqual([['card', undefined], ['choice', 'Удалить временный лог?']])
   await w.clock.advance(60000)
-  await $.tool.call({ tool: 'mcp__ccd_session__start_session', initiation: 'own_initiative', title: 'Ещё', prompt: 'p', tool_use_id: 'c2' } as never)
+  await $.tool.call({ tool: 'mcp__ccd_session__start_session', initiation: 'own_initiative', title: 'Ещё', prompt: 'p', tool_use_id: 'c2' })
   await $.tool.call(wrap('Сделал.'))
   await $.turn.complete(turn('Готово.', { turnId: 'k2' }))
   expect(w.reports().map((r) => r.id)).toEqual(['chatA~turn-k2'])
   // turnOrigin: a /loop tick makes no report, and the person's next prompt (origin read at its own start) is not tainted
-  await $.prompt.submit({ text: '/loop tick', origin: { kind: 'scheduled-trigger' } } as never)
+  await $.prompt.submit(promptInput({ text: '/loop tick', origin: { kind: 'scheduled-trigger' } }))
   await $.turn.complete(turn('Тик.', { turnId: 'k3' }))
   await $.tool.call(wrap('Позже.'))
   await $.turn.complete(turn('Дальше.', { turnId: 'k4' })) // no prompt.submit set an origin: not a scheduled turn
@@ -315,7 +316,7 @@ test('a card filed this turn hides neither the turn prose question nor its finis
 test('items that came in during a long turn of the inbox chat wake it the moment the turn ends, once', async ($, on) => {
   const w = world(on, { self: 'inbox', session: 'inbox' })
   const now = 10_000_000 // the mock clock's start
-  await $.prompt.submit({ text: 'hi' } as never) // starts the timer
+  await $.prompt.submit(promptInput({ text: 'hi' })) // starts the timer
   await $.turn.start({ text: 'x', turnId: 'dialog' })
   for (const id of ['chatB~t1', 'chatC~t2']) w.disk.set(`${R}/items/${id}.json`, JSON.stringify({ id, kind: 'ask', at: now, session: id.split('~')[0], cwd: 'C:/work/proj-alpha', chat: 'c', account: 'acc2', questions: [{ question: `${id}?`, options: [] }] }))
   for (let i = 0; i < 240; i++) await w.clock.advance(15000) // an hour in the dialog
@@ -341,7 +342,7 @@ test('a started chat finishing twice 2 min apart: the first wakes at once, the s
   await $.tool.call(wrap('Прогон запущен в фоне.'))
   await $.turn.complete(turn('Прогон запущен, результата пока нет.', { turnId: 't1' }))
   asChat(o, 'inbox')
-  await $.prompt.submit({ text: 'hi' } as never) // starts the timer in the inbox chat
+  await $.prompt.submit(promptInput({ text: 'hi' })) // starts the timer in the inbox chat
   await w.clock.advance(15000)
   await w.until(() => wakes(w).length === 1, 'the first finish wakes at once')
   expect(wakes(w)[0]).toContain('1 chat finished work (1 finish report')
@@ -397,7 +398,7 @@ test('a finish that ends on a timeout error: a report, and the inbox chat is wok
   await $.turn.complete(turn('', { turnId: 'e1', reason: 'error' }))
   expect(w.reports()).toMatchObject([{ id: 'chatB~turn-e1', error: true, urgent: true }])
   asChat(o, 'inbox')
-  await $.prompt.submit({ text: 'hi' } as never)
+  await $.prompt.submit(promptInput({ text: 'hi' }))
   await w.clock.advance(15000)
   await w.until(() => wakes(w).length === 1, 'woken')
 })
@@ -419,7 +420,7 @@ test('a batch-only chat still batches: nothing for 5 min, then one wake', async 
   expect(w.reports()).toMatchObject([{ id: 'chatB~turn-b1' }])
   expect(w.reports()[0].urgent).toBeUndefined()
   asChat(o, 'inbox')
-  await $.prompt.submit({ text: 'hi' } as never)
+  await $.prompt.submit(promptInput({ text: 'hi' }))
   for (let i = 0; i < 19; i++) await w.clock.advance(15000)
   expect(wakes(w)).toEqual([])
   for (let i = 0; i < 3; i++) await w.clock.advance(15000)
@@ -489,7 +490,7 @@ test('an ask the scan found is answered as a prompt with the questions and the p
   const ask = (id: string, o: object) => w.disk.set(`${R}/items/${id}.json`, JSON.stringify({ id, kind: 'ask', at: 1, session: 'chatA', cwd: 'C:/work/x', chat: 'c', questions: [{ question: 'Какую базу взять?', options: [] }], ...o }))
   const answer = (id: string) => w.disk.set(`${R}/answers/${id}.json`, JSON.stringify({ id, at: 2, by: 'inbox', answers: { 'Какую базу взять?': 'SQLite' } }))
   ask('chatA~scan', { found: 'scan' }); answer('chatA~scan')
-  await $.prompt.submit({ text: 'hi' } as never) // starts the timer
+  await $.prompt.submit(promptInput({ text: 'hi' })) // starts the timer
   await w.clock.advance(15000)
   const sent = () => w.submitted.filter((x) => x !== 'hi')
   await w.until(() => sent().length === 1 && delivered(w, 'chatA~scan'), 'delivered')
@@ -507,7 +508,7 @@ test('an ask no live dialog waits on, answered by the inbox, is delivered once a
   const answer = (id: string, by: string) => w.disk.set(`${R}/answers/${id}.json`, JSON.stringify({ id, at: 2, by, answers: { 'Что делаем?': 'Коммит' } }))
   ask('chatA~dead'); answer('chatA~dead', 'inbox')
   ask('chatA~own'); answer('chatA~own', 'chat')
-  await $.prompt.submit({ text: 'hi' } as never)
+  await $.prompt.submit(promptInput({ text: 'hi' }))
   await w.clock.advance(15000)
   const sent = () => w.submitted.filter((x) => x !== 'hi')
   await w.until(() => sent().length === 1 && delivered(w, 'chatA~dead'), 'delivered')
@@ -525,7 +526,7 @@ const oldAsk = (w: ReturnType<typeof world>, id: string, at: number) => {
   w.disk.set(`${R}/answers/${id}.json`, JSON.stringify({ id, at, by: 'inbox', answers: { 'Что делаем?': 'Коммит' } }))
 }
 const idle = async (w: ReturnType<typeof world>, $: Engine) => {
-  await $.prompt.submit({ text: 'hi' } as never)
+  await $.prompt.submit(promptInput({ text: 'hi' }))
   for (let i = 0; i < 4; i++) await w.clock.advance(15000)
   return w.submitted.filter((x) => x !== 'hi')
 }
@@ -563,7 +564,7 @@ test('an ask whose dialog is open here is not delivered by the tick: its waiter 
   const w = world(on, { dialog: new Promise<void>((r) => { close = r }) })
   w.disk.set(`${R}/turns/chatA`, 'idle 1')
   const q = { question: 'Какую базу взять?', header: 'База', multiSelect: false, options: [{ label: 'SQLite', description: 'a' }, { label: 'Postgres', description: 'b' }] }
-  const call = $.tool.call({ tool: 'AskUserQuestion', questions: [q], tool_use_id: 'live1' } as never)
+  const call = $.tool.call({ tool: 'AskUserQuestion', questions: [q], tool_use_id: 'live1' })
   await w.until(() => w.disk.has(`${R}/items/chatA~live1.json`), 'item filed')
   w.disk.set(`${R}/answers/chatA~live1.json`, JSON.stringify({ id: 'chatA~live1', at: 2, by: 'inbox', answers: { 'Какую базу взять?': 'SQLite' } }))
   for (let i = 0; i < 3; i++) await w.clock.advance(15000)

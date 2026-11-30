@@ -3,6 +3,7 @@ import type { On } from 'claude-code'
 import { must } from './narrow.mjs'
 declare const setTimeout: (f: (v?: unknown) => void, ms: number) => unknown // the test runtime has it
 import { proseQuestion } from './inbox.ts'
+import { turnInput } from './test-events.ts'
 
 // A question asked only in the text of a reply reaches the inbox too. Kept apart from inbox.test.ts, which another
 // chat edits for its strings.
@@ -42,7 +43,7 @@ function world(on: On, o: { self?: string } = {}) {
   const items = () => [...disk.keys()].filter((k) => k.startsWith('/cfg/makarasty/inbox/items/')).map((k) => JSON.parse(must(disk.get(k))))
   return { clock, disk, items }
 }
-const turn = (answer: string, extra: object = {}) => ({ answer, reason: 'answer', durationMs: 5000, isAborted: false, turnId: 't1', ...extra }) as never
+const turn = turnInput
 
 test('a reply ending with a question in prose becomes an inbox box item with the question and the tail', async ($, on) => {
   const w = world(on)
@@ -76,7 +77,7 @@ test('a session start or plugin reload starts the inbox chat timer, so a new ite
   on('prompt.submit', (_$, e) => { woke.push(e.text); return { text: e.text } })
   w.disk.set('/cfg/makarasty/inbox/items/chatB~t1.json', JSON.stringify({ id: 'chatB~t1', kind: 'choice', at: 1, session: 'chatB', cwd: 'C:/work/app', chat: 'c', ask: 'Запушить?' }))
   on('session.start', (_$, e) => ({ cwd: e.cwd }))
-  on('command.register', () => ({ value: undefined }) as never)
+  on('command.register', () => ({ value: { command: 'inbox' } }))
   await $.session.start({ cwd: 'C:/work/app', surface: null, isInteractive: true })
   await clock.advance(15000)
   for (let i = 0; i < 100 && !woke.length; i++) await new Promise((r) => setTimeout(r, 5))

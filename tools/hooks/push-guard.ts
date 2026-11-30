@@ -4,7 +4,7 @@ import { PLUGIN_FRAME, ownWords } from './own-words.ts'
 import { isTelegramPrompt, telegramWords } from './telegram.ts'
 import { deliveredPairs, inboxAnswer, type Heard } from './consent.ts'
 import { itemId } from '../skills/inbox/core.mjs'
-import { must } from './narrow.mjs'
+import { must, asText } from './narrow.mjs'
 
 // A push leaves this machine: it runs only on the person's own word in this turn (2026-11-12, asked "block git push
 // without my word in the turn?": «Да, хук»; three pushes nobody asked for on 11-10; docs/COMPLAINTS.md C13). His word:
@@ -29,6 +29,8 @@ export const MESSAGE =
 
 // A path into the folder, not the word: a grep or a commit message that names it runs.
 const HEARD = /heard[-_]?answers["']?[\\/]/iu
+// The lexer joins a quoted word to the one before it with \u0002.
+const ALIAS_PUSH = new RegExp(String.raw`^config\s.*\balias\.\S+\s+["']?!?(git[\s${'\u0002'}]+)?push\b`, 'u')
 export const HEARD_MESSAGE =
   'Blocked by makarasty-tools push-guard: heard-answers is the inbox\'s record of the person\'s own answers, written only by ' +
   'the plugin at the moment he answers. A chat does not read around it or write it. To get his word, ask him (AskUserQuestion).'
@@ -69,7 +71,7 @@ export function pushes(cmd: string, tool: string): boolean {
   if (/\bgit\b[^;&|\n]*\s-c\s*["']?alias\.\S+=["']?!?(git\s+)?push\b/iu.test(cmd)) return true // `git -c alias.p=push p`
   // A dry run: --dry-run, or -n in a cluster of push's own short flags (not `-onoop`, a push option).
   return gitSubs(cmd, tool).some(({ sub }) => (/^push(\s|$)/u.test(sub) && !/\s(--dry-run|-[fuqvd46]*n[fuqvd46]*)(\s|$)/u.test(must(sub.split(/\s--(\s|$)/u)[0]))) ||
-    /^(subtree\s+push|send-pack)(\s|$)/u.test(sub) || /^config\s.*\balias\.\S+\s+["']?!?(git[\s\u0002]+)?push\b/u.test(sub)) // the lexer joins a quoted word with \u0002
+    /^(subtree\s+push|send-pack)(\s|$)/u.test(sub) || ALIAS_PUSH.test(sub))
 }
 
 // A push that needs no word: every push in the line is `push [-u|-q|-v] <remote> <branch>...`, no branch is main,
@@ -147,11 +149,11 @@ export const register: Register = (on) => {
   // The record of his answers (consent.ts Heard) is written by this plugin's hooks only: a chat that writes it itself forges his word.
   on('tool.call', { tool: /^(Write|Edit|MultiEdit|NotebookEdit)$/u }, async (_$, e, next) => {
     const p = e as unknown as { file_path?: unknown; notebook_path?: unknown }
-    return HEARD.test(String(p.file_path ?? p.notebook_path ?? '')) ? { deny: HEARD_MESSAGE } : next(e)
+    return HEARD.test(asText(p.file_path ?? p.notebook_path)) ? { deny: HEARD_MESSAGE } : next(e)
   }).catch((_$, e, next) => next(e))
 
   on('tool.call', { tool: /^(Bash|PowerShell|Monitor|mcp__terminal__run_in_terminal)$/u }, async ($, e, next) => {
-    const command = String((e as unknown as { command?: unknown }).command ?? '')
+    const command = asText((e as unknown as { command?: unknown }).command)
     if (HEARD.test(command)) return { deny: HEARD_MESSAGE }
     const tool = e.tool === 'PowerShell' ? 'PowerShell' : 'Bash'
     if (state.ok || !pushes(command, tool) || plainPush(command, tool) || (await $.env.get('MAKARASTY_PUSH_GUARD')) === 'off') return next(e)

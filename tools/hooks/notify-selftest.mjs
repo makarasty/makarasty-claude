@@ -27,7 +27,7 @@ import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readFileSyn
 import { basename, dirname, join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { pathToFileURL } from 'node:url';
-import { must } from './narrow.mjs';
+import { must, asText } from './narrow.mjs';
 // Forward slashes everywhere: sh and node both take C:/x, and a backslash path pasted into a sh command
 // line or a JSON payload would need escaping.
 const fwd = (p) => p.split('\\').join('/');
@@ -96,7 +96,7 @@ const hook = (payload, env) => node([n], { input: payload, env });
 const section = (title) => { console.log(`\n${title}`); };
 const plugin = JSON.parse(readFileSync(`${here}/../.claude-plugin/plugin.json`, 'utf8'));
 const cmdOf = (ev, has) => {
-    const c = (plugin.hooks?.[ev] ?? []).flatMap((g) => g.hooks.map((h) => h.command)).find((c) => c.includes(has));
+    const c = (plugin.hooks?.[ev] ?? []).flatMap((g) => g.hooks.map((h) => h.command)).find((cmd) => cmd.includes(has));
     if (c === undefined)
         return /^(notify|context)\.mjs$/u.test(has) ? `node "${here}/${has}"` : '';
     return c.split('${CLAUDE_PLUGIN_ROOT}').join(`${here}/..`);
@@ -760,7 +760,7 @@ if (saved.telegram?.chat_id === '42' && saved.telegram?.token === botTok)
     ok('the chat that sent the code is saved, not the stranger');
 else
     bad('the chat that sent the code is saved', read(conf));
-const sentTexts = calls('sendMessage').map((c) => `${c.body['chat_id']} ${c.body['text']}`).join('|');
+const sentTexts = calls('sendMessage').map((c) => `${asText(c.body['chat_id'])} ${asText(c.body['text'])}`).join('|');
 check('a test message went to that chat', '42 ⚠️ <b>Claude Code на ', sentTexts);
 check('and says it is connected', 'подключён.</b>', sentTexts);
 check('and the finish that was waiting went out', 'the report · готово', sentTexts);
@@ -834,7 +834,7 @@ else
 resetLog();
 const leak = 'sk-' + body;
 const a2 = node([n, 'ask'], { input: JSON.stringify({ item: 'i2', html: `<b>Ключ ${leak} верен?</b>`, short: 'Ключ?', options: [], reply: false }), env: liveTg });
-const sm2 = String(calls('sendMessage')[0]?.body['text'] ?? '');
+const sm2 = calls('sendMessage')[0]?.body['text'] ?? '';
 if (!sm2.includes(leak.slice(-12)) && sm2.includes('[скрыто]'))
     ok('a secret in the question is blanked before it is sent');
 else
@@ -901,7 +901,7 @@ const png = `${tmp}/кот.png`, ogg = `${tmp}/voice.ogg`, mp3 = `${tmp}/song.mp
 for (const p of [png, ogg, mp3])
     writeFileSync(p, 'not really media');
 code('file <png> exits 0', 0, node([n, 'file', png, '--caption', `котик ${tok}`, '--reply-to', '55'], { env: liveTg }).code);
-const ph = String(calls('sendPhoto')[0]?.body['form'] ?? '');
+const ph = asText(calls('sendPhoto')[0]?.body['form']);
 if (ph.includes('name="photo"; filename="кот.png"') && ph.includes('котик') && ph.includes('"message_id":55'))
     ok('a picture goes as a photo with its name, caption and reply');
 else
@@ -1036,7 +1036,7 @@ async function modesContext(root, cfgDir) {
     register((ev, matcher, fn) => { if (ev === 'classic.SessionStart' && matcher.source === 'startup')
         handlers.push(fn); }, {});
     const $ = {
-        env: { get: async (n) => (n === 'CLAUDE_CONFIG_DIR' ? cfgDir : undefined) },
+        env: { get: async (name) => (name === 'CLAUDE_CONFIG_DIR' ? cfgDir : undefined) },
         fs: { exists: async (p) => existsSync(p), read: async (p) => readFileSync(p, 'utf8') },
         plugin: { root: resolve(root) },
     };

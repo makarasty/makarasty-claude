@@ -243,7 +243,7 @@ export const ANSWERS_MAX = 4000
 const near = (n: number, max: number, file: string) => n > max ? ` [cut at ${max} characters: the rest of the file is not read]` : n > max * 0.8 ? ` [warning: ${file} is ${n} of ${max} characters: shorten it]` : ''
 async function profile($: Dollar): Promise<string[]> {
   const dir = await base($)
-  const read = async (f: string) => dir != null && dir !== '' ? String(await $.fs.read(`${dir}/${f}`).catch(() => '')).replace(/^﻿/u, '').trim() : ''
+  const read = async (f: string) => dir != null && dir !== '' ? (await $.fs.read(`${dir}/${f}`).catch(() => '')).replace(/^﻿/u, '').trim() : ''
   const text = await read('profile.md'), answers = await read('answers.md')
   return [
     ...(text ? [`The person's profile (${dir}/profile.md, their own facts and standing answers; they override a skill's defaults): ${text.slice(0, PROFILE_MAX)}${near(text.length, PROFILE_MAX, 'profile.md')}`] : []),
@@ -288,7 +288,7 @@ async function remind($: Dollar, e: { prompt: string; session_id: string; transc
   const at = Number((await $.env.get('MAKARASTY_HANDOFF_AT')) ?? 700000)
   const step = Number((await $.env.get('MAKARASTY_HANDOFF_STEP')) ?? 150000) || 150000
   if (!(at > 0) || !e.transcript_path || !e.session_id) return undefined
-  if (asksForHandoff(String(e.prompt || ''))) return undefined
+  if (asksForHandoff(e.prompt || '')) return undefined
 
   const tokens = (await $.session.usage()).context.tokens
   if (tokens === undefined) {
@@ -298,7 +298,7 @@ async function remind($: Dollar, e: { prompt: string; session_id: string; transc
   }
   const dir = await base($)
   if ((dir == null || dir === '')) return undefined
-  const sid = String(e.session_id).replace(/[^\w.-]/gu, '_')
+  const sid = e.session_id.replace(/[^\w.-]/gu, '_')
   const file = `${dir}/context/${sid}`
   let lastIn = 0
   try { lastIn = Number(await $.fs.read(file)) || 0 } catch { /* no level yet */ }
@@ -310,7 +310,7 @@ async function remind($: Dollar, e: { prompt: string; session_id: string; transc
   const level = levelFor(tokens, at, step, lastIn)
   if (!level) return undefined
   await $.fs.write(file, String(level))
-  const answers = String(await $.fs.read(`${dir}/answers.md`).catch(() => '')).replace(/^﻿/u, '')
+  const answers = (await $.fs.read(`${dir}/answers.md`).catch(() => '')).replace(/^﻿/u, '')
   return reminder(tokens, standingRelaunch(answers))
 }
 
@@ -371,7 +371,7 @@ export const register: Register = (on, options) => {
   on('classic.SessionStart', async ($, e, next) => {
     try {
       const dir = await base($)
-      const f = `${dir}/ended/${String(e.session_id ?? '').replace(/[^\w.-]/gu, '_')}`
+      const f = `${dir}/ended/${(e.session_id ?? '').replace(/[^\w.-]/gu, '_')}`
       if (dir != null && dir !== '' && e.session_id && (await $.fs.exists(f))) await $.process.run(['node', '-e', 'require("fs").rmSync(process.argv[1],{force:true})', f], { timeoutMs: 3000 }) // The engine has no fs delete event, so node removes it
     } catch { /* a marker that cannot be removed must not cost the session its start */ }
     return next(e)
@@ -382,7 +382,7 @@ export const register: Register = (on, options) => {
   on('classic.SessionEnd', async ($, e, next) => {
     try {
       const dir = await base($)
-      if (dir != null && dir !== '' && e.session_id && e.reason !== 'clear') await $.fs.write(`${dir}/ended/${String(e.session_id).replace(/[^\w.-]/gu, '_')}`, new Date(await $.clock.now()).toISOString())
+      if (dir != null && dir !== '' && e.session_id && e.reason !== 'clear') await $.fs.write(`${dir}/ended/${e.session_id.replace(/[^\w.-]/gu, '_')}`, new Date(await $.clock.now()).toISOString())
     } catch { /* a marker that cannot be written must not cost the session its end */ }
     return next(e)
   })

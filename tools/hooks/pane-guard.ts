@@ -1,5 +1,5 @@
 import type { Register } from 'claude-code'
-import { must } from './narrow.mjs'
+import { must, asText } from './narrow.mjs'
 
 // The owner's 14 days of chats (to 2026-11-25): the browser's javascript_tool timed out at 45 s 18 times while its pane was hidden, and
 // every one ran a script that waits (setTimeout, requestAnimationFrame, polling): a hidden page throttles timers and never draws a
@@ -25,15 +25,20 @@ const marks = new Map<string, number>()
 export const register: Register = on => {
   on('tool.call', { tool: /^mcp__.+__javascript_tool$/u }, async ($, e, next) => {
     let sid = ''
+    // Awaiting next(e) inside the try would send a failure of the tool call to this guard's own catch.
+    let pass = false
     try {
-      if ((await $.env.get('MAKARASTY_PANE_GUARD')) === 'off') return next(e)
-      sid = await $.session.id()
-      const at = marks.get(sid)
-      const i = e as unknown as { text?: unknown; script?: unknown; code?: unknown }
-      if (at !== undefined && (await $.clock.now()) - at < TTL_MS && waits(String(i.text ?? i.script ?? i.code ?? ''))) return { deny: MESSAGE }
+      if ((await $.env.get('MAKARASTY_PANE_GUARD')) === 'off') pass = true
+      else {
+        sid = await $.session.id()
+        const at = marks.get(sid)
+        const i = e as unknown as { text?: unknown; script?: unknown; code?: unknown }
+        if (at !== undefined && (await $.clock.now()) - at < TTL_MS && waits(asText(i.text ?? i.script ?? i.code))) return { deny: MESSAGE }
+      }
     } catch {
-      return next(e)
+      pass = true
     }
+    if (pass) return next(e)
     const ran = await next(e)
     try {
       if (ran.deny !== undefined) return ran

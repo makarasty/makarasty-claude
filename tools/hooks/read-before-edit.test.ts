@@ -21,9 +21,9 @@ function app(on: On, o: { errors?: string[]; size?: number; env?: Record<string,
   })
   return log
 }
-const edit = (file_path = 'C:/r/a.md') => ({ tool: 'Edit', file_path, old_string: 'x', new_string: 'y' }) as never
+const edit = (file_path = 'C:/r/a.md') => ({ tool: 'Edit' as const, file_path, old_string: 'x', new_string: 'y' })
 const ctx = (r: unknown) => (r as { context?: string[] }).context ?? []
-const textOf = (r: unknown) => String((r as { text?: string }).text ?? (r as { result?: string }).result ?? '')
+const textOf = (r: unknown) => ((r as { text?: string }).text ?? (r as { result?: string }).result ?? '')
 const errored = (r: unknown) => /not been read|modified since|not found/u.test(textOf(r))
 
 test('not read yet: the file is read, the edit runs again and passes with a note', async ($, on) => {
@@ -62,7 +62,7 @@ test('an error that is not about reading is left alone', async ($, on) => {
 
 test('a Write of an unread file stays refused: the hook does not touch it', async ($, on) => {
   const log = app(on, { errors: [NOT_READ] })
-  expect(errored(await $.tool.call({ tool: 'Write', file_path: 'C:/r/a.md', content: 'z' } as never))).toBe(true)
+  expect(errored(await $.tool.call({ tool: 'Write', file_path: 'C:/r/a.md', content: 'z' }))).toBe(true)
   expect(log).toEqual(['Write'])
 })
 

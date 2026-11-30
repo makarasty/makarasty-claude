@@ -78,13 +78,13 @@ test('hook: a risky line is saved for before it runs, a safe one is not, and a f
     if (broken) return { deny: 'spawn git ENOENT' }
     return { value: { exitCode: 0, stdout: argv[1] === 'status' ? ' M a.ts\0' : argv[1] === 'rev-parse' ? '/hookrepo\n' : 'h\n', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
   })
-  expect(await $.tool.call({ tool: 'Bash', command: 'git status' } as never)).toEqual({ result: 'ok' })
+  expect(await $.tool.call({ tool: 'Bash', command: 'git status' })).toEqual({ result: 'ok' })
   expect(order).toEqual(['ran'])
   order.length = 0
-  expect(await $.tool.call({ tool: 'Bash', command: 'echo x > a.ts' } as never)).toEqual({ result: 'ok' })
+  expect(await $.tool.call({ tool: 'Bash', command: 'echo x > a.ts' })).toEqual({ result: 'ok' })
   expect(order).toEqual(['rev-parse', 'status', 'read-tree', 'add', 'write-tree', 'commit-tree', 'update-ref', 'ran'])
   broken = true
   order.length = 0
-  expect(await $.tool.call({ tool: 'PowerShell', command: 'Set-Content b.ts x' } as never)).toEqual({ result: 'ok' })
+  expect(await $.tool.call({ tool: 'PowerShell', command: 'Set-Content b.ts x' })).toEqual({ result: 'ok' })
   expect(order.at(-1)).toBe('ran')
 })

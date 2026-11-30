@@ -34,7 +34,7 @@ export async function configDir($: D): Promise<string | undefined> {
 
 const fileId = (id: string): string => id.split('~').map(safe).join('~')
 async function readJSON<T>($: D, path: string): Promise<T | undefined> {
-  try { return JSON.parse(String(await $.fs.read(path)).replace(/^﻿/u, '')) as T } catch { return undefined }
+  try { return JSON.parse((await $.fs.read(path)).replace(/^﻿/u, '')) as T } catch { return undefined }
 }
 export async function writeHeard($: D, root: string, id: string, h: Heard): Promise<void> {
   await $.fs.write(`${root}/heard-answers/${fileId(id)}.json`, JSON.stringify(h))

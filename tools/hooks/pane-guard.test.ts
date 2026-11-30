@@ -1,6 +1,7 @@
 import { expect, mock, test } from 'claude-code/testing'
 import type { On } from 'claude-code'
 import { MESSAGE, TTL_MS, waits } from './pane-guard.ts'
+import { mcpCall } from './test-events.ts'
 
 const TOOL = 'mcp__Claude_Browser__javascript_tool'
 const HIDDEN = 'Error: javascript_tool timed out after 45s. The Browser pane is currently hidden. The script was sent to the page.'
@@ -18,7 +19,7 @@ function app(on: On, results: (string | null)[], clock: { now: number }, env: Re
   })
   return log
 }
-const js = (text: string) => ({ tool: TOOL, action: 'javascript_exec', text }) as never
+const js = (text: string) => mcpCall(TOOL, { action: 'javascript_exec', text })
 const WAIT = 'await new Promise(r => setTimeout(r, 1500)); document.title'
 const deny = (r: unknown) => (r as { deny?: string }).deny
 
@@ -70,7 +71,7 @@ test('the mark lasts 10 minutes', async ($, on) => {
 test('showing the pane clears the mark', async ($, on) => {
   app(on, [HIDDEN], { now: 1 })
   await $.tool.call(js(WAIT))
-  await $.tool.call({ tool: 'mcp__ccd_view__show_pane' } as never)
+  await $.tool.call({ tool: 'mcp__ccd_view__show_pane' })
   expect(deny(await $.tool.call(js(WAIT)))).toBeUndefined()
 })
 

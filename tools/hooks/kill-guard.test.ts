@@ -1,5 +1,5 @@
 import { expect, mock, test } from 'claude-code/testing'
-import { check, denial, register } from './kill-guard.ts'
+import { check, denial, TOOLS } from './kill-guard.ts'
 import { must } from './narrow.mjs'
 
 const BLOCK = ['taskkill /IM node.exe', 'taskkill /F /IM node.exe', 'taskkill /f /im node.exe /t', 'taskkill //F //IM node.exe', 'taskkill.exe /IM chrome.exe',
@@ -76,9 +76,8 @@ test('the refusal says how to kill by PID, and the switch turns the guard off', 
   expect(denial('taskkill /PID 4242 /F', false)).toBeNull()
 })
 
-const matcher = (register: (on: never, options: never) => unknown): RegExp => { let m!: RegExp; register((((_e: string, o: { tool: RegExp }) => { m = o.tool; return { catch: () => {} } }) as never), {} as never); return m }
 test('Monitor is a shell: its command is read like Bash', () => {
-  expect(matcher(register).test('Monitor')).toBe(true)
+  expect(TOOLS.test('Monitor')).toBe(true)
   expect(denial('taskkill /IM node.exe', false, 'Monitor')).toContain('taskkill')
   expect(denial('taskkill //PID 12 //F', false, 'Monitor')).toBeNull()
 })
@@ -157,7 +156,7 @@ test('hook: the terminal tool is read as Bash and as PowerShell', async ($, on) 
   on('session.cwd', () => ({ value: 'C:/work/app' }))
   on('fs.exists', () => ({ value: false }))
   on('fs.read', () => ({ deny: 'ENOENT' }))
-  const call = (command: string) => $.tool.call({ tool: 'mcp__terminal__run_in_terminal', command } as never)
+  const call = (command: string) => $.tool.call({ tool: 'mcp__terminal__run_in_terminal', command })
   expect(await call('taskkill /IM node.exe')).toEqual({ deny: expect.stringContaining('kill-guard') })
   expect(await call('Stop-Process -Name node')).toEqual({ deny: expect.stringContaining('kill-guard') })
   expect(await call('taskkill /PID 4242 /F')).toEqual({ result: 'ok' })

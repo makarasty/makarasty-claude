@@ -1,5 +1,5 @@
 import type { Register } from 'claude-code'
-import { must } from './narrow.mjs'
+import { must, asText } from './narrow.mjs'
 
 // Refuses git commands that throw away uncommitted work. Several sessions often share one working tree, so
 // "my changes" is never all the changes: a stash once wiped 171 files of other sessions' work. A function
@@ -17,10 +17,10 @@ import { must } from './narrow.mjs'
 type Rule = [RegExp | ((s: string) => boolean), string, (boolean | 'sweep' | 'tree')?]
 // Git takes any unambiguous prefix of a long option (`reset --har` is --hard); an ambiguous prefix fails in git,
 // so over-matching it is harmless. `opt('force')` matches --force and its prefixes, never --force-with-lease.
-const pre = (w: string): string => w[0] + [...w.slice(1)].reduceRight((a, c) => `(?:${c}${a})?`, '')
+const pre = (w: string): string => w[0] + Array.from(w.slice(1)).reduceRight((a, c) => `(?:${c}${a})?`, '')
 const opt = (...names: string[]): string => `--(?:${names.map(pre).join('|')})(?=[\\s=]|$)`
 // Config keys are case-insensitive in section and name (`-c Alias.x=..`); `-c` itself is not `-C`.
-const ci = (w: string): string => [...w].map((c) => (c === '.' ? '\\.' : `[${c}${c.toUpperCase()}]`)).join('')
+const ci = (w: string): string => Array.from(w).map((c) => (c === '.' ? '\\.' : `[${c}${c.toUpperCase()}]`)).join('')
 // Words after an option that takes a value are that value, not flags: `branch --sort -refname`, `commit -m -n`.
 // Only the exact flag words, not a cluster ending in the flag (`-am -n`); upgrade if that bites.
 const noValues = (s: string, ...flags: string[]): string => s.replace(new RegExp(`\\s(?:${flags.join('|')})\\s+\\S+`, 'gu'), '')
@@ -97,7 +97,10 @@ const PATHISH = /^(\.\.?|\.\.?[\\/].*|.*[\\/]|:.*|[\\/].*|[A-Za-z]:[\\/].*|.*[*?
 // gpg.program set to a stand-in that signs nothing; a real gpg path (`C:/Program Files/Git/usr/bin/gpg.exe`) is a setup.
 const GPG_BAD = `(?:${['true', 'false', 'echo', 'cat'].map(ci).join('|')}|:|(?:/usr)?/bin/(?:${['true', 'false', 'echo', 'cat'].map(ci).join('|')}))`
 // core.hooksPath that empties or leaves the repo's hooks (a relative `.husky` or `.githooks` only swaps them).
-const HOOKS_BAD = /^(\u0003|\/.*|\\.*|~.*|[A-Za-z]:[\\/].*|nul)$/iu
+// The lexer marks an empty quoted word with \u0003, a quoted word's start with \u0001 and a space escaped by a backslash with \u0005.
+const EMPTY_WORD = '\u0003'
+const LIT = '\u0001'
+const HOOKS_BAD = new RegExp(String.raw`^(${EMPTY_WORD}|\/.*|\\.*|~.*|[A-Za-z]:[\\/].*|nul)$`, 'iu')
 // `git config [options] <key> <value>` that turns the repo's hooks or signing off for good.
 const skipsConfig = (s: string): boolean => {
   const w = cfgWrite(s)
@@ -105,7 +108,7 @@ const skipsConfig = (s: string): boolean => {
   const [k, v] = w
   return (new RegExp(`^${ci('core.hookspath')}$`, 'u').test(k) && HOOKS_BAD.test(v))
     || (new RegExp(`^${ci('gpg.program')}$`, 'u').test(k) && new RegExp(`^(${GPG_BAD}|\\u0003)$`, 'u').test(v))
-    || (new RegExp(`^(${ci('commit')}|${ci('tag')})${ci('.gpgsign')}$`, 'u').test(k) && /^(false|no|off|0|\u0003)$/iu.test(v))
+    || (new RegExp(`^(${ci('commit')}|${ci('tag')})${ci('.gpgsign')}$`, 'u').test(k) && new RegExp(`^(false|no|off|0|${EMPTY_WORD})$`, 'iu').test(v))
 }
 // A pathspec that means the whole tree: `.`, `./`, `:/`, `:/.`.
 // `*` stages the whole top folder (the shell expands it, or git matches it); `:(top)` is the root by magic.
@@ -227,7 +230,7 @@ const psStart = (w: string[], from = 0): number[] => {
   }
   return out
 }
-const MARK = /^\u0001(\d+)\u0001$/u
+const MARK = new RegExp(`^${LIT}(\\d+)${LIT}$`, 'u')
 // Redirections (2>&1, > /dev/null, &>f, *> $null, < f) are not part of the command.
 const REDIR = /[\d*]*(?:>>?|<)&?\s*[^\s;&|()<>]+|&>>?\s*[^\s;&|()<>]+/gu
 
@@ -352,7 +355,7 @@ function subcommands(cmd: string, ps: boolean, depth = 0, cwd = '', husky = fals
   let idxPs = false, huskyOff = husky // huskyOff: an earlier segment (or the line this one is nested in) exported HUSKY=0
   // A quoted word as the shell hands it on: `"git"`, `& "C:\Program Files\Git\cmd\git.exe"`.
   // Spliced quotes (`st''ash`, `"st"ash`) are one word to the shell.
-  const unq = (w: string): string => w.replace(/\u0001(\d+)\u0001/gu, (_, n) => must(lits[+n]))
+  const unq = (w: string): string => w.replace(new RegExp(`${LIT}(\\d+)${LIT}`, 'gu'), (_, n) => must(lits[+n]))
   // A word of the subcommand line: unquoted, its inner whitespace kept from splitting it into words.
   const arg = (w: string): string => unq(w).replace(/\s/gu, '\u0002') || '\u0003' // an empty quoted word stays a word
   // Words another command runs as a command line: one quoted word is a command line of its own; unquoted,
@@ -393,7 +396,8 @@ function subcommands(cmd: string, ps: boolean, depth = 0, cwd = '', husky = fals
       else if (WRAPPER.test(w)) {
         // `env -S "git stash"` splits its one string into a command line.
         if (w === 'env' && /^(-S|--split-string)$/u.test(words[at + 1] ?? '')) handOn(words.slice(at + 2))
-        const g = words.findIndex((x, k) => k > at && (GIT.test(unq(x)) || SHELL.test(unq(x))))
+        const from = at
+        const g = words.findIndex((x, k) => k > from && (GIT.test(unq(x)) || SHELL.test(unq(x))))
         if (g > 0) { at = g; break }
         wrapped = true; at++
       }
@@ -405,7 +409,7 @@ function subcommands(cmd: string, ps: boolean, depth = 0, cwd = '', husky = fals
     if (hs.length) {
       words.splice(0, words.length, ...words.filter((w) => w[0] !== '\u0004'))
       if (SHELL.test(head) && words.slice(at + 1).every((w) => w.startsWith('-') && !SHELL_CMD.test(w)))
-        for (const w of hs) nestedDir[nested.push(unq(w.slice(1).replace(/\\(.)/gu, '$1')).replace(/\u0005/gu, ' ')) - 1] = cur
+        for (const w of hs) nestedDir[nested.push(unq(w.slice(1).replace(/\\(.)/gu, '$1')).replaceAll('\u0005', ' ')) - 1] = cur
     }
     // cd / pushd / Set-Location moves the tree the git commands after it act on.
     if (/^(cd|pushd|chdir|set-location|sl|push-location)$/iu.test(head)) {
@@ -483,9 +487,10 @@ export function check(cmd: string, tool = 'Bash', where: Where = {}): string | n
   // The git subcommand of one pipe stage: the first non-option word after git, skipping -C <dir> and -c k=v.
   const stageSub = (p: string): string => {
     const w = p.replace(/^[\s({]+/u, '').trim().split(/\s+/u), g = w.findIndex((x) => GIT.test(x)) // `(git push | tail)`: a group opener is no word
+    if (g < 0) return ''
     let k = g + 1
-    while (g >= 0 && k < w.length && must(w[k]).startsWith('-')) k += GLOBAL_WITH_VALUE.test(must(w[k])) ? 2 : 1
-    return g < 0 ? '' : w[k] ?? ''
+    while (k < w.length && must(w[k]).startsWith('-')) k += GLOBAL_WITH_VALUE.test(must(w[k])) ? 2 : 1
+    return w[k] ?? ''
   }
   // The exemption counts only live text, `# comments` blanked. $PIPESTATUS is read where the shell expands it, so double-quoted
   // text is kept (single-quoted is blanked); pipefail counts only as a `set`/`shopt` command in an earlier segment than the pipe.
@@ -556,9 +561,11 @@ export function denial(command: string, off: boolean, tool = 'Bash', where: Wher
     'MAKARASTY_GIT_GUARD=off turns this off.'
 }
 
+// The tools it reads the command of.
+export const TOOLS = /^(Bash|PowerShell|Monitor|mcp__terminal__run_in_terminal)$/u
 export const register: Register = on => {
-  on('tool.call', { tool: /^(Bash|PowerShell|Monitor|mcp__terminal__run_in_terminal)$/u }, async ($, e, next) => {
-    const command = String((e as unknown as { command?: unknown }).command ?? '') // a Monitor on a ws has no command
+  on('tool.call', { tool: TOOLS }, async ($, e, next) => {
+    const command = asText((e as unknown as { command?: unknown }).command) // a Monitor on a ws has no command
     // The person's terminal has an unknown shell (often PowerShell on Windows): either reading refuses.
     const tools = e.tool === 'mcp__terminal__run_in_terminal' ? ['Bash', 'PowerShell'] : [e.tool]
     const off = (await $.env.get('MAKARASTY_GIT_GUARD')) === 'off'

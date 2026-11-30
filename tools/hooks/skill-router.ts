@@ -1,7 +1,7 @@
 import type { EngineInterface, Register } from 'claude-code'
 import { PLUGIN_FRAME, ownWords } from './own-words.ts'
 import { configDir } from './consent.ts'
-import { must } from './narrow.mjs'
+import { must, asText } from './narrow.mjs'
 
 // The skill router: a plugin skill the model forgets to call is a skill nobody gets. With 74 skills listed, Sonnet
 // called the right makarasty skill on 64% of plain requests and the misses were almost all "called none" [M80].
@@ -16,7 +16,7 @@ export type Skill = { name: string; description: string }
 
 // One skill file's frontmatter: its description, unless the skill is only for the person to start.
 export function frontmatter(text: string): { description?: string; manual: boolean } {
-  const m = /^---\r?\n([\s\S]*?)\r?\n---/u.exec(String(text).replace(/^﻿/u, ''))
+  const m = /^---\r?\n([\s\S]*?)\r?\n---/u.exec(text.replace(/^﻿/u, ''))
   if (!m) return { manual: false }
   const d = /^description:[ \t]*(.*)$/mu.exec((m[1] ?? ''))?.[1]?.trim()
   // A block scalar (`>-`, `|`) is not read: no skill here writes one, and its first line alone would mislead.
@@ -36,7 +36,7 @@ export async function catalog($: D): Promise<Skill[]> {
   const root = $.plugin.root.replace(/\\/gu, '/')
   const out: Skill[] = []
   const add = async (name: string, file: string) => {
-    const f = frontmatter(String(await $.fs.read(file).catch(() => '')))
+    const f = frontmatter(await $.fs.read(file).catch(() => ''))
     if (f.description != null && f.description !== '' && !f.manual) out.push({ name, description: f.description })
   }
   for (const d of await $.fs.list(`${root}/skills`).catch(() => [])) if (d.kind === 'dir') await add(`makarasty-tools:${d.name}`, `${root}/skills/${d.name}/SKILL.md`)
@@ -59,7 +59,7 @@ export const system = (skills: readonly Skill[]) =>
 
 // The skill the reply names: the first full name in it, or a reply that is a short name alone; "none" anywhere is none.
 export function pick(reply: string | undefined, skills: readonly Skill[]): Skill | undefined {
-  const t = String(reply ?? '').trim().toLowerCase().replace(/[`*"'.]/gu, '')
+  const t = (reply ?? '').trim().toLowerCase().replace(/[`*"'.]/gu, '')
   if (!t || /\bnone\b/u.test(t)) return undefined
   const at = skills.map((s) => ({ s, i: t.indexOf(s.name.toLowerCase()) })).filter((x) => x.i >= 0).sort((a, b) => a.i - b.i)[0]
   return at?.s ?? skills.find((s) => s.name.split(':')[1] === t)
@@ -95,7 +95,7 @@ export const OFF_HINT = (s: Skill, end: boolean) =>
 let fleetListed: boolean | undefined
 export const hintFor = (s: Skill, end: boolean, fleet = fleetListed) => (/^makarasty:/u.test(s.name) && fleet === false ? OFF_HINT : HINT)(s, end)
 export function sawListing(text: string, first: boolean): boolean | undefined {
-  const found = /^- makarasty:fleet-/mu.test(String(text))
+  const found = /^- makarasty:fleet-/mu.test(text)
   return first || found ? found : undefined
 }
 
@@ -111,14 +111,14 @@ const ASKED_CHARS = 600
 // `-C dir` allowed), judged by the command's first line so a commit message in a heredoc does not hide it.
 export function plainAction(tool: string, command: unknown): boolean {
   if (!/^(Bash|PowerShell)$/u.test(tool)) return false
-  const first = must(String(command ?? '').split('\n')[0]).replace(/^\s*cd\s+\S+\s*&&\s*/u, '')
+  const first = must(asText(command).split('\n')[0]).replace(/^\s*cd\s+\S+\s*&&\s*/u, '')
   return /^\s*git(?:\s+-C\s+\S+)?\s+(?:push|commit|pull)\b/u.test(first) && !/&&|\|\||;|\|/u.test(first.replace(/(["'])(?:(?!\1).)*\1/gu, ''))
 }
 
 // The chat's last words before this message: the question the message may be answering.
 async function lastAsked($: Pick<D, 'session'>): Promise<string> {
   const msgs = await $.session.messages().catch(() => [])
-  const text = String([...msgs].reverse().find((m) => m.role === 'assistant' && String(m.text ?? '').trim())?.text ?? '').trim()
+  const text = String([...msgs].reverse().find((m) => m.role === 'assistant' && (m.text ?? '').trim())?.text ?? '').trim()
   return text.length > ASKED_CHARS ? text.slice(-ASKED_CHARS) : text
 }
 
@@ -167,7 +167,7 @@ export function tally($: Pick<D, 'store' | 'clock'>, outcome: 'named' | 'none' |
 }
 
 // The /router lines for the skill router: today and the days kept.
-export async function skillStatsText($: Pick<D, 'store' | 'clock'>): Promise<string> {
+export async function skillStatsText($: { store: Pick<D['store'], 'get'>; clock: Pick<D['clock'], 'now'> }): Promise<string> {
   const all = ((await $.store.get(STATS_KEY).catch(() => undefined)) as SkillStats | undefined) ?? {}
   const days = Object.keys(all).sort().reverse()
   if (!days.length) return 'Skill router: no call to the small model yet.'
@@ -247,7 +247,7 @@ export const register: Register = (on) => {
   // Read, never changed: a later listing may carry only new skills, so only the first one may say "no fleet".
   on('prompt.attachment', { type: 'skill_listing' }, async (_$, e, next) => {
     const r = await next(e)
-    if ((e.agentId == null || e.agentId === '')) fleetListed = sawListing(String(r.text ?? e.text ?? ''), fleetListed === undefined) ?? fleetListed
+    if ((e.agentId == null || e.agentId === '')) fleetListed = sawListing(r.text ?? e.text ?? '', fleetListed === undefined) ?? fleetListed
     return r
   }).catch((_$, e, next) => next(e))
 }

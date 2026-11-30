@@ -121,6 +121,21 @@ function must(value) {
 function filled(value) {
     return value === undefined || value === null || value === '' ? undefined : value;
 }
+// What `String(value ?? '')` gives for a JSON value: the text itself, '' for a missing one, `String` of a number or
+// boolean, the comma-joined items of an array, `[object Object]` for an object.
+function asText(value) {
+    if (typeof value === 'string')
+        return value;
+    if (value === undefined || value === null)
+        return '';
+    if (Array.isArray(value))
+        return value.map((item) => (item === undefined || item === null ? '' : asText(item))).join(',');
+    if (typeof value === 'object')
+        return '[object Object]';
+    if (typeof value === 'number' || typeof value === 'boolean' || typeof value === 'bigint')
+        return String(value);
+    return '';
+}
 const home = filled(process.env['CLAUDE_CONFIG_DIR']) ?? join(homedir(), '.claude');
 const dir = join(home, 'makarasty');
 let tr = (key) => key;
@@ -147,7 +162,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // The test seam is honoured only for a local server: a repository's env must not send the token elsewhere.
 const API = () => { const u = process.env['NOTIFY_TELEGRAM_API']; return u && /^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?(\/|$)/u.test(u) ? u.replace(/\/+$/u, '') : 'https://api.telegram.org'; };
 // Telegram's HTML mode: only &, < and > are special. Fields are cut as plain text before this, never after.
-const esc = (s) => String(s).replace(/&/gu, '&amp;').replace(/</gu, '&lt;').replace(/>/gu, '&gt;');
+const esc = (s) => s.replace(/&/gu, '&amp;').replace(/</gu, '&lt;').replace(/>/gu, '&gt;');
 const cut = (s, n) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 // Windows refuses a rename over a file another process has open, or one an antivirus is scanning, with
 // EPERM, EBUSY or EACCES, and a read in that instant fails the same way. Both are momentary: wait 20 ms and
@@ -670,7 +685,7 @@ async function hook() {
             // The person hears about the pause once, so a job that never ends (a dev server) is not silence.
             // A later Stop whose jobs were all already there at the pause is the finish: the chat has had its
             // turn since, and nothing new is left to wake it.
-            const ids = [...(p.background_tasks || []), ...(p.session_crons || [])].map((j) => String(j?.id ?? JSON.stringify(j)));
+            const ids = [...(p.background_tasks || []), ...(p.session_crons || [])].map((j) => asText(j?.id ?? JSON.stringify(j)));
             if (ids.length && !(m.paused != null && m.paused !== '' && ids.every((id) => must(m).pausedJobs?.includes(id) === true))) {
                 if (m.paused != null && m.paused !== '') {
                     m.pausedJobs = [...new Set([...must(m.pausedJobs), ...ids])];

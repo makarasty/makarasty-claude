@@ -97,7 +97,7 @@ export function stateFor(id: string): State {
 export const register: Register = on => {
   on('tool.call', async ($, e, next) => {
     const ran = await next(e)
-    if (IGNORED.test(String(e.tool)) || (await $.env.get('MAKARASTY_LOOP_GUARD')) === 'off') return ran
+    if (IGNORED.test(e.tool) || (await $.env.get('MAKARASTY_LOOP_GUARD')) === 'off') return ran
     const id = `${await $.session.id()}|${e.agentId ?? ''}`
     const call = callOf(e), at = await $.clock.now()
     if (ran.deny !== undefined) {

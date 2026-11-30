@@ -1,5 +1,5 @@
 import { expect, test } from 'claude-code/testing'
-import { check, heavy, register, isWindows, parse, STALE_SECONDS, WIN_LIST, type Proc } from './budget-guard.ts'
+import { check, heavy, isWindows, parse, STALE_SECONDS, WIN_LIST, type Proc, TOOLS } from './budget-guard.ts'
 import { must } from './narrow.mjs'
 
 const NONE: Proc[] = []
@@ -213,9 +213,8 @@ test('a long or odd line is lexed in a bounded time', () => {
   }
 })
 
-const matcher = (register: (on: never, options: never) => unknown): RegExp => { let m!: RegExp; register((((_e: string, o: { tool: RegExp }) => { m = o.tool; return { catch: () => {} } }) as never), {} as never); return m }
 test('Monitor: a heavy run counts against a live one, but is never loose (its timeout_ms ends it)', () => {
-  expect(matcher(register).test('Monitor')).toBe(true)
+  expect(TOOLS.test('Monitor')).toBe(true)
   expect(check('npm test', 'Monitor', {}, LIVE_VITEST)).toContain('another heavy verify run is live')
   expect(check('npm test &', 'Monitor', {}, NONE)).toBeNull()
   expect(check('npm test', 'Monitor', {}, undefined)).toBeNull()

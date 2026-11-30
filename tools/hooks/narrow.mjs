@@ -6,6 +6,21 @@ export function must(value, what = 'value') {
         throw new TypeError(`${what} is missing`);
     return value;
 }
+// What `String(value ?? '')` gives for the values a tool input or an event can hold (JSON): the text itself, '' for a
+// missing one, `String` of a number or boolean, the comma-joined items of an array, `[object Object]` for an object.
+export function asText(value) {
+    if (typeof value === 'string')
+        return value;
+    if (value === undefined || value === null)
+        return '';
+    if (Array.isArray(value))
+        return value.map((item) => (item === undefined || item === null ? '' : asText(item))).join(',');
+    if (typeof value === 'object')
+        return '[object Object]';
+    if (typeof value === 'number' || typeof value === 'boolean' || typeof value === 'bigint')
+        return String(value);
+    return '';
+}
 // `a || b` on strings, where an empty string counts as missing: `filled(a) ?? b`.
 export function filled(value) {
     return value === undefined || value === null || value === '' ? undefined : value;

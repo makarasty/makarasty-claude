@@ -1,5 +1,5 @@
 import type { Register } from 'claude-code'
-import { must, filled } from './narrow.mjs'
+import { must, filled, asText } from './narrow.mjs'
 
 // Refuses recursive deletes that reach past a named folder inside the project: `rm -rf ..`, `Remove-Item -Recurse *`,
 // `rd /s C:\`, `find / -delete`. One mistyped or empty path takes the project, the home folder or a drive with it, and
@@ -267,7 +267,7 @@ function lex(src: string, ps: boolean, out: Cmd[], depth = 0): void {
   const esc = ps ? '`' : '\\'
   let words: string[] = [], cur = '', has = false
   const word = (): void => { if (has) words.push(cur); cur = ''; has = false }
-  const seg = (): void => { word(); if (words.length) command(words, ps, out, depth); words = [] }
+  const seg = (): void => { word(); if (words.length) oneCommand(words, ps, out, depth); words = [] }
   for (let i = 0; i < src.length; i++) {
     const c = must(src[i])
     if (c === esc) {
@@ -318,10 +318,10 @@ function lex(src: string, ps: boolean, out: Cmd[], depth = 0): void {
 }
 
 // A base64 -EncodedCommand is UTF-16LE; the ASCII letters sit at the even bytes.
-const decode = (b64: string): string => { try { return [...atob(b64)].filter((_, i) => i % 2 === 0).join('') } catch { return '' } }
+const decode = (b64: string): string => { try { return Array.from(atob(b64)).filter((_, i) => i % 2 === 0).join('') } catch { return '' } }
 
 // One command's words: strips redirections and prefixes, follows wrappers and shells, records a delete command.
-function command(w: string[], ps: boolean, out: Cmd[], depth: number): void {
+function oneCommand(w: string[], ps: boolean, out: Cmd[], depth: number): void {
   const words: string[] = []
   for (let i = 0; i < w.length; i++) {
     const x = must(w[i])
@@ -348,7 +348,8 @@ function command(w: string[], ps: boolean, out: Cmd[], depth: number): void {
       // `env -S "rm -rf .."` splits its one string into a command line.
       if (base(x) === 'env' && /^(-S|--split-string)$/u.test(words[at + 1] ?? '')) nest(words.slice(at + 2).join(' '), ps, out, depth + 1)
       // A wrapper's own arguments (`timeout 60`, `sudo -u bob`) end where the command or a shell starts.
-      const g = words.findIndex((y, k) => k > at && (DEL.has(base(y)) || SHELL.test(y) || base(y) === 'git' || INTERP.test(base(y))))
+      const from = at
+      const g = words.findIndex((y, k) => k > from && (DEL.has(base(y)) || SHELL.test(y) || base(y) === 'git' || INTERP.test(base(y))))
       if (g < 0) return
       at = g
       break
@@ -645,7 +646,7 @@ async function otherRepo($: { fs: { exists: (p: string) => Promise<boolean>; lis
   for (const p of [...new Set(paths)].slice(0, 8)) {
     if (await $.fs.exists(`${p}/.git`)) return p
     const kids = await $.fs.list(p).catch(() => [])
-    for (const k of kids.filter((k) => k.kind === 'dir' && k.isLink !== true).slice(0, 40)) if (await $.fs.exists(`${p}/${k.name}/.git`)) return `${p}/${k.name}`
+    for (const k of kids.filter((kid) => kid.kind === 'dir' && kid.isLink !== true).slice(0, 40)) if (await $.fs.exists(`${p}/${k.name}/.git`)) return `${p}/${k.name}`
   }
   return undefined
 }
@@ -660,27 +661,34 @@ export function denial(command: string, tool: string, env: Env, outside?: string
   return why && `Blocked by makarasty-tools delete-guard: ${why}. ${FIX}`
 }
 
+// The tools it reads the command of.
+export const TOOLS = /^(Bash|PowerShell|Monitor|mcp__terminal__run_in_terminal)$/u
 export const register: Register = on => {
-  on('tool.call', { tool: /^(Bash|PowerShell|Monitor|mcp__terminal__run_in_terminal)$/u }, async ($, e, next) => {
-    const command = String((e as unknown as { command?: unknown }).command ?? '') // a Monitor on a ws has no command
+  on('tool.call', { tool: TOOLS }, async ($, e, next) => {
+    const command = asText((e as unknown as { command?: unknown }).command) // a Monitor on a ws has no command
     // The person's terminal has an unknown shell (often PowerShell on Windows): either reading refuses.
     const tools = e.tool === 'mcp__terminal__run_in_terminal' ? ['Bash', 'PowerShell'] : [e.tool]
     if (!MAYBE.test(command)) return next(e)
     let deny: string | null = null
+    // Awaiting next(e) inside the try would send a failure of the tool call to this guard's own catch.
+    let off = false
     try {
-      if ((await $.env.get('MAKARASTY_DELETE_GUARD')) === 'off') return next(e)
-      const cwd = await $.session.cwd()
-      const win = /^[A-Za-z]:|^\\\\/u.test(cwd)
-      // An unknown home reads as the root, so `~` is refused rather than guessed.
-      const home = filled(await $.env.get('USERPROFILE')) ?? filled(await $.env.get('HOME')) ?? '/'
-      const tmp = filled(await $.env.get('TMPDIR')) ?? filled(await $.env.get('TEMP')) ?? filled(await $.env.get('TMP')) ?? (win ? 'C:/Windows/Temp' : '/tmp')
-      const outside: string[] = []
-      deny = tools.reduce<string | null>((d, t) => d ?? denial(command, t, { cwd, home, tmp }, outside), null)
-      const repo = (deny != null && deny !== '') || !outside.length ? undefined : await otherRepo($, outside)
-      if (repo != null && repo !== '') deny = `Blocked by makarasty-tools delete-guard: this deletes ${repo}, another git repository; its uncommitted work and unpushed commits have no other copy. ${FIX}`
+      off = (await $.env.get('MAKARASTY_DELETE_GUARD')) === 'off'
+      if (!off) {
+        const cwd = await $.session.cwd()
+        const win = /^[A-Za-z]:|^\\\\/u.test(cwd)
+        // An unknown home reads as the root, so `~` is refused rather than guessed.
+        const home = filled(await $.env.get('USERPROFILE')) ?? filled(await $.env.get('HOME')) ?? '/'
+        const tmp = filled(await $.env.get('TMPDIR')) ?? filled(await $.env.get('TEMP')) ?? filled(await $.env.get('TMP')) ?? (win ? 'C:/Windows/Temp' : '/tmp')
+        const outside: string[] = []
+        deny = tools.reduce<string | null>((d, t) => d ?? denial(command, t, { cwd, home, tmp }, outside), null)
+        const repo = (deny != null && deny !== '') || !outside.length ? undefined : await otherRepo($, outside)
+        if (repo != null && repo !== '') deny = `Blocked by makarasty-tools delete-guard: this deletes ${repo}, another git repository; its uncommitted work and unpushed commits have no other copy. ${FIX}`
+      }
     } catch {
       // A bug in this guard (not a refusal) lets the call run rather than blocking every shell call.
     }
+    if (off) return next(e)
     return deny != null && deny !== '' ? { deny } : next(e)
   }).catch((_$, e, next) => next(e))
 }

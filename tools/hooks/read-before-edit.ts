@@ -22,7 +22,7 @@ export const register: Register = on => {
       if (typeof path !== 'string' || !path) return ran
       const st = await $.fs.stat(path)
       if (st.kind !== 'file' || st.size > MAX_BYTES) return ran
-      const read = await $.tool.call({ tool: 'Read', file_path: path } as never)
+      const read = await $.tool.call({ tool: 'Read', file_path: path })
       if (read.deny !== undefined || read.isError) return ran
       const again = await next(e)
       // A second refusal is the honest answer (old_string no longer matches, or the file changed again): the model sees that one.
