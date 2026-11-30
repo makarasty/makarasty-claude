@@ -9,9 +9,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { decodePng, encodePng } from './png.mjs';
-
 const CELL = 16;
-
 /** Changed-pixel mask plus boxes of 16px cells joined when they touch. Pure, for the test. */
 export function diffImages(a, b, width, height, tolerance = 48) {
     const cols = Math.ceil(width / CELL);
@@ -19,9 +17,12 @@ export function diffImages(a, b, width, height, tolerance = 48) {
     const cells = new Uint8Array(cols * rows);
     const mask = new Uint8Array(width * height);
     let changed = 0;
+    // A byte past the end of a short buffer reads NaN, so that pixel counts as changed; kept as it was.
+    const diffAt = (o) => Math.abs((a[o] ?? Number.NaN) - (b[o] ?? Number.NaN));
     for (let i = 0; i < width * height; i++) {
         const o = i * 4;
-        if (Math.abs(a[o] - b[o]) + Math.abs(a[o + 1] - b[o + 1]) + Math.abs(a[o + 2] - b[o + 2]) <= tolerance) continue;
+        if (diffAt(o) + diffAt(o + 1) + diffAt(o + 2) <= tolerance)
+            continue;
         mask[i] = 1;
         changed++;
         cells[Math.floor(i / width / CELL) * cols + Math.floor((i % width) / CELL)] = 1;
@@ -29,12 +30,12 @@ export function diffImages(a, b, width, height, tolerance = 48) {
     const boxes = [];
     const seen = new Uint8Array(cells.length);
     for (let c = 0; c < cells.length; c++) {
-        if (!cells[c] || seen[c]) continue;
+        if (cells[c] !== 1 || seen[c] === 1)
+            continue;
         let [x0, y0, x1, y1] = [c % cols, Math.floor(c / cols), c % cols, Math.floor(c / cols)];
         const stack = [c];
         seen[c] = 1;
-        while (stack.length) {
-            const k = stack.pop();
+        for (let k = stack.pop(); k !== undefined; k = stack.pop()) {
             const x = k % cols;
             const y = Math.floor(k / cols);
             [x0, y0, x1, y1] = [Math.min(x0, x), Math.min(y0, y), Math.max(x1, x), Math.max(y1, y)];
@@ -47,7 +48,7 @@ export function diffImages(a, b, width, height, tolerance = 48) {
                 const nx = x + dx;
                 const ny = y + dy;
                 const n = ny * cols + nx;
-                if (nx >= 0 && ny >= 0 && nx < cols && ny < rows && cells[n] && !seen[n]) {
+                if (nx >= 0 && ny >= 0 && nx < cols && ny < rows && cells[n] === 1 && seen[n] !== 1) {
                     seen[n] = 1;
                     stack.push(n);
                 }
@@ -58,22 +59,35 @@ export function diffImages(a, b, width, height, tolerance = 48) {
     boxes.sort((p, q) => q.w * q.h - p.w * p.h);
     return { changed, share: changed / (width * height), boxes, mask };
 }
-
-function crop(img, w, h) {
+/** The after shot, dimmed, with the changed pixels red. */
+function paintDiff(mask, after, w, h) {
     const out = new Uint8Array(w * h * 4);
-    for (let y = 0; y < h; y++) out.set(img.data.subarray(y * img.width * 4, y * img.width * 4 + w * 4), y * w * 4);
+    const dim = (i) => 255 - (255 - (after[i] ?? Number.NaN)) * 0.35;
+    for (let i = 0; i < w * h; i++) {
+        const o = i * 4;
+        const hit = mask[i] === 1;
+        out[o] = hit ? 230 : dim(o);
+        out[o + 1] = hit ? 30 : dim(o + 1);
+        out[o + 2] = hit ? 60 : dim(o + 2);
+        out[o + 3] = 255;
+    }
     return out;
 }
-
+function crop(img, w, h) {
+    const out = new Uint8Array(w * h * 4);
+    for (let y = 0; y < h; y++)
+        out.set(img.data.subarray(y * img.width * 4, y * img.width * 4 + w * 4), y * w * 4);
+    return out;
+}
 // argv and the module URL can differ in drive-letter case on Windows, so compare case-insensitively.
-const isMain = process.argv[1] && resolve(process.argv[1]).toLowerCase() === resolve(fileURLToPath(import.meta.url)).toLowerCase();
-
+const entry = process.argv[1];
+const isMain = entry !== undefined && resolve(entry).toLowerCase() === resolve(fileURLToPath(import.meta.url)).toLowerCase();
 if (isMain) {
     const args = process.argv.slice(2);
     const tIdx = args.indexOf('--tolerance');
     const tolerance = tIdx >= 0 ? Number(args.splice(tIdx, 2)[1]) : 48;
     const [beforeDir, afterDir, outDir] = args;
-    if (!beforeDir || !afterDir || !outDir) {
+    if (beforeDir === undefined || afterDir === undefined || outDir === undefined || beforeDir === '' || afterDir === '' || outDir === '') {
         console.error('usage: node diff.mjs <beforeDir> <afterDir> <outDir> [--tolerance 48]');
         process.exit(2);
     }
@@ -104,25 +118,18 @@ if (isMain) {
             const pb = resized ? crop(b, w, h) : b.data;
             const d = diffImages(pa, pb, w, h, tolerance);
             const sizes = resized ? { before: [a.width, a.height], after: [b.width, b.height] } : {};
-            if (d.changed) {
-                const out = new Uint8Array(w * h * 4);
-                for (let i = 0; i < w * h; i++) {
-                    const o = i * 4;
-                    const hit = d.mask[i];
-                    out[o] = hit ? 230 : 255 - (255 - pb[o]) * 0.35;
-                    out[o + 1] = hit ? 30 : 255 - (255 - pb[o + 1]) * 0.35;
-                    out[o + 2] = hit ? 60 : 255 - (255 - pb[o + 2]) * 0.35;
-                    out[o + 3] = 255;
-                }
-                writeFileSync(join(outDir, name.replace(/\.png$/, '.diff.png')), encodePng({ width: w, height: h, data: out }));
-            }
-            if (d.changed || resized) report.push({ name, status: resized ? 'size' : 'changed', ...sizes, share: Number(d.share.toFixed(4)), boxes: d.boxes.slice(0, 12) });
-        } catch (err) {
-            report.push({ name, status: 'error', error: err.message });
+            if (d.changed)
+                writeFileSync(join(outDir, name.replace(/\.png$/u, '.diff.png')), encodePng({ width: w, height: h, data: paintDiff(d.mask, pb, w, h) }));
+            if (d.changed || resized)
+                report.push({ name, status: resized ? 'size' : 'changed', ...sizes, share: Number(d.share.toFixed(4)), boxes: d.boxes.slice(0, 12) });
+        }
+        catch (err) {
+            report.push({ name, status: 'error', error: err instanceof Error ? err.message : String(err) });
         }
     }
-    for (const name of readdirSync(beforeDir).filter((f) => f.endsWith('.png') && !existsSync(join(afterDir, f)))) report.push({ name, status: 'gone' });
-    report.sort((p, q) => (q.share || 0) - (p.share || 0));
+    for (const name of readdirSync(beforeDir).filter((f) => f.endsWith('.png') && !existsSync(join(afterDir, f))))
+        report.push({ name, status: 'gone' });
+    report.sort((p, q) => (q.share ?? 0) - (p.share ?? 0));
     writeFileSync(join(outDir, 'diff.json'), JSON.stringify(report, null, 1));
     const n = (s) => report.filter((r) => r.status === s).length;
     console.log(`walk-diff: ${n('changed')} changed, ${n('size')} resized, ${n('new')} new, ${n('gone')} gone, ${n('error')} failed -> ${join(outDir, 'diff.json')}`);

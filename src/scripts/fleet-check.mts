@@ -3,8 +3,8 @@
 // linter from src/node_modules (`npm install --prefix src`):
 //
 //   node scripts/fleet-check.mjs            types, then lint
-//   node scripts/fleet-check.mjs types      the five typechecks only (no output written)
-//   node scripts/fleet-check.mjs lint       the five lint runs only
+//   node scripts/fleet-check.mjs types      the six typechecks only (no output written)
+//   node scripts/fleet-check.mjs lint       the six lint runs only
 //
 // Exit 0 = no type error and no lint error (lint warnings are the per-file baseline in .oxlintrc.json and are
 // only counted). Exit 1 = at least one error, printed. Exit 2 = the tools are not installed.
@@ -24,12 +24,13 @@ const TSC = `${NM}/typescript/bin/tsc`;
 const OXLINT = `${NM}/oxlint/bin/oxlint`;
 const TSGOLINT = `${NM}/@oxlint-tsgolint/${process.platform}-${process.arch}/tsgolint${process.platform === 'win32' ? '.exe' : ''}`;
 
-interface Target { name: string; tsconfig: string; paths: string[]; needs?: string }
+interface Target { name: string; tsconfig: string; paths: string[]; needs?: string; ignore?: string[] }
 // Each tree with the tsconfig that types it. The two function-hook trees need the host's declaration files.
 const TARGETS: Target[] = [
   { name: 'src (fleet scripts, hooks, selftests)', tsconfig: 'src/tsconfig.json', paths: ['src/hooks', 'src/scripts'] },
   { name: 'src/probes (browser scripts)', tsconfig: 'src/probes/tsconfig.json', paths: ['src/probes'] },
-  { name: 'tools/src (tools hooks and skills)', tsconfig: 'tools/src/tsconfig.json', paths: ['tools/src'] },
+  { name: 'tools/src (tools hooks and skills)', tsconfig: 'tools/src/tsconfig.json', paths: ['tools/src'], ignore: ['tools/src/skills/walk/**'] },
+  { name: 'tools/src/skills/walk (skill that drives a browser page: DOM types)', tsconfig: 'tools/src/skills/walk/tsconfig.json', paths: ['tools/src/skills/walk'] },
   { name: 'hooks (function hooks of the fleet plugin)', tsconfig: 'src/tsconfig.hooks-root.json', paths: ['hooks'], needs: '.claude-plugin/types/claude-code' },
   { name: 'tools/hooks (function hooks of the tools plugin)', tsconfig: 'src/tsconfig.hooks-tools.json', paths: ['tools/hooks'], needs: 'tools/.claude-plugin/types/claude-code' },
 ];
@@ -60,7 +61,7 @@ for (const t of TARGETS) {
     if (r.code !== 0) { failed++; process.stdout.write(r.out); }
   }
   if (mode !== 'types') {
-    const r = run([OXLINT, '-c', '.oxlintrc.json', '--type-aware', '--tsconfig', t.tsconfig, '--format', 'unix', ...t.paths], { ...process.env, OXLINT_TSGOLINT_PATH: TSGOLINT });
+    const r = run([OXLINT, '-c', '.oxlintrc.json', '--type-aware', '--tsconfig', t.tsconfig, '--format', 'unix', ...(t.ignore ?? []).map((g) => `--ignore-pattern=${g}`), ...t.paths], { ...process.env, OXLINT_TSGOLINT_PATH: TSGOLINT });
     const lines = r.out.split('\n');
     const count = (level: string): number => lines.filter((l) => l.includes(`[${level}/`)).length;
     process.stdout.write(`${r.code === 0 ? 'ok   ' : 'FAIL '} lint   ${t.name}: ${count('Error')} errors, ${count('Warning')} warnings\n`);
