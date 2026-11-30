@@ -29,30 +29,8 @@
 import { appendFileSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { basename, extname, join, resolve } from 'node:path';
 import { homedir } from 'node:os';
-
-// tools/skills/lib/*.mjs is plain JavaScript beside this script. It is loaded by its path at run time, so this file
-// type-checks whether or not that folder has been ported to TypeScript yet; each function is checked when loaded.
-async function libFn(spec: string, name: string): Promise<(...args: unknown[]) => unknown> {
-  const mod: unknown = await import(spec);
-  const fn: unknown = typeof mod === 'object' && mod !== null ? Reflect.get(mod, name) : undefined;
-  if (typeof fn !== 'function') throw new TypeError(`${spec} has no function ${name}`);
-  return (...args: unknown[]): unknown => Reflect.apply(fn, mod, args);
-}
-const unmsysFn = await libFn('../lib/msys.mjs', 'unmsys');
-const chatsFn = await libFn('../lib/live.mjs', 'chats');
-
-// lib/msys.mjs: the text of an argument with the Git Bash install path taken off the front again.
-const unmsys = (s: string): string => {
-  const v = unmsysFn(s);
-  return typeof v === 'string' ? v : s;
-};
-
-// The open chats on this machine: the session id and state of each one (lib/live.mjs).
-const liveChats = (): { id: string; state: string }[] => {
-  const rows = chatsFn();
-  const rowList: unknown[] = Array.isArray(rows) ? rows : [];
-  return rowList.flatMap((c) => (isRecord(c) && typeof c['id'] === 'string' && typeof c['state'] === 'string' ? [{ id: c['id'], state: c['state'] }] : []));
-};
+import { chats } from '../lib/live.mjs';
+import { unmsys } from '../lib/msys.mjs';
 
 interface Item {
   readonly nn: string;
@@ -625,7 +603,7 @@ function last(opt: Opt): void {
   const carried = (p: string): boolean => existsSync(join(p, 'carried-to'));
   const unfinished = (p: string): Item[] => items(p).filter((i) => /^(not-done|partial|unseen|open)$/u.test(i.status));
   // another open chat's collecting hold (live, or idle with its process up) is not "earlier"
-  const liveIds = new Set(liveChats().filter((x) => (x.state === 'live' || x.state === 'idle') && x.id !== '').map((x) => x.id));
+  const liveIds = new Set(chats().filter((x) => (x.state === 'live' || x.state === 'idle') && x.id !== '').map((x) => x.id));
   const collectingNow = (p: string): boolean => liveIds.has(basename(p)) && (firstLine(p).startsWith('collecting') || items(p).some((i) => i.status === 'open'));
   const c = all.filter((p) => resolve(p) !== resolve(cur) && !collectingNow(p) && existsSync(join(p, 'project.txt')) && read(join(p, 'project.txt')).trim() === proj)
     .filter((p) => unfinished(p).length > 0 && !carried(p)).sort((a, b) => statSync(indexOf(b)).mtimeMs - statSync(indexOf(a)).mtimeMs)[0];

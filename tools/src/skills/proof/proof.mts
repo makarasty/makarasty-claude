@@ -28,31 +28,13 @@ import { runInNewContext, Script } from 'node:vm';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import type { SpawnSyncReturns } from 'node:child_process';
+import { unmsys } from '../lib/msys.mjs';
+import { build } from '../report/report.mjs';
 
 type Raw = Record<string, unknown>;
 const isRec = (v: unknown): v is Raw => typeof v === 'object' && v !== null && !Array.isArray(v);
 const nonEmpty = (s: string | null | undefined): s is string => s !== null && s !== undefined && s !== '';
 const messageOf = (e: unknown): string => (e instanceof Error ? e.message : String(e));
-
-// ---- the sibling skills this script uses ---------------------------------------------------------------------
-// They are loaded by path next to the compiled file and checked for the functions used.
-
-interface MsysMod { unmsys: (s: string | undefined, env?: NodeJS.ProcessEnv) => string | undefined }
-interface BuildOut { errors: string[]; notes: string[]; html: string }
-interface ReportMod { build: (md: string, baseDir?: string, o?: { chat?: string; account?: string }) => BuildOut }
-interface ChatsMod { desktopSessions: () => { id: string; title: string; account: string }[] }
-const isMsys = (m: unknown): m is MsysMod => isRec(m) && typeof m['unmsys'] === 'function';
-const isReport = (m: unknown): m is ReportMod => isRec(m) && typeof m['build'] === 'function';
-const isChats = (m: unknown): m is ChatsMod => isRec(m) && typeof m['desktopSessions'] === 'function';
-async function sibling<T>(rel: string, ok: (m: unknown) => m is T): Promise<T> {
-    const m: unknown = await import(new URL(rel, import.meta.url).href);
-    if (!ok(m)) {
-        throw new Error(`${rel} does not export what proof needs`);
-    }
-    return m;
-}
-const { unmsys } = await sibling('../lib/msys.mjs', isMsys);
-const { build } = await sibling('../report/report.mjs', isReport);
 
 const LIB_VERSION = '1.11.11';
 const LIB_URL = `https://cdn.jsdelivr.net/npm/html-to-image@${LIB_VERSION}/dist/html-to-image.js`;
@@ -984,7 +966,7 @@ async function main(argv: string[]): Promise<string | undefined> {
             let account = flagText(flags, 'account');
             const chatId = flagText(flags, 'chat-id');
             if (nonEmpty(chatId)) {
-                const { desktopSessions } = await sibling('../unfinished/chats.mjs', isChats);
+                const { desktopSessions } = await import('../unfinished/chats.mjs');
                 const me = desktopSessions().find((s) => s.id === chatId);
                 if (!nonEmpty(chat)) {
                     chat = me?.title ?? '';

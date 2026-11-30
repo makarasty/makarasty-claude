@@ -1,12 +1,4 @@
 #!/usr/bin/env node
-var __rewriteRelativeImportExtension = (this && this.__rewriteRelativeImportExtension) || function (path, preserveJsx) {
-    if (typeof path === "string" && /^\.\.?\//.test(path)) {
-        return path.replace(/\.(tsx)$|((?:\.d)?)((?:\.[^./]+?)?)\.([cm]?)ts$/i, function (m, tsx, d, ext, cm) {
-            return tsx ? preserveJsx ? ".jsx" : ".js" : d && (!ext || !cm) ? m : (d + ext + "." + cm.toLowerCase() + "js");
-        });
-    }
-    return path;
-};
 // proof.mjs - before/after screenshots of UI work as a numbered report page (rendered by the report skill), without the images entering
 // the model's context. The browser pane renders the page to PNG with html-to-image and POSTs it to a tiny
 // local receiver; only a small JSON line comes back to the model.
@@ -34,21 +26,11 @@ import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { runInNewContext, Script } from 'node:vm';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { unmsys } from '../lib/msys.mjs';
+import { build } from '../report/report.mjs';
 const isRec = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 const nonEmpty = (s) => s !== null && s !== undefined && s !== '';
 const messageOf = (e) => (e instanceof Error ? e.message : String(e));
-const isMsys = (m) => isRec(m) && typeof m['unmsys'] === 'function';
-const isReport = (m) => isRec(m) && typeof m['build'] === 'function';
-const isChats = (m) => isRec(m) && typeof m['desktopSessions'] === 'function';
-async function sibling(rel, ok) {
-    const m = await import(__rewriteRelativeImportExtension(new URL(rel, import.meta.url).href));
-    if (!ok(m)) {
-        throw new Error(`${rel} does not export what proof needs`);
-    }
-    return m;
-}
-const { unmsys } = await sibling('../lib/msys.mjs', isMsys);
-const { build } = await sibling('../report/report.mjs', isReport);
 const LIB_VERSION = '1.11.11';
 const LIB_URL = `https://cdn.jsdelivr.net/npm/html-to-image@${LIB_VERSION}/dist/html-to-image.js`;
 // sha256 of the 1.11.11 UMD build
@@ -947,7 +929,7 @@ async function main(argv) {
             let account = flagText(flags, 'account');
             const chatId = flagText(flags, 'chat-id');
             if (nonEmpty(chatId)) {
-                const { desktopSessions } = await sibling('../unfinished/chats.mjs', isChats);
+                const { desktopSessions } = await import('../unfinished/chats.mjs');
                 const me = desktopSessions().find((s) => s.id === chatId);
                 if (!nonEmpty(chat)) {
                     chat = me?.title ?? '';

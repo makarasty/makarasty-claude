@@ -1,12 +1,4 @@
 #!/usr/bin/env node
-var __rewriteRelativeImportExtension = (this && this.__rewriteRelativeImportExtension) || function (path, preserveJsx) {
-    if (typeof path === "string" && /^\.\.?\//.test(path)) {
-        return path.replace(/\.(tsx)$|((?:\.d)?)((?:\.[^./]+?)?)\.([cm]?)ts$/i, function (m, tsx, d, ext, cm) {
-            return tsx ? preserveJsx ? ".jsx" : ".js" : d && (!ext || !cm) ? m : (d + ext + "." + cm.toLowerCase() + "js");
-        });
-    }
-    return path;
-};
 // prune.mjs - moves local branches and worktrees that nobody needs after a merge into an undoable trash.
 // Local only: nothing here pushes, fetches or changes a remote ref, so other developers' branches stay.
 //
@@ -33,6 +25,8 @@ import { homedir, tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
+import { check, makePlan } from '../lib/confirm.mjs';
+import { chats, lastEvent } from '../lib/live.mjs';
 const HOUR = 3600e3;
 const DAY = 24 * HOUR;
 // the lock reason on a trashed worktree: `makarasty-trash <id>`
@@ -41,17 +35,6 @@ class Refusal extends Error {
 }
 const isRec = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 const has = (s) => s !== null && s !== undefined && s !== '';
-const isConfirm = (m) => isRec(m) && typeof m['makePlan'] === 'function' && typeof m['check'] === 'function';
-const isLive = (m) => isRec(m) && typeof m['chats'] === 'function' && typeof m['lastEvent'] === 'function';
-async function sibling(rel, ok) {
-    const m = await import(__rewriteRelativeImportExtension(new URL(rel, import.meta.url).href));
-    if (!ok(m)) {
-        throw new Error(`${rel} does not export what prune needs`);
-    }
-    return m;
-}
-const { makePlan, check } = await sibling('../lib/confirm.mjs', isConfirm);
-const { chats, lastEvent } = await sibling('../lib/live.mjs', isLive);
 // ---- small helpers ----------------------------------------------------------------------------------------------
 const codeOf = (e) => (isRec(e) && typeof e['code'] === 'string' ? e['code'] : undefined);
 const messageOf = (e) => (e instanceof Error ? e.message : String(e));
@@ -1566,7 +1549,7 @@ function main(argv) {
         const s = cmdScan(repo, false, bases);
         const w = Math.max(4, ...s.items.map((i) => i.id.length));
         number('prune-trash', s.items, (i) => ({ id: i.id, what: `${i.kind} ${isWt(i) ? i.path : i.name}`, bytes: null, how: 'undo',
-            note: 'to the makarasty trash, `restore <id>` brings it back', held: i.verdict === 'keep' ? i.reason : undefined }), home(), (i, n) => {
+            note: 'to the makarasty trash, `restore <id>` brings it back', ...(i.verdict === 'keep' ? { held: i.reason } : {}) }), home(), (i, n) => {
             i.n = n;
         });
         const n = (v) => s.items.filter((i) => i.verdict === v).length;

@@ -26,6 +26,9 @@ import { homedir, tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
+import { check, makePlan } from '../lib/confirm.mjs';
+import type { PlanItem, PlanItemIn } from '../lib/confirm.mjs';
+import { chats, lastEvent } from '../lib/live.mjs';
 
 const HOUR = 3600e3;
 const DAY = 24 * HOUR;
@@ -36,29 +39,6 @@ class Refusal extends Error { }
 type Raw = Record<string, unknown>;
 const isRec = (v: unknown): v is Raw => typeof v === 'object' && v !== null && !Array.isArray(v);
 const has = (s: string | null | undefined): s is string => s !== null && s !== undefined && s !== '';
-
-// ---- the sibling skills this script uses ---------------------------------------------------------------------
-// lib/confirm.mjs and lib/live.mjs are loaded by path next to the compiled file and checked for the functions used.
-
-interface PlanItem { id: string; what: string; bytes: number | null; how: 'undo' | 'forever'; note?: string; held?: string | undefined }
-interface PlanRow { n?: number; held?: string }
-interface ConfirmMod {
-    makePlan: (tool: string, items: PlanItem[], o?: { scope?: string | string[]; dup?: string }) => { items: PlanRow[] };
-    check: (tool: string, ids: string[], o?: { scope?: string | string[] }) => void;
-}
-interface ChatRow { unknown?: boolean; state: string; cwd: string }
-interface LiveMod { chats: () => ChatRow[]; lastEvent: (file: string) => number | null }
-const isConfirm = (m: unknown): m is ConfirmMod => isRec(m) && typeof m['makePlan'] === 'function' && typeof m['check'] === 'function';
-const isLive = (m: unknown): m is LiveMod => isRec(m) && typeof m['chats'] === 'function' && typeof m['lastEvent'] === 'function';
-async function sibling<T>(rel: string, ok: (m: unknown) => m is T): Promise<T> {
-    const m: unknown = await import(new URL(rel, import.meta.url).href);
-    if (!ok(m)) {
-        throw new Error(`${rel} does not export what prune needs`);
-    }
-    return m;
-}
-const { makePlan, check } = await sibling('../lib/confirm.mjs', isConfirm);
-const { chats, lastEvent } = await sibling('../lib/live.mjs', isLive);
 
 // ---- small helpers ----------------------------------------------------------------------------------------------
 
@@ -1593,7 +1573,7 @@ function main(argv: string[]): void {
             return false;
         }
     };
-    const number = <R extends object>(tool: string, rows: R[], item: (r: R) => PlanItem, scope: string | string[], setN: (r: R, n: number) => void): PlanRow[] => {
+    const number = <R extends object>(tool: string, rows: R[], item: (r: R) => PlanItemIn, scope: string | string[], setN: (r: R, n: number) => void): PlanItem[] => {
         const items = makePlan(tool, rows.map(item), { scope, dup: 'same trash id in another repo: empty it from inside that repo' }).items;
         items.forEach((p, i) => {
             const row = rows[i];
@@ -1608,7 +1588,7 @@ function main(argv: string[]): void {
         const s = cmdScan(repo, false, bases);
         const w = Math.max(4, ...s.items.map((i) => i.id.length));
         number('prune-trash', s.items, (i) => ({ id: i.id, what: `${i.kind} ${isWt(i) ? i.path : i.name}`, bytes: null, how: 'undo',
-            note: 'to the makarasty trash, `restore <id>` brings it back', held: i.verdict === 'keep' ? i.reason : undefined }), home(), (i, n) => {
+            note: 'to the makarasty trash, `restore <id>` brings it back', ...(i.verdict === 'keep' ? { held: i.reason } : {}) }), home(), (i, n) => {
             i.n = n;
         });
         const n = (v: Verdict): number => s.items.filter((i) => i.verdict === v).length;
