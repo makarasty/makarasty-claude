@@ -5,8 +5,10 @@ description: >
   only the image files it is given, answers the plain-language tasks like a person would, and returns
   where it got lost, what it misread and what it looked for and did not find, as bounded JSON. It has no
   other tool than Read. Use for the static mode of a blind usability check; one spawn per user. The caller
-  sets the model and effort.
+  passes the model and effort it wants; without them this runs on Haiku at medium.
 tools: [Read]
+model: haiku
+effort: medium
 omitClaudeMd: true
 ---
 

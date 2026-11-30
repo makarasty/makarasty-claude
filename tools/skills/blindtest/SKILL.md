@@ -41,7 +41,7 @@ to finish.
 - **Images**: copy every screen into a fresh folder in the scratchpad, outside the project (the reader can open any path,
   so "no code" holds only by the prompt and by the code not being next to the images), under neutral names (`s01.png`, `s02.png`), so no file
   name or caption says what a screen is; keep a private map from name to screen.
-- **Users**: three `makarasty-tools:blind-reader` agents (only `Read`, no CLAUDE.md files), one `sonnet` and two `haiku`, with the efforts and rotated task
+- **Users**: three `makarasty-tools:blind-reader` agents (only `Read`, no CLAUDE.md files), one `sonnet` and two `haiku`, each call with its `model` and `effort` as in live mode and the task
   order of live mode, one after another (`blind-user` has no file tools). Each prompt carries the role,
   the tasks, the folder and the rules of `agents/blind-reader.md`: knows the job
   not the app, reads only the images with `Read`, opens no code or other file, returns the same JSON, stops

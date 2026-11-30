@@ -39,7 +39,7 @@ Set `r`, `f` and `NN` from it in every Bash call. Every Agent call is foreground
    reviewer writes it, a pass included); if not, return `ESCALATE <id>: NO REVIEW FILE`. A pass: go to 6.
 5. Defects, and a fix round left:
    `$owns` as in step 6, then
-   `{ git status --porcelain -uall -- $owns; git diff -- $owns; } > "$r/tasks/claimed/<id>/pre-fix.diff"`
+   `{ GIT_OPTIONAL_LOCKS=0 git status --porcelain -uall -- $owns; GIT_OPTIONAL_LOCKS=0 git diff -- $owns; } > "$r/tasks/claimed/<id>/pre-fix.diff"`
    and `mv "$r/reports/<id>.review.md" "$r/reports/<id>.review-1.md"` (the re-review writes a fresh `<id>.review.md`). A fresh coder (model `opus` when the
    first one was cheaper), prompt the `PROMPT` line plus ` Fix the defects listed in <r>/reports/<id>.review-1.md.`
    Then a re-review: the `REVIEW_PROMPT` line plus
@@ -49,7 +49,7 @@ Set `r`, `f` and `NN` from it in every Bash call. Every Agent call is foreground
    `owns=$(grep -m1 '^owns:' "$r/tasks/claimed/<id>/prompt.md" | sed 's/^owns:[[:space:]]*//; s/,/ /g')`
    (`dispatch` writes it there as `owns: a, b`; empty: return `ESCALATE <id>: NO OWNS LINE`; never run git with
    an empty pathspec), then
-   `git status --porcelain -uall -- $owns > "$r/tasks/claimed/<id>/files"; sh "$f" finish "$r" NN <id>; echo rc=$?`
+   `GIT_OPTIONAL_LOCKS=0 git status --porcelain -uall -- $owns > "$r/tasks/claimed/<id>/files"; sh "$f" finish "$r" NN <id>; echo rc=$?`
    Exit `1`: one fresh coder with the `PROMPT` line plus ` finish refused: <the NOT PROVEN or NOT TESTED line>.`,
    then finish again; exit `1` again: return `ESCALATE <id>: <that line>`.
 7. Add `<id>` to your done list. At `max` tasks: return `RETIRED NN`. Otherwise go to 1.

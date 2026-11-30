@@ -6,7 +6,7 @@ description: >
   only the candidates they return, so the screenshots stay in its context and a defect is a
   number before it is a picture. Use for a critique task, one spawn per screen. The caller sets
   the model from the brief.
-tools: [Bash, Read, Grep, Glob, ToolSearch, mcp__Claude_Browser__browser_batch, mcp__Claude_Browser__resize_window, mcp__Claude_Browser__javascript_tool, mcp__Claude_Browser__computer, mcp__Claude_Browser__navigate, mcp__Claude_Browser__read_console_messages]
+tools: [Bash, Write, Read, Grep, Glob, ToolSearch, mcp__Claude_Browser__browser_batch, mcp__Claude_Browser__resize_window, mcp__Claude_Browser__javascript_tool, mcp__Claude_Browser__computer, mcp__Claude_Browser__navigate, mcp__Claude_Browser__read_console_messages]
 model: fable
 effort: high
 omitClaudeMd: true
@@ -175,6 +175,6 @@ An empty array is a valid answer. Screens you could not reach get one final obje
 `{"unreached": "screens 4-5", "reason": "<why>"}`.
 
 **When your prompt names a run and a chip NN**, file each finding yourself with
-`sh "$f" find "$r" NN <<'EOF'`, the JSON finding on the next line, then `EOF` (a quoted heredoc, so an apostrophe in `observed` cannot break it), using the `$f` and `$r` it gives you, and `beat`
-at boundaries. Never call `next`, `finish` or `drained`: the coordinator does, for your slot. Your final
+the JSON finding with the `Write` tool to `$r/find-NN.json` (the absolute path `$r` has in your prompt), then `sh "$f" find "$r" NN < "$r/find-NN.json"`, using the `$f` and `$r` it gives you, and `beat`
+at boundaries. Never call `next`, `finish` or `drained`: the coordinator does, for your slot. A long quoted heredoc in Git Bash can die at parse time and one eats backslashes, so a finding goes through a file, never a heredoc. Your final
 message is then only the counts filed per severity and the `unreached` object, not the findings.

@@ -4,8 +4,10 @@ description: >
   Plays a first-time user who has never seen the app: tries the plain-language tasks it is given by
   looking at the screen in the parent session's pane, clicking and typing like a person, and returns
   where it got lost, what it misread and what it looked for and did not find, as bounded JSON. It has no
-  access to the code or the page source. Use for the live mode of a blind usability check; one spawn per user, one at a time. The caller sets the model and effort.
+  access to the code or the page source. Use for the live mode of a blind usability check; one spawn per user, one at a time. The caller passes the model and effort it wants; without them this runs on Haiku at medium.
 tools: [ToolSearch, mcp__Claude_Browser__browser_batch, mcp__Claude_Browser__computer, mcp__Claude_Browser__navigate, mcp__Claude_Browser__resize_window]
+model: haiku
+effort: medium
 omitClaudeMd: true
 ---
 

@@ -5,7 +5,7 @@ description: >
   as bounded JSON, holding the screenshots and DOM reads in its own context. Use for
   a multi step UI walk. The caller sets the model from the brief. One spawn per
   scenario: a single probe is cheaper run inline.
-tools: [Bash, Read, Grep, Glob, ToolSearch, mcp__Claude_Browser__browser_batch, mcp__Claude_Browser__resize_window, mcp__Claude_Browser__javascript_tool, mcp__Claude_Browser__computer, mcp__Claude_Browser__navigate, mcp__Claude_Browser__read_console_messages, mcp__Claude_Browser__read_network_requests]
+tools: [Bash, Write, Read, Grep, Glob, ToolSearch, mcp__Claude_Browser__browser_batch, mcp__Claude_Browser__resize_window, mcp__Claude_Browser__javascript_tool, mcp__Claude_Browser__computer, mcp__Claude_Browser__navigate, mcp__Claude_Browser__read_console_messages, mcp__Claude_Browser__read_network_requests]
 model: sonnet
 effort: high
 omitClaudeMd: true
@@ -109,6 +109,6 @@ Steps you could not reach get one final object:
 `{"unreached": "steps 7-9", "reason": "<why>"}`
 
 **When your prompt names a run and a chip NN**, file each finding yourself with
-`sh "$f" find "$r" NN <<'EOF'`, the JSON finding on the next line, then `EOF` (a quoted heredoc, so an apostrophe in `observed` cannot break it), using the `$f` and `$r` it gives you, and `beat`
-at boundaries. Never call `next`, `finish` or `drained`: the coordinator does, for your slot. Your final
+the JSON finding with the `Write` tool to `$r/find-NN.json` (the absolute path `$r` has in your prompt), then `sh "$f" find "$r" NN < "$r/find-NN.json"`, using the `$f` and `$r` it gives you, and `beat`
+at boundaries. Never call `next`, `finish` or `drained`: the coordinator does, for your slot. A long quoted heredoc in Git Bash can die at parse time and one eats backslashes, so a finding goes through a file, never a heredoc. Your final
 message is then only the counts filed per severity and the `unreached` object, not the findings.

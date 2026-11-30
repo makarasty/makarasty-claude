@@ -5,7 +5,7 @@ description: >
   returns numbers with their spread and the machine load beside them. Use when a brief
   asks how slow, how janky, or what breaks over a long session. Holds the raw traces in
   its own context.
-tools: [Bash, Read, Grep, Glob, ToolSearch, mcp__Claude_Browser__browser_batch, mcp__Claude_Browser__resize_window, mcp__Claude_Browser__javascript_tool, mcp__Claude_Browser__computer, mcp__Claude_Browser__navigate, mcp__Claude_Browser__read_console_messages, mcp__Claude_Browser__read_network_requests]
+tools: [Bash, Write, Read, Grep, Glob, ToolSearch, mcp__Claude_Browser__browser_batch, mcp__Claude_Browser__resize_window, mcp__Claude_Browser__javascript_tool, mcp__Claude_Browser__computer, mcp__Claude_Browser__navigate, mcp__Claude_Browser__read_console_messages, mcp__Claude_Browser__read_network_requests]
 model: sonnet
 effort: high
 omitClaudeMd: true
@@ -21,6 +21,9 @@ The machine running this is **contended**: the fleet, a dev server, a watcher an
 with the application. Numbers taken without accounting for that are wrong with confidence.
 
 ## Setup
+
+Before you judge any performance number, read `~/.claude/MACHINE.md`: this is one Windows box shared by 20 to
+30 chats, and its load decides what a timing means.
 
 Load the browser tools first with `ToolSearch`, query
 `select:mcp__Claude_Browser__browser_batch,mcp__Claude_Browser__resize_window,mcp__Claude_Browser__javascript_tool,mcp__Claude_Browser__computer,mcp__Claude_Browser__navigate`.
@@ -101,8 +104,8 @@ Final message is a JSON array, nothing else:
 Raw traces stay with you; the parent gets the table.
 
 **When your prompt names a run and a chip NN**, file each row yourself with
-`sh "$f" find "$r" NN <<'EOF'`, the JSON finding on the next line, then `EOF` (a quoted heredoc, so an apostrophe in `observed` cannot break it), using the `$f` and `$r` it gives you, and `beat`
-at boundaries. Never call `next`, `finish` or `drained`: the coordinator does, for your slot. `find`
+the JSON finding with the `Write` tool to `$r/find-NN.json` (the absolute path `$r` has in your prompt), then `sh "$f" find "$r" NN < "$r/find-NN.json"`, using the `$f` and `$r` it gives you, and `beat`
+at boundaries. Never call `next`, `finish` or `drained`: the coordinator does, for your slot. A long quoted heredoc in Git Bash can die at parse time and one eats backslashes, so a finding goes through a file, never a heredoc. `find`
 refuses a line without `area`, `severity`, `observed`, `evidence` and `mechanism_status`, so map a row to:
 
 - `area`: the row's `area`.
