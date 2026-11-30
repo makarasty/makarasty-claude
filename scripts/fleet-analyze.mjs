@@ -109,13 +109,21 @@ function priceOf(model, prompt = 0) {
     return row.long && prompt > row.long.over ? row.long : row;
 }
 // Each request is priced on its own prompt length, which counts cache reads and writes too.
+const promptOf = (u) => u.in + u.cr + u.cw;
 function usdOf(model, u) {
-    const p = priceOf(model, u.in + u.cr + u.cw);
+    const p = priceOf(model, promptOf(u));
     return (u.in * p.in + u.out * p.out + u.cr * p.cr + u.c5 * p.w5m + u.c1h * p.w1h) / 1e6;
 }
+// The requests a turn billed. The top-level usage of a multi-request turn is the sum of its requests and the
+// long-prompt tier is per request, so the iterations are used when they add up to it (within a token per field);
+// a stream start or a record with a missing iteration falls back to the top-level usage. Cost and cache misses both read this.
+function requestsOf(m) {
+    const keys = ['in', 'outRecorded', 'cr', 'cw', 'c5', 'c1h'];
+    const adds = m.iters.length > 1 && keys.every((k) => Math.abs(m.iters.reduce((c, i) => c + i.u[k], 0) - m.u[k]) <= 1);
+    return adds ? m.iters.map((i) => i.u) : [m.u];
+}
 function costOf(m) {
-    // The top-level usage of a multi-request turn is the sum of its requests; the long-prompt tier is per request.
-    const usd = m.iters.length > 1 ? m.iters.reduce((c, i) => c + usdOf(m.model, i.u), 0) : usdOf(m.model, m.u);
+    const usd = requestsOf(m).reduce((c, u) => c + usdOf(m.model, u), 0);
     return (m.fast ? usd * 2 : usd) + m.adv.reduce((c, a) => c + a.cost, 0); // fast mode is listed at twice the standard rate
 }
 // ---------------------------------------------------------------------------------------------- tool kinds
@@ -227,6 +235,7 @@ function blockText(content) {
 async function parse(file, tag, meta = {}) {
     const iv = [];
     const msgs = new Map();
+    const reqOf = new Map(); // message id -> the first requestId it carried
     const tools = [];
     const seenTool = new Set();
     const pending = new Map();
@@ -274,9 +283,14 @@ async function parse(file, tag, meta = {}) {
         first ??= now;
         last = now;
         if (type === 'assistant') {
-            // One response is one message id; its lines do not all carry a requestId, so the id alone is the key
-            // (and Claude Code's copies of a response in other transcripts share it). requestId is no part of it.
-            const id = str(m.id) || str(o.uuid) || `line-${now}`;
+            // One response is one message id, and not every line of it carries a requestId (nor do copies in other
+            // transcripts). A line with a requestId other than the one the id first had is a second request on a reused id.
+            const base = str(m.id) || str(o.uuid) || `line-${now}`;
+            const rid = str(o.requestId);
+            const firstRid = reqOf.get(base);
+            if (firstRid === undefined && rid)
+                reqOf.set(base, rid);
+            const id = firstRid !== undefined && rid && rid !== firstRid ? `${base}|${rid}` : base;
             const model = str(m.model);
             let d = msgs.get(id);
             if (!d) {
@@ -874,8 +888,10 @@ function cacheMisses(t) {
     let prevEnd = null;
     for (const m of t.msgs) {
         if (prevEnd !== null && m.ts - prevEnd > MISS_GAP && m.u.cw >= MISS_MIN) {
-            const p = priceOf(m.model, m.u.in + m.u.cr + m.u.cw);
-            const extra = (m.u.c5 * (p.w5m - p.cr) + m.u.c1h * (p.w1h - p.cr)) / 1e6;
+            const extra = requestsOf(m).reduce((c, u) => {
+                const p = priceOf(m.model, promptOf(u));
+                return c + (u.c5 * (p.w5m - p.cr) + u.c1h * (p.w1h - p.cr)) / 1e6;
+            }, 0);
             out.push({ at: m.ts, gapMin: (m.ts - prevEnd) / 60, tokens: m.u.cw, extra, tag: t.tag });
         }
         prevEnd = m.end;

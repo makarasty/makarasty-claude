@@ -454,7 +454,8 @@ const rl = caseRun('long context', jsonl([
 if (rl) check('long context: tier by request', rl.tokens.workers_parent.cost, (50000 * 0.1 + 50000 * 0.01 + 1000 * 0.5 + 60000 * 0.5 + 40001 * 0.05 + 1000 * 2.5 + 900000 * 4) / 1e6, 1e-9);
 
 // #1837: a response written as several lines is one response, whether its lines carry a requestId, none, or only some
-// (the id alone is the key); the copy of a response in a subagent transcript is the same one.
+// (dd3: a line with no requestId joins the id's first request); a line with another requestId on the same id is a second
+// request (dd1: a gateway reusing an id); the copy of a response in a subagent transcript is the same one.
 const req = (o: Obj, requestId: string): Obj => ({ ...o, requestId });
 const rd = caseRun('dedupe', jsonl([
   user(T(0), 'go'),
@@ -470,7 +471,7 @@ const rd = caseRun('dedupe', jsonl([
   writeFileSync(join(dir, 'subagents', 'agent-d.jsonl'), jsonl([user(T(0), 'copy'), req(asst(T(1), 'dd1', OPUS, { output_tokens: 30 }, ok({}), 'end_turn'), 'req_1')]));
 });
 if (rd) {
-  check('dedupe: id + requestId, id alone without one', [rd.tokens.workers_parent.msgs, rd.tokens.workers_parent.out], [3, 75]); // dd1 40 (the larger line), dd2 5, dd3 30
+  check('dedupe: a second requestId on one id is a second request', [rd.tokens.workers_parent.msgs, rd.tokens.workers_parent.out], [4, 105]); // dd1 30 + dd1's second request 40, dd2 5, dd3 30
   check('dedupe: the subagent copy is not counted again', [rd.tokens.workers_subagents.msgs, rd.tokens.workers_subagents.out], [0, 0]);
 }
 
@@ -487,6 +488,25 @@ if (rm) {
   check('multi-request turn: tier per request', rm.tokens.workers_parent.cost, (2 * (60000 * 0.1 + 1000 * 0.5) + 100 * 20) / 1e6, 1e-9);
   check('model taken from the first line that has one', rm.prices.price_assumed_from, {});
 }
+
+// A record whose iterations do not add up to its top-level usage (one has no usage): priced on the top-level
+// usage, 120,000 prompt tokens, which is over the tier.
+const rf = caseRun('iterations that do not add up', jsonl([
+  user(T(0), 'go'),
+  asst(T(1), 'ia1', HAIKU, { input_tokens: 120000, output_tokens: 0, iterations: [{ type: 'message', input_tokens: 60000 }, { type: 'message' }] }, ok({}), 'end_turn'),
+]));
+if (rf) check('iterations that do not add up: top-level usage', rf.tokens.workers_parent.cost, 120000 * 0.5 / 1e6, 1e-9);
+
+// Cache misses price a multi-request turn the same way: a 120,000 write made as two 60,000 requests, after a gap, pays
+// the standard 1h write over a cache read each, not the long-tier rates.
+const hw = { ephemeral_5m_input_tokens: 0, ephemeral_1h_input_tokens: 60000 };
+const rcm = caseRun('cache miss of a multi-request turn', jsonl([
+  user(T(0), 'go'),
+  asst(T(1), 'cm1', HAIKU, { output_tokens: 1 }, ok({}), 'end_turn'),
+  asst('14:10:00', 'cm2', HAIKU, { cache_creation_input_tokens: 120000, cache_creation: { ephemeral_5m_input_tokens: 0, ephemeral_1h_input_tokens: 120000 },
+    iterations: [{ type: 'message', cache_creation_input_tokens: 60000, cache_creation: hw }, { type: 'message', cache_creation_input_tokens: 60000, cache_creation: hw }] }, ok({}), 'end_turn'),
+]));
+if (rcm) check('cache miss: tier per request', [rcm.cache_misses.count, rcm.cache_misses.extra_usd], [1, 2 * 60000 * (0.2 - 0.01) / 1e6], 1e-9);
 
 // #2367: the same record with a space after every colon was not counted at all.
 const spaced = '{"type": "assistant", "timestamp": "2026-01-01T14:00:11Z", "message": {"id": "sp1", "model": "claude-opus-5-5", "stop_reason": "end_turn", "usage": {"input_tokens": 7, "output_tokens": 30}, "content": [{"type": "text", "text": "ok"}]}}\n';
