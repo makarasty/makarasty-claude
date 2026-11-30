@@ -53,8 +53,8 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { asList, asRec, errCode, errMsg, isRec, num, parse, str, strList } from '../lib/json.mjs'
 import type { Rec } from '../lib/json.mjs'
-import { REPORT_TTL_MS, TTL_MS, UNSEEN_REPORT_TTL_MS, clean, contextOf, expired, itemId, normalizeAnswer, phoneAsks, render, renderReports, safe, sourceTag, undeliverable } from './core.mjs'
-import type { Item, Option, Question, Report } from './core.mjs'
+import { REPORT_TTL_MS, TTL_MS, UNSEEN_REPORT_TTL_MS, clean, contextOf, expired, itemId, normalizeAnswer, phoneAsks, questionsOf, render, renderReports, safe, sourceTag, toItem, toReport, undeliverable } from './core.mjs'
+import type { Item, Report } from './core.mjs'
 import { mdToTg, note, phoneKeyboard } from '../notify/render.mjs'
 import { langOf, t } from '../notify/strings.mjs'
 import { bundledCli, mainCli, mainProf, profilesDir } from './cli.mjs'
@@ -111,32 +111,6 @@ const stdin = (): string => { try { return readFileSync(0, 'utf8').trim() } catc
 
 // ---- what the files hold, read the typed way ----
 const opt = (x: unknown): string | undefined => (typeof x === 'string' ? x : undefined)
-const isKind = (k: unknown): k is Item['kind'] => k === 'ask' || k === 'choice' || k === 'card'
-const optionsOf = (x: unknown): Option[] | undefined => (Array.isArray(x) ? asList(x).filter(isRec).map((o): Option => ({ label: str(o['label']), description: opt(o['description']), preview: opt(o['preview']) })) : undefined)
-const questionsOf = (x: unknown): Question[] | undefined => (Array.isArray(x)
-  ? asList(x).filter(isRec).map((q): Question => ({ question: str(q['question']), header: opt(q['header']), options: optionsOf(q['options']), multiSelect: typeof q['multiSelect'] === 'boolean' ? q['multiSelect'] : undefined }))
-  : undefined)
-/** An item file: id, cwd, at and a known kind are what makes it one; a torn or foreign file is nothing. */
-function toItem(r: Rec | undefined): Item | undefined {
-  if (r === undefined) return undefined
-  const { id, cwd, at, kind } = r
-  if (typeof id !== 'string' || typeof cwd !== 'string' || typeof at !== 'number' || !isKind(kind)) return undefined
-  return {
-    id, kind, at, cwd, session: str(r['session']), chat: str(r['chat']), questions: questionsOf(r['questions']), ask: opt(r['ask']),
-    actions: Array.isArray(r['actions']) ? strList(r['actions']) : undefined, recap: opt(r['recap']), title: opt(r['title']), brief: opt(r['brief']),
-    background: opt(r['background']), taskId: opt(r['taskId']), context: opt(r['context']), explain: opt(r['explain']), host: opt(r['host']),
-    account: opt(r['account']), found: opt(r['found']), phone: r['phone'] === true,
-  }
-}
-function toReport(r: Rec | undefined): Report | undefined {
-  if (r === undefined) return undefined
-  const { id, at } = r
-  if (typeof id !== 'string' || typeof at !== 'number') return undefined
-  return {
-    id, at, session: str(r['session']), cwd: str(r['cwd']), chat: str(r['chat']), recap: opt(r['recap']), excerpt: opt(r['excerpt']),
-    error: r['error'] === true, urgent: r['urgent'] === true, started: r['started'] === true, host: opt(r['host']), account: opt(r['account']),
-  }
-}
 const readItem = (p: string): Item | undefined => toItem(readRec(p))
 const answered = (id: string): boolean => existsSync(join(root, 'answers', `${id}.json`))
 

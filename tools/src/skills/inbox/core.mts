@@ -367,3 +367,39 @@ export const TG_PROMPT = '[Telegram]'
 export const isTelegramPrompt = (text: string): boolean => /^\s*(?:The makarasty-tools plugin sent a message:\s*)?\[Telegram\] The person wrote from Telegram/u.test(text)
 /** His own words in such a prompt: the quoted lines only. */
 export const telegramWords = (prompt: string): string => prompt.split('\n').filter((l) => l.startsWith('> ')).map((l) => l.slice(2)).join('\n')
+
+// ---- the files as the hook and the CLI read them ----
+// A guard says a parsed file is shaped like the thing (the object itself comes back, extra fields and all, so a rewrite
+// keeps them); a `to...` builder makes a typed copy with a default for every field a torn file may lack.
+type Rec = Record<string, unknown>
+export const isRec = (x: unknown): x is Rec => typeof x === 'object' && x !== null && !Array.isArray(x)
+const text = (x: unknown): string | undefined => (typeof x === 'string' ? x : undefined)
+const textOr = (x: unknown): string => (typeof x === 'string' ? x : '')
+const isKind = (k: unknown): k is Item['kind'] => k === 'ask' || k === 'choice' || k === 'card'
+export const isItem = (x: unknown): x is Item => isRec(x) && typeof x['id'] === 'string' && typeof x['at'] === 'number' && typeof x['cwd'] === 'string' && isKind(x['kind'])
+export const isAnswer = (x: unknown): x is Answer => isRec(x) && typeof x['id'] === 'string' && typeof x['at'] === 'number' && (x['by'] === 'inbox' || x['by'] === 'chat')
+export const isReport = (x: unknown): x is Report => isRec(x) && typeof x['id'] === 'string' && typeof x['at'] === 'number'
+const optionsOf = (x: unknown): Option[] | undefined => (Array.isArray(x) ? x.filter(isRec).map((o): Option => ({ label: textOr(o['label']), description: text(o['description']), preview: text(o['preview']) })) : undefined)
+export const questionsOf = (x: unknown): Question[] | undefined => (Array.isArray(x)
+  ? x.filter(isRec).map((q): Question => ({ question: textOr(q['question']), header: text(q['header']), options: optionsOf(q['options']), multiSelect: typeof q['multiSelect'] === 'boolean' ? q['multiSelect'] : undefined }))
+  : undefined)
+/** A typed copy of an item file, or undefined when it is not one (no id, at, cwd or a known kind). */
+export function toItem(x: unknown): Item | undefined {
+  if (!isItem(x)) return undefined
+  const r: Rec = x
+  return {
+    id: x.id, kind: x.kind, at: x.at, cwd: x.cwd, session: textOr(r['session']), chat: textOr(r['chat']), questions: questionsOf(r['questions']), ask: text(r['ask']),
+    actions: Array.isArray(r['actions']) ? r['actions'].filter((a): a is string => typeof a === 'string') : undefined, recap: text(r['recap']), title: text(r['title']), brief: text(r['brief']),
+    background: text(r['background']), taskId: text(r['taskId']), context: text(r['context']), explain: text(r['explain']), host: text(r['host']),
+    account: text(r['account']), found: text(r['found']), phone: r['phone'] === true,
+  }
+}
+/** A typed copy of a report file, or undefined when it has no id or at. */
+export function toReport(x: unknown): Report | undefined {
+  if (!isReport(x)) return undefined
+  const r: Rec = x
+  return {
+    id: x.id, at: x.at, session: textOr(r['session']), cwd: textOr(r['cwd']), chat: textOr(r['chat']), recap: text(r['recap']), excerpt: text(r['excerpt']),
+    error: r['error'] === true, urgent: r['urgent'] === true, started: r['started'] === true, host: text(r['host']), account: text(r['account']),
+  }
+}

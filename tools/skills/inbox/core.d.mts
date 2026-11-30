@@ -193,3 +193,14 @@ export declare const TG_PROMPT = "[Telegram]";
 export declare const isTelegramPrompt: (text: string) => boolean;
 /** His own words in such a prompt: the quoted lines only. */
 export declare const telegramWords: (prompt: string) => string;
+type Rec = Record<string, unknown>;
+export declare const isRec: (x: unknown) => x is Rec;
+export declare const isItem: (x: unknown) => x is Item;
+export declare const isAnswer: (x: unknown) => x is Answer;
+export declare const isReport: (x: unknown) => x is Report;
+export declare const questionsOf: (x: unknown) => Question[] | undefined;
+/** A typed copy of an item file, or undefined when it is not one (no id, at, cwd or a known kind). */
+export declare function toItem(x: unknown): Item | undefined;
+/** A typed copy of a report file, or undefined when it has no id or at. */
+export declare function toReport(x: unknown): Report | undefined;
+export {};

@@ -1,5 +1,5 @@
 import type { EngineInterface, Next, Register, ToolCallInput, ToolCallResult } from 'claude-code'
-import { PUSH_AFTER_MS, STALE_MS, body, clean, contextOf, continueAnswer, deliveryText, dueReports, excerptOf, explainPrompt, itemId, namesSource, overlaps, ownedBy, safe, sourceTag, toResult, undeliverable, type Answer, type Item, type Report } from '../skills/inbox/core.mjs'
+import { PUSH_AFTER_MS, STALE_MS, body, clean, contextOf, continueAnswer, deliveryText, dueReports, excerptOf, explainPrompt, isAnswer, isItem, isRec, isReport, itemId, namesSource, overlaps, ownedBy, safe, sourceTag, toResult, undeliverable, type Answer, type Item, type Report } from '../skills/inbox/core.mjs'
 import { find as secretIn } from './secret-guard.ts'
 import { deliveredYes, heardYes, notePrompt, noteTurnStart } from './push-guard.ts'
 import { configDir as claudeDir, deliveredPairs, readHeard, writeHeard, type Pair } from './consent.ts'
@@ -91,10 +91,6 @@ async function continueRule($: D, dir: string): Promise<string | undefined> {
 
 // What the files hold, read the guarded way: a torn or foreign file is nothing, never a wrong-shaped value.
 type Rec = Record<string, unknown>
-const isRec = (x: unknown): x is Rec => typeof x === 'object' && x !== null && !Array.isArray(x)
-const isItem = (x: unknown): x is Item => isRec(x) && typeof x['id'] === 'string' && typeof x['at'] === 'number' && typeof x['cwd'] === 'string' && (x['kind'] === 'ask' || x['kind'] === 'choice' || x['kind'] === 'card')
-const isAnswer = (x: unknown): x is Answer => isRec(x) && typeof x['id'] === 'string' && typeof x['at'] === 'number' && (x['by'] === 'inbox' || x['by'] === 'chat')
-const isReport = (x: unknown): x is Report => isRec(x) && typeof x['id'] === 'string' && typeof x['at'] === 'number'
 async function readJSON($: D, path: string): Promise<unknown> {
   try { return JSON.parse((await $.fs.read(path)).replace(/^﻿/, '')) } catch { return undefined }
 }

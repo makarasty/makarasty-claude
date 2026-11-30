@@ -348,3 +348,36 @@ export const TG_PROMPT = '[Telegram]';
 export const isTelegramPrompt = (text) => /^\s*(?:The makarasty-tools plugin sent a message:\s*)?\[Telegram\] The person wrote from Telegram/u.test(text);
 /** His own words in such a prompt: the quoted lines only. */
 export const telegramWords = (prompt) => prompt.split('\n').filter((l) => l.startsWith('> ')).map((l) => l.slice(2)).join('\n');
+export const isRec = (x) => typeof x === 'object' && x !== null && !Array.isArray(x);
+const text = (x) => (typeof x === 'string' ? x : undefined);
+const textOr = (x) => (typeof x === 'string' ? x : '');
+const isKind = (k) => k === 'ask' || k === 'choice' || k === 'card';
+export const isItem = (x) => isRec(x) && typeof x['id'] === 'string' && typeof x['at'] === 'number' && typeof x['cwd'] === 'string' && isKind(x['kind']);
+export const isAnswer = (x) => isRec(x) && typeof x['id'] === 'string' && typeof x['at'] === 'number' && (x['by'] === 'inbox' || x['by'] === 'chat');
+export const isReport = (x) => isRec(x) && typeof x['id'] === 'string' && typeof x['at'] === 'number';
+const optionsOf = (x) => (Array.isArray(x) ? x.filter(isRec).map((o) => ({ label: textOr(o['label']), description: text(o['description']), preview: text(o['preview']) })) : undefined);
+export const questionsOf = (x) => (Array.isArray(x)
+    ? x.filter(isRec).map((q) => ({ question: textOr(q['question']), header: text(q['header']), options: optionsOf(q['options']), multiSelect: typeof q['multiSelect'] === 'boolean' ? q['multiSelect'] : undefined }))
+    : undefined);
+/** A typed copy of an item file, or undefined when it is not one (no id, at, cwd or a known kind). */
+export function toItem(x) {
+    if (!isItem(x))
+        return undefined;
+    const r = x;
+    return {
+        id: x.id, kind: x.kind, at: x.at, cwd: x.cwd, session: textOr(r['session']), chat: textOr(r['chat']), questions: questionsOf(r['questions']), ask: text(r['ask']),
+        actions: Array.isArray(r['actions']) ? r['actions'].filter((a) => typeof a === 'string') : undefined, recap: text(r['recap']), title: text(r['title']), brief: text(r['brief']),
+        background: text(r['background']), taskId: text(r['taskId']), context: text(r['context']), explain: text(r['explain']), host: text(r['host']),
+        account: text(r['account']), found: text(r['found']), phone: r['phone'] === true,
+    };
+}
+/** A typed copy of a report file, or undefined when it has no id or at. */
+export function toReport(x) {
+    if (!isReport(x))
+        return undefined;
+    const r = x;
+    return {
+        id: x.id, at: x.at, session: textOr(r['session']), cwd: textOr(r['cwd']), chat: textOr(r['chat']), recap: text(r['recap']), excerpt: text(r['excerpt']),
+        error: r['error'] === true, urgent: r['urgent'] === true, started: r['started'] === true, host: text(r['host']), account: text(r['account']),
+    };
+}
