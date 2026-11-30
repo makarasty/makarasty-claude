@@ -1,5 +1,16 @@
 # Changelog
 
+## makarasty-tools 1.20.56 — 2026-11-30
+
+- **Every phone message about a chat names its account** (owner, 2026-11-30: «здесь нигде не пишет аккаунт, с которого
+  он это все присылает»). The account is the desktop profile folder that holds the chat's account uuid (main, dev,
+  dev2): the question meta line reads `project · account · kind · age`, the collapsed answered line starts with the
+  account, `/status` lines carry it, notify's finish, failed, waiting and paused lines read `project · account · label`,
+  and report headings carry it. A chat whose account no profile holds shows none, never the uuid; main is named too.
+  `accountName(uuid)` is in history/profiles; the hook passes `account_uuid` to notify.mjs on stdin. Questions sent
+  before this version have no account in their record and stay unnamed. Tests: notify 255, inbox 202, history 59,
+  hook tests 688.
+
 ## makarasty-tools 1.20.55, makarasty 1.18.24 — 2026-11-30
 
 - **The function hooks and the tools hook scripts lint with every safety rule as an error** (owner: «максимальнейшая
