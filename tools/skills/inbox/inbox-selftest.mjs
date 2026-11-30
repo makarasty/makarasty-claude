@@ -3,734 +3,886 @@
 // answer wins and a second is refused, a waiter gets the answer, a push goes out once (notify's dry-run sink), an expired
 // item is swept, and the inbox chat never lists its own items. About two seconds, no network.
 //   node tools/skills/inbox/inbox-selftest.mjs      exit 0 = every check passed
-
-import { spawn, spawnSync } from 'node:child_process'
-import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
-import { createHash, randomUUID } from 'node:crypto'
-import { tmpdir } from 'node:os'
-import { dirname, join } from 'node:path'
-import { fileURLToPath } from 'node:url'
-import { CONSENT, continueAnswer } from './core.mjs'
-import { mainProf } from './cli.mjs'
-
-const cli = join(dirname(fileURLToPath(import.meta.url)), 'inbox.mjs')
-const tmp = join(tmpdir(), `inbox-selftest-${process.pid}`)
-const root = join(tmp, 'makarasty', 'inbox')
-const sink = join(tmp, 'sent')
-const env = { ...process.env, CLAUDE_CONFIG_DIR: tmp, NOTIFY_DRY_RUN: sink, CLAUDE_CODE_SESSION_ID: 'inboxChat', CLAUDE_CODE_ACCOUNT_UUID: 'my-account', INBOX_PROFILES_DIR: join(tmp, 'no-profiles'), INBOX_AGENTS: '[]', CLAUDE_CODE_HOST_SESSION_ID: '' } // never the machine's real chats
-let pass = 0, fail = 0
-const check = (/** @type {string} */ name, /** @type {boolean} */ ok, detail = '') => { ok ? pass++ : fail++; console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}${ok ? '' : `  ${detail}`}`) }
-const run = (/** @type {string[]} */ args, input = '') => spawnSync(process.execPath, [cli, ...args], { env, input, encoding: 'utf8' })
-
-const Q = 'Какую базу взять для отчётов?'
-const item = (/** @type {Record<string, unknown>} */ o) => ({ kind: 'ask', at: Date.now() - 5 * 60e3, session: 'chatA', cwd: 'C:\\work\\reports-app', chat: 'Сделай выгрузку (chatA)', context: 'assistant: в проекте уже есть Postgres', questions: [{ question: Q, options: [{ label: 'Postgres' }, { label: 'SQLite', description: 'файл рядом с отчётом' }] }], ...o })
-const put = (/** @type {Record<string, unknown>} */ it) => { mkdirSync(join(root, 'items'), { recursive: true }); writeFileSync(join(root, 'items', `${it.id}.json`), JSON.stringify(it)) }
-
+import { spawn, spawnSync } from 'node:child_process';
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { createHash, randomUUID } from 'node:crypto';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { CONSENT, continueAnswer } from './core.mjs';
+import { mainProf } from './cli.mjs';
+import { asList, asRec, parse, str, strList } from '../lib/json.mjs';
+const cli = join(dirname(fileURLToPath(import.meta.url)), 'inbox.mjs');
+const tmp = join(tmpdir(), `inbox-selftest-${process.pid}`);
+const root = join(tmp, 'makarasty', 'inbox');
+const sink = join(tmp, 'sent');
+// never the machine's real chats
+const env = { ...process.env, CLAUDE_CONFIG_DIR: tmp, NOTIFY_DRY_RUN: sink, CLAUDE_CODE_SESSION_ID: 'inboxChat', CLAUDE_CODE_ACCOUNT_UUID: 'my-account', INBOX_PROFILES_DIR: join(tmp, 'no-profiles'), INBOX_AGENTS: '[]', CLAUDE_CODE_HOST_SESSION_ID: '' };
+let fail = 0;
+let pass = 0;
+const check = (name, ok, detail = '') => { if (ok)
+    pass++;
+else
+    fail++; console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}${ok ? '' : `  ${detail}`}`); };
+/** The element of a list, or '' when there is none. */
+const nth = (xs, i) => xs[i] ?? '';
+const run = (args, input = '') => spawnSync(process.execPath, [cli, ...args], { env, input, encoding: 'utf8' });
+const Q = 'Какую базу взять для отчётов?';
+/** A JSON file or text as a record ({} when it is not one). */
+const readJ = (p) => asRec(parse(readFileSync(p, 'utf8')));
+const item = (o) => ({ kind: 'ask', at: Date.now() - 5 * 60e3, session: 'chatA', cwd: 'C:\\work\\reports-app', chat: 'Сделай выгрузку (chatA)', context: 'assistant: в проекте уже есть Postgres', questions: [{ question: Q, options: [{ label: 'Postgres' }, { label: 'SQLite', description: 'файл рядом с отчётом' }] }], ...o });
+const put = (it) => { mkdirSync(join(root, 'items'), { recursive: true }); writeFileSync(join(root, 'items', `${str(it['id'])}.json`), JSON.stringify(it)); };
 try {
-  check('on writes the switch', run(['on']).status === 0 && existsSync(join(tmp, 'makarasty', 'inbox.on')))
-  const watch = (/** @type {string} */ k, /** @type {string} */ mark = new Date().toISOString()) => { mkdirSync(join(root, 'reports', 'on'), { recursive: true }); writeFileSync(join(root, 'reports', 'on', k), mark) }
-  watch('chatA') // the inbox watches only the chats it started or he named
-  put(item({ id: 'chatA~t1', host: 'local_aaaa', account: 'other-account', explain: 'Чат делает выгрузку и спрашивает, какую базу взять.' }))
-  put(item({ id: 'inboxChat~t9', session: 'inboxChat' })) // the inbox chat's own: never listed there
-  put(item({ id: 'chatB~old', at: Date.now() - 25 * 3600e3 })) // asked and answered more than a day ago: swept
-  mkdirSync(join(root, 'answers'), { recursive: true }); writeFileSync(join(root, 'answers', 'chatB~old.json'), JSON.stringify({ id: 'chatB~old', at: Date.now() - 25 * 3600e3, by: 'chat' }))
-
-  const list = run(['list'])
-  check('list shows the item explained, with its question and options', list.status === 0 && list.stdout.includes('reports-app — question, waiting 5 min') &&
-    list.stdout.includes('Plainly: Чат делает выгрузку') && list.stdout.includes(Q) && list.stdout.includes('- SQLite: файл рядом с отчётом') &&
-    list.stdout.includes('Chat on another account: open it with `inbox.mjs open chatA~t1`'), list.stdout)
-  check('list skips the inbox chat\'s own item and marks it as the inbox', !list.stdout.includes('inboxChat~t9') && readFileSync(join(root, 'self'), 'utf8') === 'inboxChat')
-  check('an answered item a day old is swept', !list.stdout.includes('chatB~old') && !existsSync(join(root, 'items', 'chatB~old.json')))
-
-  // A waiter (the asking chat's hook) blocks until the inbox answers.
-  const waiter = spawn(process.execPath, [cli, 'wait', 'chatA~t1', '20000'], { env })
-  let out = ''
-  waiter.stdout.on('data', (d) => { out += d })
-  const exited = new Promise((r) => waiter.on('exit', r))
-  const bad = run(['answer', 'chatA~t1', '{"some other question":"x"}'])
-  check('an answer missing a question is refused', bad.status === 1 && bad.stderr.includes('no answer for'), bad.stderr)
-  const a = run(['answer', 'chatA~t1'], JSON.stringify({ [Q]: 'SQLite' }))
-  check('the first answer is written', a.status === 0, a.stderr)
-  check('the waiter gets it', (await exited) === 0 && JSON.parse(out).answers[Q] === 'SQLite' && JSON.parse(out).by === 'inbox', out)
-  const second = run(['answer', 'chatA~t1', 'Postgres'])
-  check('a second answer is refused and names who answered', second.status === 1 && second.stdout.includes('from the inbox'), second.stdout)
-  check('done after an answer changes nothing', run(['done', 'chatA~t1']).stdout.includes('already answered') && JSON.parse(readFileSync(join(root, 'answers', 'chatA~t1.json'), 'utf8')).by === 'inbox')
-  check('an answered item leaves the list', run(['list']).stdout.includes('nothing pending'))
-
-  put(item({ id: 'chatA~t2', kind: 'choice', ask: 'Запушить ветку fix-login?', actions: ['Да, пушь', 'Не сейчас'], questions: undefined }))
-  check('a single-label answer fits a box', run(['answer', 'chatA~t2', 'Да, пушь']).status === 0 && JSON.parse(readFileSync(join(root, 'answers', 'chatA~t2.json'), 'utf8')).choice === 'Да, пушь')
-
-  put(item({ id: 'chatA~t3' }))
-  const t = Date.now()
-  check('wait times out with exit 3', run(['wait', 'chatA~t3', '600']).status === 3 && Date.now() - t < 5000)
-  const p1 = run(['push', 'chatA~t3']), p2 = run(['push', 'chatA~t3'])
-  const sent = existsSync(sink) ? readFileSync(sink, 'utf8').trim().split('\n') : []
-  check('one push, once, naming the project and the question', p1.status === 0 && p2.status === 0 && sent.length === 1 && sent[0].includes('reports-app') && sent[0].includes(Q), `${p1.stderr} ${sent.join(' / ')}`)
-  check('with no profile the phone message is English', sent[0].includes('reports-app · question · '), sent[0])
-  const profile = join(tmp, 'makarasty', 'profile.md')
-  writeFileSync(profile, 'Language: Russian, plain and short.')
-  put(item({ id: 'chatA~t3r' })); run(['push', 'chatA~t3r']); run(['answer', 'chatA~t3r', 'Postgres'])
-  check('with Language: Russian it is the Russian one', (readFileSync(sink, 'utf8').trim().split('\n').pop() ?? '').includes('reports-app · вопрос · '))
-  rmSync(profile)
-  const nTwo = existsSync(sink) ? readFileSync(sink, 'utf8').trim().split('\n').length : 0
-  put(item({ id: 'chatA~two', questions: [{ question: Q, options: [{ label: 'Postgres' }] }, { question: 'Какой порт?', options: [{ label: '5432' }] }] })); run(['push', 'chatA~two'])
-  const two = readFileSync(sink, 'utf8').trim().split('\n').slice(nTwo)
-  check('a dialog of two questions goes to the phone as two messages, 1/2 and 2/2', two.length === 2 && two[0].includes(Q) && two[0].includes('· 1/2 ·') && two[1].includes('Какой порт?') && two[1].includes('· 2/2 ·'), two.join(' / '))
-  check('and the phone\'s gathered answers close it as one', run(['answer', 'chatA~two'], JSON.stringify({ [Q]: 'Postgres', 'Какой порт?': '5432' })).status === 0)
-  // A push that fails leaves no marker, so the next tick retries it.
-  put(item({ id: 'chatA~t4' }))
-  const sentN = () => (existsSync(sink) ? readFileSync(sink, 'utf8').trim().split('\n').length : 0)
-  const mark4 = join(root, 'pushed', 'chatA~t4'), failedPush = (/** @type {string} */ id) => spawnSync(process.execPath, [cli, 'push', id], { env: { ...env, NOTIFY_DRY_RUN: tmp }, encoding: 'utf8' }) // a folder as the sink: notify cannot write it
-  const failed = failedPush('chatA~t4')
-  check('a failed push keeps an attempt record, not the pushed mark', failed.status === 1 && JSON.parse(readFileSync(mark4, 'utf8')).fails === 1, failed.stderr)
-  const n0 = sentN()
-  check('no retry within 5 minutes', run(['push', 'chatA~t4']).status === 0 && sentN() === n0 && JSON.parse(readFileSync(mark4, 'utf8')).fails === 1)
-  writeFileSync(mark4, JSON.stringify({ fails: 1, at: Date.now() - 6 * 60e3 }))
-  check('after 5 minutes the push is retried and goes out', run(['push', 'chatA~t4']).status === 0 && sentN() === n0 + 1 && readFileSync(mark4, 'utf8') === '')
-  put(item({ id: 'chatA~t5' }))
-  writeFileSync(join(root, 'pushed', 'chatA~t5'), JSON.stringify({ fails: 3, at: Date.now() - 3600e3 }))
-  check('after 3 failed tries it gives up', run(['push', 'chatA~t5']).status === 0 && sentN() === n0 + 1)
-  // Nothing the phone can do nothing with, or that no longer waits (2026-11-17: cards of started sessions came to Telegram).
-  put(item({ id: 'chatA~c1', kind: 'card', title: 'Чистка логов', taskId: 'task_ab12cd34', questions: undefined }))
-  check('a card is never pushed to the phone', run(['push', 'chatA~c1']).status === 0 && sentN() === n0 + 1)
-  put(item({ id: 'chatA~b1', kind: 'choice', ask: 'Удалить старые отчёты?', actions: ['Да'], questions: undefined, at: Date.now() - 13 * 3600e3 }))
-  const oldBox = run(['push', 'chatA~b1'])
-  check('a box over 12 h old is not pushed, and is marked so no tick tries again', oldBox.status === 0 && sentN() === n0 + 1 && existsSync(join(root, 'pushed', 'chatA~b1')) && /no longer waits/.test(oldBox.stdout), oldBox.stdout)
-  run(['done', 'chatA~c1']); run(['done', 'chatA~b1'])
-  check('a failed push says "failed", never "pushed"', /push failed/.test(failed.stderr) && !/pushed/.test(failed.stdout + failed.stderr), failed.stderr)
-  // No notify channel (no dry-run sink, empty config dir): no attempt, no record, no "pushed", one "phone pushes off" line.
-  const bare = { ...env, NOTIFY_DRY_RUN: '' }, runBare = (/** @type {string[]} */ args) => spawnSync(process.execPath, [cli, ...args], { env: bare, encoding: 'utf8' })
-  put(item({ id: 'chatA~t6' }))
-  const nc = runBare(['push', 'chatA~t6'])
-  check('no channel: push makes no attempt, no record, and says nothing went out', nc.status === 0 && !existsSync(join(root, 'pushed', 'chatA~t6')) && sentN() === n0 + 1 && !/pushed(?! off)/.test(nc.stdout) && /no push/.test(nc.stdout), nc.stdout + nc.stderr)
-  check('channels says none without a config', runBare(['channels']).stdout.includes('channels: none') && run(['channels']).stdout.includes('channels: yes'))
-  check('on and status say "phone pushes off" with no channel, and not with one', runBare(['on']).stdout.includes('phone pushes off: no notify channel') && runBare(['status']).stdout.includes('phone pushes off') && /phone pushes: on/.test(run(['status']).stdout))
-  run(['done', 'chatA~t4']); run(['done', 'chatA~t5']); run(['done', 'chatA~t6'])
-  check('the chat answering itself closes the item', run(['done', 'chatA~t3']).stdout.includes('done') && JSON.parse(readFileSync(join(root, 'answers', 'chatA~t3.json'), 'utf8')).by === 'chat')
-  // open: finds the profile that holds the chat and hands the link to that profile's app copy (dry run prints it)
-  const host = 'local_9fe89352-d54d-4073-874d-1806f8dacf22'
-  const prof = join(tmp, 'profiles')
-  mkdirSync(join(prof, 'acct2', 'claude-code-sessions', 'acc', 'org'), { recursive: true })
-  writeFileSync(join(prof, 'acct2', 'claude-code-sessions', 'acc', 'org', `${host}.json`), '{}')
-  // The running windows as Win32_Process rows: acct2 from its renamed copy (plus a renderer child to skip), main from
-  // the installed app; the link goes to that exe with the same --user-data-dir, never to the bare claude:// handler.
-  const exe2 = 'C:\\Apps\\acct2\\Claude-acct2.exe'
-  const procs = [`${exe2}|"${exe2}" --type=renderer --user-data-dir="${join(prof, 'acct2')}"`, `${exe2}|"${exe2}" --user-data-dir="${join(prof, 'acct2')}"`, 'C:\\WA\\Claude.exe|"C:\\WA\\Claude.exe" --user-data-dir="C:\\other\\main"'].join('\n')
-  const runP = (/** @type {string[]} */ a, /** @type {string} */ ps = procs) => spawnSync(process.execPath, [cli, ...a], { env: { ...env, INBOX_PROFILES_DIR: prof, INBOX_DRY_OPEN: '1', INBOX_PROCS: ps }, encoding: 'utf8' })
-  const o = runP(['open', host])
-  check('open hands the unquoted link to the running window of the profile that holds the chat', o.status === 0 && o.stdout.startsWith(exe2) && !o.stdout.includes('--type=') && o.stdout.includes(`--user-data-dir="${join(prof, 'acct2')}"`) && o.stdout.includes(` claude://claude.ai/epitaxy/${host}`) && !o.stdout.includes('"claude://'), o.stdout + o.stderr)
-  const o2 = runP(['open', 'local_00000000-0000-0000-0000-000000000000'])
-  check('a chat in no profile is refused, not sent to the bare link handler (it opened a fresh signed-out app)', o2.status === 1 && !o2.stdout.includes('cmd'), o2.stdout + o2.stderr)
-  const o3 = runP(['open', host], '')
-  check('no running window of that profile: refused', o3.status === 1 && /no running app window for profile acct2/.test(o3.stderr), o3.stdout + o3.stderr)
-  // mainProf: main wins, else the first folder that is a profile (has claude-code); apps, a folder of app copies, never is.
-  const mp = (/** @type {string[]} */ dirs, /** @type {string[]} */ prof2 = []) => { const d = join(tmp, `mp-${mpN++}`); for (const n of dirs) mkdirSync(join(d, n), { recursive: true }); for (const n of prof2) mkdirSync(join(d, n, 'claude-code'), { recursive: true }); const was = process.env.INBOX_PROFILES_DIR; process.env.INBOX_PROFILES_DIR = d; try { return mainProf() } finally { if (was === undefined) delete process.env.INBOX_PROFILES_DIR; else process.env.INBOX_PROFILES_DIR = was } }
-  let mpN = 0
-  check('mainProf: a profiles folder holding only apps has no profile', mp(['apps']) === undefined)
-  check('mainProf: apps is skipped, the real profile dev is taken', mp(['apps'], ['dev']) === 'dev')
-  check('mainProf: main is preferred over another profile', mp([], ['dev', 'main']) === 'main')
-  // Two chats of acct2, the later-shown one is what its window shows now: start sends the window back to it.
-  const seen = join(prof, 'acct2', 'claude-code-sessions', 'acc', 'org'), shownNow = 'local_11111111-1111-1111-1111-111111111111'
-  writeFileSync(join(seen, `${shownNow}.json`), JSON.stringify({ lastFocusedAt: 2000 })); writeFileSync(join(seen, 'local_22222222-2222-2222-2222-222222222222.json'), JSON.stringify({ lastFocusedAt: 1000 }))
-  // start: consent, kill switch, mode, gate, RAM floor, lock, journal, ledger. Nothing launches an app: the gate and the RAM
-  // read are overridden by env, and the CLI turn is never reached except through a journal already at cli-done.
-  let wn = 0 // every prompt gets its own session id: the mark is the prompt (at + session), so equal timestamps must not collide
-  const wrote = (/** @type {string} */ text, /** @type {number} */ ago = 1000) => { mkdirSync(root, { recursive: true }); appendFileSync(join(root, 'said.jsonl'), `${JSON.stringify({ at: Date.now() - ago, session: `chatP${++wn}`, text })}\n`) }
-  wrote('Please   start a NEW chat for the Cross-Account work, thanks')
-  wrote('an ancient request to start the oldest chat', 25 * 3600e3)
-  for (const w of ['second quote words here', 'third quote words here', 'fourth quote words here', 'fifth quote words here', 'sixth quote words here', 'eighth quote words here']) wrote(`запусти чат: ${w}`)
-  wrote('please start a chat for me okay')
-  wrote('these words ask for nothing in particular') // his, but no start verb and no chat name
-  wrote('worker-zz needs the report numbers fixed') // names the chat
-  const LONG = 'this is a deliberately long request to start a chat on the other account, with many many words in it, please'
-  wrote(LONG)
-  const Q1 = 'start a new chat for the cross-account'
-  const S = (/** @type {string[]} */ a, /** @type {Record<string, string>} */ x = {}) => spawnSync(process.execPath, [cli, ...a], { env: { ...env, INBOX_PROFILES_DIR: prof, INBOX_PROCS: procs, ...x }, encoding: 'utf8' })
-  // The same, async: `file` appears after `delay` ms (the app importing the chat while start waits for it).
-  const SA = (/** @type {string[]} */ a, /** @type {Record<string, string>} */ x, /** @type {string} */ file, delay = 1000) => new Promise((/** @type {(r: {status: number | null, out: string}) => void} */ res) => {
-    const p = spawn(process.execPath, [cli, ...a], { env: { ...env, INBOX_PROFILES_DIR: prof, INBOX_PROCS: procs, ...x } }); let out = ''
-    p.stdout.on('data', (d) => { out += d }); p.stderr.on('data', (d) => { out += d })
-    setTimeout(() => writeFileSync(file, '{}'), delay)
-    p.on('exit', (status) => res({ status, out }))
-  })
-  const OPEN = { INBOX_FREEMEM: '99999999999', INBOX_FG: 'other', INBOX_START_WAIT_MIN: '99999999' } // the window wait never runs out here, but in its own check
-  const sha = (/** @type {string} */ s) => createHash('sha1').update(s).digest('hex')
-  const jfile = (/** @type {string} */ name) => join(root, 'starts', `${sha(`acct2|${tmp}|${name}`)}.json`)
-  const jget = (/** @type {string} */ name) => { try { return JSON.parse(readFileSync(jfile(name), 'utf8')) } catch { return undefined } }
-  const jstate = (/** @type {string} */ name) => jget(name)?.state
-  const usedN = () => (existsSync(join(root, 'said-used')) ? readdirSync(join(root, 'said-used')).length : 0)
-  const ledgerPath = join(tmp, 'makarasty', 'coord', 'dispatch.jsonl')
-  const ledger = () => (existsSync(ledgerPath) ? readFileSync(ledgerPath, 'utf8').trim().split('\n').map((l) => JSON.parse(l)) : [])
-  const st = runP(['start', 'acct2', tmp, 'test', '--model', 'opus', 'cross-account', '--switches-window', '--mode', 'plan', '--said', Q1])
-  for (const f of [shownNow, 'local_22222222-2222-2222-2222-222222222222']) rmSync(join(seen, `${f}.json`))
-  const sid = /--session-id ([0-9a-f-]{36}) -n test cross-account --model opus --permission-mode plan/.exec(st.stdout)?.[1]
-  check('start names a CLI turn in the folder and hands its id to that profile through claude://resume', st.status === 0 && st.stdout.startsWith(`cd ${tmp}`) && !!sid && st.stdout.includes(exe2) && st.stdout.includes(` claude://resume?session=${sid}`) && !st.stdout.includes('"claude://'), st.stdout + st.stderr)
-  check('start then sends that window back to the chat it showed (highest lastFocusedAt)', st.stdout.includes(`back: claude://claude.ai/epitaxy/${shownNow}`), st.stdout)
-  const st2 = runP(['start', 'acct2', tmp, 'test', 'cross-account', '--said', Q1])
-  check('a dry run writes nothing under the root: no journal, no mark, no ledger row, no lock, no folders', st2.status === 0 && !existsSync(jfile('test cross-account')) && usedN() === 0 && ledger().length === 0 && !existsSync(join(root, 'starts')) && !existsSync(join(root, 'said-used')))
-  check('--said missing is refused (2)', S(['start', 'acct2', tmp, 'x'], OPEN).status === 2)
-  check('words under 15 characters or 3 words are refused even when they match a prompt', S(['start', 'acct2', tmp, 'x', '--said', 'start a chat'], { ...OPEN, INBOX_FG: 'claude' }).status === 2 && S(['start', 'acct2', tmp, 'x', '--said', 'startachatforme-ok'], { ...OPEN, INBOX_FG: 'claude' }).status === 2 && !existsSync(jfile('x')))
-  check('a profile that does not exist is refused', S(['start', 'nosuch', tmp, 'x', '--said', Q1], OPEN).status === 2)
-  const oldQ = S(['start', 'acct2', tmp, 'old', '--said', 'start the oldest chat'], OPEN)
-  check('words older than 24 h are refused', oldQ.status === 2 && oldQ.stderr.includes('no matching words of the person in the last 24 h') && !existsSync(jfile('old')), oldQ.stderr)
-  check('words the person never typed are refused', S(['start', 'acct2', tmp, 'nope', '--said', 'deploy it to production'], OPEN).status === 2 && !existsSync(jfile('nope')))
-  const noVerb = runP(['start', 'acct2', tmp, 'nv', '--said', 'ask for nothing in particular'])
-  check('his words with no start verb and no chat name are refused', noVerb.status === 2 && noVerb.stderr.includes('asks for no start') && !existsSync(jfile('nv')), noVerb.stderr)
-  appendFileSync(join(root, 'said.jsonl'), `${JSON.stringify({ at: Date.now(), session: 'telegram', via: 'telegram', text: 'сделай короткое веселое видео про darkkitty' })}\n`)
-  const tgAsk = runP(['start', 'acct2', tmp, 'kitty', '--said', 'короткое веселое видео про darkkitty'])
-  check('a message to the bot needs no start verb: it is itself the ask (dry run)', tgAsk.status === 0, tgAsk.stdout + tgAsk.stderr)
-  const named = runP(['start', 'acct2', tmp, 'worker-zz', '--said', 'needs the report numbers fixed'])
-  check('words in a prompt that names the chat count (dry run: nothing written)', named.status === 0 && !existsSync(jfile('worker-zz')) && usedN() === 0, named.stdout + named.stderr)
-  const badMode = S(['start', 'acct2', tmp, 'bm', '--said', Q1, '--mode', 'bypassPermissions'], OPEN)
-  check('a mode outside default|plan|auto is refused', badMode.status === 2 && badMode.stderr.includes('--mode') && !existsSync(jfile('bm')), badMode.stderr)
-  writeFileSync(join(tmp, 'makarasty', 'dispatch.off'), '')
-  const off = S(['start', 'acct2', tmp, 'off', '--said', Q1], OPEN)
-  check('dispatch.off refuses every start', off.status === 2 && off.stderr.includes('dispatch is off: offer a card') && !existsSync(jfile('off')), off.stderr)
-  check('dispatch.off refuses --drain too', S(['start', '--drain'], OPEN).status === 2)
-  rmSync(join(tmp, 'makarasty', 'dispatch.off'))
-  const fgc = S(['start', 'acct2', tmp, 'n1', '--said', Q1], { ...OPEN, INBOX_FG: 'claude' })
-  check('a Claude window in front: queued (4), journal queued, the prompt marked used, a ledger row', fgc.status === 4 && fgc.stdout.includes('queued: a Claude window is in front') && jstate('n1') === 'queued' && usedN() === 1 && ledger().at(-1)?.result.startsWith('queued') && ledger().at(-1)?.gate === 'claude', fgc.stdout + fgc.stderr)
-  check('the same words start no second chat', S(['start', 'acct2', tmp, 'n2', '--said', Q1], OPEN).status === 2 && !existsSync(jfile('n2')))
-  const cut = S(['start', 'acct2', tmp, 'n2', '--said', 'new chat for the cross-account work'], OPEN)
-  check('another cut of the same typed prompt is the same prompt: refused, one prompt one start', cut.status === 2 && cut.stderr.includes('already started a chat') && !existsSync(jfile('n2')) && usedN() === 1, cut.stderr)
-  check('a start of the same key again continues its journal without new words', S(['start', 'acct2', tmp, 'n1', '--said', Q1], { ...OPEN, INBOX_FG: 'claude' }).status === 4 && usedN() === 1)
-  const diff = S(['start', 'acct2', tmp, 'n1', '--said', Q1, '--model', 'opus'], { ...OPEN, INBOX_FG: 'claude' })
-  check('the same key with other flags is refused, not silently run with the old ones', diff.status === 2 && /flags passed now differ/.test(diff.stderr) && jget('n1').model === '', diff.stderr)
-  const unk = S(['start', 'acct2', tmp, 'n3', '--said', 'second quote words'], { ...OPEN, INBOX_FG: 'unknown' })
-  check('an unreadable foreground window fails closed: queued', unk.status === 4 && jstate('n3') === 'queued' && /could not be read/.test(unk.stdout), unk.stdout + unk.stderr)
-  const ram = S(['start', 'acct2', tmp, 'n4', '--said', 'third quote words'], { ...OPEN, INBOX_FREEMEM: String(1024 ** 3) })
-  check('under 2 GiB of free RAM: queued, says why', ram.status === 4 && jstate('n4') === 'queued' && /1024 MiB of RAM free/.test(ram.stdout), ram.stdout + ram.stderr)
-  const lockF = join(root, 'starts', 'acct2.lock')
-  writeFileSync(lockF, 'other')
-  const locked = S(['start', 'acct2', tmp, 'n5', '--said', 'fourth quote words'], OPEN)
-  check('a fresh lock of the profile: queued, the lock is left alone', locked.status === 4 && /another start of acct2/.test(locked.stdout) && jstate('n5') === 'queued' && readFileSync(lockF, 'utf8') === 'other', locked.stdout + locked.stderr)
-  utimesSync(lockF, new Date(Date.now() - 6 * 60e3), new Date(Date.now() - 6 * 60e3))
-  const stale = S(['start', 'acct2', tmp, 'n5', '--said', 'x'], { ...OPEN, INBOX_FG: 'claude' })
-  check('a lock older than 5 min is retaken (the start reaches the gate) and released', stale.status === 4 && /Claude window is in front/.test(stale.stdout) && !existsSync(lockF), stale.stdout + stale.stderr)
-  const lng = S(['start', 'acct2', tmp, 'long', '--said', LONG], { ...OPEN, INBOX_FG: 'claude' })
-  const lrow = ledger().at(-1)
-  check('the ledger and the journal keep the prompt id and 60 characters of the words, not all of them', lng.status === 4 && lrow.said.length === 60 && /^\d+\|chatP\d+$/.test(lrow.saidId) && jget('long').said.length === 60, JSON.stringify(lrow))
-  const rows = ledger()
-  check('every attempt left a ledger row with the fields', rows.length >= 6 && rows.every((x) => x.verb === 'start' && x.profile === 'acct2' && x.key && 'gate' in x && 'freemem' in x && 'ms' in x && x.at), JSON.stringify(rows.at(-1)))
-  const stat = S(['status'], OPEN)
-  check('status prints the ledger and the queued starts', stat.stdout.includes('dispatch ledger, last 10:') && stat.stdout.includes('queued starts: 5') && stat.stdout.includes('queued: a Claude window'), stat.stdout)
-  check('starts lists them', S(['starts']).stdout.split('\n').filter((l) => l.startsWith('queued\tacct2')).length === 5, S(['starts']).stdout)
-  const dr = S(['start', '--drain'], { ...OPEN, INBOX_FG: 'claude' })
-  check('--drain handles one start per run, the oldest; a Claude window in front keeps it queued', dr.status === 4 && dr.stdout.includes('5 queued starts; oldest first, this run stops after the first') && ['n1', 'n3', 'n4', 'n5', 'long'].every((n) => jstate(n) === 'queued') && ledger().length === rows.length + 1 && ledger().at(-1)?.name === 'n1', dr.stdout + dr.stderr)
-  // done / imported: the same key prints its host, no second chat. cli-done: the CLI turn is skipped, only the import runs.
-  const jw = (/** @type {string} */ name, /** @type {Record<string, unknown>} */ o) => writeFileSync(jfile(name), JSON.stringify({ key: sha(`acct2|${tmp}|${name}`), profile: 'acct2', folder: tmp, name, said: 'x', model: '', effort: '', mode: '', sid: 'ffffffff-0000-0000-0000-000000000006', state: 'queued', at: new Date().toISOString(), updated: new Date().toISOString(), note: '', ...o }))
-  const jr = (/** @type {string} */ name, /** @type {string} */ state, /** @type {string} */ sid2) => jw(name, { state, sid: sid2 })
-  jr('fin', 'done', 'aaaaaaaa-0000-0000-0000-000000000001')
-  const nJ = readdirSync(join(root, 'starts')).length, nU = usedN(), fin = S(['start', 'acct2', tmp, 'fin', '--said', 'anything at all'], { INBOX_FG: 'claude', INBOX_FREEMEM: '1' })
-  check('a start whose journal is done prints its host and starts nothing', fin.status === 0 && fin.stdout.includes('local_aaaaaaaa-0000-0000-0000-000000000001') && fin.stdout.includes('next: SendMessage to "fin"') && readdirSync(join(root, 'starts')).length === nJ && usedN() === nU, fin.stdout + fin.stderr)
-  jw('stale-done', { state: 'done', sid: 'aaaaaaaa-0000-0000-0000-000000000009', updated: new Date(Date.now() - 25 * 3600e3).toISOString() })
-  const again = S(['start', 'acct2', tmp, 'stale-done', '--said', 'eighth quote words'], { ...OPEN, INBOX_FG: 'claude' })
-  check('a done journal older than 24 h no longer short-circuits: a new start, a new journal', again.status === 4 && jstate('stale-done') === 'queued' && jget('stale-done').sid !== 'aaaaaaaa-0000-0000-0000-000000000009' && usedN() === nU + 1, again.stdout + again.stderr)
-  const sid3 = 'bbbbbbbb-0000-0000-0000-000000000002', sid4 = 'dddddddd-0000-0000-0000-000000000004', backHost = 'local_cccccccc-0000-0000-0000-000000000003', node = process.execPath
-  jr('imp', 'cli-done', sid3); jr('imp2', 'cli-done', sid4)
-  writeFileSync(join(seen, `${backHost}.json`), JSON.stringify({ lastFocusedAt: 5000 }))
-  // the "window" is node itself: the link goes to a process that rejects the unknown flag and exits; the chat shows up in the profile a second later
-  const win = { INBOX_PROCS: `${node}|"${node}" --user-data-dir="${join(prof, 'acct2')}"` }
-  const imp = await SA(['start', 'acct2', tmp, 'imp', '--said', 'anything at all'], { ...OPEN, ...win }, join(seen, `local_${sid3}.json`))
-  check('cli-done: no CLI turn, the import is seen, finish reports switched on, state done, flip-back sent', imp.status === 0 && imp.out.includes(`started local_${sid3}`) && imp.out.includes(`window sent back to ${backHost}`) && imp.out.includes('next: SendMessage') && jstate('imp') === 'done' && existsSync(join(root, 'reports', 'on', `local_${sid3}`)) && ledger().at(-1)?.result === 'done', imp.out)
-  const imp2 = await SA(['start', 'acct2', tmp, 'imp2', '--said', 'anything at all'], { ...OPEN, ...win, INBOX_FG: 'other,other,claude' }, join(seen, `local_${sid4}.json`))
-  check('the flip-back runs whatever the foreground reads after the import', imp2.status === 0 && imp2.out.includes(`window sent back to ${backHost}`) && jstate('imp2') === 'done', imp2.out)
-  // The effort step: printed and kept for `starts` when the start is on the account of the chat running it, not on another one.
-  const sid8 = 'eeeeeeee-0000-0000-0000-000000000008', sid9 = 'eeeeeeee-0000-0000-0000-000000000009'
-  jw('eff', { state: 'cli-done', sid: sid8, effort: 'high' }); writeFileSync(join(seen, `local_${sid8}.json`), '{}')
-  jw('eff2', { state: 'cli-done', sid: sid9, effort: 'high' }); writeFileSync(join(seen, `local_${sid9}.json`), '{}')
-  const ef = S(['start', 'acct2', tmp, 'eff', '--said', 'anything at all', '--effort', 'high'], { ...OPEN, INBOX_FG: 'claude', CLAUDE_CODE_HOST_SESSION_ID: backHost })
-  const ef2 = S(['start', 'acct2', tmp, 'eff2', '--said', 'anything at all', '--effort', 'high'], { ...OPEN, INBOX_FG: 'claude', CLAUDE_CODE_HOST_SESSION_ID: '' })
-  check('a done start on this chat\'s own account prints the effort step and starts keeps it; on another account there is none', ef.status === 0 && ef.stdout.includes(`next: mcp__ccd_session_mgmt__set_session_effort local_${sid8} high`) && S(['starts']).stdout.includes(`next: mcp__ccd_session_mgmt__set_session_effort local_${sid8} high`) && ef2.status === 0 && !ef2.stdout.includes('set_session_effort'), ef.stdout + ef2.stdout)
-  const sid5 = 'eeeeeeee-0000-0000-0000-000000000005'
-  jr('imp3', 'cli-done', sid5)
-  const imp3 = S(['start', 'acct2', tmp, 'imp3', '--said', 'anything at all'], { ...OPEN, ...win, INBOX_FG: 'other,claude' })
-  check('a Claude window in front right before the resume link: queued, the journal keeps cli-done', imp3.status === 4 && jstate('imp3') === 'cli-done', imp3.stdout + imp3.stderr)
-  // The import not seen in time is an attempt: failed with a note; a retry that finds the chat imported finishes without firing the link again.
-  const sid7 = 'eeeeeeee-0000-0000-0000-000000000007'
-  jr('imp4', 'cli-done', sid7)
-  const imp4 = S(['start', 'acct2', tmp, 'imp4', '--said', 'anything at all'], { ...OPEN, ...win, INBOX_IMPORT_WAIT: '600' })
-  check('import not seen in time: failed, one attempt, "not imported in 30 s", the CLI turn is not redone', imp4.status === 1 && jstate('imp4') === 'failed' && jget('imp4').attempts === 1 && jget('imp4').note === 'not imported in 30 s' && jget('imp4').sid === sid7 && ledger().at(-1)?.result === 'failed: import', imp4.stdout + imp4.stderr)
-  writeFileSync(join(seen, `local_${sid7}.json`), '{}')
-  const imp5 = S(['start', 'acct2', tmp, 'imp4', '--said', 'anything at all'], { ...OPEN, INBOX_FG: 'claude' })
-  check('a retry finds it imported meanwhile: done, no flip-back, no link, no gate needed', imp5.status === 0 && imp5.stdout.includes('imported meanwhile') && jstate('imp4') === 'done' && existsSync(join(root, 'reports', 'on', `local_${sid7}`)), imp5.stdout + imp5.stderr)
-  // --drain retries a failed start once its last attempt is 10 min old, 3 attempts in all; status lists the failed ones
-  const jf = (/** @type {string} */ name, /** @type {number} */ attempts, /** @type {number} */ ageMin) => jw(name, { state: 'failed', attempts, at: '1990-01-01T00:00:00Z', updated: new Date(Date.now() - ageMin * 60e3).toISOString(), note: 'the CLI turn failed: boom' })
-  jw('badm', { mode: 'bypassPermissions', at: '1980-01-01T00:00:00Z' })
-  const dm = S(['start', '--drain'], { ...OPEN, INBOX_FG: 'claude' })
-  check('--drain re-checks the mode of the journal: failed with no attempts left, and the next start is tried', dm.status === 4 && dm.stderr.includes('bypassPermissions') && jstate('badm') === 'failed' && jget('badm').attempts === 3 && ledger().at(-1)?.name === 'n1' && ledger().at(-2)?.result === 'refused: mode', dm.stdout + dm.stderr)
-  rmSync(jfile('badm'))
-  // no running window of that profile: an attempt, failed with the reason; the drain goes on to the next (the first gate read is open, the second closed)
-  jw('nw', { at: '1985-01-01T00:00:00Z' })
-  const dn = S(['start', '--drain'], { ...OPEN, INBOX_FG: 'other,claude', INBOX_PROCS: '' })
-  check('--drain: a start with no window of its profile becomes failed (one attempt, the reason) and does not block the next', dn.status === 4 && jstate('nw') === 'failed' && jget('nw').attempts === 1 && /no running app window/.test(jget('nw').note) && ledger().at(-1)?.name === 'n1', dn.stdout + dn.stderr)
-  rmSync(jfile('nw'))
-  jf('f-new', 1, 1); jf('f-old', 1, 11); jf('f-last', 3, 60)
-  const dr2 = S(['start', '--drain'], { ...OPEN, INBOX_FG: 'claude' })
-  check('--drain retries a failed start older than 10 min with attempts left, not a recent one or one at 3 attempts', dr2.stdout.includes('queued start') && jstate('f-old') === 'queued' && jstate('f-new') === 'failed' && jstate('f-last') === 'failed', dr2.stdout + dr2.stderr)
-  check('status shows a failed start that is out of attempts', /failed \(3 attempts\)\tacct2\tf-last/.test(S(['status'], OPEN).stdout), S(['status'], OPEN).stdout)
-  // A Claude window in front holds a start 10 min at most (he works in one all day): then it goes past the gate.
-  jw('w-young', { at: new Date().toISOString() }); jw('w-due', { at: new Date(Date.now() - 11 * 60e3).toISOString() })
-  const capped = (/** @type {string} */ n) => S(['start', 'acct2', tmp, n, '--said', 'x'], { ...OPEN, INBOX_FG: 'claude', INBOX_START_WAIT_MIN: '10', INBOX_PROCS: '' })
-  const wy = capped('w-young'), wd = capped('w-due')
-  check('a Claude window in front: a start under 10 min old stays queued, an older one goes past the gate', wy.status === 4 && jstate('w-young') === 'queued' && /in 10 min at the latest/.test(wy.stdout) && wd.status === 1 && jstate('w-due') === 'failed' && /no running app window/.test(jget('w-due').note), wy.stdout + wd.stdout + wd.stderr)
-  rmSync(jfile('w-young')); rmSync(jfile('w-due'))
-  // A closed account window is opened through the launcher with that profile's data dir; one that never comes up still fails with the reason.
-  const lmark = join(tmp, 'launched.txt'), lscript = join(tmp, 'fake-launcher.mjs')
-  writeFileSync(lscript, `import { writeFileSync } from 'node:fs'; writeFileSync(${JSON.stringify(lmark)}, process.argv.slice(2).join(' '))`)
-  jw('closed', { at: '1985-01-01T00:00:00Z' })
-  const cl = S(['start', 'acct2', tmp, 'closed', '--said', 'x'], { ...OPEN, INBOX_FG: 'other', INBOX_PROCS: '', INBOX_LAUNCHER: lscript, INBOX_OPEN_WAIT: '2000' })
-  check('a closed account window: the launcher is run with its data dir, and a window that never comes up fails with the reason', cl.status === 1 && existsSync(lmark) && readFileSync(lmark, 'utf8') === `-DataDir ${join(prof, 'acct2')}` && jstate('closed') === 'failed' && /no running app window/.test(jget('closed').note), cl.stdout + cl.stderr)
-  rmSync(jfile('closed'))
-  writeFileSync(ledgerPath, `${Array.from({ length: 2600 }, (_, i) => JSON.stringify({ at: 'x', verb: 'start', n: i })).join('\n')}\n`)
-  S(['start', 'acct2', tmp, 'n1', '--said', Q1], { ...OPEN, INBOX_FG: 'claude' })
-  check('the ledger is trimmed to its last 2000 rows once it passes 2500', ledger().length === 2000 && ledger().at(-1)?.name === 'n1' && ledger()[0].n === 601, String(ledger().length))
-  // The standing answer: a relaunch at ~700K context needs no typed prompt, only a line of answers.md and a live old chat of the same profile and folder.
-  writeFileSync(join(tmp, 'makarasty', 'answers.md'), ['- Relaunch a chat at ~700K context: «Да, все чаты» — every chat relaunches itself with a handoff, no question (2026-11-12)', '- Deploy to staging: «Да» — about 700 users, no question', '- Relaunch a chat when it is slow: «Да» — every chat relaunches itself, no limit stated'].join('\n'))
-  const relChat = (/** @type {string} */ profile, /** @type {string} */ n, /** @type {string} */ cwd, /** @type {boolean} */ archived = false, extra = {}) => {
-    const d = join(prof, profile, 'claude-code-sessions', 'acc', 'org'); mkdirSync(d, { recursive: true })
-    const host = `local_aaaaaaaa-0000-0000-0000-00000000000${n}`; writeFileSync(join(d, `${host}.json`), JSON.stringify({ cwd, lastActivityAt: Date.now(), isArchived: archived, ...extra })); return { host, f: join(d, `${host}.json`) }
-  }
-  const oA = relChat('acct2', '1', tmp), oB = relChat('acct2', '2', tmp), oDev = relChat('dev', '3', tmp), oDir = relChat('acct2', '4', join(tmp, 'elsewhere')), oArc = relChat('acct2', '5', tmp, true)
-  const oM = relChat('acct2', '6', tmp, false, { model: 'claude-opus-5-5', effort: 'high' })
-  const dryM = S(['start', 'acct2', tmp, 'rl-model', '--standing', 'every chat relaunches itself', '--relaunch-of', oM.host, '--model', 'sonnet'], { ...OPEN, INBOX_DRY_OPEN: '1' })
-  check('standing: a relaunch runs on the old chat\'s model and effort, a --model passed is ignored', dryM.status === 0 && / --model claude-opus-5-5 --effort high/.test(dryM.stdout) && !/-n rl-model --model sonnet/.test(dryM.stdout) && /ignored: a relaunch keeps/.test(dryM.stdout), dryM.stdout + dryM.stderr)
-  rmSync(oM.f)
-  const SW = '--standing', STAND = 'every chat relaunches itself'
-  const sdir = join(root, 'standing-used'), standN = () => (existsSync(sdir) ? readdirSync(sdir).length : 0)
-  const RL = (/** @type {string} */ name, /** @type {string[]} */ rest, x = {}) => S(['start', 'acct2', tmp, name, ...rest], { ...OPEN, INBOX_FG: 'claude', ...x })
-  const said0 = usedN(), rows0 = ledger().length
-  const dryS = S(['start', 'acct2', tmp, 'rl-dry', SW, STAND, '--relaunch-of', oB.host], { ...OPEN, INBOX_DRY_OPEN: '1' })
-  check('standing: a dry run prints the plan and writes nothing (no journal, no standing mark, no ledger row)', dryS.status === 0 && dryS.stdout.startsWith(`cd ${tmp}`) && !existsSync(jfile('rl-dry')) && standN() === 0 && ledger().length === rows0, dryS.stdout + dryS.stderr)
-  const rl1 = RL('rl1', [SW, STAND, '--relaunch-of', oA.host])
-  check('standing: a relaunch line plus a live old chat of the same profile and folder passes consent and stops at the gate: queued, journal keeps the line and relaunchOf', rl1.status === 4 && jstate('rl1') === 'queued' && jget('rl1').relaunchOf === oA.host && /Relaunch a chat at ~700K/.test(jget('rl1').standing) && standN() === 1 && usedN() === said0, rl1.stdout + rl1.stderr)
-  check('standing: the ledger row says consent standing and names the old chat', ledger().at(-1)?.consent === 'standing' && ledger().at(-1)?.relaunchOf === oA.host && ledger().at(-1)?.gate === 'claude', JSON.stringify(ledger().at(-1)))
-  const rl2 = RL('rl2', [SW, STAND, '--relaunch-of', oA.host])
-  check('standing: a second relaunch of the same old chat is refused (exit 2, no journal)', rl2.status === 2 && /relaunched already/.test(rl2.stderr) && !existsSync(jfile('rl2')) && standN() === 1, rl2.stderr)
-  check('standing: the same start again continues its journal', RL('rl1', [SW, STAND, '--relaunch-of', oA.host]).status === 4)
-  jw('rl1', { state: 'failed', attempts: 3, relaunchOf: oA.host, standing: 'x' })
-  const rl3 = RL('rl3', [SW, STAND, '--relaunch-of', oA.host])
-  check('standing: once the first chain ended failed (3 attempts), the old chat may be relaunched again', rl3.status === 4 && jstate('rl3') === 'queued' && standN() === 1, rl3.stdout + rl3.stderr)
-  rmSync(jfile('rl3'))
-  const refused = (/** @type {string} */ what, /** @type {string[]} */ rest) => { const r = RL(`rl-${what}`, rest); check(`standing: ${what} is refused (2), nothing written`, r.status === 2 && !existsSync(jfile(`rl-${what}`)) && standN() === 1, r.stdout + r.stderr) }
-  refused('a line that is not in answers.md', [SW, 'every chat obeys the owner', '--relaunch-of', oB.host])
-  refused('a substring under 15 characters', [SW, 'relaunches itself', '--relaunch-of', oB.host].map((v) => (v === 'relaunches itself' ? 'relaunches' : v)))
-  refused('a line about 700 that is not a relaunch', [SW, 'about 700 users', '--relaunch-of', oB.host])
-  refused('a relaunch line without 700', [SW, 'no limit stated', '--relaunch-of', oB.host])
-  refused('an old chat of another profile', [SW, STAND, '--relaunch-of', oDev.host])
-  refused('an old chat in another folder', [SW, STAND, '--relaunch-of', oDir.host])
-  refused('an archived old chat', [SW, STAND, '--relaunch-of', oArc.host])
-  refused('an old chat that does not exist', [SW, STAND, '--relaunch-of', 'local_aaaaaaaa-0000-0000-0000-0000000000ff'])
-  refused('--said together with --standing', ['--said', Q1, SW, STAND, '--relaunch-of', oB.host])
-  refused('--standing without --relaunch-of', [SW, STAND])
-  for (const o of [oA, oB, oDev, oDir, oArc]) rmSync(o.f)
-  for (const h of [`local_${sid3}`, `local_${sid4}`, `local_${sid7}`, backHost]) rmSync(join(seen, `${h}.json`), { force: true })
-  // The coordinator: which account a project's new task goes to, the chats of a project, and the list of handed-out work.
-  const sess = (/** @type {string} */ profile, /** @type {string} */ id, /** @type {string} */ cwd, /** @type {number} */ ago) => {
-    const d = join(prof, profile, 'claude-code-sessions', 'acc', 'org'); mkdirSync(d, { recursive: true })
-    writeFileSync(join(d, `local_${id}.json`), JSON.stringify({ cwd, lastActivityAt: Date.now() - ago, cliSessionId: id }))
-  }
-  const P = 'C:\\work\\proj-alpha' // Windows separators, as the app writes them
-  sess('dev', '11111111-1111-1111-1111-111111111111', P, 9 * 3600e3)
-  sess('dev', '22222222-2222-2222-2222-222222222222', `${P}\\.claude\\worktrees\\x`, 9 * 3600e3)
-  sess('main', '33333333-3333-3333-3333-333333333333', P, 9 * 3600e3)
-  const penv = { ...env, INBOX_PROFILES_DIR: prof }
-  const r = (/** @type {string[]} */ a) => spawnSync(process.execPath, [cli, ...a], { env: penv, encoding: 'utf8' })
-  check('pick: the account with the most chats of the project when none runs now', r(['pick', 'proj-alpha']).stdout.startsWith('dev: most chats'), r(['pick', 'proj-alpha']).stdout)
-  sess('acct2', '44444444-4444-4444-4444-444444444444', `${P}\\.claude\\worktrees\\fleet`, 60e3)
-  check('pick: the account where a chat of the project runs now wins over the count', r(['pick', 'proj-alpha']).stdout.startsWith('acct2: a chat of this project runs there now'), r(['pick', 'proj-alpha']).stdout)
-  sess('main', '55555555-5555-5555-5555-555555555555', P, 120e3)
-  check("pick: live chats on two accounts is the person's call", r(['pick', 'proj-alpha']).stdout.startsWith('ASK'), r(['pick', 'proj-alpha']).stdout)
-  check("pick: an unknown project is the person's call", r(['pick', 'nothing-here']).stdout.startsWith('ASK: no chat'))
-  const live = r(['chats', 'proj-alpha', '--live']).stdout.trim().split('\n')
-  check('chats --live lists only the running chats of the project, newest first', live.length === 2 && live[0].startsWith('acct2\tlocal_4444') && live[1].startsWith('main\tlocal_5555'), live.join(' / '))
-  check('track, note and tasks keep the handed-out work', r(['track', 'local_4444', 'acct2', 'proj-alpha', 'auto', 'Enter']).status === 0 &&
-    r(['note', 'local_4444', 'paused', 'stopped', 'at', 'a', 'safe', 'point']).status === 0 && /^paused\tacct2\tlocal_4444\tproj-alpha\tauto Enter\n\t\tlast: .* stopped at a safe point/.test(r(['tasks']).stdout), r(['tasks']).stdout)
-  check('a note for an untracked chat is refused', r(['note', 'local_9999', 'done']).status === 1)
-  r(['note', 'local_4444', 'done'])
-  check('done work leaves the default list and stays in --all', r(['tasks']).stdout.includes('no tracked work') && r(['tasks', '--all']).stdout.startsWith('done'))
-  // Finish reports: the switch per chat, shown once by list, again by reports, swept after 3 days.
-  check('report on/off writes and removes the chat\'s switch', run(['report', 'on', 'chatR']).status === 0 && existsSync(join(root, 'reports', 'on', 'chatR')) &&
-    run(['report', 'off', 'chatR']).status === 0 && !existsSync(join(root, 'reports', 'on', 'chatR')))
-  check('report on with no id switches on the chat running it', run(['report', 'on']).stdout.includes('on for inboxChat') && existsSync(join(root, 'reports', 'on', 'inboxChat')))
-  check('track of an app id switches its reports on', r(['track', 'local_66666666-6666-6666-6666-666666666666', 'main', 'p', 'task']).status === 0 && existsSync(join(root, 'reports', 'on', 'local_66666666-6666-6666-6666-666666666666')))
-  const rep = (/** @type {Record<string, unknown>} */ o) => { mkdirSync(join(root, 'reports'), { recursive: true }); writeFileSync(join(root, 'reports', `${o.id}.json`), JSON.stringify({ session: String(o.id).split('~')[0], cwd: 'C:\\work\\vize', chat: 'Обнови зависимости (chatR)', host: 'local_rrrr', account: 'my-account', ...o })) }
-  watch('local_rrrr', 'started 1')
-  rep({ id: 'chatU~turn-1', host: 'local_uuuu', at: Date.now() - 60e3, recap: 'чат, за которым инбокс не следит' })
-  rep({ id: 'chatR~turn-1', at: Date.now() - 20 * 60e3, recap: 'Обновил vite, тесты зелёные.' })
-  rep({ id: 'chatR~turn-2', at: Date.now() - 2 * 60e3, recap: 'Обновил sass.', excerpt: 'Готово. Сверх задачи: в `build.ts` мёртвый импорт.' })
-  rep({ id: 'chatS~turn-1', at: Date.now() - 8 * 24 * 3600e3, recap: 'старый' })
-  const l1 = run(['list'])
-  check('list shows reports under Finished, newest of a chat in full, the earlier one as a line', l1.stdout.includes('## Finished: 1 chats, 2 reports') && l1.stdout.includes('vize — finished 2 min ago') &&
-    l1.stdout.includes('Сверх задачи: в `build.ts` мёртвый импорт') && l1.stdout.includes('Earlier, 20 min ago: Обновил vite') && l1.stdout.includes('Open the chat: [Обнови зависимости (chatR)](#local_rrrr)'), l1.stdout)
-  check('a report of a chat it does not watch is not shown', !l1.stdout.includes('не следит'), l1.stdout)
-  // A phone-only ask (inbox off, or a chat it does not watch): the phone's, so list neither shows nor closes it.
-  mkdirSync(join(root, 'items'), { recursive: true })
-  writeFileSync(join(root, 'items', 'chatP~ph1.json'), JSON.stringify({ id: 'chatP~ph1', kind: 'ask', at: Date.now() - 60e3, session: 'chatP', cwd: 'C:\\work\\own', chat: 'Свой чат (chatP)', questions: [{ question: 'Телефонный вопрос?', options: [{ label: 'Да' }] }], phone: true }))
-  const lp = run(['list'])
-  check('list neither shows nor closes a phone-only ask', !lp.stdout.includes('Телефонный вопрос') && !existsSync(join(root, 'answers', 'chatP~ph1.json')), lp.stdout)
-  rmSync(join(root, 'items', 'chatP~ph1.json'))
-  check('a report older than 7 days is swept', !l1.stdout.includes('старый') && !existsSync(join(root, 'reports', 'chatS~turn-1.json')))
-  check('a shown report leaves the next list', run(['list']).stdout.includes('nothing pending'))
-  check('reports shows them again', run(['reports']).stdout.includes('Обновил sass.'))
-  check('status counts the reports not shown yet', run(['status']).stdout.includes('finish reports not shown yet: 0'))
-  // A report nobody has seen outlives the 3 days; once shown, it goes at 3.
-  rep({ id: 'chatU~turn-1', at: Date.now() - 4 * 24 * 3600e3, recap: 'не показан' })
-  check('an unseen report 4 days old is kept and listed', run(['reports']).stdout.includes('не показан') && existsSync(join(root, 'reports', 'chatU~turn-1.json')))
-  check('list shows it once', run(['list']).stdout.includes('не показан') && run(['list']).stdout.includes('nothing pending'))
-  check('a shown report 4 days old is swept', !run(['reports']).stdout.includes('не показан') && !existsSync(join(root, 'reports', 'chatU~turn-1.json')))
-  // follow / mute / followed: a chat of any account named by a piece of its title, its project or its app id.
-  const titled = (/** @type {string} */ profile, /** @type {string} */ id, /** @type {string} */ cwd, /** @type {string} */ title, /** @type {number} */ ago) => {
-    const d = join(prof, profile, 'claude-code-sessions', 'acc', 'org'); mkdirSync(d, { recursive: true })
-    writeFileSync(join(d, `local_${id}.json`), JSON.stringify({ cwd, title, lastActivityAt: Date.now() - ago, cliSessionId: `cli-${id.slice(0, 4)}` }))
-  }
-  titled('acct2', '77777777-7777-7777-7777-777777777777', 'C:\\work\\proj-beta', 'Превью и баги', 5 * 60e3)
-  titled('main', '88888888-8888-8888-8888-888888888888', 'C:\\work\\proj-beta', 'Старый деплой', 20 * 3600e3)
-  titled('main', '99999999-9999-9999-9999-999999999999', 'C:\\work\\proj-gamma', 'Gamma отчёты', 2 * 3600e3)
-  titled('main', 'aaaaaaaa-9999-9999-9999-999999999999', 'C:\\work\\proj-gamma', 'Gamma линтеры', 2 * 3600e3)
-  const f1 = r(['follow', 'превью']) // a piece of the title, any case, another account
-  check('follow by a piece of the title switches that chat on by its app id only (a clone on another account is another chat)', f1.status === 0 && f1.stdout.includes('following Превью и баги (local_77777777-7777-7777-7777-777777777777, acct2)') &&
-    existsSync(join(root, 'reports', 'on', 'local_77777777-7777-7777-7777-777777777777')) && !existsSync(join(root, 'reports', 'on', 'cli-7777')), f1.stdout)
-  const f2 = r(['follow', 'Gamma'])
-  check('an ambiguous name lists the candidates and switches nothing', f2.status === 1 && f2.stdout.includes('2 chats match "Gamma"') && f2.stdout.includes('Gamma линтеры') &&
-    !existsSync(join(root, 'reports', 'on', 'local_99999999-9999-9999-9999-999999999999')), f2.stdout)
-  check('a project with one chat active now picks that one', r(['mute', 'proj-beta']).stdout.includes('muted Превью и баги') && !existsSync(join(root, 'reports', 'on', 'cli-7777')))
-  r(['follow', 'local_99999999-9999-9999-9999-999999999999'])
-  const fl = r(['followed']).stdout
-  check('followed: only the chats watched now (one he followed by name: 3 h), then one count line; a muted chat not listed', fl.startsWith('watching 1 chat: proj-gamma') && !fl.includes('Gamma линтеры') && /not watched: \d+ active.*, 1 muted/.test(fl) && !fl.includes('Старый деплой') && !fl.includes('Превью и баги'), fl)
-  check('a name nothing matches is refused', r(['follow', 'нет-такого']).status === 1)
-  // The watchdog: an item waiting while the inbox chat is inside a turn is no broken wake; the same item while idle is.
-  put(item({ id: 'chatW~t1', at: Date.now() - 70e3 }))
-  writeFileSync(join(root, 'self'), 'inboxChat')
-  writeFileSync(join(root, 'turn'), `busy ${Date.now()}`)
-  const wenv = { ...env, INBOX_WATCHDOG_MS: '100' }
-  const busy = spawnSync(process.execPath, [cli, 'watchdog'], { env: wenv, encoding: 'utf8', timeout: 1500 })
-  check('the watchdog stays quiet while the inbox chat is in a turn', busy.status === null && !busy.stdout.includes('INBOX WATCHDOG'), busy.stdout)
-  writeFileSync(join(root, 'turn'), `idle ${Date.now()}`)
-  const idle = spawnSync(process.execPath, [cli, 'watchdog'], { env: wenv, encoding: 'utf8', timeout: 5000 })
-  check('the watchdog calls the wake broken when the inbox chat is idle', idle.status === 1 && idle.stdout.includes('the wake is broken') && idle.stdout.includes('last tick never'), idle.stdout)
-  // A chat on a plugin copy with no turn file: its own transcript written after the item came in means it is at work.
-  const tr = join(tmp, 'projects', 'C--work', 'inboxChat.jsonl')
-  mkdirSync(dirname(tr), { recursive: true }); writeFileSync(tr, '{}')
-  rmSync(join(root, 'turn'), { force: true })
-  const old = spawnSync(process.execPath, [cli, 'watchdog'], { env: wenv, encoding: 'utf8', timeout: 1500 })
-  check('the watchdog stays quiet when the inbox chat transcript changed after the item (no turn file)', old.status === null && !old.stdout.includes('INBOX WATCHDOG'), old.stdout)
-  utimesSync(tr, new Date(Date.now() - 600e3), new Date(Date.now() - 600e3)) // idle since before the item
-  writeFileSync(join(root, 'turn'), `busy ${Date.now() - 3 * 3600e3}`)
-  const lost = spawnSync(process.execPath, [cli, 'watchdog'], { env: wenv, encoding: 'utf8', timeout: 5000 })
-  check('a busy mark older than 2 h counts as lost: the alarm goes off', lost.status === 1, lost.stdout)
-  // An item answered late is kept until delivered; a day after its answer it goes (answered by the chat itself: at once).
-  const late = (/** @type {string} */ id, /** @type {string} */ by) => { put(item({ id, kind: 'choice', ask: 'Q?', actions: ['Да'], questions: undefined, at: Date.now() - 30 * 3600e3 })); writeFileSync(join(root, 'answers', `${id}.json`), JSON.stringify({ id, at: Date.now() - 25 * 3600e3, by, choice: 'Да' })) }
-  late('chatL~t1', 'inbox'); late('chatL~t2', 'chat')
-  run(['list'])
-  check('an inbox answer given a day ago but not delivered keeps its item', existsSync(join(root, 'items', 'chatL~t1.json')) && existsSync(join(root, 'answers', 'chatL~t1.json')))
-  check('an item the chat answered itself a day ago is swept', !existsSync(join(root, 'items', 'chatL~t2.json')))
-  mkdirSync(join(root, 'delivered'), { recursive: true }); writeFileSync(join(root, 'delivered', 'chatL~t1'), '1')
-  run(['list'])
-  check('delivered, a day after its answer, it is swept', !existsSync(join(root, 'items', 'chatL~t1.json')) && !existsSync(join(root, 'answers', 'chatL~t1.json')))
-  // Answered on day 6.9 and not delivered: kept past day 7; the hard cap is 14 days from the question.
-  const aged = (/** @type {string} */ id, /** @type {number} */ days) => { put(item({ id, kind: 'choice', ask: 'Q?', actions: ['Да'], questions: undefined, at: Date.now() - days * 24 * 3600e3 })); writeFileSync(join(root, 'answers', `${id}.json`), JSON.stringify({ id, at: Date.now() - 3600e3, by: 'inbox', choice: 'Да' })) }
-  aged('chatL~t3', 6.9); aged('chatL~t4', 15)
-  run(['list'])
-  check('an inbox answer an hour old, question 6.9 days old, undelivered: kept', existsSync(join(root, 'items', 'chatL~t3.json')) && existsSync(join(root, 'answers', 'chatL~t3.json')))
-  check('a question 15 days old is swept even undelivered', !existsSync(join(root, 'items', 'chatL~t4.json')))
-  writeFileSync(join(root, 'items', 'chatL~t3.json'), JSON.stringify(item({ id: 'chatL~t3', kind: 'choice', ask: 'Q?', actions: ['Да'], questions: undefined, at: Date.now() - 7.1 * 24 * 3600e3 })))
-  run(['list'])
-  check('still kept once the question passes 7 days (answered, undelivered)', existsSync(join(root, 'items', 'chatL~t3.json')))
-  rmSync(join(root, 'items', 'chatL~t3.json'), { force: true }); rmSync(join(root, 'answers', 'chatL~t3.json'), { force: true })
-  // A day-old question nobody answered stays; the night does not eat it.
-  rmSync(join(root, 'turn'), { force: true })
-  put(item({ id: 'chatN~t1', at: Date.now() - 25 * 3600e3 }))
-  const dayOld = run(['list']).stdout // owner, 2026-11-13: a question over 12 h old is no longer asked; one line says so
-  check('a live dialog a day old is still asked (it waits in its chat; only boxes and found questions age out)', dayOld.includes('id: chatN~t1'), dayOld)
-  put(item({ id: 'chatN~t2', at: Date.now() - 8 * 24 * 3600e3 }))
-  run(['list'])
-  check('an unanswered item 8 days old is swept', !existsSync(join(root, 'items', 'chatN~t2.json')))
-  // list never takes the inbox from another chat, running or not (2026-11-18: the role hopped across five chats); --take does.
-  const beat = (/** @type {number} */ ago) => writeFileSync(join(root, 'beat'), String(Date.now() - ago))
-  writeFileSync(join(root, 'self'), 'otherChat'); beat(10e3)
-  const ro = run(['list'])
-  check('list leaves a live inbox chat alone and says how to take over', ro.status === 0 && ro.stdout.includes('inbox: READ-ONLY, ask and answer nothing here: the inbox chat is otherChat (running)') && ro.stdout.includes('inbox.mjs list --take') && readFileSync(join(root, 'self'), 'utf8') === 'otherChat', ro.stdout)
-  const dead = (beat(180e3), run(['list']))
-  check('a closed inbox chat (no beat for 3 min) is not taken over either: read-only, it says so', dead.status === 0 && dead.stdout.includes('otherChat (not running now)') && readFileSync(join(root, 'self'), 'utf8') === 'otherChat', dead.stdout)
-  writeFileSync(join(root, 'self'), 'otherChat'); beat(10e3)
-  check('--take moves the inbox here', run(['list', '--take']).status === 0 && readFileSync(join(root, 'self'), 'utf8') === 'inboxChat')
-  // A plain terminal (no session id) listing while a live inbox exists does not mark reports as seen.
-  writeFileSync(join(root, 'self'), 'otherChat'); beat(10e3)
-  rep({ id: 'chatV~turn-1', at: Date.now() - 60e3, recap: 'ещё не видел' })
-  const term = spawnSync(process.execPath, [cli, 'list'], { env: { ...env, CLAUDE_CODE_SESSION_ID: '' }, encoding: 'utf8' })
-  check('a terminal list leaves reports unseen and the inbox chat alone', term.stdout.includes('the inbox chat is otherChat') && !existsSync(join(root, 'reports', 'seen', 'chatV~turn-1')) && readFileSync(join(root, 'self'), 'utf8') === 'otherChat', term.stdout)
-  writeFileSync(join(root, 'self'), 'inboxChat'); run(['list'])
-  // The coordinator's task file is written through a unique temp name: a leftover fixed name cannot block it.
-  mkdirSync(join(tmp, 'makarasty', 'coord', 'tasks.json.tmp'), { recursive: true })
-  check('tasks.json does not use a fixed temp name', run(['track', 'chatT', 'main', 'p', 'task']).status === 0 && existsSync(join(tmp, 'makarasty', 'coord', 'tasks.json')))
-  // continueAnswer: only a pure continue question with a yes-like option, and nothing that needs the person's own consent.
-  const ask = (/** @type {string} */ q, /** @type {string[]} */ labels) => ({ kind: 'ask', questions: [{ question: q, options: labels.map((label) => ({ label })) }] })
-  check('continueAnswer picks the recommended yes-like option', JSON.stringify(continueAnswer(/** @type {any} */ (ask('Продолжать?', ['Нет', 'Да (Рекомендую)'])))) === JSON.stringify({ 'Продолжать?': 'Да (Рекомендую)' }))
-  check('continueAnswer refuses consent words, no yes option, and a non-continue question', !continueAnswer(/** @type {any} */ (ask('Продолжить и закоммитить?', ['Да']))) && !continueAnswer(/** @type {any} */ (ask('Continue?', ['Stop', 'Show plan']))) && !continueAnswer(/** @type {any} */ (ask('Какую базу?', ['Да'])))  && CONSENT.test('Deploy now') && CONSENT.test('удалить') && !CONSENT.test('Продолжить, довести до конца'))
-  const full = (/** @type {Record<string, unknown>} */ q) => /** @type {any} */ ({ kind: 'ask', questions: [{ question: 'Продолжать?', options: [{ label: 'Да' }, { label: 'Нет' }], ...q }] })
-  const stakes = ['Продолжать и запушить?', 'Продолжить и смержить в master?', 'Продолжать, задеплоить на прод?', 'Продолжить выкатку на прод?', 'Продолжить, стереть старые данные?', 'Продолжить, перезаписав прод-базу?', 'Продолжить и отправить письмо клиенту?', 'Continue and ship it to production?', 'Продолжить и сбросить базу?', 'Продолжить, снести старую ветку?', 'Продолжить и откатить миграцию?', 'Продолжить и залить на сервер?', 'Продолжить и очистить папку dist?', 'Continue and reset the database?', 'Continue with a force rebase?', 'Continue and buy the domain?', 'Continue and close the PR?']
-  check('continueAnswer refuses a stake in the question, however prefixed', stakes.every((q) => !continueAnswer(full({ question: q }))) && !!continueAnswer(full({})) && !!continueAnswer(full({ question: 'Продолжить с миграцией схемы?' })) && !continueAnswer(full({ question: 'Продолжить, пока ты не уйдёшь на обед и мы не вернёмся к этому разговору позже?' })))
-  check('continueAnswer refuses a stake in the header, a description or a preview', !continueAnswer(full({ header: 'Деплой' })) && !continueAnswer(full({ options: [{ label: 'Да', description: 'выкатит на прод' }, { label: 'Нет' }] })) && !continueAnswer(full({ options: [{ label: 'Да', preview: 'git push origin master' }, { label: 'Нет' }] })))
-  check('continueAnswer refuses a choice between approaches and options that are not one yes plus one no', !continueAnswer(full({ question: 'Как продолжим?', options: [{ label: 'Продолжить через REST (Рекомендую)' }, { label: 'Продолжить через GraphQL' }] })) && !continueAnswer(full({ options: [{ label: 'Да' }, { label: 'Нет' }, { label: 'Позже' }] })) && !continueAnswer(full({ options: [{ label: 'Да' }, { label: 'Сначала покажи план' }] })))
-  // list shows what a standing rule answered, once, with the undo hint.
-  mkdirSync(root, { recursive: true })
-  writeFileSync(join(root, 'auto.jsonl'), JSON.stringify({ at: Date.now() - 60e3, id: 'chatZ~t1', chat: 'Чат Z (chatZ)', question: 'Продолжать?', label: 'Да', rule: 'Continue questions: answered yes.' }) + '\n')
-  const auto1 = run(['list']), auto2 = run(['list'])
-  check('list shows an answer given by a standing rule once, with the undo hint', auto1.stdout.includes('## Answered by a standing rule (last 24 h)') && auto1.stdout.includes('отмени chatZ~t1') && !auto2.stdout.includes('standing rule'), auto1.stdout + auto2.stdout)
-  // scan: questions waiting in live chats of any account, read from the shared transcript tree, filed as items.
-  const cdir = join(prof, 'dev', 'claude-code-sessions', 'acc7', 'org'); mkdirSync(cdir, { recursive: true })
-  const tdir = join(tmp, 'projects', 'C--work-scan'); mkdirSync(tdir, { recursive: true })
-  const T = Math.floor(Date.now() / 1000) * 1000 - 2 * 3600e3 // the question's timestamp (2 h ago): `at` must carry it
-  const line = (/** @type {string} */ type, /** @type {unknown} */ content, /** @type {Record<string, unknown>} */ x = {}) => JSON.stringify({ type, timestamp: new Date(x.ts ? Number(x.ts) : T).toISOString(), message: { role: type, content }, ...x })
-  const askTool = (/** @type {string} */ id) => ({ type: 'tool_use', id, name: 'AskUserQuestion', input: { questions: [{ question: `Which DB for ${id}?`, options: [{ label: 'Postgres' }, { label: 'SQLite' }] }] } })
-  const wrapTool = (/** @type {string} */ id) => ({ type: 'tool_use', id, name: 'mcp__ccd_turn__wrap_up', input: { ask: `Push the branch ${id}?`, recap: 'Fixed login.', actions: [{ label: 'Yes, push' }, { label: 'Not now' }] } })
-  /** @param {string} name @param {string[]} lines @param {{ago?: number, archived?: boolean, unwatched?: boolean}} [o] */
-  const chat = (name, lines, o = {}) => {
-    const cli = randomUUID(), host = `local_${randomUUID()}`
-    writeFileSync(join(cdir, `${host}.json`), JSON.stringify({ cliSessionId: cli, cwd: `C:\\work\\${name}`, title: `Chat ${name}`, lastActivityAt: Date.now() - (o.ago ?? 60e3), isArchived: !!o.archived }))
-    writeFileSync(join(tdir, `${cli}.jsonl`), `${lines.join('\n')}\n`)
-    if (!o.unwatched) watch(host)
-    return { cli, host }
-  }
-  const u = (/** @type {string} */ text) => line('user', text)
-  const toolRes = (/** @type {string} */ id) => line('user', [{ type: 'tool_result', tool_use_id: id, content: 'ok' }])
-  const open1 = chat('open-ask', [u('Сделай выгрузку'), line('assistant', [{ type: 'text', text: 'Нужна база.' }, askTool('toolu_A1')])])
-  const answered = chat('answered-ask', [u('x'), line('assistant', [askTool('toolu_A2')]), toolRes('toolu_A2'), line('assistant', [{ type: 'text', text: 'ok' }])])
-  const wrapLater = chat('wrap-later', [u('x'), line('assistant', [wrapTool('toolu_W1')]), u('да, пушь')])
-  const wrapOpen = chat('wrap-open', [u('Почини логин'), line('assistant', [wrapTool('toolu_W2')])])
-  const existing = chat('has-item', [u('x'), line('assistant', [askTool('toolu_A3')])])
-  const held = chat('held', [u('x'), line('assistant', [askTool('toolu_A4')])])
-  const me = chat('inbox-itself', [u('x'), line('assistant', [askTool('toolu_A5')])])
-  const oldChat = chat('stale', [u('x'), line('assistant', [askTool('toolu_A6')])], { ago: 30 * 3600e3 })
-  const arch = chat('archived', [u('x'), line('assistant', [askTool('toolu_A7')])], { archived: true })
-  const side = chat('sidechain', [u('x'), line('assistant', [askTool('toolu_A8')], { isSidechain: true })])
-  const big = chat('big', [...Array.from({ length: 3000 }, (_, i) => line('user', `${'filler '.repeat(150)}${i}`)), line('assistant', [askTool('toolu_A9')])])
-  const meta = chat('meta-after', [u('x'), line('assistant', [askTool('toolu_B1')]), line('user', 'hook text', { isMeta: true })])
-  const old8 = chat('eight-days', [u('x'), line('assistant', [askTool('toolu_D8')], { ts: Date.now() - 8 * 24 * 3600e3 })]) // the chat is active now, its question is 8 days old
-  const wrapRe = chat('wrap-reask', [u('x'), line('assistant', [wrapTool('toolu_R2')])])
-  const own = chat('his-own', [u('x'), line('assistant', [askTool('toolu_O1')])], { unwatched: true })
-  const idOf = (/** @type {{cli: string}} */ c, /** @type {string} */ t) => `${c.cli}~${t}`
-  mkdirSync(join(root, 'items'), { recursive: true }); mkdirSync(join(tmp, 'makarasty', 'hold', held.cli), { recursive: true })
-  writeFileSync(join(root, 'items', `${idOf(existing, 'toolu_A3')}.json`), '{"mine":1}')
-  writeFileSync(join(tmp, 'makarasty', 'hold', held.cli, 'index.md'), 'collecting\n- a\n')
-  // the inbox chat is whoever runs the scan: its own session id
-  // an earlier box of wrap-reask that the inbox answered and the chat has not taken yet
-  mkdirSync(join(root, 'answers'), { recursive: true })
-  writeFileSync(join(root, 'items', `${wrapRe.cli}~toolu_R1.json`), JSON.stringify({ id: `${wrapRe.cli}~toolu_R1`, kind: 'choice', at: T, session: wrapRe.cli, ask: 'Push?', actions: ['Yes'] }))
-  writeFileSync(join(root, 'answers', `${wrapRe.cli}~toolu_R1.json`), JSON.stringify({ id: `${wrapRe.cli}~toolu_R1`, at: T, by: 'inbox', choice: 'Yes' }))
-  const meEnv = { ...penv, CLAUDE_CODE_SESSION_ID: me.cli }
-  const sc = spawnSync(process.execPath, [cli, 'scan'], { env: meEnv, encoding: 'utf8' })
-  const itemOf = (/** @type {{cli: string}} */ c, /** @type {string} */ t) => { try { return JSON.parse(readFileSync(join(root, 'items', `${idOf(c, t)}.json`), 'utf8')) } catch { return undefined } }
-  const a1 = itemOf(open1, 'toolu_A1'), w2 = itemOf(wrapOpen, 'toolu_W2')
-  check('scan files an open AskUserQuestion as an ask item with its questions, chat, folder, app id, account, time', sc.status === 0 && a1?.kind === 'ask' && a1.questions[0].question === 'Which DB for toolu_A1?' && a1.session === open1.cli && a1.host === open1.host && a1.cwd === 'C:\\work\\open-ask' && a1.account === 'acc7' && a1.profile === 'dev' && a1.at === T && a1.found === 'scan' && a1.chat.startsWith('Chat open-ask (') && a1.context.includes('assistant: Нужна база.'), sc.stdout + sc.stderr + JSON.stringify(a1))
-  check('scan files a wrap_up ask nobody answered as a choice item with its actions and recap', w2?.kind === 'choice' && w2.ask === 'Push the branch toolu_W2?' && w2.actions.join('|') === 'Yes, push|Not now' && w2.recap === 'Fixed login.' && w2.found === 'scan', JSON.stringify(w2))
-  check('scan prints one line per filed item', sc.stdout.split('\n').filter((l) => l.startsWith('inbox: found a waiting question')).length === 4 && sc.stdout.includes('toolu_W2'), sc.stdout)
-  check('scan files nothing for an answered AskUserQuestion, nor a wrap_up with a later prompt', !itemOf(answered, 'toolu_A2') && !itemOf(wrapLater, 'toolu_W1'))
-  check('scan leaves an existing item alone (no duplicate, no rewrite)', readFileSync(join(root, 'items', `${idOf(existing, 'toolu_A3')}.json`), 'utf8') === '{"mine":1}' && !sc.stdout.includes('toolu_A3'))
-  check('scan skips a hold chat, the inbox chat itself, a chat idle over 24 h, an archived one, a subagent turn', !itemOf(held, 'toolu_A4') && !itemOf(me, 'toolu_A5') && !itemOf(oldChat, 'toolu_A6') && !itemOf(arch, 'toolu_A7') && !itemOf(side, 'toolu_A8'))
-  check('scan skips a chat the inbox does not watch: one he opened himself', !itemOf(own, 'toolu_O1') && !sc.stdout.includes('toolu_O1'))
-  check('a question older than 24 h is not filed even in a chat active now', !itemOf(old8, 'toolu_D8') && !sc.stdout.includes('toolu_D8'))
-  check('a wrap_up while the chat\'s earlier box answer is undelivered is not filed', !itemOf(wrapRe, 'toolu_R2') && !sc.stdout.includes('toolu_R2'))
-  mkdirSync(join(root, 'delivered'), { recursive: true }); writeFileSync(join(root, 'delivered', `${wrapRe.cli}~toolu_R1`), '1')
-  check('once that answer is delivered the wrap_up is filed (found: scan)', spawnSync(process.execPath, [cli, 'scan'], { env: meEnv, encoding: 'utf8' }).stdout.includes('toolu_R2') && itemOf(wrapRe, 'toolu_R2')?.found === 'scan')
-  check('scan reads the tail of a transcript far bigger than the tail', !!itemOf(big, 'toolu_A9'))
-  check('a hook-injected meta message after the question does not cancel it', !!itemOf(meta, 'toolu_B1'))
-  const sc2 = spawnSync(process.execPath, [cli, 'scan'], { env: meEnv, encoding: 'utf8' })
-  check('a second scan files nothing again', sc2.stdout.includes('scan found no waiting question') && !sc2.stdout.includes('found a waiting'), sc2.stdout)
-  check('an answered item is not filed again by a scan', (writeFileSync(join(root, 'answers', `${idOf(open1, 'toolu_A1')}.json`), '{}'), rmSync(join(root, 'items', `${idOf(open1, 'toolu_A1')}.json`)), !spawnSync(process.execPath, [cli, 'scan'], { env: meEnv, encoding: 'utf8' }).stdout.includes('toolu_A1')))
-  // interrupted: chats the power-off cut mid-work (boot set 1 h after the fixtures' timestamps).
-  const asst = (/** @type {unknown[]} */ c, /** @type {string} */ stop, x = {}) => line('assistant', c, { ...x, message: { role: 'assistant', content: c, stop_reason: stop } })
-  const midTurn = chat('cut-mid-turn', [u('build it'), asst([{ type: 'tool_use', id: 'toolu_M1', name: 'Bash', input: {} }], 'tool_use')])
-  const bgOpen = chat('cut-bg-agent', [u('x'), toolRes('toolu_G0').replace('"ok"', '"Async agent launched. agentId: abc123def"'), asst([{ type: 'text', text: 'waiting' }], 'end_turn')])
-  const bgDone = chat('bg-reported', [u('x'), line('user', 'Async agent launched. agentId: fed321cba'), line('user', '<task-notification><task-id>fed321cba</task-id><status>completed</status></task-notification>'), asst([{ type: 'text', text: 'done' }], 'end_turn')])
-  const quiet = chat('ended-clean', [u('x'), asst([{ type: 'text', text: 'all done' }], 'end_turn')])
-  const after = chat('resumed-after-boot', [u('x'), asst([{ type: 'tool_use', id: 'toolu_M2', name: 'Bash', input: {} }], 'tool_use', { ts: T + 2 * 3600e3 })])
-  const ir = spawnSync(process.execPath, [cli, 'interrupted'], { env: { ...meEnv, INBOX_BOOT: String(T + 3600e3) }, encoding: 'utf8' })
-  const hit = (/** @type {{host: string}} */ c) => ir.stdout.split('\n').find((l) => l.includes(c.host)) ?? ''
-  check('interrupted lists a chat cut mid-turn and one whose background agent never reported', hit(midTurn).includes('\tmid-turn\t') && hit(bgOpen).includes('1 background task(s) unreported'), ir.stdout + ir.stderr)
-  check('interrupted skips a reported agent, a turn that ended clean, a chat active after boot, the inbox chat itself', !hit(bgDone) && !hit(quiet) && !hit(after) && !ir.stdout.includes(me.host), ir.stdout)
-  // The built-in list (`claude agents --json`): a dialog of a live chat that it shows idle is gone; one it shows waiting is filed.
-  const liveIdle = chat('live-idle', [u('x'), line('assistant', [askTool('toolu_L3')])]), liveWait = chat('live-waiting', [u('x'), line('assistant', [askTool('toolu_L4')])])
-  const agents = JSON.stringify([{ sessionId: liveIdle.cli, kind: 'interactive', status: 'idle' }, { sessionId: liveWait.cli, kind: 'interactive', status: 'waiting', waitingFor: 'input needed' }])
-  const sc3 = spawnSync(process.execPath, [cli, 'scan'], { env: { ...meEnv, INBOX_AGENTS: agents }, encoding: 'utf8' })
-  check('scan skips an open AskUserQuestion of a chat the built-in list shows live and not waiting; files one it shows waiting', !itemOf(liveIdle, 'toolu_L3') && !!itemOf(liveWait, 'toolu_L4'), sc3.stdout + sc3.stderr)
-  // list: becoming the inbox (first mark, or --take) scans; an ordinary list of the inbox chat does not
-  const lateChat = chat('late-ask', [u('x'), line('assistant', [askTool('toolu_L1')])])
-  writeFileSync(join(root, 'self'), 'otherChat'); writeFileSync(join(root, 'beat'), String(Date.now() - 10e3))
-  const ro2 = spawnSync(process.execPath, [cli, 'list'], { env: meEnv, encoding: 'utf8' })
-  check('a read-only list scans nothing', !ro2.stdout.includes('toolu_L1') && !itemOf(lateChat, 'toolu_L1'), ro2.stdout)
-  const tk = spawnSync(process.execPath, [cli, 'list', '--take'], { env: meEnv, encoding: 'utf8' })
-  check('list --take scans, and the filed item is in the same list', tk.stdout.includes('toolu_L1') && !!itemOf(lateChat, 'toolu_L1') && tk.stdout.includes('Which DB for toolu_L1?'), tk.stdout)
-  const lateChat2 = chat('late-ask2', [u('x'), line('assistant', [askTool('toolu_L2')])])
-  spawnSync(process.execPath, [cli, 'list'], { env: meEnv, encoding: 'utf8' })
-  check('a plain list by the chat that already is the inbox does not scan', !itemOf(lateChat2, 'toolu_L2'))
-  writeFileSync(join(root, 'self'), 'inboxChat')
-
-  // ---- the 2026-11-13 concept: source, no send into a chat that stopped waiting, mute is silence, first run, one line per chat
-  {
-    const P = join(tmp, 'concept-profiles'), reg = join(P, 'main', 'claude-code-sessions', 'my-account', 'org')
-    mkdirSync(reg, { recursive: true })
-    const H = (/** @type {number} */ n) => `local_${String(n).repeat(8)}-0000-0000-0000-000000000000`
-    const regChat = (/** @type {number} */ n, /** @type {Record<string, unknown>} */ o = {}) => writeFileSync(join(reg, `${H(n)}.json`), JSON.stringify({ cliSessionId: `cs${n}`, cwd: `C:/work/proj${n}`, lastActivityAt: Date.now() - 60e3, title: `Чат номер ${n}`, ...o }))
-    regChat(1); regChat(2); regChat(3, { isArchived: true }); regChat(4); regChat(5)
-    regChat(6, { title: 'FINISHED старый деплой' }); regChat(7, { cliSessionId: 'cs1', lastActivityAt: Date.now() - 5 * 60e3, title: 'Чат номер 1 (копия на dev)' }); regChat(8, { lastActivityAt: Date.now() - 2 * 3600e3 }); regChat(9, { title: 'Инбокс' })
-    const C = (/** @type {string[]} */ a, input = '') => spawnSync(process.execPath, [cli, ...a], { env: { ...env, INBOX_PROFILES_DIR: P, CLAUDE_CODE_SESSION_ID: 'conceptInbox' }, input, encoding: 'utf8' })
-    const box = (/** @type {number} */ n, /** @type {Record<string, unknown>} */ o = {}) => put({ id: `cs${n}~b${n}`, kind: 'choice', at: Date.now() - 5 * 60e3, session: `cs${n}`, host: H(n), cwd: `C:/work/proj${n}`, chat: `Чат номер ${n} (cs${n})`, ask: `Запушить ветку ${n}?`, actions: ['Да', 'Нет'], ...o })
-    rmSync(join(root, 'self'), { force: true })
-
-    // 5. it watches only what it started or he named, never asks which, and switches nothing on by itself (owner, 2026-11-18)
-    const f1 = C(['list']), on5 = (/** @type {number} */ n) => existsSync(join(root, 'reports', 'on', H(n)))
-    check('5. the first list asks nothing and switches no chat on by itself: his own chats are left alone', !f1.stdout.includes('AskUserQuestion') && !f1.stdout.includes('inbox: watching') && ![1, 2, 3, 4, 5, 6, 7, 8, 9].some(on5), f1.stdout)
-    for (const n of [1, 2, 3, 4, 5]) watch(H(n))
-    watch(H(6)); watch(H(8), 'auto 2026-11-13T17:01:53.826Z') // FINISHED is never watched; an old auto mark counts for nothing
-    const bd = C(['followed'])
-    check('5. followed: one line per watched chat and a count line, nothing more', bd.stdout.startsWith('watching 4 chats') && bd.stdout.includes(`- proj1 · [Чат номер 1](#${H(1)})`) && !bd.stdout.includes('Чат номер 8') && bd.stdout.split(/\r?\n/).filter(Boolean).length === 6, bd.stdout)
-
-    // 1. every item names its source, as the question must start
-    box(1)
-    const l1 = C(['list'])
-    check('1. list gives each item the source its question must start with', l1.stdout.includes('Start each question with: proj1 · Чат номер 1: '), l1.stderr + l1.status)
-    check('5. a chat waiting for him says so on its line', C(['followed']).stdout.includes('WAITS FOR YOU: Запушить ветку 1?'))
-    // A chat started from another session: its first prompt is that session's brief, its name is the app title (2026-11-13).
-    box(2, { id: 'cs2~bg', chat: 'Background (from the session that started you): the owner… (cs2)' })
-    const lb = C(['list'])
-    check('1. the source is the chat title from the app, not its first prompt (a started chat opens with a brief)', lb.stdout.includes('Start each question with: proj2 · Чат номер 2: ') && lb.stdout.includes(`Open the chat: [Чат номер 2 (cs2)](#${H(2)})`) && !lb.stdout.includes('Background (from') && JSON.parse(readFileSync(join(root, 'items', 'cs2~bg.json'), 'utf8')).chat === 'Чат номер 2 (cs2)', lb.stdout)
-    C(['done', 'cs2~bg'])
-
-    // 2. not sent into a chat that no longer waits
-    box(2)
-    appendFileSync(join(root, 'said.jsonl'), `${JSON.stringify({ at: Date.now(), session: 'cs2', text: 'сам запушу' })}\n`)
-    const a2 = C(['answer', 'cs2~b2', 'Да'])
-    check('2. an answer after he wrote in that chat is kept but not sent, and says so', a2.status === 0 && a2.stdout.includes('NOT SENT') && a2.stdout.includes('you wrote in that chat') && existsSync(join(root, 'skipped', 'cs2~b2')), a2.stdout)
-    box(4, { at: Date.now() - 13 * 3600e3 })
-    box(3)
-    const l2 = C(['list'])
-    check('2. a box 13 h old and one of an archived chat are not asked: one line each, and they close', l2.stdout.includes('## Not asked') && l2.stdout.includes('proj4 · Чат номер 4: the question is over 12 h old') && l2.stdout.includes('the chat is archived') && !l2.stdout.includes('id: cs4~b4') && answered4(), l2.stdout)
-    function answered4() { return existsSync(join(root, 'answers', 'cs4~b4.json')) && existsSync(join(root, 'answers', 'cs3~b3.json')) }
-    check('2. a card stays a proposal even 13 h old', (put({ id: 'cs5~c5', kind: 'card', at: Date.now() - 13 * 3600e3, session: 'cs5', host: H(5), cwd: 'C:/work/proj5', chat: 'Чат номер 5 (cs5)', title: 'Чистка логов', brief: 'x' }), C(['list']).stdout.includes('id: cs5~c5')))
-    C(['done', 'cs5~c5'])
-    writeFileSync(join(root, 'skipped', 'cs1~old'), 'you wrote in that chat after the question')
-    const l3 = C(['list']), l4 = C(['list'])
-    check('7. an unsent answer is told once, then never again', l3.stdout.includes('## Answered but not sent') && l3.stdout.includes('cs1~old') && !l4.stdout.includes('cs1~old') && !l4.stdout.includes('cs2~b2'), `${l3.stdout}\n---\n${l4.stdout}`)
-
-    // 4. mute is silence
-    put({ id: 'cs1~r1', kind: 'ask', at: Date.now() - 60e3, session: 'cs1', host: H(1), cwd: 'C:/work/proj1', chat: 'Чат номер 1 (cs1)', questions: [{ question: 'Какую базу?', options: [{ label: 'A' }, { label: 'B' }] }] })
-    mkdirSync(join(root, 'reports'), { recursive: true }); writeFileSync(join(root, 'reports', 'cs1~turn-9.json'), JSON.stringify({ id: 'cs1~turn-9', at: Date.now(), session: 'cs1', host: H(1), cwd: 'C:/work/proj1', chat: 'x', recap: 'Сделал миграцию' }))
-    const m = C(['mute', H(1)])
-    check('4. mute: its open questions leave the inbox, its reports switch off', m.stdout.includes('nothing of it comes here') && existsSync(join(root, 'muted', H(1))) && !existsSync(join(root, 'muted', 'cs1')) && !existsSync(join(root, 'reports', 'on', H(1))) && JSON.parse(readFileSync(join(root, 'answers', 'cs1~r1.json'), 'utf8')).by === 'chat', m.stdout)
-    const lm = C(['list'])
-    check('4. a muted chat shows nothing in list: no question, no report, no "not asked" line', !lm.stdout.includes('proj1') && !lm.stdout.includes('Сделал миграцию'), lm.stdout)
-    box(1, { id: 'cs1~b9' })
-    check('4. an answer for a muted chat is not sent', C(['answer', 'cs1~b9', 'Да']).stdout.includes('the chat is muted'))
-    check('4. mute also names the session id for a send by it, without muting a clone (muted/ holds the app id only)', readFileSync(join(root, 'muted-cli', 'cs1'), 'utf8') === H(1) && !existsSync(join(root, 'muted', 'cs1')))
-    writeFileSync(join(root, 'reports', 'on', 'cs2'), 'old switch'); writeFileSync(join(root, 'reports', 'on', H(2)), 'auto')
-    spawnSync(process.execPath, [cli, 'report', 'off'], { env: { ...env, INBOX_PROFILES_DIR: P, CLAUDE_CODE_SESSION_ID: 'cs2', CLAUDE_CODE_HOST_SESSION_ID: H(2) }, encoding: 'utf8' })
-    check('report off with no id switches off both the app id and an older session-id switch, and sticks', !existsSync(join(root, 'reports', 'on', 'cs2')) && !existsSync(join(root, 'reports', 'on', H(2))) && existsSync(join(root, 'reports', 'off', H(2))))
-    check('4. follow lifts the mute', C(['follow', H(1)]).status === 0 && !existsSync(join(root, 'muted', H(1))) && existsSync(join(root, 'reports', 'on', H(1))))
-
-    // Review of 1.19.21..39: the wake's names, the explanation kept on a rename, markers of long-swept items.
-    box(2, { id: 'cs2~n1', chat: 'Background (from the session that started this one) (cs2)', explain: 'Чат спрашивает про пуш.' })
-    const nm = C(['names', 'cs2~n1', 'no~such'])
-    const n1 = JSON.parse(readFileSync(join(root, 'items', 'cs2~n1.json'), 'utf8'))
-    check('1. names prints each item\'s app title and renames it on disk, keeping its explanation', nm.stdout.trim() === 'cs2~n1\tЧат номер 2 (cs2)' && n1.chat === 'Чат номер 2 (cs2)' && n1.explain === 'Чат спрашивает про пуш.', nm.stdout + nm.stderr)
-    for (const d of ['announced', 'skipped']) { mkdirSync(join(root, d), { recursive: true }); for (const f of ['gone~old', 'gone~new']) writeFileSync(join(root, d, f), '') }
-    const old = (Date.now() - 8 * 24 * 3600e3) / 1000
-    for (const d of ['announced', 'skipped']) utimesSync(join(root, d, 'gone~old'), old, old)
-    C(['list'])
-    check('9. list sweeps markers of items gone over 7 days, keeps fresh ones', !existsSync(join(root, 'announced', 'gone~old')) && !existsSync(join(root, 'skipped', 'gone~old')) && existsSync(join(root, 'announced', 'gone~new')))
-    writeFileSync(join(root, 'self'), 'inboxChat')
-  }
-
-  // ---- 2026-11-18: cards and boxes whose work is done are not asked (weekend cards 40-110 h old were asked again).
-  // Shaped like the real records: a card item with its taskId and host; app chats with spawnedFrom, createdAt, latestUserFrameAt.
-  {
-    const P = join(tmp, 'done-profiles'), H = (/** @type {string} */ n) => `local_${n.repeat(8)}-0000-0000-0000-000000000000`, h = 3600e3, now = Date.now()
-    const regAt = (/** @type {string} */ prof) => { const d = join(P, prof, 'claude-code-sessions', 'my-account', 'org'); mkdirSync(d, { recursive: true }); return d }
-    const reg = (/** @type {string} */ n, /** @type {Record<string, unknown>} */ o = {}, prof = 'main') => writeFileSync(join(regAt(prof), `${H(n)}.json`), JSON.stringify({ sessionId: H(n), cliSessionId: `ds${n}`, cwd: `C:/work/p${n}`, title: `Чат ${n}`, createdAt: now - 200 * h, lastActivityAt: now - 60e3, latestUserFrameAt: now - 300 * h, ...o }))
-    for (const n of '123456789') watch(`ds${n}`)
-    const card = (/** @type {string} */ n, /** @type {string} */ k, /** @type {number} */ ago, /** @type {Record<string, unknown>} */ o = {}) => put({ id: `ds${n}~${k}`, kind: 'card', at: now - ago, session: `ds${n}`, host: H(n), cwd: `C:/work/p${n}`, chat: `Чат ${n} (ds${n})`, title: `Карточка ${k}`, brief: 'x', taskId: `task_${k}`, ...o })
-    const D = (/** @type {string[]} */ a) => spawnSync(process.execPath, [cli, ...a], { env: { ...env, INBOX_PROFILES_DIR: P, CLAUDE_CODE_SESSION_ID: 'doneInbox' }, encoding: 'utf8' })
-    // A repo with an origin: one commit pushed to origin/master, one only local.
-    const repo = join(tmp, 'pushrepo'), bare = join(tmp, 'pushrepo.git'), g = (/** @type {string[]} */ a) => spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', ...a], { encoding: 'utf8' }).stdout.trim()
-    g(['init', '-q', '--bare', bare]); g(['init', '-q', '-b', 'master', repo]); g(['-C', repo, 'remote', 'add', 'origin', bare])
-    g(['-C', repo, 'commit', '-q', '--allow-empty', '-m', 'a']); const pushed = g(['-C', repo, 'rev-parse', '--short', 'HEAD']); g(['-C', repo, 'push', '-q', 'origin', 'master'])
-    g(['-C', repo, 'commit', '-q', '--allow-empty', '-m', 'b']); const local = g(['-C', repo, 'rev-parse', '--short', 'HEAD']); g(['-C', repo, 'branch', 'release'])
-    const box = (/** @type {string} */ n, /** @type {string} */ k, /** @type {string} */ ask, /** @type {Record<string, unknown>} */ o = {}) => put({ id: `ds${n}~${k}`, kind: 'choice', at: now - 2 * h, session: `ds${n}`, host: H(n), cwd: repo, chat: `Чат ${n} (ds${n})`, ask, actions: ['Да', 'Нет'], ...o })
-
-    reg('1'); card('1', 'started', 110 * h) // the coordinator chat is busy now; the card's session runs on another account
-    reg('a', { title: 'Карточка started', createdAt: now - 100 * h, spawnedFrom: { sessionId: H('1'), taskId: 'task_started', title: 'Карточка started', sideSession: true } }, 'dev2')
-    card('1', 'byname', 30 * h); reg('b', { title: 'карточка  byname', createdAt: now - 20 * h }) // started another way, under its title
-    card('1', 'sametitle', 30 * h, { title: 'Чат c' }); reg('c', { title: 'Чат c', createdAt: now - 40 * h }) // a chat by that title from before the card: not its session
-    reg('2', { lastActivityAt: now - 41 * h }); card('2', 'idle', 49 * h) // card and chat untouched for days
-    reg('3', { lastActivityAt: now - 5 * h }); card('3', 'oldlive', 49 * h) // old, but its chat works on: still a proposal
-    reg('4'); card('4', 'typed', 13 * h); appendFileSync(join(root, 'said.jsonl'), `${JSON.stringify({ at: now - 12 * h, session: 'ds4', text: 'давай сначала другое' })}\n`)
-    reg('5'); card('5', 'fresh', 30 * h) // its chat active, nothing since: still asked
-    reg('6'); box('6', 'pushed', `Запушить ${pushed} в master?`); box('6', 'unpushed', `Запушить ${local} в master?`)
-    box('6', 'onother', `Запушить ${pushed} в release?`) // the branch it names does not hold it
-    reg('7', { latestUserFrameAt: now - h }); box('7', 'later', 'Создать на sandbox тестовую систему?'); box('7', 'sameturn', 'Сделать ещё?', { at: now - h - 10e3 })
-    reg('8', { lastActivityAt: now - 72 * h }); put({ id: 'ds8~dialog', kind: 'ask', at: now - 72 * h, session: 'ds8', host: H('8'), cwd: 'C:/work/p8', chat: 'Чат 8 (ds8)', questions: [{ question: 'Какую базу?', options: [{ label: 'A' }, { label: 'B' }] }] })
-    appendFileSync(join(root, 'said.jsonl'), `${JSON.stringify({ at: now - 60 * h, session: 'ds8', text: 'потом' })}\n`)
-    rmSync(join(root, 'self'), { force: true }) // this test's inbox chat takes over, not a read-only list
-
-    const l = D(['list']), closedAs = (/** @type {string} */ id) => { try { return JSON.parse(readFileSync(join(root, 'answers', `${id}.json`), 'utf8')).choice } catch { return undefined } }
-    check('done: a card whose task id a session carries (another account) is not asked, with the session named', l.stdout.includes('card "Карточка started": started already as a session (Карточка started, ' + H('a') + ' on dev2)') && !l.stdout.includes('id: ds1~started') && /started already/.test(closedAs('ds1~started') ?? ''), l.stdout)
-    check('done: a card started under its exact title after it is not asked; a same-titled chat from before is no start', l.stdout.includes('card "Карточка byname": started already') && l.stdout.includes('id: ds1~sametitle'), l.stdout)
-    check('done: a card a day old whose chat sat idle a day is not asked, with both ages', l.stdout.includes('card "Карточка idle": the card is from 49 h ago and its chat idle for 41 h') && !l.stdout.includes('id: ds2~idle'), l.stdout)
-    check('done: a card he wrote in its chat after is not asked', l.stdout.includes('card "Карточка typed": you wrote in that chat after the card') && !l.stdout.includes('id: ds4~typed'), l.stdout)
-    check('done: a push box whose commit is on the branch it names is not asked; unpushed, or on no named branch, it is', l.stdout.includes('the commit is already on origin/master') && !l.stdout.includes('id: ds6~pushed') && l.stdout.includes('id: ds6~unpushed') && l.stdout.includes('id: ds6~onother'), l.stdout)
-    check('done: a box whose chat began a new turn since is not asked; one from that same turn is', l.stdout.includes('the chat went on to a new turn since') && !l.stdout.includes('id: ds7~later') && l.stdout.includes('id: ds7~sameturn'), l.stdout)
-    check('done: still asked: a fresh card, an old card of a working chat, a live dialog of an idle chat he wrote in', ['ds5~fresh', 'ds3~oldlive', 'ds8~dialog'].every((i) => l.stdout.includes(`id: ${i}`) && !closedAs(i)), l.stdout)
-    check('done: the not-asked list is shown once', !D(['list']).stdout.includes('## Not asked'))
-    // An inbox answer to a card goes back even once its session runs (the card's chat withdraws the card on it).
-    card('1', 'answered', 30 * h, { title: 'Карточка answered' }); reg('d', { title: 'Карточка answered', createdAt: now - 60e3 })
-    const an = D(['answer', 'ds1~answered', 'Started from the inbox'])
-    check('done: an inbox answer to a started card is still sent to its chat', an.status === 0 && !an.stdout.includes('NOT SENT') && !existsSync(join(root, 'skipped', 'ds1~answered')), an.stdout)
-    writeFileSync(join(root, 'self'), 'inboxChat')
-  }
-  check('off removes the switch', run(['off']).status === 0 && !existsSync(join(tmp, 'makarasty', 'inbox.on')))
-
-  // `telegram` takes no item id: from 1.19.52 to 1.19.62 it was refused with "needs an item id" and no message was answered.
-  const inb = join(tmp, 'makarasty', 'telegram', 'inbound')
-  mkdirSync(inb, { recursive: true }); writeFileSync(join(inb, '7001.json'), JSON.stringify({ id: 7001, text: 'ты тут?', message_id: 41, at: Date.now() }))
-  const tgRun = spawnSync(process.execPath, [cli, 'telegram'], { env: { ...env, INBOX_CLAUDE: process.execPath, INBOX_TG_NO_RELAUNCH: '1' }, encoding: 'utf8', timeout: 60000 })
-  const tgMsg = JSON.parse(readFileSync(join(inb, '7001.json'), 'utf8'))
-  check('telegram runs with no item id; a run that failed (here: node as the CLI) marks nothing done, a retry is set', tgRun.status === 0 && !tgRun.stderr.includes('needs an item id') && tgMsg.done === undefined && tgMsg.fails === 1, tgRun.stderr)
-  // A job: his words, then a background session (here node, which fails on `--bg`): the failure still goes to his Telegram.
-  const jenv = { ...env, INBOX_CLAUDE: process.execPath }
-  const job = spawnSync(process.execPath, [cli, 'job', tmp, 'kitty video', '--said', 'короткое веселое видео про darkkitty'], { env: jenv, encoding: 'utf8' })
-  const jobFile = () => { try { const f = readdirSync(join(root, 'jobs'))[0]; return f ? JSON.parse(readFileSync(join(root, 'jobs', f), 'utf8')) : undefined } catch { return undefined } }
-  for (let i = 0; i < 60 && jobFile()?.state === 'running'; i++) await new Promise((r) => setTimeout(r, 250))
-  check('job starts on his words, runs detached and its end goes to his Telegram', job.status === 0 && jobFile()?.state === 'failed' && readFileSync(sink, 'utf8').includes('<b>kitty video</b>'), job.stdout + job.stderr + JSON.stringify(jobFile()))
-  const jid = jobFile()?.id, jo = spawnSync(process.execPath, [cli, 'job-open', jid], { env: jenv, encoding: 'utf8' })
-  check('job-open of a job that never started a session says so, exit 1', jo.status === 1 && jo.stderr.includes('never started a session'), jo.stdout + jo.stderr)
-  writeFileSync(join(root, 'jobs', `${jid}.json`), JSON.stringify({ ...jobFile(), state: 'running' }))
-  check('job-open of a running job is refused: two writers would break its session', spawnSync(process.execPath, [cli, 'job-open', jid], { env: jenv, encoding: 'utf8' }).stderr.includes('still runs'))
-  check('the same message starts no second job', spawnSync(process.execPath, [cli, 'job', tmp, 'kitty video', '--said', 'короткое веселое видео про darkkitty'], { env: jenv, encoding: 'utf8' }).status === 2)
-  // A job as a built-in background session: a fake CLI answers `--bg` (prints its id, writes the transcript), `agents --json --all`
-  // (working once, then done) and `stop`; the job reads its final message from the transcript and stops the idle session.
-  const fake = join(tmp, 'fake-claude.mjs'), fakeLog = join(tmp, 'fake-claude.log'), bgSid = 'abcd1234-0000-4000-8000-000000000001'
-  writeFileSync(fake, `import { appendFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs'
+    check('on writes the switch', run(['on']).status === 0 && existsSync(join(tmp, 'makarasty', 'inbox.on')));
+    const watch = (k, mark = new Date().toISOString()) => { mkdirSync(join(root, 'reports', 'on'), { recursive: true }); writeFileSync(join(root, 'reports', 'on', k), mark); };
+    // the inbox watches only the chats it started or he named
+    watch('chatA');
+    put(item({ id: 'chatA~t1', host: 'local_aaaa', account: 'other-account', explain: 'Чат делает выгрузку и спрашивает, какую базу взять.' }));
+    // the inbox chat's own: never listed there
+    put(item({ id: 'inboxChat~t9', session: 'inboxChat' }));
+    // asked and answered more than a day ago: swept
+    put(item({ id: 'chatB~old', at: Date.now() - 25 * 3600e3 }));
+    mkdirSync(join(root, 'answers'), { recursive: true });
+    writeFileSync(join(root, 'answers', 'chatB~old.json'), JSON.stringify({ id: 'chatB~old', at: Date.now() - 25 * 3600e3, by: 'chat' }));
+    const list = run(['list']);
+    check('list shows the item explained, with its question and options', list.status === 0 && list.stdout.includes('reports-app — question, waiting 5 min') &&
+        list.stdout.includes('Plainly: Чат делает выгрузку') && list.stdout.includes(Q) && list.stdout.includes('- SQLite: файл рядом с отчётом') &&
+        list.stdout.includes('Chat on another account: open it with `inbox.mjs open chatA~t1`'), list.stdout);
+    check('list skips the inbox chat\'s own item and marks it as the inbox', !list.stdout.includes('inboxChat~t9') && readFileSync(join(root, 'self'), 'utf8') === 'inboxChat');
+    check('an answered item a day old is swept', !list.stdout.includes('chatB~old') && !existsSync(join(root, 'items', 'chatB~old.json')));
+    // A waiter (the asking chat's hook) blocks until the inbox answers.
+    const waiter = spawn(process.execPath, [cli, 'wait', 'chatA~t1', '20000'], { env });
+    let out = '';
+    waiter.stdout.on('data', (d) => { out += d.toString(); });
+    const exited = new Promise((r) => { waiter.on('exit', (code) => { r(code); }); });
+    const bad = run(['answer', 'chatA~t1', '{"some other question":"x"}']);
+    check('an answer missing a question is refused', bad.status === 1 && bad.stderr.includes('no answer for'), bad.stderr);
+    const a = run(['answer', 'chatA~t1'], JSON.stringify({ [Q]: 'SQLite' }));
+    check('the first answer is written', a.status === 0, a.stderr);
+    check('the waiter gets it', (await exited) === 0 && asRec(asRec(parse(out))['answers'])[Q] === 'SQLite' && asRec(parse(out))['by'] === 'inbox', out);
+    const second = run(['answer', 'chatA~t1', 'Postgres']);
+    check('a second answer is refused and names who answered', second.status === 1 && second.stdout.includes('from the inbox'), second.stdout);
+    check('done after an answer changes nothing', run(['done', 'chatA~t1']).stdout.includes('already answered') && readJ(join(root, 'answers', 'chatA~t1.json'))['by'] === 'inbox');
+    check('an answered item leaves the list', run(['list']).stdout.includes('nothing pending'));
+    put(item({ id: 'chatA~t2', kind: 'choice', ask: 'Запушить ветку fix-login?', actions: ['Да, пушь', 'Не сейчас'], questions: undefined }));
+    check('a single-label answer fits a box', run(['answer', 'chatA~t2', 'Да, пушь']).status === 0 && readJ(join(root, 'answers', 'chatA~t2.json'))['choice'] === 'Да, пушь');
+    put(item({ id: 'chatA~t3' }));
+    const t = Date.now();
+    check('wait times out with exit 3', run(['wait', 'chatA~t3', '600']).status === 3 && Date.now() - t < 5000);
+    const p1 = run(['push', 'chatA~t3']), p2 = run(['push', 'chatA~t3']);
+    const sent = existsSync(sink) ? readFileSync(sink, 'utf8').trim().split('\n') : [];
+    check('one push, once, naming the project and the question', p1.status === 0 && p2.status === 0 && sent.length === 1 && nth(sent, 0).includes('reports-app') && nth(sent, 0).includes(Q), `${p1.stderr} ${sent.join(' / ')}`);
+    check('with no profile the phone message is English', nth(sent, 0).includes('reports-app · question · '), nth(sent, 0));
+    const profile = join(tmp, 'makarasty', 'profile.md');
+    writeFileSync(profile, 'Language: Russian, plain and short.');
+    put(item({ id: 'chatA~t3r' }));
+    run(['push', 'chatA~t3r']);
+    run(['answer', 'chatA~t3r', 'Postgres']);
+    check('with Language: Russian it is the Russian one', (readFileSync(sink, 'utf8').trim().split('\n').pop() ?? '').includes('reports-app · вопрос · '));
+    rmSync(profile);
+    const nTwo = existsSync(sink) ? readFileSync(sink, 'utf8').trim().split('\n').length : 0;
+    put(item({ id: 'chatA~two', questions: [{ question: Q, options: [{ label: 'Postgres' }] }, { question: 'Какой порт?', options: [{ label: '5432' }] }] }));
+    run(['push', 'chatA~two']);
+    const two = readFileSync(sink, 'utf8').trim().split('\n').slice(nTwo);
+    check('a dialog of two questions goes to the phone as two messages, 1/2 and 2/2', two.length === 2 && nth(two, 0).includes(Q) && nth(two, 0).includes('· 1/2 ·') && nth(two, 1).includes('Какой порт?') && nth(two, 1).includes('· 2/2 ·'), two.join(' / '));
+    check('and the phone\'s gathered answers close it as one', run(['answer', 'chatA~two'], JSON.stringify({ [Q]: 'Postgres', 'Какой порт?': '5432' })).status === 0);
+    // A push that fails leaves no marker, so the next tick retries it.
+    put(item({ id: 'chatA~t4' }));
+    const sentN = () => (existsSync(sink) ? readFileSync(sink, 'utf8').trim().split('\n').length : 0);
+    // a folder as the sink: notify cannot write it
+    const mark4 = join(root, 'pushed', 'chatA~t4');
+    const failedPush = (id) => spawnSync(process.execPath, [cli, 'push', id], { env: { ...env, NOTIFY_DRY_RUN: tmp }, encoding: 'utf8' });
+    const failed = failedPush('chatA~t4');
+    check('a failed push keeps an attempt record, not the pushed mark', failed.status === 1 && readJ(mark4)['fails'] === 1, failed.stderr);
+    const n0 = sentN();
+    check('no retry within 5 minutes', run(['push', 'chatA~t4']).status === 0 && sentN() === n0 && readJ(mark4)['fails'] === 1);
+    writeFileSync(mark4, JSON.stringify({ fails: 1, at: Date.now() - 6 * 60e3 }));
+    check('after 5 minutes the push is retried and goes out', run(['push', 'chatA~t4']).status === 0 && sentN() === n0 + 1 && readFileSync(mark4, 'utf8') === '');
+    put(item({ id: 'chatA~t5' }));
+    writeFileSync(join(root, 'pushed', 'chatA~t5'), JSON.stringify({ fails: 3, at: Date.now() - 3600e3 }));
+    check('after 3 failed tries it gives up', run(['push', 'chatA~t5']).status === 0 && sentN() === n0 + 1);
+    // Nothing the phone can do nothing with, or that no longer waits (2026-11-17: cards of started sessions came to Telegram).
+    put(item({ id: 'chatA~c1', kind: 'card', title: 'Чистка логов', taskId: 'task_ab12cd34', questions: undefined }));
+    check('a card is never pushed to the phone', run(['push', 'chatA~c1']).status === 0 && sentN() === n0 + 1);
+    put(item({ id: 'chatA~b1', kind: 'choice', ask: 'Удалить старые отчёты?', actions: ['Да'], questions: undefined, at: Date.now() - 13 * 3600e3 }));
+    const oldBox = run(['push', 'chatA~b1']);
+    check('a box over 12 h old is not pushed, and is marked so no tick tries again', oldBox.status === 0 && sentN() === n0 + 1 && existsSync(join(root, 'pushed', 'chatA~b1')) && oldBox.stdout.includes('no longer waits'), oldBox.stdout);
+    run(['done', 'chatA~c1']);
+    run(['done', 'chatA~b1']);
+    check('a failed push says "failed", never "pushed"', failed.stderr.includes('push failed') && !(failed.stdout + failed.stderr).includes('pushed'), failed.stderr);
+    // No notify channel (no dry-run sink, empty config dir): no attempt, no record, no "pushed", one "phone pushes off" line.
+    const bare = { ...env, NOTIFY_DRY_RUN: '' }, runBare = (args) => spawnSync(process.execPath, [cli, ...args], { env: bare, encoding: 'utf8' });
+    put(item({ id: 'chatA~t6' }));
+    const nc = runBare(['push', 'chatA~t6']);
+    check('no channel: push makes no attempt, no record, and says nothing went out', nc.status === 0 && !existsSync(join(root, 'pushed', 'chatA~t6')) && sentN() === n0 + 1 && !/pushed(?! off)/u.test(nc.stdout) && nc.stdout.includes('no push'), nc.stdout + nc.stderr);
+    check('channels says none without a config', runBare(['channels']).stdout.includes('channels: none') && run(['channels']).stdout.includes('channels: yes'));
+    check('on and status say "phone pushes off" with no channel, and not with one', runBare(['on']).stdout.includes('phone pushes off: no notify channel') && runBare(['status']).stdout.includes('phone pushes off') && run(['status']).stdout.includes('phone pushes: on'));
+    run(['done', 'chatA~t4']);
+    run(['done', 'chatA~t5']);
+    run(['done', 'chatA~t6']);
+    check('the chat answering itself closes the item', run(['done', 'chatA~t3']).stdout.includes('done') && readJ(join(root, 'answers', 'chatA~t3.json'))['by'] === 'chat');
+    // open: finds the profile that holds the chat and hands the link to that profile's app copy (dry run prints it)
+    const host = 'local_9fe89352-d54d-4073-874d-1806f8dacf22';
+    const prof = join(tmp, 'profiles');
+    mkdirSync(join(prof, 'acct2', 'claude-code-sessions', 'acc', 'org'), { recursive: true });
+    writeFileSync(join(prof, 'acct2', 'claude-code-sessions', 'acc', 'org', `${host}.json`), '{}');
+    // The running windows as Win32_Process rows: acct2 from its renamed copy (plus a renderer child to skip), main from
+    // the installed app; the link goes to that exe with the same --user-data-dir, never to the bare claude:// handler.
+    const exe2 = 'C:\\Apps\\acct2\\Claude-acct2.exe';
+    const procs = [`${exe2}|"${exe2}" --type=renderer --user-data-dir="${join(prof, 'acct2')}"`, `${exe2}|"${exe2}" --user-data-dir="${join(prof, 'acct2')}"`, 'C:\\WA\\Claude.exe|"C:\\WA\\Claude.exe" --user-data-dir="C:\\other\\main"'].join('\n');
+    const runP = (argv, ps = procs) => spawnSync(process.execPath, [cli, ...argv], { env: { ...env, INBOX_PROFILES_DIR: prof, INBOX_DRY_OPEN: '1', INBOX_PROCS: ps }, encoding: 'utf8' });
+    const o = runP(['open', host]);
+    check('open hands the unquoted link to the running window of the profile that holds the chat', o.status === 0 && o.stdout.startsWith(exe2) && !o.stdout.includes('--type=') && o.stdout.includes(`--user-data-dir="${join(prof, 'acct2')}"`) && o.stdout.includes(` claude://claude.ai/epitaxy/${host}`) && !o.stdout.includes('"claude://'), o.stdout + o.stderr);
+    const o2 = runP(['open', 'local_00000000-0000-0000-0000-000000000000']);
+    check('a chat in no profile is refused, not sent to the bare link handler (it opened a fresh signed-out app)', o2.status === 1 && !o2.stdout.includes('cmd'), o2.stdout + o2.stderr);
+    const o3 = runP(['open', host], '');
+    check('no running window of that profile: refused', o3.status === 1 && o3.stderr.includes('no running app window for profile acct2'), o3.stdout + o3.stderr);
+    // mainProf: main wins, else the first folder that is a profile (has claude-code); apps, a folder of app copies, never is.
+    const mp = (dirs, prof2 = []) => { const d = join(tmp, `mp-${mpN++}`); for (const n of dirs)
+        mkdirSync(join(d, n), { recursive: true }); for (const n of prof2)
+        mkdirSync(join(d, n, 'claude-code'), { recursive: true }); const was = process.env['INBOX_PROFILES_DIR']; process.env['INBOX_PROFILES_DIR'] = d; try {
+        return mainProf();
+    }
+    finally {
+        if (was === undefined)
+            delete process.env['INBOX_PROFILES_DIR'];
+        else
+            process.env['INBOX_PROFILES_DIR'] = was;
+    } };
+    let mpN = 0;
+    check('mainProf: a profiles folder holding only apps has no profile', mp(['apps']) === undefined);
+    check('mainProf: apps is skipped, the real profile dev is taken', mp(['apps'], ['dev']) === 'dev');
+    check('mainProf: main is preferred over another profile', mp([], ['dev', 'main']) === 'main');
+    // Two chats of acct2, the later-shown one is what its window shows now: start sends the window back to it.
+    const seen = join(prof, 'acct2', 'claude-code-sessions', 'acc', 'org'), shownNow = 'local_11111111-1111-1111-1111-111111111111';
+    writeFileSync(join(seen, `${shownNow}.json`), JSON.stringify({ lastFocusedAt: 2000 }));
+    writeFileSync(join(seen, 'local_22222222-2222-2222-2222-222222222222.json'), JSON.stringify({ lastFocusedAt: 1000 }));
+    // start: consent, kill switch, mode, gate, RAM floor, lock, journal, ledger. Nothing launches an app: the gate and the RAM
+    // read are overridden by env, and the CLI turn is never reached except through a journal already at cli-done.
+    // every prompt gets its own session id: the mark is the prompt (at + session), so equal timestamps must not collide
+    let wn = 0;
+    const wrote = (text, ago = 1000) => { mkdirSync(root, { recursive: true }); appendFileSync(join(root, 'said.jsonl'), `${JSON.stringify({ at: Date.now() - ago, session: `chatP${++wn}`, text })}\n`); };
+    wrote('Please   start a NEW chat for the Cross-Account work, thanks');
+    wrote('an ancient request to start the oldest chat', 25 * 3600e3);
+    for (const w of ['second quote words here', 'third quote words here', 'fourth quote words here', 'fifth quote words here', 'sixth quote words here', 'eighth quote words here'])
+        wrote(`запусти чат: ${w}`);
+    wrote('please start a chat for me okay');
+    // his, but no start verb and no chat name
+    wrote('these words ask for nothing in particular');
+    // names the chat
+    wrote('worker-zz needs the report numbers fixed');
+    const LONG = 'this is a deliberately long request to start a chat on the other account, with many many words in it, please';
+    wrote(LONG);
+    const Q1 = 'start a new chat for the cross-account';
+    const S = (argv, x = {}) => spawnSync(process.execPath, [cli, ...argv], { env: { ...env, INBOX_PROFILES_DIR: prof, INBOX_PROCS: procs, ...x }, encoding: 'utf8' });
+    // The same, async: `file` appears after `delay` ms (the app importing the chat while start waits for it).
+    const SA = (argv, x, file, delay = 1000) => new Promise((res) => {
+        const p = spawn(process.execPath, [cli, ...argv], { env: { ...env, INBOX_PROFILES_DIR: prof, INBOX_PROCS: procs, ...x } });
+        let text = '';
+        p.stdout.on('data', (d) => { text += d.toString(); });
+        p.stderr.on('data', (d) => { text += d.toString(); });
+        setTimeout(() => { writeFileSync(file, '{}'); }, delay);
+        p.on('exit', (status) => { res({ status, out: text }); });
+    });
+    // the window wait never runs out here, but in its own check
+    const OPEN = { INBOX_FREEMEM: '99999999999', INBOX_FG: 'other', INBOX_START_WAIT_MIN: '99999999' };
+    const sha = (s) => createHash('sha1').update(s).digest('hex');
+    const jfile = (name) => join(root, 'starts', `${sha(`acct2|${tmp}|${name}`)}.json`);
+    const jget = (name) => { try {
+        return asRec(JSON.parse(readFileSync(jfile(name), 'utf8')));
+    }
+    catch {
+        return {};
+    } };
+    const jstate = (name) => jget(name)['state'];
+    const usedN = () => (existsSync(join(root, 'said-used')) ? readdirSync(join(root, 'said-used')).length : 0);
+    const ledgerPath = join(tmp, 'makarasty', 'coord', 'dispatch.jsonl');
+    const ledger = () => (existsSync(ledgerPath) ? readFileSync(ledgerPath, 'utf8').trim().split('\n').map((l) => asRec(parse(l))) : []);
+    const lastRow = () => ledger().at(-1) ?? {};
+    const st = runP(['start', 'acct2', tmp, 'test', '--model', 'opus', 'cross-account', '--switches-window', '--mode', 'plan', '--said', Q1]);
+    for (const f of [shownNow, 'local_22222222-2222-2222-2222-222222222222'])
+        rmSync(join(seen, `${f}.json`));
+    const sid = /--session-id ([0-9a-f-]{36}) -n test cross-account --model opus --permission-mode plan/u.exec(st.stdout)?.[1];
+    check('start names a CLI turn in the folder and hands its id to that profile through claude://resume', st.status === 0 && st.stdout.startsWith(`cd ${tmp}`) && sid !== undefined && st.stdout.includes(exe2) && st.stdout.includes(` claude://resume?session=${sid}`) && !st.stdout.includes('"claude://'), st.stdout + st.stderr);
+    check('start then sends that window back to the chat it showed (highest lastFocusedAt)', st.stdout.includes(`back: claude://claude.ai/epitaxy/${shownNow}`), st.stdout);
+    const st2 = runP(['start', 'acct2', tmp, 'test', 'cross-account', '--said', Q1]);
+    check('a dry run writes nothing under the root: no journal, no mark, no ledger row, no lock, no folders', st2.status === 0 && !existsSync(jfile('test cross-account')) && usedN() === 0 && ledger().length === 0 && !existsSync(join(root, 'starts')) && !existsSync(join(root, 'said-used')));
+    check('--said missing is refused (2)', S(['start', 'acct2', tmp, 'x'], OPEN).status === 2);
+    check('words under 15 characters or 3 words are refused even when they match a prompt', S(['start', 'acct2', tmp, 'x', '--said', 'start a chat'], { ...OPEN, INBOX_FG: 'claude' }).status === 2 && S(['start', 'acct2', tmp, 'x', '--said', 'startachatforme-ok'], { ...OPEN, INBOX_FG: 'claude' }).status === 2 && !existsSync(jfile('x')));
+    check('a profile that does not exist is refused', S(['start', 'nosuch', tmp, 'x', '--said', Q1], OPEN).status === 2);
+    const oldQ = S(['start', 'acct2', tmp, 'old', '--said', 'start the oldest chat'], OPEN);
+    check('words older than 24 h are refused', oldQ.status === 2 && oldQ.stderr.includes('no matching words of the person in the last 24 h') && !existsSync(jfile('old')), oldQ.stderr);
+    check('words the person never typed are refused', S(['start', 'acct2', tmp, 'nope', '--said', 'deploy it to production'], OPEN).status === 2 && !existsSync(jfile('nope')));
+    const noVerb = runP(['start', 'acct2', tmp, 'nv', '--said', 'ask for nothing in particular']);
+    check('his words with no start verb and no chat name are refused', noVerb.status === 2 && noVerb.stderr.includes('asks for no start') && !existsSync(jfile('nv')), noVerb.stderr);
+    appendFileSync(join(root, 'said.jsonl'), `${JSON.stringify({ at: Date.now(), session: 'telegram', via: 'telegram', text: 'сделай короткое веселое видео про darkkitty' })}\n`);
+    const tgAsk = runP(['start', 'acct2', tmp, 'kitty', '--said', 'короткое веселое видео про darkkitty']);
+    check('a message to the bot needs no start verb: it is itself the ask (dry run)', tgAsk.status === 0, tgAsk.stdout + tgAsk.stderr);
+    const named = runP(['start', 'acct2', tmp, 'worker-zz', '--said', 'needs the report numbers fixed']);
+    check('words in a prompt that names the chat count (dry run: nothing written)', named.status === 0 && !existsSync(jfile('worker-zz')) && usedN() === 0, named.stdout + named.stderr);
+    const badMode = S(['start', 'acct2', tmp, 'bm', '--said', Q1, '--mode', 'bypassPermissions'], OPEN);
+    check('a mode outside default|plan|auto is refused', badMode.status === 2 && badMode.stderr.includes('--mode') && !existsSync(jfile('bm')), badMode.stderr);
+    writeFileSync(join(tmp, 'makarasty', 'dispatch.off'), '');
+    const off = S(['start', 'acct2', tmp, 'off', '--said', Q1], OPEN);
+    check('dispatch.off refuses every start', off.status === 2 && off.stderr.includes('dispatch is off: offer a card') && !existsSync(jfile('off')), off.stderr);
+    check('dispatch.off refuses --drain too', S(['start', '--drain'], OPEN).status === 2);
+    rmSync(join(tmp, 'makarasty', 'dispatch.off'));
+    const fgc = S(['start', 'acct2', tmp, 'n1', '--said', Q1], { ...OPEN, INBOX_FG: 'claude' });
+    check('a Claude window in front: queued (4), journal queued, the prompt marked used, a ledger row', fgc.status === 4 && fgc.stdout.includes('queued: a Claude window is in front') && jstate('n1') === 'queued' && usedN() === 1 && str(lastRow()['result']).startsWith('queued') && lastRow()['gate'] === 'claude', fgc.stdout + fgc.stderr);
+    check('the same words start no second chat', S(['start', 'acct2', tmp, 'n2', '--said', Q1], OPEN).status === 2 && !existsSync(jfile('n2')));
+    const cut = S(['start', 'acct2', tmp, 'n2', '--said', 'new chat for the cross-account work'], OPEN);
+    check('another cut of the same typed prompt is the same prompt: refused, one prompt one start', cut.status === 2 && cut.stderr.includes('already started a chat') && !existsSync(jfile('n2')) && usedN() === 1, cut.stderr);
+    check('a start of the same key again continues its journal without new words', S(['start', 'acct2', tmp, 'n1', '--said', Q1], { ...OPEN, INBOX_FG: 'claude' }).status === 4 && usedN() === 1);
+    const diff = S(['start', 'acct2', tmp, 'n1', '--said', Q1, '--model', 'opus'], { ...OPEN, INBOX_FG: 'claude' });
+    check('the same key with other flags is refused, not silently run with the old ones', diff.status === 2 && diff.stderr.includes('flags passed now differ') && jget('n1')['model'] === '', diff.stderr);
+    const unk = S(['start', 'acct2', tmp, 'n3', '--said', 'second quote words'], { ...OPEN, INBOX_FG: 'unknown' });
+    check('an unreadable foreground window fails closed: queued', unk.status === 4 && jstate('n3') === 'queued' && unk.stdout.includes('could not be read'), unk.stdout + unk.stderr);
+    const ram = S(['start', 'acct2', tmp, 'n4', '--said', 'third quote words'], { ...OPEN, INBOX_FREEMEM: String(1024 ** 3) });
+    check('under 2 GiB of free RAM: queued, says why', ram.status === 4 && jstate('n4') === 'queued' && ram.stdout.includes('1024 MiB of RAM free'), ram.stdout + ram.stderr);
+    const lockF = join(root, 'starts', 'acct2.lock');
+    writeFileSync(lockF, 'other');
+    const locked = S(['start', 'acct2', tmp, 'n5', '--said', 'fourth quote words'], OPEN);
+    check('a fresh lock of the profile: queued, the lock is left alone', locked.status === 4 && locked.stdout.includes('another start of acct2') && jstate('n5') === 'queued' && readFileSync(lockF, 'utf8') === 'other', locked.stdout + locked.stderr);
+    utimesSync(lockF, new Date(Date.now() - 6 * 60e3), new Date(Date.now() - 6 * 60e3));
+    const stale = S(['start', 'acct2', tmp, 'n5', '--said', 'x'], { ...OPEN, INBOX_FG: 'claude' });
+    check('a lock older than 5 min is retaken (the start reaches the gate) and released', stale.status === 4 && stale.stdout.includes('Claude window is in front') && !existsSync(lockF), stale.stdout + stale.stderr);
+    const lng = S(['start', 'acct2', tmp, 'long', '--said', LONG], { ...OPEN, INBOX_FG: 'claude' });
+    const lrow = lastRow();
+    check('the ledger and the journal keep the prompt id and 60 characters of the words, not all of them', lng.status === 4 && str(lrow['said']).length === 60 && /^\d+\|chatP\d+$/u.test(str(lrow['saidId'])) && str(jget('long')['said']).length === 60, JSON.stringify(lrow));
+    const rows = ledger();
+    check('every attempt left a ledger row with the fields', rows.length >= 6 && rows.every((x) => x['verb'] === 'start' && x['profile'] === 'acct2' && str(x['key']) !== '' && 'gate' in x && 'freemem' in x && 'ms' in x && x['at'] !== undefined), JSON.stringify(rows.at(-1)));
+    const stat = S(['status'], OPEN);
+    check('status prints the ledger and the queued starts', stat.stdout.includes('dispatch ledger, last 10:') && stat.stdout.includes('queued starts: 5') && stat.stdout.includes('queued: a Claude window'), stat.stdout);
+    check('starts lists them', S(['starts']).stdout.split('\n').filter((l) => l.startsWith('queued\tacct2')).length === 5, S(['starts']).stdout);
+    const dr = S(['start', '--drain'], { ...OPEN, INBOX_FG: 'claude' });
+    check('--drain handles one start per run, the oldest; a Claude window in front keeps it queued', dr.status === 4 && dr.stdout.includes('5 queued starts; oldest first, this run stops after the first') && ['n1', 'n3', 'n4', 'n5', 'long'].every((n) => jstate(n) === 'queued') && ledger().length === rows.length + 1 && lastRow()['name'] === 'n1', dr.stdout + dr.stderr);
+    // done / imported: the same key prints its host, no second chat. cli-done: the CLI turn is skipped, only the import runs.
+    const jw = (name, extra) => { writeFileSync(jfile(name), JSON.stringify({ key: sha(`acct2|${tmp}|${name}`), profile: 'acct2', folder: tmp, name, said: 'x', model: '', effort: '', mode: '', sid: 'ffffffff-0000-0000-0000-000000000006', state: 'queued', at: new Date().toISOString(), updated: new Date().toISOString(), note: '', ...extra })); };
+    const jr = (name, state, sid2) => { jw(name, { state, sid: sid2 }); };
+    jr('fin', 'done', 'aaaaaaaa-0000-0000-0000-000000000001');
+    const nJ = readdirSync(join(root, 'starts')).length;
+    const nU = usedN();
+    const fin = S(['start', 'acct2', tmp, 'fin', '--said', 'anything at all'], { INBOX_FG: 'claude', INBOX_FREEMEM: '1' });
+    check('a start whose journal is done prints its host and starts nothing', fin.status === 0 && fin.stdout.includes('local_aaaaaaaa-0000-0000-0000-000000000001') && fin.stdout.includes('next: SendMessage to "fin"') && readdirSync(join(root, 'starts')).length === nJ && usedN() === nU, fin.stdout + fin.stderr);
+    jw('stale-done', { state: 'done', sid: 'aaaaaaaa-0000-0000-0000-000000000009', updated: new Date(Date.now() - 25 * 3600e3).toISOString() });
+    const again = S(['start', 'acct2', tmp, 'stale-done', '--said', 'eighth quote words'], { ...OPEN, INBOX_FG: 'claude' });
+    check('a done journal older than 24 h no longer short-circuits: a new start, a new journal', again.status === 4 && jstate('stale-done') === 'queued' && jget('stale-done')['sid'] !== 'aaaaaaaa-0000-0000-0000-000000000009' && usedN() === nU + 1, again.stdout + again.stderr);
+    const backHost = 'local_cccccccc-0000-0000-0000-000000000003';
+    const sid3 = 'bbbbbbbb-0000-0000-0000-000000000002';
+    const sid4 = 'dddddddd-0000-0000-0000-000000000004';
+    const node = process.execPath;
+    jr('imp', 'cli-done', sid3);
+    jr('imp2', 'cli-done', sid4);
+    writeFileSync(join(seen, `${backHost}.json`), JSON.stringify({ lastFocusedAt: 5000 }));
+    // the "window" is node itself: the link goes to a process that rejects the unknown flag and exits; the chat shows up in the profile a second later
+    const win = { INBOX_PROCS: `${node}|"${node}" --user-data-dir="${join(prof, 'acct2')}"` };
+    const imp = await SA(['start', 'acct2', tmp, 'imp', '--said', 'anything at all'], { ...OPEN, ...win }, join(seen, `local_${sid3}.json`));
+    check('cli-done: no CLI turn, the import is seen, finish reports switched on, state done, flip-back sent', imp.status === 0 && imp.out.includes(`started local_${sid3}`) && imp.out.includes(`window sent back to ${backHost}`) && imp.out.includes('next: SendMessage') && jstate('imp') === 'done' && existsSync(join(root, 'reports', 'on', `local_${sid3}`)) && lastRow()['result'] === 'done', imp.out);
+    const imp2 = await SA(['start', 'acct2', tmp, 'imp2', '--said', 'anything at all'], { ...OPEN, ...win, INBOX_FG: 'other,other,claude' }, join(seen, `local_${sid4}.json`));
+    check('the flip-back runs whatever the foreground reads after the import', imp2.status === 0 && imp2.out.includes(`window sent back to ${backHost}`) && jstate('imp2') === 'done', imp2.out);
+    // The effort step: printed and kept for `starts` when the start is on the account of the chat running it, not on another one.
+    const sid8 = 'eeeeeeee-0000-0000-0000-000000000008', sid9 = 'eeeeeeee-0000-0000-0000-000000000009';
+    jw('eff', { state: 'cli-done', sid: sid8, effort: 'high' });
+    writeFileSync(join(seen, `local_${sid8}.json`), '{}');
+    jw('eff2', { state: 'cli-done', sid: sid9, effort: 'high' });
+    writeFileSync(join(seen, `local_${sid9}.json`), '{}');
+    const ef = S(['start', 'acct2', tmp, 'eff', '--said', 'anything at all', '--effort', 'high'], { ...OPEN, INBOX_FG: 'claude', CLAUDE_CODE_HOST_SESSION_ID: backHost });
+    const ef2 = S(['start', 'acct2', tmp, 'eff2', '--said', 'anything at all', '--effort', 'high'], { ...OPEN, INBOX_FG: 'claude', CLAUDE_CODE_HOST_SESSION_ID: '' });
+    check('a done start on this chat\'s own account prints the effort step and starts keeps it; on another account there is none', ef.status === 0 && ef.stdout.includes(`next: mcp__ccd_session_mgmt__set_session_effort local_${sid8} high`) && S(['starts']).stdout.includes(`next: mcp__ccd_session_mgmt__set_session_effort local_${sid8} high`) && ef2.status === 0 && !ef2.stdout.includes('set_session_effort'), ef.stdout + ef2.stdout);
+    const sid5 = 'eeeeeeee-0000-0000-0000-000000000005';
+    jr('imp3', 'cli-done', sid5);
+    const imp3 = S(['start', 'acct2', tmp, 'imp3', '--said', 'anything at all'], { ...OPEN, ...win, INBOX_FG: 'other,claude' });
+    check('a Claude window in front right before the resume link: queued, the journal keeps cli-done', imp3.status === 4 && jstate('imp3') === 'cli-done', imp3.stdout + imp3.stderr);
+    // The import not seen in time is an attempt: failed with a note; a retry that finds the chat imported finishes without firing the link again.
+    const sid7 = 'eeeeeeee-0000-0000-0000-000000000007';
+    jr('imp4', 'cli-done', sid7);
+    const imp4 = S(['start', 'acct2', tmp, 'imp4', '--said', 'anything at all'], { ...OPEN, ...win, INBOX_IMPORT_WAIT: '600' });
+    check('import not seen in time: failed, one attempt, "not imported in 30 s", the CLI turn is not redone', imp4.status === 1 && jstate('imp4') === 'failed' && jget('imp4')['attempts'] === 1 && jget('imp4')['note'] === 'not imported in 30 s' && jget('imp4')['sid'] === sid7 && lastRow()['result'] === 'failed: import', imp4.stdout + imp4.stderr);
+    writeFileSync(join(seen, `local_${sid7}.json`), '{}');
+    const imp5 = S(['start', 'acct2', tmp, 'imp4', '--said', 'anything at all'], { ...OPEN, INBOX_FG: 'claude' });
+    check('a retry finds it imported meanwhile: done, no flip-back, no link, no gate needed', imp5.status === 0 && imp5.stdout.includes('imported meanwhile') && jstate('imp4') === 'done' && existsSync(join(root, 'reports', 'on', `local_${sid7}`)), imp5.stdout + imp5.stderr);
+    // --drain retries a failed start once its last attempt is 10 min old, 3 attempts in all; status lists the failed ones
+    const jf = (name, attempts, ageMin) => { jw(name, { state: 'failed', attempts, at: '1990-01-01T00:00:00Z', updated: new Date(Date.now() - ageMin * 60e3).toISOString(), note: 'the CLI turn failed: boom' }); };
+    jw('badm', { mode: 'bypassPermissions', at: '1980-01-01T00:00:00Z' });
+    const dm = S(['start', '--drain'], { ...OPEN, INBOX_FG: 'claude' });
+    check('--drain re-checks the mode of the journal: failed with no attempts left, and the next start is tried', dm.status === 4 && dm.stderr.includes('bypassPermissions') && jstate('badm') === 'failed' && jget('badm')['attempts'] === 3 && lastRow()['name'] === 'n1' && ledger().at(-2)?.['result'] === 'refused: mode', dm.stdout + dm.stderr);
+    rmSync(jfile('badm'));
+    // no running window of that profile: an attempt, failed with the reason; the drain goes on to the next (the first gate read is open, the second closed)
+    jw('nw', { at: '1985-01-01T00:00:00Z' });
+    const dn = S(['start', '--drain'], { ...OPEN, INBOX_FG: 'other,claude', INBOX_PROCS: '' });
+    check('--drain: a start with no window of its profile becomes failed (one attempt, the reason) and does not block the next', dn.status === 4 && jstate('nw') === 'failed' && jget('nw')['attempts'] === 1 && /no running app window/u.test(str(jget('nw')['note'])) && lastRow()['name'] === 'n1', dn.stdout + dn.stderr);
+    rmSync(jfile('nw'));
+    jf('f-new', 1, 1);
+    jf('f-old', 1, 11);
+    jf('f-last', 3, 60);
+    const dr2 = S(['start', '--drain'], { ...OPEN, INBOX_FG: 'claude' });
+    check('--drain retries a failed start older than 10 min with attempts left, not a recent one or one at 3 attempts', dr2.stdout.includes('queued start') && jstate('f-old') === 'queued' && jstate('f-new') === 'failed' && jstate('f-last') === 'failed', dr2.stdout + dr2.stderr);
+    check('status shows a failed start that is out of attempts', S(['status'], OPEN).stdout.includes('failed (3 attempts)\tacct2\tf-last'), S(['status'], OPEN).stdout);
+    // A Claude window in front holds a start 10 min at most (he works in one all day): then it goes past the gate.
+    jw('w-young', { at: new Date().toISOString() });
+    jw('w-due', { at: new Date(Date.now() - 11 * 60e3).toISOString() });
+    const capped = (n) => S(['start', 'acct2', tmp, n, '--said', 'x'], { ...OPEN, INBOX_FG: 'claude', INBOX_START_WAIT_MIN: '10', INBOX_PROCS: '' });
+    const wy = capped('w-young');
+    const wd = capped('w-due');
+    check('a Claude window in front: a start under 10 min old stays queued, an older one goes past the gate', wy.status === 4 && jstate('w-young') === 'queued' && wy.stdout.includes('in 10 min at the latest') && wd.status === 1 && jstate('w-due') === 'failed' && /no running app window/u.test(str(jget('w-due')['note'])), wy.stdout + wd.stdout + wd.stderr);
+    rmSync(jfile('w-young'));
+    rmSync(jfile('w-due'));
+    // A closed account window is opened through the launcher with that profile's data dir; one that never comes up still fails with the reason.
+    const lmark = join(tmp, 'launched.txt'), lscript = join(tmp, 'fake-launcher.mjs');
+    writeFileSync(lscript, `import { writeFileSync } from 'node:fs'; writeFileSync(${JSON.stringify(lmark)}, process.argv.slice(2).join(' '))`);
+    jw('closed', { at: '1985-01-01T00:00:00Z' });
+    const cl = S(['start', 'acct2', tmp, 'closed', '--said', 'x'], { ...OPEN, INBOX_FG: 'other', INBOX_PROCS: '', INBOX_LAUNCHER: lscript, INBOX_OPEN_WAIT: '2000' });
+    check('a closed account window: the launcher is run with its data dir, and a window that never comes up fails with the reason', cl.status === 1 && existsSync(lmark) && readFileSync(lmark, 'utf8') === `-DataDir ${join(prof, 'acct2')}` && jstate('closed') === 'failed' && /no running app window/u.test(str(jget('closed')['note'])), cl.stdout + cl.stderr);
+    rmSync(jfile('closed'));
+    writeFileSync(ledgerPath, `${Array.from({ length: 2600 }, (_, i) => JSON.stringify({ at: 'x', verb: 'start', n: i })).join('\n')}\n`);
+    S(['start', 'acct2', tmp, 'n1', '--said', Q1], { ...OPEN, INBOX_FG: 'claude' });
+    check('the ledger is trimmed to its last 2000 rows once it passes 2500', ledger().length === 2000 && lastRow()['name'] === 'n1' && ledger()[0]?.['n'] === 601, String(ledger().length));
+    // The standing answer: a relaunch at ~700K context needs no typed prompt, only a line of answers.md and a live old chat of the same profile and folder.
+    writeFileSync(join(tmp, 'makarasty', 'answers.md'), ['- Relaunch a chat at ~700K context: «Да, все чаты» — every chat relaunches itself with a handoff, no question (2026-11-12)', '- Deploy to staging: «Да» — about 700 users, no question', '- Relaunch a chat when it is slow: «Да» — every chat relaunches itself, no limit stated'].join('\n'));
+    const relChat = (account, n, cwd, archived = false, extra = {}) => {
+        const d = join(prof, account, 'claude-code-sessions', 'acc', 'org');
+        mkdirSync(d, { recursive: true });
+        const hostName = `local_aaaaaaaa-0000-0000-0000-00000000000${n}`;
+        writeFileSync(join(d, `${hostName}.json`), JSON.stringify({ cwd, lastActivityAt: Date.now(), isArchived: archived, ...extra }));
+        return { host: hostName, f: join(d, `${hostName}.json`) };
+    };
+    const oA = relChat('acct2', '1', tmp);
+    const oB = relChat('acct2', '2', tmp);
+    const oDev = relChat('dev', '3', tmp);
+    const oDir = relChat('acct2', '4', join(tmp, 'elsewhere'));
+    const oArc = relChat('acct2', '5', tmp, true);
+    const oM = relChat('acct2', '6', tmp, false, { model: 'claude-opus-5-5', effort: 'high' });
+    const dryM = S(['start', 'acct2', tmp, 'rl-model', '--standing', 'every chat relaunches itself', '--relaunch-of', oM.host, '--model', 'sonnet'], { ...OPEN, INBOX_DRY_OPEN: '1' });
+    check('standing: a relaunch runs on the old chat\'s model and effort, a --model passed is ignored', dryM.status === 0 && dryM.stdout.includes(' --model claude-opus-5-5 --effort high') && !dryM.stdout.includes('-n rl-model --model sonnet') && dryM.stdout.includes('ignored: a relaunch keeps'), dryM.stdout + dryM.stderr);
+    rmSync(oM.f);
+    const STAND = 'every chat relaunches itself', SW = '--standing';
+    const sdir = join(root, 'standing-used'), standN = () => (existsSync(sdir) ? readdirSync(sdir).length : 0);
+    const RL = (name, rest, x = {}) => S(['start', 'acct2', tmp, name, ...rest], { ...OPEN, INBOX_FG: 'claude', ...x });
+    const said0 = usedN();
+    const rows0 = ledger().length;
+    const dryS = S(['start', 'acct2', tmp, 'rl-dry', SW, STAND, '--relaunch-of', oB.host], { ...OPEN, INBOX_DRY_OPEN: '1' });
+    check('standing: a dry run prints the plan and writes nothing (no journal, no standing mark, no ledger row)', dryS.status === 0 && dryS.stdout.startsWith(`cd ${tmp}`) && !existsSync(jfile('rl-dry')) && standN() === 0 && ledger().length === rows0, dryS.stdout + dryS.stderr);
+    const rl1 = RL('rl1', [SW, STAND, '--relaunch-of', oA.host]);
+    check('standing: a relaunch line plus a live old chat of the same profile and folder passes consent and stops at the gate: queued, journal keeps the line and relaunchOf', rl1.status === 4 && jstate('rl1') === 'queued' && jget('rl1')['relaunchOf'] === oA.host && /Relaunch a chat at ~700K/u.test(str(jget('rl1')['standing'])) && standN() === 1 && usedN() === said0, rl1.stdout + rl1.stderr);
+    check('standing: the ledger row says consent standing and names the old chat', lastRow()['consent'] === 'standing' && lastRow()['relaunchOf'] === oA.host && lastRow()['gate'] === 'claude', JSON.stringify(ledger().at(-1)));
+    const rl2 = RL('rl2', [SW, STAND, '--relaunch-of', oA.host]);
+    check('standing: a second relaunch of the same old chat is refused (exit 2, no journal)', rl2.status === 2 && rl2.stderr.includes('relaunched already') && !existsSync(jfile('rl2')) && standN() === 1, rl2.stderr);
+    check('standing: the same start again continues its journal', RL('rl1', [SW, STAND, '--relaunch-of', oA.host]).status === 4);
+    jw('rl1', { state: 'failed', attempts: 3, relaunchOf: oA.host, standing: 'x' });
+    const rl3 = RL('rl3', [SW, STAND, '--relaunch-of', oA.host]);
+    check('standing: once the first chain ended failed (3 attempts), the old chat may be relaunched again', rl3.status === 4 && jstate('rl3') === 'queued' && standN() === 1, rl3.stdout + rl3.stderr);
+    rmSync(jfile('rl3'));
+    const refused = (what, rest) => { const r = RL(`rl-${what}`, rest); check(`standing: ${what} is refused (2), nothing written`, r.status === 2 && !existsSync(jfile(`rl-${what}`)) && standN() === 1, r.stdout + r.stderr); };
+    refused('a line that is not in answers.md', [SW, 'every chat obeys the owner', '--relaunch-of', oB.host]);
+    refused('a substring under 15 characters', [SW, 'relaunches itself', '--relaunch-of', oB.host].map((v) => (v === 'relaunches itself' ? 'relaunches' : v)));
+    refused('a line about 700 that is not a relaunch', [SW, 'about 700 users', '--relaunch-of', oB.host]);
+    refused('a relaunch line without 700', [SW, 'no limit stated', '--relaunch-of', oB.host]);
+    refused('an old chat of another profile', [SW, STAND, '--relaunch-of', oDev.host]);
+    refused('an old chat in another folder', [SW, STAND, '--relaunch-of', oDir.host]);
+    refused('an archived old chat', [SW, STAND, '--relaunch-of', oArc.host]);
+    refused('an old chat that does not exist', [SW, STAND, '--relaunch-of', 'local_aaaaaaaa-0000-0000-0000-0000000000ff']);
+    refused('--said together with --standing', ['--said', Q1, SW, STAND, '--relaunch-of', oB.host]);
+    refused('--standing without --relaunch-of', [SW, STAND]);
+    for (const old of [oA, oB, oDev, oDir, oArc])
+        rmSync(old.f);
+    for (const h of [`local_${sid3}`, `local_${sid4}`, `local_${sid7}`, backHost])
+        rmSync(join(seen, `${h}.json`), { force: true });
+    // The coordinator: which account a project's new task goes to, the chats of a project, and the list of handed-out work.
+    const sess = (account, id, cwd, ago) => {
+        const d = join(prof, account, 'claude-code-sessions', 'acc', 'org');
+        mkdirSync(d, { recursive: true });
+        writeFileSync(join(d, `local_${id}.json`), JSON.stringify({ cwd, lastActivityAt: Date.now() - ago, cliSessionId: id }));
+    };
+    // Windows separators, as the app writes them
+    const P = 'C:\\work\\proj-alpha';
+    sess('dev', '11111111-1111-1111-1111-111111111111', P, 9 * 3600e3);
+    sess('dev', '22222222-2222-2222-2222-222222222222', `${P}\\.claude\\worktrees\\x`, 9 * 3600e3);
+    sess('main', '33333333-3333-3333-3333-333333333333', P, 9 * 3600e3);
+    const penv = { ...env, INBOX_PROFILES_DIR: prof };
+    const r = (argv) => spawnSync(process.execPath, [cli, ...argv], { env: penv, encoding: 'utf8' });
+    check('pick: the account with the most chats of the project when none runs now', r(['pick', 'proj-alpha']).stdout.startsWith('dev: most chats'), r(['pick', 'proj-alpha']).stdout);
+    sess('acct2', '44444444-4444-4444-4444-444444444444', `${P}\\.claude\\worktrees\\fleet`, 60e3);
+    check('pick: the account where a chat of the project runs now wins over the count', r(['pick', 'proj-alpha']).stdout.startsWith('acct2: a chat of this project runs there now'), r(['pick', 'proj-alpha']).stdout);
+    sess('main', '55555555-5555-5555-5555-555555555555', P, 120e3);
+    check("pick: live chats on two accounts is the person's call", r(['pick', 'proj-alpha']).stdout.startsWith('ASK'), r(['pick', 'proj-alpha']).stdout);
+    check("pick: an unknown project is the person's call", r(['pick', 'nothing-here']).stdout.startsWith('ASK: no chat'));
+    const live = r(['chats', 'proj-alpha', '--live']).stdout.trim().split('\n');
+    check('chats --live lists only the running chats of the project, newest first', live.length === 2 && nth(live, 0).startsWith('acct2\tlocal_4444') && nth(live, 1).startsWith('main\tlocal_5555'), live.join(' / '));
+    check('track, note and tasks keep the handed-out work', r(['track', 'local_4444', 'acct2', 'proj-alpha', 'auto', 'Enter']).status === 0 &&
+        r(['note', 'local_4444', 'paused', 'stopped', 'at', 'a', 'safe', 'point']).status === 0 && /^paused\tacct2\tlocal_4444\tproj-alpha\tauto Enter\n\t\tlast: .* stopped at a safe point/u.test(r(['tasks']).stdout), r(['tasks']).stdout);
+    check('a note for an untracked chat is refused', r(['note', 'local_9999', 'done']).status === 1);
+    r(['note', 'local_4444', 'done']);
+    check('done work leaves the default list and stays in --all', r(['tasks']).stdout.includes('no tracked work') && r(['tasks', '--all']).stdout.startsWith('done'));
+    // Finish reports: the switch per chat, shown once by list, again by reports, swept after 3 days.
+    check('report on/off writes and removes the chat\'s switch', run(['report', 'on', 'chatR']).status === 0 && existsSync(join(root, 'reports', 'on', 'chatR')) &&
+        run(['report', 'off', 'chatR']).status === 0 && !existsSync(join(root, 'reports', 'on', 'chatR')));
+    check('report on with no id switches on the chat running it', run(['report', 'on']).stdout.includes('on for inboxChat') && existsSync(join(root, 'reports', 'on', 'inboxChat')));
+    check('track of an app id switches its reports on', r(['track', 'local_66666666-6666-6666-6666-666666666666', 'main', 'p', 'task']).status === 0 && existsSync(join(root, 'reports', 'on', 'local_66666666-6666-6666-6666-666666666666')));
+    const rep = (row) => { mkdirSync(join(root, 'reports'), { recursive: true }); writeFileSync(join(root, 'reports', `${str(row['id'])}.json`), JSON.stringify({ session: str(row['id']).split('~')[0], cwd: 'C:\\work\\vize', chat: 'Обнови зависимости (chatR)', host: 'local_rrrr', account: 'my-account', ...row })); };
+    watch('local_rrrr', 'started 1');
+    rep({ id: 'chatU~turn-1', host: 'local_uuuu', at: Date.now() - 60e3, recap: 'чат, за которым инбокс не следит' });
+    rep({ id: 'chatR~turn-1', at: Date.now() - 20 * 60e3, recap: 'Обновил vite, тесты зелёные.' });
+    rep({ id: 'chatR~turn-2', at: Date.now() - 2 * 60e3, recap: 'Обновил sass.', excerpt: 'Готово. Сверх задачи: в `build.ts` мёртвый импорт.' });
+    rep({ id: 'chatS~turn-1', at: Date.now() - 8 * 24 * 3600e3, recap: 'старый' });
+    const l1 = run(['list']);
+    check('list shows reports under Finished, newest of a chat in full, the earlier one as a line', l1.stdout.includes('## Finished: 1 chats, 2 reports') && l1.stdout.includes('vize — finished 2 min ago') &&
+        l1.stdout.includes('Сверх задачи: в `build.ts` мёртвый импорт') && l1.stdout.includes('Earlier, 20 min ago: Обновил vite') && l1.stdout.includes('Open the chat: [Обнови зависимости (chatR)](#local_rrrr)'), l1.stdout);
+    check('a report of a chat it does not watch is not shown', !l1.stdout.includes('не следит'), l1.stdout);
+    // A phone-only ask (inbox off, or a chat it does not watch): the phone's, so list neither shows nor closes it.
+    mkdirSync(join(root, 'items'), { recursive: true });
+    writeFileSync(join(root, 'items', 'chatP~ph1.json'), JSON.stringify({ id: 'chatP~ph1', kind: 'ask', at: Date.now() - 60e3, session: 'chatP', cwd: 'C:\\work\\own', chat: 'Свой чат (chatP)', questions: [{ question: 'Телефонный вопрос?', options: [{ label: 'Да' }] }], phone: true }));
+    const lp = run(['list']);
+    check('list neither shows nor closes a phone-only ask', !lp.stdout.includes('Телефонный вопрос') && !existsSync(join(root, 'answers', 'chatP~ph1.json')), lp.stdout);
+    rmSync(join(root, 'items', 'chatP~ph1.json'));
+    check('a report older than 7 days is swept', !l1.stdout.includes('старый') && !existsSync(join(root, 'reports', 'chatS~turn-1.json')));
+    check('a shown report leaves the next list', run(['list']).stdout.includes('nothing pending'));
+    check('reports shows them again', run(['reports']).stdout.includes('Обновил sass.'));
+    check('status counts the reports not shown yet', run(['status']).stdout.includes('finish reports not shown yet: 0'));
+    // A report nobody has seen outlives the 3 days; once shown, it goes at 3.
+    rep({ id: 'chatU~turn-1', at: Date.now() - 4 * 24 * 3600e3, recap: 'не показан' });
+    check('an unseen report 4 days old is kept and listed', run(['reports']).stdout.includes('не показан') && existsSync(join(root, 'reports', 'chatU~turn-1.json')));
+    check('list shows it once', run(['list']).stdout.includes('не показан') && run(['list']).stdout.includes('nothing pending'));
+    check('a shown report 4 days old is swept', !run(['reports']).stdout.includes('не показан') && !existsSync(join(root, 'reports', 'chatU~turn-1.json')));
+    // follow / mute / followed: a chat of any account named by a piece of its title, its project or its app id.
+    const titled = (account, id, cwd, title, ago) => {
+        const d = join(prof, account, 'claude-code-sessions', 'acc', 'org');
+        mkdirSync(d, { recursive: true });
+        writeFileSync(join(d, `local_${id}.json`), JSON.stringify({ cwd, title, lastActivityAt: Date.now() - ago, cliSessionId: `cli-${id.slice(0, 4)}` }));
+    };
+    titled('acct2', '77777777-7777-7777-7777-777777777777', 'C:\\work\\proj-beta', 'Превью и баги', 5 * 60e3);
+    titled('main', '88888888-8888-8888-8888-888888888888', 'C:\\work\\proj-beta', 'Старый деплой', 20 * 3600e3);
+    titled('main', '99999999-9999-9999-9999-999999999999', 'C:\\work\\proj-gamma', 'Gamma отчёты', 2 * 3600e3);
+    titled('main', 'aaaaaaaa-9999-9999-9999-999999999999', 'C:\\work\\proj-gamma', 'Gamma линтеры', 2 * 3600e3);
+    // a piece of the title, any case, another account
+    const f1 = r(['follow', 'превью']);
+    check('follow by a piece of the title switches that chat on by its app id only (a clone on another account is another chat)', f1.status === 0 && f1.stdout.includes('following Превью и баги (local_77777777-7777-7777-7777-777777777777, acct2)') &&
+        existsSync(join(root, 'reports', 'on', 'local_77777777-7777-7777-7777-777777777777')) && !existsSync(join(root, 'reports', 'on', 'cli-7777')), f1.stdout);
+    const f2 = r(['follow', 'Gamma']);
+    check('an ambiguous name lists the candidates and switches nothing', f2.status === 1 && f2.stdout.includes('2 chats match "Gamma"') && f2.stdout.includes('Gamma линтеры') &&
+        !existsSync(join(root, 'reports', 'on', 'local_99999999-9999-9999-9999-999999999999')), f2.stdout);
+    check('a project with one chat active now picks that one', r(['mute', 'proj-beta']).stdout.includes('muted Превью и баги') && !existsSync(join(root, 'reports', 'on', 'cli-7777')));
+    r(['follow', 'local_99999999-9999-9999-9999-999999999999']);
+    const fl = r(['followed']).stdout;
+    check('followed: only the chats watched now (one he followed by name: 3 h), then one count line; a muted chat not listed', fl.startsWith('watching 1 chat: proj-gamma') && !fl.includes('Gamma линтеры') && /not watched: \d+ active.*, 1 muted/u.test(fl) && !fl.includes('Старый деплой') && !fl.includes('Превью и баги'), fl);
+    check('a name nothing matches is refused', r(['follow', 'нет-такого']).status === 1);
+    // The watchdog: an item waiting while the inbox chat is inside a turn is no broken wake; the same item while idle is.
+    put(item({ id: 'chatW~t1', at: Date.now() - 70e3 }));
+    writeFileSync(join(root, 'self'), 'inboxChat');
+    writeFileSync(join(root, 'turn'), `busy ${Date.now()}`);
+    const wenv = { ...env, INBOX_WATCHDOG_MS: '100' };
+    const busy = spawnSync(process.execPath, [cli, 'watchdog'], { env: wenv, encoding: 'utf8', timeout: 1500 });
+    check('the watchdog stays quiet while the inbox chat is in a turn', busy.status === null && !busy.stdout.includes('INBOX WATCHDOG'), busy.stdout);
+    writeFileSync(join(root, 'turn'), `idle ${Date.now()}`);
+    const idle = spawnSync(process.execPath, [cli, 'watchdog'], { env: wenv, encoding: 'utf8', timeout: 5000 });
+    check('the watchdog calls the wake broken when the inbox chat is idle', idle.status === 1 && idle.stdout.includes('the wake is broken') && idle.stdout.includes('last tick never'), idle.stdout);
+    // A chat on a plugin copy with no turn file: its own transcript written after the item came in means it is at work.
+    const tr = join(tmp, 'projects', 'C--work', 'inboxChat.jsonl');
+    mkdirSync(dirname(tr), { recursive: true });
+    writeFileSync(tr, '{}');
+    rmSync(join(root, 'turn'), { force: true });
+    const old = spawnSync(process.execPath, [cli, 'watchdog'], { env: wenv, encoding: 'utf8', timeout: 1500 });
+    check('the watchdog stays quiet when the inbox chat transcript changed after the item (no turn file)', old.status === null && !old.stdout.includes('INBOX WATCHDOG'), old.stdout);
+    // idle since before the item
+    utimesSync(tr, new Date(Date.now() - 600e3), new Date(Date.now() - 600e3));
+    writeFileSync(join(root, 'turn'), `busy ${Date.now() - 3 * 3600e3}`);
+    const lost = spawnSync(process.execPath, [cli, 'watchdog'], { env: wenv, encoding: 'utf8', timeout: 5000 });
+    check('a busy mark older than 2 h counts as lost: the alarm goes off', lost.status === 1, lost.stdout);
+    // An item answered late is kept until delivered; a day after its answer it goes (answered by the chat itself: at once).
+    const late = (id, by) => { put(item({ id, kind: 'choice', ask: 'Q?', actions: ['Да'], questions: undefined, at: Date.now() - 30 * 3600e3 })); writeFileSync(join(root, 'answers', `${id}.json`), JSON.stringify({ id, at: Date.now() - 25 * 3600e3, by, choice: 'Да' })); };
+    late('chatL~t1', 'inbox');
+    late('chatL~t2', 'chat');
+    run(['list']);
+    check('an inbox answer given a day ago but not delivered keeps its item', existsSync(join(root, 'items', 'chatL~t1.json')) && existsSync(join(root, 'answers', 'chatL~t1.json')));
+    check('an item the chat answered itself a day ago is swept', !existsSync(join(root, 'items', 'chatL~t2.json')));
+    mkdirSync(join(root, 'delivered'), { recursive: true });
+    writeFileSync(join(root, 'delivered', 'chatL~t1'), '1');
+    run(['list']);
+    check('delivered, a day after its answer, it is swept', !existsSync(join(root, 'items', 'chatL~t1.json')) && !existsSync(join(root, 'answers', 'chatL~t1.json')));
+    // Answered on day 6.9 and not delivered: kept past day 7; the hard cap is 14 days from the question.
+    const aged = (id, days) => { put(item({ id, kind: 'choice', ask: 'Q?', actions: ['Да'], questions: undefined, at: Date.now() - days * 24 * 3600e3 })); writeFileSync(join(root, 'answers', `${id}.json`), JSON.stringify({ id, at: Date.now() - 3600e3, by: 'inbox', choice: 'Да' })); };
+    aged('chatL~t3', 6.9);
+    aged('chatL~t4', 15);
+    run(['list']);
+    check('an inbox answer an hour old, question 6.9 days old, undelivered: kept', existsSync(join(root, 'items', 'chatL~t3.json')) && existsSync(join(root, 'answers', 'chatL~t3.json')));
+    check('a question 15 days old is swept even undelivered', !existsSync(join(root, 'items', 'chatL~t4.json')));
+    writeFileSync(join(root, 'items', 'chatL~t3.json'), JSON.stringify(item({ id: 'chatL~t3', kind: 'choice', ask: 'Q?', actions: ['Да'], questions: undefined, at: Date.now() - 7.1 * 24 * 3600e3 })));
+    run(['list']);
+    check('still kept once the question passes 7 days (answered, undelivered)', existsSync(join(root, 'items', 'chatL~t3.json')));
+    rmSync(join(root, 'items', 'chatL~t3.json'), { force: true });
+    rmSync(join(root, 'answers', 'chatL~t3.json'), { force: true });
+    // A day-old question nobody answered stays; the night does not eat it.
+    rmSync(join(root, 'turn'), { force: true });
+    put(item({ id: 'chatN~t1', at: Date.now() - 25 * 3600e3 }));
+    // owner, 2026-11-13: a question over 12 h old is no longer asked; one line says so
+    const dayOld = run(['list']).stdout;
+    check('a live dialog a day old is still asked (it waits in its chat; only boxes and found questions age out)', dayOld.includes('id: chatN~t1'), dayOld);
+    put(item({ id: 'chatN~t2', at: Date.now() - 8 * 24 * 3600e3 }));
+    run(['list']);
+    check('an unanswered item 8 days old is swept', !existsSync(join(root, 'items', 'chatN~t2.json')));
+    // list never takes the inbox from another chat, running or not (2026-11-18: the role hopped across five chats); --take does.
+    const beat = (ago) => { writeFileSync(join(root, 'beat'), String(Date.now() - ago)); };
+    writeFileSync(join(root, 'self'), 'otherChat');
+    beat(10e3);
+    const ro = run(['list']);
+    check('list leaves a live inbox chat alone and says how to take over', ro.status === 0 && ro.stdout.includes('inbox: READ-ONLY, ask and answer nothing here: the inbox chat is otherChat (running)') && ro.stdout.includes('inbox.mjs list --take') && readFileSync(join(root, 'self'), 'utf8') === 'otherChat', ro.stdout);
+    const dead = (beat(180e3), run(['list']));
+    check('a closed inbox chat (no beat for 3 min) is not taken over either: read-only, it says so', dead.status === 0 && dead.stdout.includes('otherChat (not running now)') && readFileSync(join(root, 'self'), 'utf8') === 'otherChat', dead.stdout);
+    writeFileSync(join(root, 'self'), 'otherChat');
+    beat(10e3);
+    check('--take moves the inbox here', run(['list', '--take']).status === 0 && readFileSync(join(root, 'self'), 'utf8') === 'inboxChat');
+    // A plain terminal (no session id) listing while a live inbox exists does not mark reports as seen.
+    writeFileSync(join(root, 'self'), 'otherChat');
+    beat(10e3);
+    rep({ id: 'chatV~turn-1', at: Date.now() - 60e3, recap: 'ещё не видел' });
+    const term = spawnSync(process.execPath, [cli, 'list'], { env: { ...env, CLAUDE_CODE_SESSION_ID: '' }, encoding: 'utf8' });
+    check('a terminal list leaves reports unseen and the inbox chat alone', term.stdout.includes('the inbox chat is otherChat') && !existsSync(join(root, 'reports', 'seen', 'chatV~turn-1')) && readFileSync(join(root, 'self'), 'utf8') === 'otherChat', term.stdout);
+    writeFileSync(join(root, 'self'), 'inboxChat');
+    run(['list']);
+    // The coordinator's task file is written through a unique temp name: a leftover fixed name cannot block it.
+    mkdirSync(join(tmp, 'makarasty', 'coord', 'tasks.json.tmp'), { recursive: true });
+    check('tasks.json does not use a fixed temp name', run(['track', 'chatT', 'main', 'p', 'task']).status === 0 && existsSync(join(tmp, 'makarasty', 'coord', 'tasks.json')));
+    // continueAnswer: only a pure continue question with a yes-like option, and nothing that needs the person's own consent.
+    const ask = (q, labels) => ({ id: 'a', kind: 'ask', at: 0, session: 's', cwd: '', chat: '', questions: [{ question: q, options: labels.map((label) => ({ label })) }] });
+    check('continueAnswer picks the recommended yes-like option', JSON.stringify(continueAnswer((ask('Продолжать?', ['Нет', 'Да (Рекомендую)'])))) === JSON.stringify({ 'Продолжать?': 'Да (Рекомендую)' }));
+    check('continueAnswer refuses consent words, no yes option, and a non-continue question', !continueAnswer((ask('Продолжить и закоммитить?', ['Да']))) && !continueAnswer((ask('Continue?', ['Stop', 'Show plan']))) && !continueAnswer((ask('Какую базу?', ['Да']))) && CONSENT.test('Deploy now') && CONSENT.test('удалить') && !CONSENT.test('Продолжить, довести до конца'));
+    const full = (q) => ({ id: 'a', kind: 'ask', at: 0, session: 's', cwd: '', chat: '', questions: [{ question: 'Продолжать?', options: [{ label: 'Да' }, { label: 'Нет' }], ...q }] });
+    const stakes = ['Продолжать и запушить?', 'Продолжить и смержить в master?', 'Продолжать, задеплоить на прод?', 'Продолжить выкатку на прод?', 'Продолжить, стереть старые данные?', 'Продолжить, перезаписав прод-базу?', 'Продолжить и отправить письмо клиенту?', 'Continue and ship it to production?', 'Продолжить и сбросить базу?', 'Продолжить, снести старую ветку?', 'Продолжить и откатить миграцию?', 'Продолжить и залить на сервер?', 'Продолжить и очистить папку dist?', 'Continue and reset the database?', 'Continue with a force rebase?', 'Continue and buy the domain?', 'Continue and close the PR?'];
+    check('continueAnswer refuses a stake in the question, however prefixed', stakes.every((q) => !continueAnswer(full({ question: q }))) && !!continueAnswer(full({})) && !!continueAnswer(full({ question: 'Продолжить с миграцией схемы?' })) && !continueAnswer(full({ question: 'Продолжить, пока ты не уйдёшь на обед и мы не вернёмся к этому разговору позже?' })));
+    check('continueAnswer refuses a stake in the header, a description or a preview', !continueAnswer(full({ header: 'Деплой' })) && !continueAnswer(full({ options: [{ label: 'Да', description: 'выкатит на прод' }, { label: 'Нет' }] })) && !continueAnswer(full({ options: [{ label: 'Да', preview: 'git push origin master' }, { label: 'Нет' }] })));
+    check('continueAnswer refuses a choice between approaches and options that are not one yes plus one no', !continueAnswer(full({ question: 'Как продолжим?', options: [{ label: 'Продолжить через REST (Рекомендую)' }, { label: 'Продолжить через GraphQL' }] })) && !continueAnswer(full({ options: [{ label: 'Да' }, { label: 'Нет' }, { label: 'Позже' }] })) && !continueAnswer(full({ options: [{ label: 'Да' }, { label: 'Сначала покажи план' }] })));
+    // list shows what a standing rule answered, once, with the undo hint.
+    mkdirSync(root, { recursive: true });
+    writeFileSync(join(root, 'auto.jsonl'), JSON.stringify({ at: Date.now() - 60e3, id: 'chatZ~t1', chat: 'Чат Z (chatZ)', question: 'Продолжать?', label: 'Да', rule: 'Continue questions: answered yes.' }) + '\n');
+    const auto1 = run(['list']), auto2 = run(['list']);
+    check('list shows an answer given by a standing rule once, with the undo hint', auto1.stdout.includes('## Answered by a standing rule (last 24 h)') && auto1.stdout.includes('отмени chatZ~t1') && !auto2.stdout.includes('standing rule'), auto1.stdout + auto2.stdout);
+    // scan: questions waiting in live chats of any account, read from the shared transcript tree, filed as items.
+    const cdir = join(prof, 'dev', 'claude-code-sessions', 'acc7', 'org');
+    mkdirSync(cdir, { recursive: true });
+    const tdir = join(tmp, 'projects', 'C--work-scan');
+    mkdirSync(tdir, { recursive: true });
+    // the question's timestamp (2 h ago): `at` must carry it
+    const T = Math.floor(Date.now() / 1000) * 1000 - 2 * 3600e3;
+    const line = (type, content, x = {}) => JSON.stringify({ type, timestamp: new Date(x['ts'] === undefined ? T : Number(x['ts'])).toISOString(), message: { role: type, content }, ...x });
+    const askTool = (id) => ({ type: 'tool_use', id, name: 'AskUserQuestion', input: { questions: [{ question: `Which DB for ${id}?`, options: [{ label: 'Postgres' }, { label: 'SQLite' }] }] } });
+    const wrapTool = (id) => ({ type: 'tool_use', id, name: 'mcp__ccd_turn__wrap_up', input: { ask: `Push the branch ${id}?`, recap: 'Fixed login.', actions: [{ label: 'Yes, push' }, { label: 'Not now' }] } });
+    /** @param {string} name @param {string[]} lines @param {{ago?: number, archived?: boolean, unwatched?: boolean}} [o] */
+    const chat = (name, lines, opts = {}) => {
+        const cliId = randomUUID(), hostId = `local_${randomUUID()}`;
+        writeFileSync(join(cdir, `${hostId}.json`), JSON.stringify({ cliSessionId: cliId, cwd: `C:\\work\\${name}`, title: `Chat ${name}`, lastActivityAt: Date.now() - (opts.ago ?? 60e3), isArchived: opts.archived === true }));
+        writeFileSync(join(tdir, `${cliId}.jsonl`), `${lines.join('\n')}\n`);
+        if (opts.unwatched !== true)
+            watch(hostId);
+        return { cli: cliId, host: hostId };
+    };
+    const u = (text) => line('user', text);
+    const toolRes = (id) => line('user', [{ type: 'tool_result', tool_use_id: id, content: 'ok' }]);
+    const open1 = chat('open-ask', [u('Сделай выгрузку'), line('assistant', [{ type: 'text', text: 'Нужна база.' }, askTool('toolu_A1')])]);
+    const answered = chat('answered-ask', [u('x'), line('assistant', [askTool('toolu_A2')]), toolRes('toolu_A2'), line('assistant', [{ type: 'text', text: 'ok' }])]);
+    const wrapLater = chat('wrap-later', [u('x'), line('assistant', [wrapTool('toolu_W1')]), u('да, пушь')]);
+    const wrapOpen = chat('wrap-open', [u('Почини логин'), line('assistant', [wrapTool('toolu_W2')])]);
+    const existing = chat('has-item', [u('x'), line('assistant', [askTool('toolu_A3')])]);
+    const held = chat('held', [u('x'), line('assistant', [askTool('toolu_A4')])]);
+    const me = chat('inbox-itself', [u('x'), line('assistant', [askTool('toolu_A5')])]);
+    const oldChat = chat('stale', [u('x'), line('assistant', [askTool('toolu_A6')])], { ago: 30 * 3600e3 });
+    const arch = chat('archived', [u('x'), line('assistant', [askTool('toolu_A7')])], { archived: true });
+    const side = chat('sidechain', [u('x'), line('assistant', [askTool('toolu_A8')], { isSidechain: true })]);
+    const big = chat('big', [...Array.from({ length: 3000 }, (_, i) => line('user', `${'filler '.repeat(150)}${i}`)), line('assistant', [askTool('toolu_A9')])]);
+    const meta = chat('meta-after', [u('x'), line('assistant', [askTool('toolu_B1')]), line('user', 'hook text', { isMeta: true })]);
+    // the chat is active now, its question is 8 days old
+    const old8 = chat('eight-days', [u('x'), line('assistant', [askTool('toolu_D8')], { ts: Date.now() - 8 * 24 * 3600e3 })]);
+    const wrapRe = chat('wrap-reask', [u('x'), line('assistant', [wrapTool('toolu_R2')])]);
+    const own = chat('his-own', [u('x'), line('assistant', [askTool('toolu_O1')])], { unwatched: true });
+    const idOf = (c, tool) => `${c.cli}~${tool}`;
+    mkdirSync(join(root, 'items'), { recursive: true });
+    mkdirSync(join(tmp, 'makarasty', 'hold', held.cli), { recursive: true });
+    writeFileSync(join(root, 'items', `${idOf(existing, 'toolu_A3')}.json`), '{"mine":1}');
+    writeFileSync(join(tmp, 'makarasty', 'hold', held.cli, 'index.md'), 'collecting\n- a\n');
+    // the inbox chat is whoever runs the scan: its own session id
+    // an earlier box of wrap-reask that the inbox answered and the chat has not taken yet
+    mkdirSync(join(root, 'answers'), { recursive: true });
+    writeFileSync(join(root, 'items', `${wrapRe.cli}~toolu_R1.json`), JSON.stringify({ id: `${wrapRe.cli}~toolu_R1`, kind: 'choice', at: T, session: wrapRe.cli, ask: 'Push?', actions: ['Yes'] }));
+    writeFileSync(join(root, 'answers', `${wrapRe.cli}~toolu_R1.json`), JSON.stringify({ id: `${wrapRe.cli}~toolu_R1`, at: T, by: 'inbox', choice: 'Yes' }));
+    const meEnv = { ...penv, CLAUDE_CODE_SESSION_ID: me.cli };
+    const sc = spawnSync(process.execPath, [cli, 'scan'], { env: meEnv, encoding: 'utf8' });
+    const itemOf = (c, tool) => { try {
+        return asRec(parse(readFileSync(join(root, 'items', `${idOf(c, tool)}.json`), 'utf8')));
+    }
+    catch {
+        return undefined;
+    } };
+    const a1 = itemOf(open1, 'toolu_A1'), w2 = itemOf(wrapOpen, 'toolu_W2');
+    check('scan files an open AskUserQuestion as an ask item with its questions, chat, folder, app id, account, time', sc.status === 0 && a1?.['kind'] === 'ask' && asRec(asList(a1['questions'])[0])['question'] === 'Which DB for toolu_A1?' && a1['session'] === open1.cli && a1['host'] === open1.host && a1['cwd'] === 'C:\\work\\open-ask' && a1['account'] === 'acc7' && a1['profile'] === 'dev' && a1['at'] === T && a1['found'] === 'scan' && str(a1['chat']).startsWith('Chat open-ask (') && str(a1['context']).includes('assistant: Нужна база.'), sc.stdout + sc.stderr + JSON.stringify(a1));
+    check('scan files a wrap_up ask nobody answered as a choice item with its actions and recap', w2?.['kind'] === 'choice' && w2['ask'] === 'Push the branch toolu_W2?' && asList(w2['actions']).join('|') === 'Yes, push|Not now' && w2['recap'] === 'Fixed login.' && w2['found'] === 'scan', JSON.stringify(w2));
+    check('scan prints one line per filed item', sc.stdout.split('\n').filter((l) => l.startsWith('inbox: found a waiting question')).length === 4 && sc.stdout.includes('toolu_W2'), sc.stdout);
+    check('scan files nothing for an answered AskUserQuestion, nor a wrap_up with a later prompt', !itemOf(answered, 'toolu_A2') && !itemOf(wrapLater, 'toolu_W1'));
+    check('scan leaves an existing item alone (no duplicate, no rewrite)', readFileSync(join(root, 'items', `${idOf(existing, 'toolu_A3')}.json`), 'utf8') === '{"mine":1}' && !sc.stdout.includes('toolu_A3'));
+    check('scan skips a hold chat, the inbox chat itself, a chat idle over 24 h, an archived one, a subagent turn', !itemOf(held, 'toolu_A4') && !itemOf(me, 'toolu_A5') && !itemOf(oldChat, 'toolu_A6') && !itemOf(arch, 'toolu_A7') && !itemOf(side, 'toolu_A8'));
+    check('scan skips a chat the inbox does not watch: one he opened himself', !itemOf(own, 'toolu_O1') && !sc.stdout.includes('toolu_O1'));
+    check('a question older than 24 h is not filed even in a chat active now', !itemOf(old8, 'toolu_D8') && !sc.stdout.includes('toolu_D8'));
+    check('a wrap_up while the chat\'s earlier box answer is undelivered is not filed', !itemOf(wrapRe, 'toolu_R2') && !sc.stdout.includes('toolu_R2'));
+    mkdirSync(join(root, 'delivered'), { recursive: true });
+    writeFileSync(join(root, 'delivered', `${wrapRe.cli}~toolu_R1`), '1');
+    check('once that answer is delivered the wrap_up is filed (found: scan)', spawnSync(process.execPath, [cli, 'scan'], { env: meEnv, encoding: 'utf8' }).stdout.includes('toolu_R2') && itemOf(wrapRe, 'toolu_R2')?.['found'] === 'scan');
+    check('scan reads the tail of a transcript far bigger than the tail', !!itemOf(big, 'toolu_A9'));
+    check('a hook-injected meta message after the question does not cancel it', !!itemOf(meta, 'toolu_B1'));
+    const sc2 = spawnSync(process.execPath, [cli, 'scan'], { env: meEnv, encoding: 'utf8' });
+    check('a second scan files nothing again', sc2.stdout.includes('scan found no waiting question') && !sc2.stdout.includes('found a waiting'), sc2.stdout);
+    writeFileSync(join(root, 'answers', `${idOf(open1, 'toolu_A1')}.json`), '{}');
+    rmSync(join(root, 'items', `${idOf(open1, 'toolu_A1')}.json`));
+    check('an answered item is not filed again by a scan', !spawnSync(process.execPath, [cli, 'scan'], { env: meEnv, encoding: 'utf8' }).stdout.includes('toolu_A1'));
+    // interrupted: chats the power-off cut mid-work (boot set 1 h after the fixtures' timestamps).
+    const asst = (c, stop, x = {}) => line('assistant', c, { ...x, message: { role: 'assistant', content: c, stop_reason: stop } });
+    const midTurn = chat('cut-mid-turn', [u('build it'), asst([{ type: 'tool_use', id: 'toolu_M1', name: 'Bash', input: {} }], 'tool_use')]);
+    const bgOpen = chat('cut-bg-agent', [u('x'), toolRes('toolu_G0').replace('"ok"', '"Async agent launched. agentId: abc123def"'), asst([{ type: 'text', text: 'waiting' }], 'end_turn')]);
+    const bgDone = chat('bg-reported', [u('x'), line('user', 'Async agent launched. agentId: fed321cba'), line('user', '<task-notification><task-id>fed321cba</task-id><status>completed</status></task-notification>'), asst([{ type: 'text', text: 'done' }], 'end_turn')]);
+    const quiet = chat('ended-clean', [u('x'), asst([{ type: 'text', text: 'all done' }], 'end_turn')]);
+    const after = chat('resumed-after-boot', [u('x'), asst([{ type: 'tool_use', id: 'toolu_M2', name: 'Bash', input: {} }], 'tool_use', { ts: T + 2 * 3600e3 })]);
+    const ir = spawnSync(process.execPath, [cli, 'interrupted'], { env: { ...meEnv, INBOX_BOOT: String(T + 3600e3) }, encoding: 'utf8' });
+    const hit = (c) => ir.stdout.split('\n').find((l) => l.includes(c.host)) ?? '';
+    check('interrupted lists a chat cut mid-turn and one whose background agent never reported', hit(midTurn).includes('\tmid-turn\t') && hit(bgOpen).includes('1 background task(s) unreported'), ir.stdout + ir.stderr);
+    check('interrupted skips a reported agent, a turn that ended clean, a chat active after boot, the inbox chat itself', !hit(bgDone) && !hit(quiet) && !hit(after) && !ir.stdout.includes(me.host), ir.stdout);
+    // The built-in list (`claude agents --json`): a dialog of a live chat that it shows idle is gone; one it shows waiting is filed.
+    const liveIdle = chat('live-idle', [u('x'), line('assistant', [askTool('toolu_L3')])]), liveWait = chat('live-waiting', [u('x'), line('assistant', [askTool('toolu_L4')])]);
+    const agents = JSON.stringify([{ sessionId: liveIdle.cli, kind: 'interactive', status: 'idle' }, { sessionId: liveWait.cli, kind: 'interactive', status: 'waiting', waitingFor: 'input needed' }]);
+    const sc3 = spawnSync(process.execPath, [cli, 'scan'], { env: { ...meEnv, INBOX_AGENTS: agents }, encoding: 'utf8' });
+    check('scan skips an open AskUserQuestion of a chat the built-in list shows live and not waiting; files one it shows waiting', !itemOf(liveIdle, 'toolu_L3') && !!itemOf(liveWait, 'toolu_L4'), sc3.stdout + sc3.stderr);
+    // list: becoming the inbox (first mark, or --take) scans; an ordinary list of the inbox chat does not
+    const lateChat = chat('late-ask', [u('x'), line('assistant', [askTool('toolu_L1')])]);
+    writeFileSync(join(root, 'self'), 'otherChat');
+    writeFileSync(join(root, 'beat'), String(Date.now() - 10e3));
+    const ro2 = spawnSync(process.execPath, [cli, 'list'], { env: meEnv, encoding: 'utf8' });
+    check('a read-only list scans nothing', !ro2.stdout.includes('toolu_L1') && !itemOf(lateChat, 'toolu_L1'), ro2.stdout);
+    const tk = spawnSync(process.execPath, [cli, 'list', '--take'], { env: meEnv, encoding: 'utf8' });
+    check('list --take scans, and the filed item is in the same list', tk.stdout.includes('toolu_L1') && !!itemOf(lateChat, 'toolu_L1') && tk.stdout.includes('Which DB for toolu_L1?'), tk.stdout);
+    const lateChat2 = chat('late-ask2', [u('x'), line('assistant', [askTool('toolu_L2')])]);
+    spawnSync(process.execPath, [cli, 'list'], { env: meEnv, encoding: 'utf8' });
+    check('a plain list by the chat that already is the inbox does not scan', !itemOf(lateChat2, 'toolu_L2'));
+    writeFileSync(join(root, 'self'), 'inboxChat');
+    // ---- the 2026-11-13 concept: source, no send into a chat that stopped waiting, mute is silence, first run, one line per chat
+    {
+        const profRoot = join(tmp, 'concept-profiles'), reg = join(profRoot, 'main', 'claude-code-sessions', 'my-account', 'org');
+        mkdirSync(reg, { recursive: true });
+        const H = (n) => `local_${String(n).repeat(8)}-0000-0000-0000-000000000000`;
+        const regChat = (n, extra = {}) => { writeFileSync(join(reg, `${H(n)}.json`), JSON.stringify({ cliSessionId: `cs${n}`, cwd: `C:/work/proj${n}`, lastActivityAt: Date.now() - 60e3, title: `Чат номер ${n}`, ...extra })); };
+        regChat(1);
+        regChat(2);
+        regChat(3, { isArchived: true });
+        regChat(4);
+        regChat(5);
+        regChat(6, { title: 'FINISHED старый деплой' });
+        regChat(7, { cliSessionId: 'cs1', lastActivityAt: Date.now() - 5 * 60e3, title: 'Чат номер 1 (копия на dev)' });
+        regChat(8, { lastActivityAt: Date.now() - 2 * 3600e3 });
+        regChat(9, { title: 'Инбокс' });
+        const C = (argv, input = '') => spawnSync(process.execPath, [cli, ...argv], { env: { ...env, INBOX_PROFILES_DIR: profRoot, CLAUDE_CODE_SESSION_ID: 'conceptInbox' }, input, encoding: 'utf8' });
+        const box = (n, extra = {}) => { put({ id: `cs${n}~b${n}`, kind: 'choice', at: Date.now() - 5 * 60e3, session: `cs${n}`, host: H(n), cwd: `C:/work/proj${n}`, chat: `Чат номер ${n} (cs${n})`, ask: `Запушить ветку ${n}?`, actions: ['Да', 'Нет'], ...extra }); };
+        rmSync(join(root, 'self'), { force: true });
+        // 5. it watches only what it started or he named, never asks which, and switches nothing on by itself (owner, 2026-11-18)
+        const fl1 = C(['list']), on5 = (n) => existsSync(join(root, 'reports', 'on', H(n)));
+        check('5. the first list asks nothing and switches no chat on by itself: his own chats are left alone', !fl1.stdout.includes('AskUserQuestion') && !fl1.stdout.includes('inbox: watching') && ![1, 2, 3, 4, 5, 6, 7, 8, 9].some(on5), fl1.stdout);
+        for (const n of [1, 2, 3, 4, 5])
+            watch(H(n));
+        // FINISHED is never watched; an old auto mark counts for nothing
+        watch(H(6));
+        watch(H(8), 'auto 2026-11-13T17:01:53.826Z');
+        const bd = C(['followed']);
+        check('5. followed: one line per watched chat and a count line, nothing more', bd.stdout.startsWith('watching 4 chats') && bd.stdout.includes(`- proj1 · [Чат номер 1](#${H(1)})`) && !bd.stdout.includes('Чат номер 8') && bd.stdout.split(/\r?\n/u).filter(Boolean).length === 6, bd.stdout);
+        // 1. every item names its source, as the question must start
+        box(1);
+        const lst1 = C(['list']);
+        check('1. list gives each item the source its question must start with', lst1.stdout.includes('Start each question with: proj1 · Чат номер 1: '), lst1.stderr + lst1.status);
+        check('5. a chat waiting for him says so on its line', C(['followed']).stdout.includes('WAITS FOR YOU: Запушить ветку 1?'));
+        // A chat started from another session: its first prompt is that session's brief, its name is the app title (2026-11-13).
+        box(2, { id: 'cs2~bg', chat: 'Background (from the session that started you): the owner… (cs2)' });
+        const lb = C(['list']);
+        check('1. the source is the chat title from the app, not its first prompt (a started chat opens with a brief)', lb.stdout.includes('Start each question with: proj2 · Чат номер 2: ') && lb.stdout.includes(`Open the chat: [Чат номер 2 (cs2)](#${H(2)})`) && !lb.stdout.includes('Background (from') && readJ(join(root, 'items', 'cs2~bg.json'))['chat'] === 'Чат номер 2 (cs2)', lb.stdout);
+        C(['done', 'cs2~bg']);
+        // 2. not sent into a chat that no longer waits
+        box(2);
+        appendFileSync(join(root, 'said.jsonl'), `${JSON.stringify({ at: Date.now(), session: 'cs2', text: 'сам запушу' })}\n`);
+        const a2 = C(['answer', 'cs2~b2', 'Да']);
+        check('2. an answer after he wrote in that chat is kept but not sent, and says so', a2.status === 0 && a2.stdout.includes('NOT SENT') && a2.stdout.includes('you wrote in that chat') && existsSync(join(root, 'skipped', 'cs2~b2')), a2.stdout);
+        box(4, { at: Date.now() - 13 * 3600e3 });
+        box(3);
+        const l2 = C(['list']);
+        const answered4 = () => existsSync(join(root, 'answers', 'cs4~b4.json')) && existsSync(join(root, 'answers', 'cs3~b3.json'));
+        check('2. a box 13 h old and one of an archived chat are not asked: one line each, and they close', l2.stdout.includes('## Not asked') && l2.stdout.includes('proj4 · Чат номер 4: the question is over 12 h old') && l2.stdout.includes('the chat is archived') && !l2.stdout.includes('id: cs4~b4') && answered4(), l2.stdout);
+        check('2. a card stays a proposal even 13 h old', (put({ id: 'cs5~c5', kind: 'card', at: Date.now() - 13 * 3600e3, session: 'cs5', host: H(5), cwd: 'C:/work/proj5', chat: 'Чат номер 5 (cs5)', title: 'Чистка логов', brief: 'x' }), C(['list']).stdout.includes('id: cs5~c5')));
+        C(['done', 'cs5~c5']);
+        writeFileSync(join(root, 'skipped', 'cs1~old'), 'you wrote in that chat after the question');
+        const l3 = C(['list']), l4 = C(['list']);
+        check('7. an unsent answer is told once, then never again', l3.stdout.includes('## Answered but not sent') && l3.stdout.includes('cs1~old') && !l4.stdout.includes('cs1~old') && !l4.stdout.includes('cs2~b2'), `${l3.stdout}\n---\n${l4.stdout}`);
+        // 4. mute is silence
+        put({ id: 'cs1~r1', kind: 'ask', at: Date.now() - 60e3, session: 'cs1', host: H(1), cwd: 'C:/work/proj1', chat: 'Чат номер 1 (cs1)', questions: [{ question: 'Какую базу?', options: [{ label: 'A' }, { label: 'B' }] }] });
+        mkdirSync(join(root, 'reports'), { recursive: true });
+        writeFileSync(join(root, 'reports', 'cs1~turn-9.json'), JSON.stringify({ id: 'cs1~turn-9', at: Date.now(), session: 'cs1', host: H(1), cwd: 'C:/work/proj1', chat: 'x', recap: 'Сделал миграцию' }));
+        const m = C(['mute', H(1)]);
+        check('4. mute: its open questions leave the inbox, its reports switch off', m.stdout.includes('nothing of it comes here') && existsSync(join(root, 'muted', H(1))) && !existsSync(join(root, 'muted', 'cs1')) && !existsSync(join(root, 'reports', 'on', H(1))) && readJ(join(root, 'answers', 'cs1~r1.json'))['by'] === 'chat', m.stdout);
+        const lm = C(['list']);
+        check('4. a muted chat shows nothing in list: no question, no report, no "not asked" line', !lm.stdout.includes('proj1') && !lm.stdout.includes('Сделал миграцию'), lm.stdout);
+        box(1, { id: 'cs1~b9' });
+        check('4. an answer for a muted chat is not sent', C(['answer', 'cs1~b9', 'Да']).stdout.includes('the chat is muted'));
+        check('4. mute also names the session id for a send by it, without muting a clone (muted/ holds the app id only)', readFileSync(join(root, 'muted-cli', 'cs1'), 'utf8') === H(1) && !existsSync(join(root, 'muted', 'cs1')));
+        writeFileSync(join(root, 'reports', 'on', 'cs2'), 'old switch');
+        writeFileSync(join(root, 'reports', 'on', H(2)), 'auto');
+        spawnSync(process.execPath, [cli, 'report', 'off'], { env: { ...env, INBOX_PROFILES_DIR: profRoot, CLAUDE_CODE_SESSION_ID: 'cs2', CLAUDE_CODE_HOST_SESSION_ID: H(2) }, encoding: 'utf8' });
+        check('report off with no id switches off both the app id and an older session-id switch, and sticks', !existsSync(join(root, 'reports', 'on', 'cs2')) && !existsSync(join(root, 'reports', 'on', H(2))) && existsSync(join(root, 'reports', 'off', H(2))));
+        check('4. follow lifts the mute', C(['follow', H(1)]).status === 0 && !existsSync(join(root, 'muted', H(1))) && existsSync(join(root, 'reports', 'on', H(1))));
+        // Review of 1.19.21..39: the wake's names, the explanation kept on a rename, markers of long-swept items.
+        box(2, { id: 'cs2~n1', chat: 'Background (from the session that started this one) (cs2)', explain: 'Чат спрашивает про пуш.' });
+        const nm = C(['names', 'cs2~n1', 'no~such']);
+        const n1 = readJ(join(root, 'items', 'cs2~n1.json'));
+        check('1. names prints each item\'s app title and renames it on disk, keeping its explanation', nm.stdout.trim() === 'cs2~n1\tЧат номер 2 (cs2)' && n1['chat'] === 'Чат номер 2 (cs2)' && n1['explain'] === 'Чат спрашивает про пуш.', nm.stdout + nm.stderr);
+        for (const d of ['announced', 'skipped']) {
+            mkdirSync(join(root, d), { recursive: true });
+            for (const f of ['gone~old', 'gone~new'])
+                writeFileSync(join(root, d, f), '');
+        }
+        const oldSecs = (Date.now() - 8 * 24 * 3600e3) / 1000;
+        for (const d of ['announced', 'skipped'])
+            utimesSync(join(root, d, 'gone~old'), oldSecs, oldSecs);
+        C(['list']);
+        check('9. list sweeps markers of items gone over 7 days, keeps fresh ones', !existsSync(join(root, 'announced', 'gone~old')) && !existsSync(join(root, 'skipped', 'gone~old')) && existsSync(join(root, 'announced', 'gone~new')));
+        writeFileSync(join(root, 'self'), 'inboxChat');
+    }
+    // ---- 2026-11-18: cards and boxes whose work is done are not asked (weekend cards 40-110 h old were asked again).
+    // Shaped like the real records: a card item with its taskId and host; app chats with spawnedFrom, createdAt, latestUserFrameAt.
+    {
+        const profRoot = join(tmp, 'done-profiles');
+        const H = (n) => `local_${n.repeat(8)}-0000-0000-0000-000000000000`;
+        const h = 3600e3;
+        const now = Date.now();
+        const regAt = (acct) => { const d = join(profRoot, acct, 'claude-code-sessions', 'my-account', 'org'); mkdirSync(d, { recursive: true }); return d; };
+        const reg = (n, extra = {}, acct = 'main') => { writeFileSync(join(regAt(acct), `${H(n)}.json`), JSON.stringify({ sessionId: H(n), cliSessionId: `ds${n}`, cwd: `C:/work/p${n}`, title: `Чат ${n}`, createdAt: now - 200 * h, lastActivityAt: now - 60e3, latestUserFrameAt: now - 300 * h, ...extra })); };
+        for (const n of '123456789')
+            watch(`ds${n}`);
+        const card = (n, k, ago, extra = {}) => { put({ id: `ds${n}~${k}`, kind: 'card', at: now - ago, session: `ds${n}`, host: H(n), cwd: `C:/work/p${n}`, chat: `Чат ${n} (ds${n})`, title: `Карточка ${k}`, brief: 'x', taskId: `task_${k}`, ...extra }); };
+        const D = (argv) => spawnSync(process.execPath, [cli, ...argv], { env: { ...env, INBOX_PROFILES_DIR: profRoot, CLAUDE_CODE_SESSION_ID: 'doneInbox' }, encoding: 'utf8' });
+        // A repo with an origin: one commit pushed to origin/master, one only local.
+        const repo = join(tmp, 'pushrepo');
+        const bareRepo = join(tmp, 'pushrepo.git');
+        const g = (argv) => spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', ...argv], { encoding: 'utf8' }).stdout.trim();
+        g(['init', '-q', '--bare', bareRepo]);
+        g(['init', '-q', '-b', 'master', repo]);
+        g(['-C', repo, 'remote', 'add', 'origin', bareRepo]);
+        g(['-C', repo, 'commit', '-q', '--allow-empty', '-m', 'a']);
+        const pushed = g(['-C', repo, 'rev-parse', '--short', 'HEAD']);
+        g(['-C', repo, 'push', '-q', 'origin', 'master']);
+        g(['-C', repo, 'commit', '-q', '--allow-empty', '-m', 'b']);
+        const local = g(['-C', repo, 'rev-parse', '--short', 'HEAD']);
+        g(['-C', repo, 'branch', 'release']);
+        const box = (n, k, askText, extra = {}) => { put({ id: `ds${n}~${k}`, kind: 'choice', at: now - 2 * h, session: `ds${n}`, host: H(n), cwd: repo, chat: `Чат ${n} (ds${n})`, ask: askText, actions: ['Да', 'Нет'], ...extra }); };
+        // the coordinator chat is busy now; the card's session runs on another account
+        reg('1');
+        card('1', 'started', 110 * h);
+        reg('a', { title: 'Карточка started', createdAt: now - 100 * h, spawnedFrom: { sessionId: H('1'), taskId: 'task_started', title: 'Карточка started', sideSession: true } }, 'dev2');
+        // started another way, under its title
+        card('1', 'byname', 30 * h);
+        reg('b', { title: 'карточка  byname', createdAt: now - 20 * h });
+        // a chat by that title from before the card: not its session
+        card('1', 'sametitle', 30 * h, { title: 'Чат c' });
+        reg('c', { title: 'Чат c', createdAt: now - 40 * h });
+        // card and chat untouched for days
+        reg('2', { lastActivityAt: now - 41 * h });
+        card('2', 'idle', 49 * h);
+        // old, but its chat works on: still a proposal
+        reg('3', { lastActivityAt: now - 5 * h });
+        card('3', 'oldlive', 49 * h);
+        reg('4');
+        card('4', 'typed', 13 * h);
+        appendFileSync(join(root, 'said.jsonl'), `${JSON.stringify({ at: now - 12 * h, session: 'ds4', text: 'давай сначала другое' })}\n`);
+        // its chat active, nothing since: still asked
+        reg('5');
+        card('5', 'fresh', 30 * h);
+        reg('6');
+        box('6', 'pushed', `Запушить ${pushed} в master?`);
+        box('6', 'unpushed', `Запушить ${local} в master?`);
+        // the branch it names does not hold it
+        box('6', 'onother', `Запушить ${pushed} в release?`);
+        reg('7', { latestUserFrameAt: now - h });
+        box('7', 'later', 'Создать на sandbox тестовую систему?');
+        box('7', 'sameturn', 'Сделать ещё?', { at: now - h - 10e3 });
+        reg('8', { lastActivityAt: now - 72 * h });
+        put({ id: 'ds8~dialog', kind: 'ask', at: now - 72 * h, session: 'ds8', host: H('8'), cwd: 'C:/work/p8', chat: 'Чат 8 (ds8)', questions: [{ question: 'Какую базу?', options: [{ label: 'A' }, { label: 'B' }] }] });
+        appendFileSync(join(root, 'said.jsonl'), `${JSON.stringify({ at: now - 60 * h, session: 'ds8', text: 'потом' })}\n`);
+        // this test's inbox chat takes over, not a read-only list
+        rmSync(join(root, 'self'), { force: true });
+        const l = D(['list']);
+        const closedAs = (id) => { try {
+            const c = readJ(join(root, 'answers', `${id}.json`))['choice'];
+            return typeof c === 'string' ? c : undefined;
+        }
+        catch {
+            return undefined;
+        } };
+        check('done: a card whose task id a session carries (another account) is not asked, with the session named', l.stdout.includes('card "Карточка started": started already as a session (Карточка started, ' + H('a') + ' on dev2)') && !l.stdout.includes('id: ds1~started') && /started already/u.test(closedAs('ds1~started') ?? ''), l.stdout);
+        check('done: a card started under its exact title after it is not asked; a same-titled chat from before is no start', l.stdout.includes('card "Карточка byname": started already') && l.stdout.includes('id: ds1~sametitle'), l.stdout);
+        check('done: a card a day old whose chat sat idle a day is not asked, with both ages', l.stdout.includes('card "Карточка idle": the card is from 49 h ago and its chat idle for 41 h') && !l.stdout.includes('id: ds2~idle'), l.stdout);
+        check('done: a card he wrote in its chat after is not asked', l.stdout.includes('card "Карточка typed": you wrote in that chat after the card') && !l.stdout.includes('id: ds4~typed'), l.stdout);
+        check('done: a push box whose commit is on the branch it names is not asked; unpushed, or on no named branch, it is', l.stdout.includes('the commit is already on origin/master') && !l.stdout.includes('id: ds6~pushed') && l.stdout.includes('id: ds6~unpushed') && l.stdout.includes('id: ds6~onother'), l.stdout);
+        check('done: a box whose chat began a new turn since is not asked; one from that same turn is', l.stdout.includes('the chat went on to a new turn since') && !l.stdout.includes('id: ds7~later') && l.stdout.includes('id: ds7~sameturn'), l.stdout);
+        check('done: still asked: a fresh card, an old card of a working chat, a live dialog of an idle chat he wrote in', ['ds5~fresh', 'ds3~oldlive', 'ds8~dialog'].every((i) => l.stdout.includes(`id: ${i}`) && (closedAs(i) ?? '') === ''), l.stdout);
+        check('done: the not-asked list is shown once', !D(['list']).stdout.includes('## Not asked'));
+        // An inbox answer to a card goes back even once its session runs (the card's chat withdraws the card on it).
+        card('1', 'answered', 30 * h, { title: 'Карточка answered' });
+        reg('d', { title: 'Карточка answered', createdAt: now - 60e3 });
+        const an = D(['answer', 'ds1~answered', 'Started from the inbox']);
+        check('done: an inbox answer to a started card is still sent to its chat', an.status === 0 && !an.stdout.includes('NOT SENT') && !existsSync(join(root, 'skipped', 'ds1~answered')), an.stdout);
+        writeFileSync(join(root, 'self'), 'inboxChat');
+    }
+    check('off removes the switch', run(['off']).status === 0 && !existsSync(join(tmp, 'makarasty', 'inbox.on')));
+    // `telegram` takes no item id: from 1.19.52 to 1.19.62 it was refused with "needs an item id" and no message was answered.
+    const inb = join(tmp, 'makarasty', 'telegram', 'inbound');
+    mkdirSync(inb, { recursive: true });
+    writeFileSync(join(inb, '7001.json'), JSON.stringify({ id: 7001, text: 'ты тут?', message_id: 41, at: Date.now() }));
+    const tgRun = spawnSync(process.execPath, [cli, 'telegram'], { env: { ...env, INBOX_CLAUDE: process.execPath, INBOX_TG_NO_RELAUNCH: '1' }, encoding: 'utf8', timeout: 60000 });
+    const tgMsg = readJ(join(inb, '7001.json'));
+    check('telegram runs with no item id; a run that failed (here: node as the CLI) marks nothing done, a retry is set', tgRun.status === 0 && !tgRun.stderr.includes('needs an item id') && tgMsg['done'] === undefined && tgMsg['fails'] === 1, tgRun.stderr);
+    // A job: his words, then a background session (here node, which fails on `--bg`): the failure still goes to his Telegram.
+    const jenv = { ...env, INBOX_CLAUDE: process.execPath };
+    const job = spawnSync(process.execPath, [cli, 'job', tmp, 'kitty video', '--said', 'короткое веселое видео про darkkitty'], { env: jenv, encoding: 'utf8' });
+    const jobFile = () => { try {
+        const f = readdirSync(join(root, 'jobs'))[0];
+        return f === undefined ? undefined : asRec(parse(readFileSync(join(root, 'jobs', f), 'utf8')));
+    }
+    catch {
+        return undefined;
+    } };
+    for (let i = 0; i < 60 && jobFile()?.['state'] === 'running'; i++)
+        await new Promise((done) => { setTimeout(done, 250); });
+    check('job starts on his words, runs detached and its end goes to his Telegram', job.status === 0 && jobFile()?.['state'] === 'failed' && readFileSync(sink, 'utf8').includes('<b>kitty video</b>'), job.stdout + job.stderr + JSON.stringify(jobFile()));
+    const jid = str(jobFile()?.['id']), jo = spawnSync(process.execPath, [cli, 'job-open', jid], { env: jenv, encoding: 'utf8' });
+    check('job-open of a job that never started a session says so, exit 1', jo.status === 1 && jo.stderr.includes('never started a session'), jo.stdout + jo.stderr);
+    writeFileSync(join(root, 'jobs', `${jid}.json`), JSON.stringify({ ...jobFile(), state: 'running' }));
+    check('job-open of a running job is refused: two writers would break its session', spawnSync(process.execPath, [cli, 'job-open', jid], { env: jenv, encoding: 'utf8' }).stderr.includes('still runs'));
+    check('the same message starts no second job', spawnSync(process.execPath, [cli, 'job', tmp, 'kitty video', '--said', 'короткое веселое видео про darkkitty'], { env: jenv, encoding: 'utf8' }).status === 2);
+    // A job as a built-in background session: a fake CLI answers `--bg` (prints its id, writes the transcript), `agents --json --all`
+    // (working once, then done) and `stop`; the job reads its final message from the transcript and stops the idle session.
+    const fake = join(tmp, 'fake-claude.mjs');
+    const fakeLog = join(tmp, 'fake-claude.log');
+    const bgSid = 'abcd1234-0000-4000-8000-000000000001';
+    writeFileSync(fake, `import { appendFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs'
 const a = process.argv.slice(2), log = ${JSON.stringify(fakeLog)}, polls = ${JSON.stringify(join(tmp, 'fake-polls'))}
 appendFileSync(log, JSON.stringify(a) + '\\n')
 if (a[0] === '--bg') { const d = ${JSON.stringify(join(tmp, 'projects', 'C--fake'))}; mkdirSync(d, { recursive: true })
   writeFileSync(d + '/${bgSid}.jsonl', [{ type: 'assistant', message: { content: [{ type: 'text', text: 'Working on it' }] } }, { type: 'assistant', isSidechain: true, message: { content: [{ type: 'text', text: 'a subagent' }] } }, { type: 'assistant', message: { content: [{ type: 'text', text: 'Video ready: C:/out/kitty.mp4' }] } }].map((e) => JSON.stringify(e)).join('\\n') + '\\n')
   console.error('Starting background service…'); console.log('backgrounded · abcd1234 · ' + a[a.indexOf('--name') + 1]) }
 else if (a[0] === 'agents') { const first = !existsSync(polls); writeFileSync(polls, 'x'); console.log(JSON.stringify([{ id: 'abcd1234', sessionId: '${bgSid}', kind: 'background', state: first ? 'working' : 'done', status: first ? 'busy' : 'idle' }])) }
-`)
-  appendFileSync(join(root, 'said.jsonl'), `${JSON.stringify({ at: Date.now(), session: 'telegram', via: 'telegram', text: 'сделай ролик про рыжего кота для шортс' })}\n`)
-  rmSync(join(root, 'jobs'), { recursive: true, force: true })
-  const benv = { ...env, INBOX_CLAUDE: fake, INBOX_JOB_POLL_MS: '50' }, bjob = spawnSync(process.execPath, [cli, 'job', tmp, 'cat short', '--said', 'ролик про рыжего кота для шортс', '--effort', 'high'], { env: benv, encoding: 'utf8' })
-  for (let i = 0; i < 80 && jobFile()?.state === 'running'; i++) await new Promise((r) => setTimeout(r, 250))
-  const calls = existsSync(fakeLog) ? readFileSync(fakeLog, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)) : []
-  const bgCall = calls.find((c) => c[0] === '--bg') ?? []
-  check('a job starts a built-in background session with its name, model, effort and auto mode, his words in the prompt', bjob.status === 0 && bgCall[bgCall.indexOf('--name') + 1] === 'cat short' && bgCall[bgCall.indexOf('--model') + 1] === 'sonnet' && bgCall[bgCall.indexOf('--effort') + 1] === 'high' && bgCall[bgCall.indexOf('--permission-mode') + 1] === 'auto' && String(bgCall.at(-1)).startsWith('ролик про рыжего кота'), bjob.stdout + bjob.stderr + JSON.stringify(calls))
-  check('it polls the built-in list until done, then stops the idle session', calls.filter((c) => c[0] === 'agents').length >= 2 && calls.some((c) => c[0] === 'stop' && c[1] === 'abcd1234'), JSON.stringify(calls))
-  check('its final message (the last main-thread text of its transcript) goes to his Telegram; the job keeps the session id', jobFile()?.state === 'done' && jobFile()?.sid === bgSid && jobFile()?.bg === 'abcd1234' && readFileSync(sink, 'utf8').includes('<b>cat short</b> | Video ready:') && readFileSync(sink, 'utf8').includes('kitty.mp4') && !readFileSync(sink, 'utf8').includes('a subagent'), JSON.stringify(jobFile()) + readFileSync(sink, 'utf8').slice(-300))
-  const bo = spawnSync(process.execPath, [cli, 'job-open', jobFile()?.id], { env: benv, encoding: 'utf8' })
-  check('job-open of a finished background job opens its session id (here: no app window, exit 1)', bo.status === 1 && bo.stdout.includes('no running app window'), bo.stdout + bo.stderr)
-} finally {
-  rmSync(tmp, { recursive: true, force: true })
+`);
+    appendFileSync(join(root, 'said.jsonl'), `${JSON.stringify({ at: Date.now(), session: 'telegram', via: 'telegram', text: 'сделай ролик про рыжего кота для шортс' })}\n`);
+    rmSync(join(root, 'jobs'), { recursive: true, force: true });
+    const benv = { ...env, INBOX_CLAUDE: fake, INBOX_JOB_POLL_MS: '50' }, bjob = spawnSync(process.execPath, [cli, 'job', tmp, 'cat short', '--said', 'ролик про рыжего кота для шортс', '--effort', 'high'], { env: benv, encoding: 'utf8' });
+    for (let i = 0; i < 80 && jobFile()?.['state'] === 'running'; i++)
+        await new Promise((done) => { setTimeout(done, 250); });
+    const calls = existsSync(fakeLog) ? readFileSync(fakeLog, 'utf8').split('\n').filter(Boolean).map((l) => strList(parse(l))) : [];
+    const bgCall = calls.find((c) => c[0] === '--bg') ?? [];
+    check('a job starts a built-in background session with its name, model, effort and auto mode, his words in the prompt', bjob.status === 0 && bgCall[bgCall.indexOf('--name') + 1] === 'cat short' && bgCall[bgCall.indexOf('--model') + 1] === 'sonnet' && bgCall[bgCall.indexOf('--effort') + 1] === 'high' && bgCall[bgCall.indexOf('--permission-mode') + 1] === 'auto' && (bgCall.at(-1) ?? '').startsWith('ролик про рыжего кота'), bjob.stdout + bjob.stderr + JSON.stringify(calls));
+    check('it polls the built-in list until done, then stops the idle session', calls.filter((c) => c[0] === 'agents').length >= 2 && calls.some((c) => c[0] === 'stop' && c[1] === 'abcd1234'), JSON.stringify(calls));
+    check('its final message (the last main-thread text of its transcript) goes to his Telegram; the job keeps the session id', jobFile()?.['state'] === 'done' && jobFile()?.['sid'] === bgSid && jobFile()?.['bg'] === 'abcd1234' && readFileSync(sink, 'utf8').includes('<b>cat short</b> | Video ready:') && readFileSync(sink, 'utf8').includes('kitty.mp4') && !readFileSync(sink, 'utf8').includes('a subagent'), JSON.stringify(jobFile()) + readFileSync(sink, 'utf8').slice(-300));
+    const bo = spawnSync(process.execPath, [cli, 'job-open', str(jobFile()?.['id'])], { env: benv, encoding: 'utf8' });
+    check('job-open of a finished background job opens its session id (here: no app window, exit 1)', bo.status === 1 && bo.stdout.includes('no running app window'), bo.stdout + bo.stderr);
 }
-console.log(`${pass} passed, ${fail} failed`)
-process.exit(fail ? 1 : 0)
+finally {
+    rmSync(tmp, { recursive: true, force: true });
+}
+console.log(`${pass} passed, ${fail} failed`);
+process.exit(fail > 0 ? 1 : 0);

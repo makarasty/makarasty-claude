@@ -79,7 +79,8 @@
   "overrides": [
     {
       "files": [
-        "tools/src/skills/**/*.mts"
+        "tools/src/skills/**/*.mts",
+        "tools/src/skills/**/*.ts"
       ],
       "rules": {
         "eslint/require-unicode-regexp": "error",

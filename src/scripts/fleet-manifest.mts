@@ -16,9 +16,10 @@ import { resolve } from 'node:path';
 const ROOT = resolve(import.meta.dirname, '..').split('\\').join('/');
 const MANIFEST = `${ROOT}/src/build.sha256`;
 // Each source tree, where tsc writes its output (the tsconfig's outDir), and the source and output
-// extensions. The browser probes are plain scripts pasted into a page, so they are .ts compiled to .js.
+// extensions. The browser probes and the skills' page scripts are plain scripts run in a page, so they are .ts compiled to .js.
 const TREES: Array<[string, string, string, string]> = [
   ['src', '', '.mts', '.mjs'], ['tools/src', 'tools', '.mts', '.mjs'], ['src/probes', 'scripts', '.ts', '.js'],
+  ['tools/src/skills', 'tools/skills', '.ts', '.js'],
 ];
 
 function walk(dir: string, ext: string, rel = ''): string[] {

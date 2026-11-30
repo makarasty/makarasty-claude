@@ -3,8 +3,8 @@
 // linter from src/node_modules (`npm install --prefix src`):
 //
 //   node scripts/fleet-check.mjs            types, then lint
-//   node scripts/fleet-check.mjs types      the six typechecks only (no output written)
-//   node scripts/fleet-check.mjs lint       the six lint runs only
+//   node scripts/fleet-check.mjs types      the seven typechecks only (no output written)
+//   node scripts/fleet-check.mjs lint       the seven lint runs only
 //
 // Exit 0 = no type error and no lint error (there is no warning baseline: a rule is an error or off in .oxlintrc.json;
 // a warning, if one ever shows, is only counted). Exit 1 = at least one error, printed. Exit 2 = the tools are not installed.
@@ -26,8 +26,9 @@ const TSGOLINT = `${NM}/@oxlint-tsgolint/${process.platform}-${process.arch}/tsg
 const TARGETS = [
     { name: 'src (fleet scripts, hooks, selftests)', tsconfig: 'src/tsconfig.json', paths: ['src/hooks', 'src/scripts'] },
     { name: 'src/probes (browser scripts)', tsconfig: 'src/probes/tsconfig.json', paths: ['src/probes'] },
-    { name: 'tools/src (tools hooks and skills)', tsconfig: 'tools/src/tsconfig.json', paths: ['tools/src'], ignore: ['tools/src/skills/walk/**'] },
+    { name: 'tools/src (tools hooks and skills)', tsconfig: 'tools/src/tsconfig.json', paths: ['tools/src'], ignore: ['tools/src/skills/walk/**', 'tools/src/skills/**/*.ts'] },
     { name: 'tools/src/skills/walk (skill that drives a browser page: DOM types)', tsconfig: 'tools/src/skills/walk/tsconfig.json', paths: ['tools/src/skills/walk'] },
+    { name: 'tools/src/skills page scripts (report ask.ts, video example: plain browser scripts)', tsconfig: 'tools/src/skills/tsconfig.page.json', paths: ['tools/src/skills/report/ask.ts', 'tools/src/skills/video/example'] },
     { name: 'hooks (function hooks of the fleet plugin)', tsconfig: 'src/tsconfig.hooks-root.json', paths: ['hooks'], needs: '.claude-plugin/types/claude-code' },
     { name: 'tools/hooks (function hooks of the tools plugin)', tsconfig: 'src/tsconfig.hooks-tools.json', paths: ['tools/hooks'], needs: 'tools/.claude-plugin/types/claude-code' },
 ];

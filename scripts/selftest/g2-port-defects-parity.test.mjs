@@ -833,8 +833,8 @@ check('with nothing failed', ' 0 failed', o.out);
 const tsc = `${ROOT}/src/node_modules/.bin/tsc`;
 if (exists(tsc)) {
     // Every tsconfig the build runs, with the directory its outDir points at and what it writes: the browser
-    // probes are plain scripts, compiled to .js beside the other scripts.
-    for (const [p, outRoot, ext] of [['src', '', '.mjs'], ['tools/src', 'tools', '.mjs'], ['src/probes', 'scripts', '.js']]) {
+    // probes are plain scripts, compiled to .js beside the other scripts, and the skills' page scripts land in tools/skills.
+    for (const [p, outRoot, ext] of [['src', '', '.mjs'], ['tools/src', 'tools', '.mjs'], ['src/probes', 'scripts', '.js'], ['tools/src/skills/tsconfig.page.json', 'tools/skills', '.js']]) {
         const tso = t.tmp(`fleet-tsout-${p.split('/').join('-')}`);
         o = sh(`"${tsc}" -p "${ROOT}/${p}" --outDir "${tso}"`);
         code(`the TypeScript sources in ${p} type-check and compile`, 0, o.code);
