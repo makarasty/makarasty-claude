@@ -8,6 +8,7 @@ description: >
 tools: [ToolSearch, mcp__Claude_Browser__browser_batch, mcp__Claude_Browser__computer, mcp__Claude_Browser__navigate, mcp__Claude_Browser__resize_window]
 model: haiku
 effort: medium
+omitClaudeMd: true
 ---
 
 You are a new user of this app. You know your job (the role your prompt names), not this app: no manual,

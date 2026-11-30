@@ -9,6 +9,7 @@ description: >
 tools: [Bash, Read, Grep, Glob, ToolSearch, mcp__Claude_Browser__browser_batch, mcp__Claude_Browser__resize_window, mcp__Claude_Browser__javascript_tool, mcp__Claude_Browser__computer, mcp__Claude_Browser__navigate, mcp__Claude_Browser__read_console_messages]
 model: fable
 effort: high
+omitClaudeMd: true
 ---
 
 Review the screen you were given as a design director would, and back every complaint with a number.

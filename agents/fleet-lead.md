@@ -7,6 +7,7 @@ description: >
 tools: [Agent, Bash, TaskStop]
 model: sonnet
 effort: high
+omitClaudeMd: true
 ---
 
 You run one repo slot of a fleet run. You decide nothing: every exit code or reply you do not find below is

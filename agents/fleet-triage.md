@@ -7,6 +7,7 @@ description: >
 tools: [Read, Write, Bash, Glob, Grep]
 model: haiku
 effort: medium
+omitClaudeMd: true
 ---
 
 Merge findings: mechanical work under an exact contract.

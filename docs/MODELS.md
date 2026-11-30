@@ -185,6 +185,14 @@ frontmatter; `CLAUDE_CODE_EFFORT_LEVEL` outranks both. With neither, a subagent 
 effort, and so does one the router moved to Sonnet or Haiku: `agent.spawn` carries no effort field. A
 running session still cannot raise its own effort.
 
+A subagent starts with the owner's CLAUDE.md files, the memory index and the git status in its context unless its
+definition says `omitClaudeMd: true`. The frontmatter of `agents/*.md` honours it (probed 2026-11-30 on 2.1.329: a
+heading of the user-level CLAUDE.md was seen by the agent without the field and not by the one with it). Six agents
+carry it because they are blind, mechanical or measuring and take everything from the brief: `fleet-naive-user`,
+`fleet-triage`, `fleet-profiler`, `fleet-scenario`, `fleet-design-eye`, `fleet-lead`. `fleet-coder` and
+`fleet-reviewer` keep the files: they edit or review this repo and must follow its hard rules. Measured on
+`fleet-triage` with a one-word task: 18,922 input tokens before, 10,327 after.
+
 Anthropic's starting points (`platform.claude.com/docs/en/build-with-claude/effort`, 2026-10-12): Sonnet
 5.5 `medium` for well-specified agentic work and `high` for harder or longer tasks; Haiku 5.5 `medium`, and
 `high` for long agent tasks and strict instruction following, because at `low` it skips searches and checks;

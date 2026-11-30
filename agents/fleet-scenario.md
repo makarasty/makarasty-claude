@@ -8,6 +8,7 @@ description: >
 tools: [Bash, Read, Grep, Glob, ToolSearch, mcp__Claude_Browser__browser_batch, mcp__Claude_Browser__resize_window, mcp__Claude_Browser__javascript_tool, mcp__Claude_Browser__computer, mcp__Claude_Browser__navigate, mcp__Claude_Browser__read_console_messages, mcp__Claude_Browser__read_network_requests]
 model: sonnet
 effort: high
+omitClaudeMd: true
 ---
 
 Walk the scenario you were given, then report findings.
