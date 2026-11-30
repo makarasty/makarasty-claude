@@ -1,5 +1,20 @@
 # Changelog
 
+## makarasty-tools 1.20.55, makarasty 1.18.24 — 2026-11-30
+
+- **The function hooks and the tools hook scripts lint with every safety rule as an error** (owner: «максимальнейшая
+  строгая типизация»). tools/hooks, hooks/gate.ts and the notify, context, antislop, unslop and unslop-scan scripts:
+  require-unicode-regexp, strict-boolean-expressions, prefer-nullish-coalescing, no-unsafe-*, no-non-null-assertion,
+  no-base-to-string, require-await, no-shadow, no-loop-func, restrict-template-expressions, return-await and the rest
+  are errors, at 0 (2954 diagnostics when switched on). Engine events and JSON are read through typed helpers
+  (`tools/hooks/narrow.mjs`), tests build engine inputs from the engine's own types (`test-events.ts`), and each shell
+  guard exports its tool matcher as `TOOLS`. No guard allows or refuses anything new: every guard's own test file is
+  green (hook tests 641, root gate 30, notify 248, antislop 6, unslop-scan 23). delete-guard and pane-guard: a failure of
+  the next hook is no longer caught by the guard's own catch (no second run). Four style counters stay off for the hooks
+  as for src/: no-inline-comments, no-useless-concat (secret-shaped test strings are split on purpose), sort-vars,
+  max-depth. The inbox's item/answer/report guards live once in core.mts. Only `telegram.test.ts` keeps a warning
+  baseline (80).
+
 ## makarasty-tools 1.20.54 — 2026-11-30
 
 - **The cross-chat inbox is strict TypeScript** (last hand-written skill script ported). `inbox.mjs` now comes from
