@@ -44,18 +44,32 @@ export const prep = (procs) => procs.map((q) => {
 });
 // This run and the shells that launched it name the paths of `trash <path>` in their command lines: they are marked
 // `self`, and a marked process holds nothing by naming a path. It still holds a folder it runs from (a node.exe or
-// bash.exe inside the folder being trashed). A parent counts only if it started before its child (pids are reused);
-// the climb stops below a Claude process, whose own running state holds its caches.
+// bash.exe inside the folder being trashed). The climb takes this process, then each parent that is a shell or a node
+// running this script; it stops at anything else, so an npm-installed Claude CLI (`node cli.js`) and the terminal,
+// explorer or service above it keep their holds. A parent counts only if it started before its child (pids are reused).
+const SHELL = /^(?:bash|sh|zsh|dash|fish|pwsh|powershell|cmd)(?:\.exe)?$/iu;
+const isLauncher = (q) => SHELL.test(q.name ?? '') || (/^node(?:\.exe)?$/iu.test(q.name ?? '') && /machine\.mjs/iu.test(q.cmd ?? ''));
 export function markSelf(procs, self = process.pid) {
     const by = new Map(procs.map((q) => [q.pid, q]));
     const mine = new Set();
-    for (let q = by.get(self); q !== undefined && !mine.has(q.pid) && !/claude/iu.test(q.name ?? '');) {
+    for (let q = by.get(self); q !== undefined && !mine.has(q.pid);) {
         mine.add(q.pid);
         const up = q.ppid === undefined ? undefined : by.get(q.ppid);
-        const ok = up !== undefined && ((up.start ?? '') === '' || (q.start ?? '') === '' || BigInt(up.start ?? '0') <= BigInt(q.start ?? '0'));
+        const ok = up !== undefined && isLauncher(up) && ((up.start ?? '') === '' || (q.start ?? '') === '' || BigInt(up.start ?? '0') <= BigInt(q.start ?? '0'));
         q = ok ? up : undefined;
     }
     return procs.map((q) => (mine.has(q.pid) ? { ...q, self: true } : q));
+}
+// Whether the command line c names the path k as a whole path: k ends the text or is followed by a separator, a quote
+// or another delimiter, so a process naming C:\proj\app2 does not hold C:\proj\app.
+export function namesPath(c, k) {
+    for (let i = c.indexOf(k); i !== -1; i = c.indexOf(k, i + 1)) {
+        const n = c[i + k.length];
+        if (n === undefined || k.endsWith(sep) || /[\\/"'\s;,)]/u.test(n)) {
+            return true;
+        }
+    }
+    return false;
 }
 // `ps -axo pid=,ppid=,comm=,args=` lines. ppid lets markSelf find the launching shells here as on Windows; a comm
 // holding spaces (macOS app paths) is cut at the first space, so its exe is not matched.
@@ -144,7 +158,7 @@ function holdOf1(p, ctx) {
         if (q.k !== '' && (q.k === k || q.k.startsWith(k + sep))) {
             return `${q.name} (pid ${q.pid}) runs from it`;
         }
-        if (!q.self && q.c.includes(k)) {
+        if (!q.self && namesPath(q.c, k)) {
             return `${q.name} (pid ${q.pid}) names it in its command line`;
         }
     }

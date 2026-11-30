@@ -223,6 +223,18 @@ export function selftest(): void {
         const ps = parsePs('  10     1 /usr/bin/zsh zsh -l\n 11    10 node node /x/machine.mjs trash /tmp/a\n bad line\n');
         assert.deepEqual(ps.map((q) => [q.pid, q.ppid, q.name]), [[10, 1, 'zsh'], [11, 10, 'node']], 'ps lines parse with the parent pid');
         assert.deepEqual(ids(markSelf(ps, 11)), [10, 11], 'ppid from ps lets the launching shell be found');
+        // An npm-installed Claude CLI is `node cli.js`: the climb stops there, so the terminal above it stays a normal process.
+        const tree = [{ pid: 10, ppid: 0, name: 'WindowsTerminal.exe', start: '1' }, { pid: 11, ppid: 10, name: 'pwsh.exe', start: '2' },
+            { pid: 12, ppid: 11, name: 'node.exe', cmd: 'node C:\\npm\\node_modules\\@anthropic-ai\\claude-code\\cli.js', start: '3' },
+            { pid: 13, ppid: 12, name: 'bash.exe', start: '4' }, { pid: 14, ppid: 13, name: 'node.exe', cmd: 'node machine.mjs trash x', start: '5' }];
+        assert.deepEqual(ids(markSelf(tree, 14)), [13, 14], 'the climb stops at a node CLI: the terminal above it is not self');
+        assert.deepEqual(ids(markSelf([{ pid: 5, ppid: 4, name: 'node.exe', cmd: 'node machine.mjs', start: '2' }, { pid: 4, ppid: 0, name: 'explorer.exe', start: '1' }], 5)), [5], 'a non-shell parent is not self');
+        // a command line naming C:\...\app2 does not hold C:\...\app
+        const app = join(local, 'app');
+        mkdirSync(app, { recursive: true });
+        assert.equal(holdOf(app, { sessions: [], procs: prep([{ pid: 8, name: 'x.exe', cmd: `x ${app}2\\y` }]) }), null, 'app2 does not hold app');
+        assert.match(holdOf(app, { sessions: [], procs: prep([{ pid: 8, name: 'x.exe', cmd: `x "${app}\\y" -v` }]) }) ?? '', /names it/u, 'a path inside app holds app');
+        assert.match(holdOf(app, { sessions: [], procs: prep([{ pid: 8, name: 'x.exe', cmd: `x ${app}` }]) }) ?? '', /names it/u, 'the path itself, at the end of the line, holds it');
         mkdirSync(join(tmp, 'claude', 'makarasty', 'hold'), { recursive: true });
         writeFileSync(join(tmp, 'claude', 'makarasty', 'hold', 'n.md'), `see ${join(temp, 'claude', 'C--p', U(2), 'images', '1.png')} and ${join(temp, 'claude', H, U(5), 'x.png')}`);
         assert.ok(evaluate([rule('t-scratch')], ctx).items.length === 0, 'a scratch folder a hold note cites is kept');
