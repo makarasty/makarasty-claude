@@ -1,5 +1,19 @@
 # Changelog
 
+## makarasty-tools 1.20.45 — 2026-11-30
+
+- **history: one search over every account and agent** (owner, 2026-11-30: «чтобы оно читало историю более глобально,
+  когда это нужно, чтобы не нужно было уточнять прочитать на всех аккаунтах», old sources skipped, as cheap in tokens as
+  possible). New skill and CLI `history.mjs` (search, session, update, stats): one SQLite FTS5 index at
+  `<config>/makarasty/history/index.db` over every Claude account (account, title and folder joined from the Desktop
+  profile records) and Codex (sessions and archives, `.zst` included); a new agent is one adapter file. Incremental by
+  byte offset, newest files first, a lock so two chats do not index at once. Default window 30 days, ranked by bm25 with
+  a 14-day recency half-life, one line per chat (~200-char snippet); `session <id> --grep` reads one chat cheaply.
+  Measured: first 30-day index 39.6 s / 87 MB db, all-time +14.6 s / 119 MB, query ~90 ms. Ready-made tools were vetted
+  and rejected (licence forbidding output to AI vendors, cloud sync, no Windows). unfinished/chats, selfreview and handoff
+  compact-old are strict TypeScript and read chats through it; chats lists the project's Codex chats too; the session
+  text sends past-context questions here before asking which account.
+
 ## makarasty-tools 1.20.44 — 2026-11-30
 
 - **report, hold and forge scripts are written in strict TypeScript** (phase B of the port). `report.mjs`, its
