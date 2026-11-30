@@ -85,11 +85,10 @@ Not findings, because each costs the author a reply and fixes nothing:
 ### Extra finders, only for diffs that match
 
 A diff that matches below gets one more finder subagent (`model: "sonnet"`, `effort: "high"`, brief as in
-section 2) next to your own pass and the group finders. Any other diff keeps the single pass. The evidence is
-indirect: on past commits with a bug found later, a type-design and invariant reader caught 5 of 9 where the single
-pass caught 2, and the other narrow readers added mostly noise [M94]. The state-and-guards finder below is a new brief
-modelled on that reader, and as written here it has not been measured; the silent-failure one is the reader that
-caught 3 of 9. In a `--loop` round the match is judged on that round's diff.
+section 2) next to your own pass and the group finders. Any other diff keeps the single pass. Measured on 7
+past commits with 9 bugs found later [M94]: this skill's single pass caught 2, the state-and-guards finder below 6,
+the silent-failure finder 3 (nothing the other did not find, so it is only for error handling and "sent"/"done"
+diffs). One run per case and briefs written after a first look at the same cases, so expect fewer on new commits. In a `--loop` round the match is judged on that round's diff.
 
 - **State and guards**, when the diff adds or touches persisted state, a mark or flag (delivered, sent, done,
   brief-sent), a consent or selection path ("yes", "all", a push, a delete by name), or a guard condition. It hunts:

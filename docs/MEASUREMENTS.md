@@ -2003,10 +2003,14 @@ shared-dev-server cause in the Pulse project is that project's setup, recorded t
   comment readers added no real finding beyond the single pass.
 - **Tokens:** 4.42M for the 35 reader runs (about 100-190K per run, the single pass the largest at 0.97M over 7 cases),
   0.90M for the 7 judges.
-- **What was and was not measured:** the 5 of 9 belongs to the type-design reader as that plugin ships it. The
-  review skill's state-and-guards finder is a new prompt modelled on it and has not been run on these cases; its
-  silent-failure finder is modelled on the reader that caught 3 of 9. Run the 7 cases against the shipped briefs to
-  confirm before trusting the numbers for them.
+- **The shipped briefs, measured on the same 7 cases (2026-11-30):** the 5 of 9 above belongs to the type-design reader
+  as its plugin ships it. The review skill's own two finder texts, pasted verbatim with the section 3 bar and the
+  section 5 format, one Sonnet (high) run per case, same judges and rules (14 runs): "state and guards" caught 6 of 9
+  (c1 K1, c2 K1 and K2, c6 K1 and K2, c7 K1; c6 K1 was caught by none of the five first-round reviewers), with 18 real
+  findings beyond the known bugs, 1 false of 38, 838K tokens for 7 runs; "silent failures" caught 3 of 9 (+1 partial),
+  gaining c1 K1 and losing c6 K2 against the silent-failure reader, no unique real catch, 11 real extra, 786K tokens;
+  judges 712K. Nobody caught c3 K1, c5 K1, c8 K1. Caveats: one run per pair, so 6 against 5 of 9 is inside the noise;
+  the briefs were written after the first measurement on the same cases, so new commits may score lower.
 - **Rule:** the review skill adds a state-and-guards reader only for diffs that touch persisted state, marks,
   consent or selection, or a guard, and a silent-failure reader only for error handling, retries, network sends or
   "sent"/"done" records; other diffs keep the single pass.
