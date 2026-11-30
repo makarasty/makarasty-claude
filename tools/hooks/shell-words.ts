@@ -19,12 +19,14 @@ const HEADS = new RegExp(`^(${WRAPPER.source.slice(2, -2)}|bun|git|rm|rmdir|rd|d
   'format-volume|clear-disk|initialize-disk|remove-partition|clear-recyclebin)$', 'u')
 
 // `$IFS`, `${IFS}`, `${IFS%?}`, `$IFS$9`: Bash splits words on it, so `rm${IFS}-rf` is `rm -rf`. Only outside PowerShell.
-export const IFS = /\$\{IFS[^}]*\}(?:\$\d)?|\$IFS(?:\$\d)?(?!\w)/gu
+// `${IFS_DIR}` is another variable: after IFS only a modifier (`%`, `:`, `#`...) may follow, never a name character.
+export const IFS = /\$\{IFS(?!\w)[^}]*\}(?:\$\d)?|\$IFS(?:\$\d)?(?!\w)/gu
 export const splitIfs = (cmd: string): string => cmd.replace(IFS, ' ')
 
 // A word as the shell joins it from pieces: a backslash before a letter (Bash `g\it`) and a caret (cmd `r^d`) vanish.
-// Quotes are joined by each guard's lexer already.
-const unpiece = (w: string): string => w.replace(/[\\^](?=[A-Za-z])/gu, '')
+// Quotes are joined by each guard's lexer already. A caret counts only between letters: a leading one is a regex anchor
+// (`grep '^rm'`), not a cmd escape.
+const unpiece = (w: string): string => w.replace(/\\(?=[A-Za-z])|(?<=[A-Za-z])\^(?=[A-Za-z])/gu, '')
 // The word to read in a command position: the joined spelling when that names a command the guards know. A path keeps its own
 // spelling (`C:\tools\rm.exe` joined is `C:toolsrm.exe`, no command), so `g\it` becomes git and `bin\rimraf` stays.
 export function head(w: string): string {
@@ -34,3 +36,28 @@ export function head(w: string): string {
 
 // The command line as a prefilter reads it: no quotes, no escapes, IFS as a space, so `g''it` and `r\m` still show their word.
 export const flat = (cmd: string): string => unpiece(splitIfs(cmd).replace(/['"]/gu, ''))
+
+// Package tools and rtk run the command after their own subcommand word and options: `pnpm exec git stash`, `uv run --with x git
+// stash`, `rtk proxy git stash`. Their first other word is a script or tool name (`pnpm vitest run tools/hooks/git`), and no later
+// word is the command: the walk stops there.
+const PKG = /^(bunx?|npx|pnpx|pnpm|yarn|uvx?|poetry|pipenv|rtk)$/u
+const PKG_SUB = /^(run|exec|dlx|x|tool|proxy)$/u
+// The index after `from` of the command a wrapper runs, or -1: the first word `hit` accepts. For a package tool only the first word
+// that is not an option or a subcommand counts, or the one after an option that may take it as its value.
+export function commandIndex(words: string[], from: number, wrapper: string, hit: (w: string) => boolean): number {
+  if (!PKG.test(wrapper)) return words.findIndex((w, k) => k > from && hit(w))
+  let valued = false
+  for (let k = from + 1; k < words.length; k++) {
+    const w = must(words[k])
+    if (w.startsWith('-')) { valued = !w.includes('='); continue }
+    if (PKG_SUB.test(w)) { valued = false; continue }
+    if (hit(w)) return k
+    if (!valued) return -1
+    valued = false
+  }
+  return -1
+}
+
+// The guards' lexers mark quoted words with control characters 1 to 5; a line that carries its own copies would be read as marks
+// and throw, which fails open. They are blanks to a shell too.
+export const stripMarks = (cmd: string): string => Array.from(cmd, (c) => (c >= '\u0001' && c <= '\u0005' ? ' ' : c)).join('')

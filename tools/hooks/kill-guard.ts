@@ -1,6 +1,6 @@
 import type { Register } from 'claude-code'
 import { must, asText, field } from './narrow.mjs'
-import { flat, head as joined, isWrapper, splitIfs, wrapperName } from './shell-words.ts'
+import { flat, head as joined, isWrapper, splitIfs, stripMarks, wrapperName } from './shell-words.ts'
 
 // Refuses killing a process BY NAME: `taskkill /IM`, `Stop-Process -Name`, `Get-Process x | Stop-Process`, `pkill`,
 // `killall`, `kill $(pgrep x)`. A name matches every process of that name, and on a shared box that includes other
@@ -114,6 +114,8 @@ function psStart(args: string[]): number[] {
 export function check(cmd: string, tool = 'Bash', depth = 0): string | null {
   if (depth > 4) return null
   if (tool !== 'PowerShell') cmd = splitIfs(cmd)
+  // The lexer's own marks are control characters 1-5; the line's own copies would be read as marks and throw, which fails open.
+  if (depth === 0) cmd = stripMarks(cmd)
   const lits: string[] = [], nested: [string, string][] = []
   const ps = tool === 'PowerShell'
   // A PowerShell single-quoted here-string (`@'..'@`) is text; `@".."@` still runs its `$(..)`, and in Bash `@'` is a quote after @.
@@ -131,7 +133,7 @@ export function check(cmd: string, tool = 'Bash', depth = 0): string | null {
       const x = must(w[at]).replace(/^\$?[({]+/u, ''), name = wrapperName(x)
       if (isWrapper(name, wrapperName(w[at + 1] ?? '')) || LAUNCH.test(name)) wrap = name
       else if (PKG.test(wrap) && PKG_SUB.test(x)) continue
-      else if (/^(&|!)$|^\w+=/u.test(x)) continue
+      else if (/^(&|!|if|then|do|else|elif|while|until)$|^\w+=/u.test(x)) continue
       else if (wrap && x.startsWith('-')) { if (VALUED[wrap]?.test(x) === true) at++ }
       else if (!(wrap && /^(\d+[smhd]?|\/[a-z])$/iu.test(x))) break
     }

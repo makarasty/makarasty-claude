@@ -1,6 +1,7 @@
 import type { Register } from 'claude-code'
 import { must, asText, field } from './narrow.mjs'
-import { flat, head as joined, isWrapper, splitIfs, wrapperName } from './shell-words.ts'
+import { commandIndex, flat, head as joined, isWrapper, splitIfs, stripMarks, wrapperName } from './shell-words.ts'
+import { heredocs } from './git-guard.ts'
 
 // Refuses two kinds of command whose effect is far larger than the line shows, and which no file in the project can undo:
 //   - downloaded code run unread: `curl url | bash`, `curl url | python3`, `wget -qO- url | node -`, `irm url | iex`, `iex (irm url)`, `bash <(curl url)`, `sh -c "$(curl url)"`.
@@ -9,7 +10,9 @@ import { flat, head as joined, isWrapper, splitIfs, wrapperName } from './shell-
 //     Remove-Partition, diskpart, `format D:`, `vssadmin delete shadows`, `wmic shadowcopy delete`, `wsl --unregister`
 //     (deletes the whole Linux disk of a distro), and Clear-RecycleBin (a permanent delete: deletes here go to the Recycle Bin).
 // Shape borrowed from kill-guard: a function hook, quotes masked, wrappers and nested shells read, no process spawned. The person
-// can still run anything themselves with `!`. Not read: a script file that does either (`bash install.sh`).
+// can still run anything themselves with `!`. Not read (documented limits): a script file that does either (`bash install.sh`), a
+// download saved and run in the same line (`curl -o i.sh url && bash i.sh`), a variable that holds the command, brace expansion,
+// `Start-Process` or `%ComSpec%` as the command, base64 or escape obfuscation beyond a joined word.
 const WHY_RUN = 'it runs code nobody has read, and what it does is not in this line. Download it to a file (curl -o install.sh <url>), read it, then run that file'
 const WHY_DISK = 'it wipes or reformats a disk, or its restore points, and no undo exists. Ask the person to run it themselves with `!`'
 const WHY_BIN = 'it empties the Recycle Bin for good, and deletes here go to the Recycle Bin so a mistake can be undone. Ask the person to run it themselves with `!`'
@@ -17,9 +20,12 @@ const WHY_BIN = 'it empties the Recycle Bin for good, and deletes here go to the
 const LIT = '\u0001'
 const LIT_REF = new RegExp(`${LIT}(\\d+)${LIT}`, 'gu')
 const STDIN = '\u0004' // stands in the words of a stage whose stdin is redirected
-const PSUBST ='\u0003' // `<(` of a Bash process substitution, kept apart from the redirection `<`
+const PSUBST = '\u0003' // `<(` of a Bash process substitution, kept apart from the redirection `<`
+const DLIN = '\u0005' // stands in the words of a command whose stdin is a download: `< <(curl ..)`, `<<< "$(curl ..)"`
 const DOWNLOAD = /^(curl|wget|irm|iwr|invoke-webrequest|invoke-restmethod)$/u
-const SHELLS = /^((ba|z|da|k)?sh)$/u
+// A here-string whose word is a quoted string or a substitution.
+const HERE_STRING = new RegExp(`<<<\\s*(${LIT}\\d+${LIT}|\\$\\([^)]*\\)|\`[^\`]*\`)`, 'gu')
+const SHELLS =/^((ba|z|da|k)?sh)$/u
 // Interpreters that run the program they read from stdin when given no script file: `curl x | python3`, `| node -`, `| pwsh`.
 const INTERP = /^(python[\d.]*|py|pypy[\d.]*|node|nodejs|bun|deno|perl|ruby|pwsh|powershell)$/u
 const EXPR = /^(iex|invoke-expression)$/u
@@ -40,12 +46,11 @@ function statement(w: string[]): Stmt {
   let at = 0
   while (at < w.length) {
     const x = must(w[at]), n = named(x)
-    if (/^(&|!)$|^\w+=/u.test(x)) at++
+    if (/^(&|!|if|then|do|else|elif|elseif|while|until|foreach|for|switch|try|catch|finally)$|^\w+=/iu.test(x)) at++
     // `wsl --unregister` is read before wsl is skipped as a wrapper.
     else if (n === 'wsl' && w.slice(at + 1).includes('--unregister')) return { name: 'wsl', args: ['--unregister'] }
     else if (isWrapper(n, named(w[at + 1] ?? ''))) {
-      const from = at
-      const g = w.findIndex((y, k) => k > from && INTEREST.test(named(y)))
+      const g = commandIndex(w, at, n, (y) => INTEREST.test(named(y)))
       if (g < 0) return { name: '', args: [] }
       at = g
     } else break
@@ -56,9 +61,11 @@ function statement(w: string[]): Stmt {
 // A shell that reads the script from its stdin: no -c, and no script file unless -s says to read stdin anyway.
 const readsStdin = (a: string[]): boolean => !a.some((x) => SHELL_CMD.test(x)) && (a.includes('-s') || a.every((x) => x.startsWith('-')))
 // An interpreter reads its program from stdin with no script file (or an explicit `-`); a code flag (`-c`, `-e`, `-Command`) gives it the program, unless that is `-`.
-const CODE = /^-[A-Za-z]?[ceEp]$|^--(eval|print)$/u
-const interpStdin = (a: string[]): boolean => {
-  const i = a.findIndex((x) => CODE.test(x) || PS_CMD.test(x))
+// The short flags may carry their value glued on (`-mjson.tool`, `-c"code"`, `--eval=code`).
+const CODE = /^-[A-Za-z]*[cemEp]|^--(eval|print)(=|$)/u
+const interpStdin = (name: string, a: string[]): boolean => {
+  const flag = /^(pwsh|powershell)$/u.test(name) ? PS_CMD : CODE
+  const i = a.findIndex((x) => flag.test(x))
   return i >= 0 ? a[i + 1] === '-' : a.includes('-') || a.every((x) => x.startsWith('-'))
 }
 const noWhatIf = (a: string[]): boolean => !a.some((x) => /^-wh(a(t(i(f)?)?)?)?(:\$?true)?$/iu.test(x))
@@ -68,16 +75,27 @@ export function check(cmd: string, tool = 'Bash', depth = 0): string | null {
   if (depth > 4) return null
   const ps = tool === 'PowerShell'
   const lits: string[] = []
-  let text = ps ? cmd : splitIfs(cmd)
-  if (ps) text = text.replace(/@'[\s\S]*?'@/gu, ' ')
-  text = text
+  let src = ps ? cmd : splitIfs(cmd)
+  // The lexer's own marks are control characters 1-5; the line's own copies would be read as marks and throw, which fails open.
+  if (depth === 0) src = stripMarks(src)
+  // A line continuation, and a line that ends (or, in PowerShell, starts) with a pipe, is one command line.
+  src = src.replace(ps ? /`\r?\n/gu : /\\\r?\n/gu, ' ').replace(ps ? /(?<!\|)\|(?!\|)[ \t]*\r?\n\s*|\r?\n\s*\|(?!\|)/gu : /(?<!\|)\|(?!\|)[ \t]*\r?\n\s*/gu, '| ')
+  // Heredoc bodies are text, except one fed to a shell, which is code; the opener stays as a redirect so the command is known to have its own stdin.
+  const bodies: string[] = []
+  src = heredocs(src, bodies, ' <<HD ')
+  if (ps) src = src.replace(/@'[\s\S]*?'@|@"[\s\S]*?"@/gu, ' ')
+  const nested: [string, string][] = bodies.map((b) => [b, 'Bash'])
+  // Code inside a double-quoted string or a substitution runs too (single-quoted text does not).
+  for (const m of src.replace(/'[^']*'/gu, "''").matchAll(ps ? /\$\(([^()]*)\)/gu : /\$\(([^()]*)\)|`([^`]*)`/gu)) nested.push([m[1] ?? m[2] ?? '', tool])
+  const unlit = (w: string): string => w.replace(LIT_REF, (_, n) => must(lits[+n]))
+  const text = src
     .replace(ps ? /'([^']*)'|"((?:[^"`]|`.)*)"/gu : /'([^']*)'|"((?:[^"\\]|\\.)*)"/gu, (_, a?: string, b?: string) => `${LIT}${lits.push(a ?? b ?? '') - 1}${LIT}`)
+    // A stdin that is a download: `bash < <(curl ..)`, `bash <<< "$(curl ..)"`.
+    .replace(/<\s*<\((?=\s*(?:curl|wget|irm|iwr|invoke-webrequest|invoke-restmethod)\b)/giu, ` ${DLIN} (`)
+    .replace(HERE_STRING, (m, w: string) => (DL_ARG.test(unlit(w)) ? ` ${DLIN} ` : m))
     .replace(/<\(/gu, `${PSUBST}(`).replace(/\d*[<>]+&?\s*[^\s;&|()<>]+/gu, (m) => (/^\d*</u.test(m) ? ` ${STDIN} ` : ' '))
-  const unq = (w: string): string => joined(w.replace(LIT_REF, (_, n) => must(lits[+n])))
-  const nested: [string, string][] = []
-  // Code inside a double-quoted string or a substitution runs too.
-  for (const m of cmd.matchAll(ps ? /\$\(([^()]*)\)/gu : /\$\(([^()]*)\)|`([^`]*)`/gu)) nested.push([m[1] ?? m[2] ?? '', tool])
-  for (const chain of text.split(/&&|\|\||[;&\n]/u)) {
+  const unq = (w: string): string => joined(unlit(w))
+  for (const chain of text.split(/&&|\|\||[;&\n]|(?:^|\s)[{}](?=\s|$)/u)) {
     const stages = chain.split('|').map((s) => statement(s.trim().split(/\s+/u).filter(Boolean).map(unq)))
     for (const [k, { name, args }] of stages.entries()) {
       if (name === 'format' && args.some((a) => /^[a-z]:[\\/]?$/iu.test(a))) return `format <drive>: ${WHY_DISK}`
@@ -90,13 +108,13 @@ export function check(cmd: string, tool = 'Bash', depth = 0): string | null {
       // A download piped into a shell or interpreter that reads stdin, or into iex.
       // A heredoc, here-string or `< file` on the stage gives it its own stdin: the pipe's download is not what it reads.
       const fed = args.includes(STDIN)
-      const runs = !fed && ((SHELLS.test(name) && readsStdin(args)) || (EXPR.test(name) && args.every((a) => a.startsWith('-'))) || (INTERP.test(name) && interpStdin(args)))
+      const runs = !fed && ((SHELLS.test(name) && readsStdin(args)) || (EXPR.test(name) && args.every((a) => a.startsWith('-'))) || (INTERP.test(name) && interpStdin(name, args)))
       if (runs && stages.slice(0, k).some((s) => DOWNLOAD.test(s.name) || (s.name === 'new-object' && s.args.some((a) => /webclient/iu.test(a)))))
         return `a download piped into ${name}: ${WHY_RUN}`
       // A download that is the code itself: `iex (irm url)`, `bash <(curl url)`, `sh -c "$(curl url)"`, `eval "$(curl url)"`.
-      if (SHELLS.test(name) || EXPR.test(name) || /^(eval|source)$/u.test(name)) {
+      if (SHELLS.test(name) || INTERP.test(name) || EXPR.test(name) || /^(eval|source|\.)$/u.test(name)) {
         const first = args.filter((a) => !/^-\w*c?$/u.test(a)).join(' ')
-        if (DL_ARG.test(first)) return `${name} on a download: ${WHY_RUN}`
+        if (args.includes(DLIN) || DL_ARG.test(first)) return `${name} on a download: ${WHY_RUN}`
       }
       // A shell handed a command line: its string is read as a command of its own.
       const ci = args.findIndex((a) => SHELL_CMD.test(a)), pi = args.findIndex((a) => PS_CMD.test(a))
@@ -113,7 +131,7 @@ export function check(cmd: string, tool = 'Bash', depth = 0): string | null {
   return null
 }
 
-const MAYBE = /curl|wget|\birm\b|\biwr\b|invoke-(webrequest|restmethod|expression)|webclient|format|diskpart|vssadmin|wmic|wsl|clear-disk|initialize-disk|remove-partition|recyclebin|\s-e(c|nc)/iu
+const MAYBE = /curl|wget|\birm\b|\biwr\b|invoke-(webrequest|restmethod|expression)|webclient|format|diskpart|vssadmin|wmic|wsl|clear-disk|initialize-disk|remove-partition|recyclebin|\s-e/iu
 
 export function denial(command: string, off: boolean, tool = 'Bash'): string | null {
   if (off || !(MAYBE.test(command) || MAYBE.test(flat(command)))) return null

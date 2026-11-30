@@ -1,6 +1,6 @@
 import type { Register } from 'claude-code'
 import { must, asText, field } from './narrow.mjs'
-import { flat, head as joined, isWrapper, splitIfs, wrapperName } from './shell-words.ts'
+import { commandIndex, flat, head as joined, isWrapper, splitIfs, stripMarks, wrapperName } from './shell-words.ts'
 
 // Refuses git commands that throw away uncommitted work. Several sessions often share one working tree, so
 // "my changes" is never all the changes: a stash once wiped 171 files of other sessions' work. A function
@@ -302,7 +302,8 @@ function inQuote(s: string): boolean {
 // with no terminator line leaves its lines as commands. Linear: each line is read once, at most 20 openers per line and a scan budget in
 // total (a regex over 160 KB of `a<<b` took 17 s, past the hook's time limit, and the guard was skipped).
 // A pipe into a wrapper (`| sudo bash`, `| xargs`) is not read as a shell; upgrade if that bites.
-function heredocs(cmd: string, nested: string[]): string {
+// `opener` is what stays in place of each real heredoc's `<<TAG` (a caller that must know the command has its own stdin passes a redirect).
+export function heredocs(cmd: string, nested: string[], opener = ' '): string {
   const lines = cmd.split('\n'), out: string[] = []
   let budget = 100000
   for (let i = 0; i < lines.length; i++) {
@@ -324,7 +325,7 @@ function heredocs(cmd: string, nested: string[]): string {
       const SH = '(?:ba|z|da|k)?sh(?:\\.exe)?'
       if (new RegExp(`(?:^|[\\s;&|(/\\\\])${SH}(?:[ \\t]+-[\\w-]+)*[ \\t]*$`, 'u').test(before)
         || new RegExp(`^[^;&|]*\\|\\s*(?:\\S*[\\\\/])?${SH}(?:\\s+-[\\w-]+)*\\s*(?:$|[;&|])`, 'u').test(rest)) nested.push(lines.slice(p, j).join('\n'))
-      text += line.slice(from, m.index) + ' '; from = m.index + m[0].length // only a real heredoc's opener goes
+      text += line.slice(from, m.index) + opener; from = m.index + m[0].length // only a real heredoc's opener goes
       p = j + 1
     }
     out.push(text + line.slice(from))
@@ -342,6 +343,8 @@ function subcommands(cmd: string, ps: boolean, depth = 0, cwd = '', husky = fals
   // A line continuation (PowerShell backtick, Bash backslash before the newline) is one command, not two.
   cmd = cmd.replace(ps ? /`\r?\n/gu : /\\\r?\n/gu, ' ')
   if (!ps) cmd = splitIfs(cmd)
+  // The lexer's own marks are control characters 1-5; the line's own copies would be read as marks and throw, which fails open.
+  if (depth === 0) cmd = stripMarks(cmd)
   const lits: string[] = [], nested: string[] = [], nestedDir: string[] = []
   let cur = cwd = cwd.replace(/\\/gu, '/') // the session directory in Windows spelling too
   // A heredoc on a shell's own stdin (`bash <<EOF`, flags only, or `cat <<EOF | bash`) is code; one fed to a script
@@ -399,7 +402,7 @@ function subcommands(cmd: string, ps: boolean, depth = 0, cwd = '', husky = fals
         // `env -S "git stash"` splits its one string into a command line.
         if (wrapperName(unq(w)) === 'env' && /^(-S|--split-string)$/u.test(words[at + 1] ?? '')) handOn(words.slice(at + 2))
         const from = at
-        const g = words.findIndex((x, k) => k > from && (GIT.test(unq(x)) || SHELL.test(unq(x))))
+        const g = commandIndex(words.map(unq), from, wrapperName(unq(w)), (x) => GIT.test(x) || SHELL.test(x))
         if (g > 0) { at = g; break }
         wrapped = true; at++
       }

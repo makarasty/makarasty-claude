@@ -512,3 +512,18 @@ test('Git Bash /usr, /etc and /mingw64 are system folders, not C:/usr; a file or
   expect(['rm -rf /usr', 'rm -rf /etc'].filter((c) => (check(c, 'Bash', NIX) ?? '') === '')).toEqual([])
   expect(['rm -rf /usr/local/share/x', 'rm -rf /tmp/x', 'rm /usr/bin/foo', 'rm -rf /mingw64/tmp-x', 'ls /usr'].filter((c) => (check(c, 'Bash', WIN) ?? '') !== '')).toEqual([])
 })
+
+// Red-team round 1: a regex anchor is no cmd caret, a package tool's script name ends the wrapper walk, `*.*` and the drive variables.
+test('a caret that starts a word, or a pattern a package tool passes on, is not a command', () => {
+  expect(["rtk grep '^rm' -r .", "xargs grep '^rm' -r .", "npx rg '^rm' src", "pnpm exec grep '^rm -rf' docs", 'echo ^rm'].filter((c) => (check(c, 'Bash', WIN) ?? '') !== '')).toEqual([])
+  expect(['pnpm vitest run tools/hooks/rm', 'uv run pytest tests/rm -k x', 'npx jest rimraf'].filter((c) => (check(c, 'Bash', WIN) ?? '') !== '')).toEqual([])
+  expect(['rtk rm -rf ~', 'npx -y rimraf ..', 'uv run --with x rm -rf ~', 'rtk proxy rm -rf ~', 'pnpm -C . exec rm -rf ~'].filter((c) => (check(c, 'Bash', WIN) ?? '') === '')).toEqual([])
+})
+
+test('PowerShell and cmd read *.* as every file; the drive and parent variables the line settles are resolved', () => {
+  expect(['Remove-Item *.* -Recurse -Force', 'rm -r -fo .\\*.*', 'cmd /c "del /f /s /q *.*"', 'del /s /q C:\\*.*', 'Remove-Item -Recurse -Force .\\*.*'].filter((c) => (check(c, 'PowerShell', WIN) ?? '') === '')).toEqual([])
+  expect(['cmd /c "del /f /s /q *.*"', 'rd /s /q %SystemDrive%\\','rmdir /s /q %CD%'].filter((c) => (check(c, 'Bash', WIN) ?? '') === '')).toEqual([])
+  expect(['Remove-Item -Recurse -Force $env:SystemDrive\\', 'Remove-Item -Recurse $env:HOMEDRIVE\\*', 'Remove-Item -Recurse -Force $PWD', 'rd /s /q %CD%'].filter((c) => (check(c, 'PowerShell', WIN) ?? '') === '')).toEqual([])
+  expect(['rm -rf ${PWD%/*}', 'rm -rf "${PWD%/*}"', 'rm -rf ${PWD%/*}/*'].filter((c) => (check(c, 'Bash', WIN) ?? '') === '')).toEqual([])
+  expect(['Remove-Item dist\\*.* -Recurse', 'del /s /q dist\\*.*', 'Remove-Item -Recurse -Force $env:SystemDrive\\scratch-x', 'rd /s /q %CD%\\dist', 'rm -rf *.*'].filter((c) => (check(c, c.startsWith('rm -rf') ? 'Bash' : 'PowerShell', WIN) ?? '') !== '')).toEqual([])
+})

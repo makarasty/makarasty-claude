@@ -92,7 +92,9 @@ what the command line itself shows and lets the command through when the guard i
   `vssadmin delete shadows`, `wmic shadowcopy delete`, `wsl --unregister`) plus `Clear-RecycleBin`, a
   permanent delete where deletes otherwise go to the Recycle Bin. Saving the download to a file and running
   that file passes, as do `curl url | jq` and the read-only twins (`vssadmin list shadows`, `wsl --list`,
-  `-WhatIf`). It does not read a script file that does either.
+  `-WhatIf`). A heredoc body is text unless it is fed to a shell. Not read, and left open on purpose: a script
+  file that does either, a download saved and run in the same line, a variable that holds the command, brace
+  expansion, `Start-Process` or `%ComSpec%` as the command, and base64 or other escape obfuscation.
 - All shell guards read through wrappers (`npx`, `uv run`, `pnpm exec`, `rtk`, `script -c`) and join a word
   split by quotes, a backslash, a caret or `${IFS}`; the list lives in `tools/hooks/shell-words.ts`.
 - **delete-guard** covers the deletes Claude Code runs without asking: `.git`, `find . -delete`,

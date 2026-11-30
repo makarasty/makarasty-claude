@@ -1,6 +1,6 @@
 import type { Register } from 'claude-code'
 import { must, filled, asText, field } from './narrow.mjs'
-import { flat as spelled, head as joined, isWrapper, splitIfs } from './shell-words.ts'
+import { commandIndex, flat as spelled, head as joined, isWrapper, splitIfs } from './shell-words.ts'
 
 // Refuses recursive deletes that reach past a named folder inside the project: `rm -rf ..`, `Remove-Item -Recurse *`,
 // `rd /s C:\`, `find / -delete`. One mistyped or empty path takes the project, the home folder or a drive with it, and
@@ -350,7 +350,7 @@ function oneCommand(w: string[], ps: boolean, out: Cmd[], depth: number): void {
       if (base(x) === 'env' && /^(-S|--split-string)$/u.test(words[at + 1] ?? '')) nest(words.slice(at + 2).join(' '), ps, out, depth + 1)
       // A wrapper's own arguments (`timeout 60`, `sudo -u bob`) end where the command or a shell starts.
       const from = at
-      const g = words.findIndex((y, k) => k > from && (DEL.has(base(y)) || SHELL.test(y) || base(y) === 'git' || INTERP.test(base(y))))
+      const g = commandIndex(words, from, base(x), (y) => DEL.has(base(y)) || SHELL.test(y) || base(y) === 'git' || INTERP.test(base(y)))
       if (g < 0) return
       at = g
       break
@@ -432,7 +432,10 @@ function expand(typed: string, x: Ctx): string[] {
   }
   return all.map((s) => {
     // After a cd to a computed folder $PWD is unknown and stays a variable.
-    if (x.cur !== undefined) s = s.replace(x.ps ? PWD_P : PWD_B, () => must(x.cur))
+    if (x.cur !== undefined) s = s.replace(/^\$\{PWD%\/\*\}/u, () => must(x.cur).replace(/[\\/][^\\/]*$/u, '') || '/').replace(/^%CD%(?=$|[\\/])/iu, () => must(x.cur)).replace(x.ps ? PWD_P : PWD_B, () => must(x.cur))
+    // The system drive: the one the home folder is on (on a Windows box, where the line's own paths live).
+    const drive = /^[A-Za-z]:/u.exec(x.env.home)?.[0] ?? /^[A-Za-z]:/u.exec(x.env.cwd)?.[0] ?? ''
+    if (drive !== '') s = s.replace(/^(?:%(?:SystemDrive|HOMEDRIVE)%|\$env:(?:SystemDrive|HOMEDRIVE))(?=$|[\\/])/iu, () => drive)
     return s.replace(x.ps ? HOME_P : HOME_B, () => x.env.home).replace(x.ps ? TMP_P : TMP_B, () => x.env.tmp)
       .replace(/^\$\(mktemp\)/u, () => `${x.env.tmp}/mktemp.x`).replace(/^\$\(root\)/u, () => x.env.cwd)
       .replace(x.ps ? /^\$psscriptroot|^\$\(inproj\)/iu : /^\$\(inproj\)/u, () => `${x.env.cwd}/\u0001`)
@@ -504,8 +507,10 @@ function place(s0: string, x: Ctx, narrowed: boolean, flat: boolean): string | n
   const last = s0.slice(cut + 1)
   if (!flat && last.startsWith('.') && /[*?[{]/u.test(last) && namesDotGit(last) && same(resolve(cut < 0 ? '.' : s0.slice(0, cut + 1), base0, win), cwd))
     return `${last} can match .git and .., so it deletes the repository history and everything above this folder`
-  const glob = /(^|[\\/])\*+$/u.test(s0)
-  const s = glob ? s0.replace(/[\\/]?\*+$/u, '') || (/^[\\/]/u.test(s0) ? '/' : '.') : s0
+  // In PowerShell and cmd `*.*` is every file; Bash's `*.*` only dotted names, so it stays a name there.
+  const globEnd = x.ps ? /[\\/]?(?:\*\.\*|\*+)$/u : /[\\/]?\*+$/u
+  const glob = x.ps ? /(^|[\\/])(\*\.\*|\*+)$/u.test(s0) : /(^|[\\/])\*+$/u.test(s0)
+  const s = glob ? s0.replace(globEnd, '') || (/^[\\/]/u.test(s0) ? '/' : '.') : s0
   // Git Bash's /usr, /mingw64 and the like are folders of its install, and resolve() would read them as C:/usr; the same names are the system on Linux.
   if (!flat && SYSTEM_DIR.test(s.replace(/\\/gu, '/'))) return 'deletes a system folder'
   const r = resolve(s, base0, win)

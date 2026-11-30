@@ -326,7 +326,8 @@ and a bare `powershell <command>`, and behind a wrapper (`sudo`, `env`, `npx`, `
 `script -c`). A word the shell joins from pieces (`g''it`, `g\it`, `rm${IFS}-rf`, cmd's `r^d`) is read as the word
 it makes. Text in single quotes, a heredoc or a PowerShell here-string is text: a
 commit message that quotes `pkill node` runs. They stop accidents, not someone set on getting round them:
-brace expansion, a variable that holds the command or `Start-Process` gets through.
+brace expansion, a variable that holds the command, `Start-Process` or `%ComSpec%` as the command, base64 or
+other escape obfuscation, and a download saved and run in the same line (`curl -o i.sh url && bash i.sh`) get through.
 
 More hooks change behaviour without refusing:
 

@@ -172,3 +172,9 @@ test('a kill word joined from quotes, backslashes or $IFS is read as the word it
   expect(["p''kill node", 'pk""ill node', 'p\\kill node', 'pkill${IFS}node', 'pkill$IFS$9node', 'task\\kill /IM node.exe'].filter((c) => (denial(c, false) ?? '') === '')).toEqual([])
   expect(["p''kill-not", 'echo p\\kill node', 'kill${IFS}4242', 'kill 4242'].filter((c) => (denial(c, false) ?? '') !== '')).toEqual([])
 })
+
+test('a kill after then, do, else or while is read; the same words around a kill by PID run; the lexer\'s control marks in the line are blanks', () => {
+  expect(['if pgrep node; then pkill node; fi', 'if true; then killall node; else echo no; fi', 'while true; do pkill vite; done', 'for i in 1 2; do taskkill /IM node.exe; done'].filter((c) => (check(c) ?? '') === '')).toEqual([])
+  expect(['if pgrep node; then kill 4242; fi', 'while true; do kill 4242; done'].filter((c) => (check(c) ?? '') !== '')).toEqual([])
+  expect(['pkill\u00010\u0001 node', '\u00019\u0001; pkill node'].filter((c) => (check(c) ?? '') === '')).toEqual([])
+})

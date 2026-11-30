@@ -623,3 +623,20 @@ test('checkout -bf names the branch f, and git rm --dry-run deletes nothing; a r
   expect(['git checkout -bf feature', 'git checkout -Bf feature', 'git switch -cf feature', 'git rm --force --dry-run file', 'git rm -n -f file', 'git rm -fn file'].filter((c) => (check(c) ?? '') !== '')).toEqual([])
   expect(['git checkout -fb feature', 'git checkout -f -b feature', 'git switch -fc feature', 'git rm -f file', 'git rm --force file'].filter((c) => (check(c) ?? '') === '')).toEqual([])
 })
+
+// Red-team round 1: a package tool's script name ends the wrapper walk; the guard's own marks in the line; ${IFS_DIR} is not IFS.
+test('a package tool runs the command after its subcommand and options; a path that ends in /git later on the line is an argument', () => {
+  expect(['pnpm vitest run tools/hooks/git -t stash', 'npx jest tools/git', 'uv run pytest tests/git stash', 'rtk grep stash tools/hooks/git', 'yarn test src/git stash', 'pnpm exec tsc tools/git'].filter((c) => (check(c) ?? '') !== '')).toEqual([])
+  expect(['pnpm exec git stash', 'npx -y git stash', 'uv run --with x git stash', 'rtk proxy git stash', 'pnpm -C . exec git reset --hard', 'bun x git stash', 'sudo -u bob git stash'].filter((c) => (check(c) ?? '') === '')).toEqual([])
+})
+
+test('control characters 1 to 5 in the line do not break the lexer open; they are read as blanks', () => {
+  expect(['\u00019\u0001; git stash', 'echo \u0001; git reset --hard', 'git\u0002 stash'].filter((c) => (check(c) ?? '') === '')).toEqual([])
+  expect(['echo \u0001 hi', 'git\u00010\u0001 status'].filter((c) => (check(c) ?? '') !== '')).toEqual([])
+})
+
+test('${IFS_DIR} is another variable, not the separator', () => {
+  expect(denial('git${IFS_DIR}stash', false)).toBeNull()
+  expect(denial('git${IFS}stash', false)).not.toBeNull()
+  expect(denial('git${IFS%?}stash', false)).not.toBeNull()
+})
