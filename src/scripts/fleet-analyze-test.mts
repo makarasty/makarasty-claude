@@ -453,8 +453,8 @@ const rl = caseRun('long context', jsonl([
 ]));
 if (rl) check('long context: tier by request', rl.tokens.workers_parent.cost, (50000 * 0.1 + 50000 * 0.01 + 1000 * 0.5 + 60000 * 0.5 + 40001 * 0.05 + 1000 * 2.5 + 900000 * 4) / 1e6, 1e-9);
 
-// #1837: a response written as several lines is one response (with a requestId, or without one); a gateway that reuses
-// a message id across two requests is two; the copy of a response in a subagent transcript is the same one.
+// #1837: a response written as several lines is one response, whether its lines carry a requestId, none, or only some
+// (the id alone is the key); the copy of a response in a subagent transcript is the same one.
 const req = (o: Obj, requestId: string): Obj => ({ ...o, requestId });
 const rd = caseRun('dedupe', jsonl([
   user(T(0), 'go'),
@@ -463,13 +463,29 @@ const rd = caseRun('dedupe', jsonl([
   req(asst(T(2), 'dd1', OPUS, { output_tokens: 40 }, ok({}), 'end_turn'), 'req_2'),
   asst(T(3), 'dd2', OPUS, { output_tokens: 5 }, { type: 'thinking', thinking: '' }, null),
   asst(T(3), 'dd2', OPUS, { output_tokens: 5 }, ok({}), 'end_turn'),
+  req(asst(T(4), 'dd3', OPUS, { output_tokens: 30 }, { type: 'thinking', thinking: '' }, null), 'req_3'),
+  asst(T(4), 'dd3', OPUS, { output_tokens: 30 }, ok({}), 'end_turn'),
 ]), (dir) => {
   mkdirSync(join(dir, 'subagents'), { recursive: true });
   writeFileSync(join(dir, 'subagents', 'agent-d.jsonl'), jsonl([user(T(0), 'copy'), req(asst(T(1), 'dd1', OPUS, { output_tokens: 30 }, ok({}), 'end_turn'), 'req_1')]));
 });
 if (rd) {
-  check('dedupe: id + requestId, id alone without one', [rd.tokens.workers_parent.msgs, rd.tokens.workers_parent.out], [3, 75]);
+  check('dedupe: id + requestId, id alone without one', [rd.tokens.workers_parent.msgs, rd.tokens.workers_parent.out], [3, 75]); // dd1 40 (the larger line), dd2 5, dd3 30
   check('dedupe: the subagent copy is not counted again', [rd.tokens.workers_subagents.msgs, rd.tokens.workers_subagents.out], [0, 0]);
+}
+
+// A turn of two requests: the top-level usage is their sum (120,000 prompt tokens) but each request is under 100,000,
+// so neither pays the long tier. The model may be missing on a message's first line; the next line names it.
+const rm = caseRun('multi-request turn', jsonl([
+  user(T(0), 'go'),
+  asst(T(1), 'mr1', HAIKU, { input_tokens: 120000, output_tokens: 2000,
+    iterations: [{ type: 'message', input_tokens: 60000, output_tokens: 1000 }, { type: 'message', input_tokens: 60000, output_tokens: 1000 }] }, ok({}), 'end_turn'),
+  asst(T(2), 'mr2', null, { output_tokens: 0 }, { type: 'thinking', thinking: '' }, null),
+  asst(T(2), 'mr2', OPUS, { output_tokens: 100 }, ok({}), 'end_turn'),
+]));
+if (rm) {
+  check('multi-request turn: tier per request', rm.tokens.workers_parent.cost, (2 * (60000 * 0.1 + 1000 * 0.5) + 100 * 20) / 1e6, 1e-9);
+  check('model taken from the first line that has one', rm.prices.price_assumed_from, {});
 }
 
 // #2367: the same record with a space after every colon was not counted at all.

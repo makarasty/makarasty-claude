@@ -52,10 +52,10 @@ const isSubMeta = (v) => isObj(v);
 // ---------------------------------------------------------------------------------------------- prices
 // THE model table: the next model release is one new row here and one line in docs/MODELS.md.
 // List prices in $ per million tokens, from https://platform.claude.com/docs/en/about-claude/pricing
-// (read 2026-11-25). Cache writes are 1.25x (5 minute) and 2x (1 hour) of input; cache read is 0.1x of input
+// (read 2026-11-30). Cache writes are 1.25x (5 minute) and 2x (1 hour) of input; cache read is 0.1x of input
 // except Fable 5.1 and later (0.025x) and Opus 5.5 / Sonnet 5.5 (0.05x). ESTIMATES: what the tokens would
 // cost on the API at list price, not what a subscription is billed. Override with --prices, a JSON object
-// of the same shape keyed by model-id prefix. An id with no row is priced from the newest row of its family
+// of the same shape keyed by model-id prefix. A row may carry a `long` tier for requests over a prompt length (Haiku 5.5). An id with no row is priced from the newest row of its family
 // (claude-<family>-...) and named in the report, see priceOf.
 const PRICES = {
     'claude-fable-5-2': { in: 8, out: 40, cr: 0.2, w5m: 10, w1h: 16 },
@@ -114,7 +114,8 @@ function usdOf(model, u) {
     return (u.in * p.in + u.out * p.out + u.cr * p.cr + u.c5 * p.w5m + u.c1h * p.w1h) / 1e6;
 }
 function costOf(m) {
-    const usd = usdOf(m.model, m.u);
+    // The top-level usage of a multi-request turn is the sum of its requests; the long-prompt tier is per request.
+    const usd = m.iters.length > 1 ? m.iters.reduce((c, i) => c + usdOf(m.model, i.u), 0) : usdOf(m.model, m.u);
     return (m.fast ? usd * 2 : usd) + m.adv.reduce((c, a) => c + a.cost, 0); // fast mode is listed at twice the standard rate
 }
 // ---------------------------------------------------------------------------------------------- tool kinds
@@ -273,17 +274,18 @@ async function parse(file, tag, meta = {}) {
         first ??= now;
         last = now;
         if (type === 'assistant') {
-            // A gateway can reuse a message id across requests, and Claude Code copies one response into several
-            // transcripts with the same ids: id + requestId is one response, the id alone when there is no requestId.
-            const id = str(m.id) ? (str(o.requestId) ? `${str(m.id)}|${str(o.requestId)}` : str(m.id)) : str(o.uuid) || `line-${now}`;
+            // One response is one message id; its lines do not all carry a requestId, so the id alone is the key
+            // (and Claude Code's copies of a response in other transcripts share it). requestId is no part of it.
+            const id = str(m.id) || str(o.uuid) || `line-${now}`;
             const model = str(m.model);
             let d = msgs.get(id);
             if (!d) {
-                d = { id, ts: now, end: now, model, tools: [], stop: null, chars: 0, fast: false, cost: 0, adv: [],
+                d = { id, ts: now, end: now, model, tools: [], stop: null, chars: 0, fast: false, cost: 0, adv: [], iters: [],
                     u: { in: 0, out: 0, outRecorded: 0, cr: 0, cw: 0, c5: 0, c1h: 0 } };
                 msgs.set(id, d);
             }
             d.end = now;
+            d.model ||= model; // the first line may lack it
             const u = m.usage && typeof m.usage === 'object' ? m.usage : {};
             const cc = u.cache_creation && typeof u.cache_creation === 'object' ? u.cache_creation : {};
             // One message spans several lines; take the largest value each field reached rather than adding.
@@ -295,22 +297,25 @@ async function parse(file, tag, meta = {}) {
             d.u.c1h = Math.max(d.u.c1h, num(cc.ephemeral_1h_input_tokens));
             if (u.speed === 'fast')
                 d.fast = true;
-            // Advisor turns carry the advisor's own tokens in usage.iterations[type=advisor_message], on top of the turn's.
-            // The same array repeats on each line of the message; keep the largest value per field and iteration.
-            let ai = 0;
+            // usage.iterations lists the requests of a turn: type `message` ones are the turn itself (its top-level usage is
+            // their sum, and each is priced on its own prompt length), `advisor_message` ones are the advisor's own tokens
+            // under its model, on top. The array repeats on each line of the message; keep the largest value per field.
+            const seen = { message: 0, advisor_message: 0 };
             for (const it of arr(u.iterations)) {
-                if (!isObj(it) || it['type'] !== 'advisor_message')
+                const kind = isObj(it) ? it['type'] : null;
+                if (!isObj(it) || (kind !== 'message' && kind !== 'advisor_message'))
                     continue;
-                const a = d.adv[ai] ?? { model: '', u: { in: 0, out: 0, outRecorded: 0, cr: 0, cw: 0, c5: 0, c1h: 0 }, cost: 0 };
-                d.adv[ai++] = a;
+                const list = kind === 'message' ? d.iters : d.adv;
+                const slot = list[seen[kind]] ?? { model: '', u: { in: 0, out: 0, outRecorded: 0, cr: 0, cw: 0, c5: 0, c1h: 0 }, cost: 0 };
+                list[seen[kind]++] = slot;
                 const icc = isObj(it['cache_creation']) ? it['cache_creation'] : {};
-                a.model = str(it['model']) || a.model;
-                a.u.in = Math.max(a.u.in, num(it['input_tokens']));
-                a.u.out = a.u.outRecorded = Math.max(a.u.outRecorded, num(it['output_tokens']));
-                a.u.cr = Math.max(a.u.cr, num(it['cache_read_input_tokens']));
-                a.u.cw = Math.max(a.u.cw, num(it['cache_creation_input_tokens']));
-                a.u.c5 = Math.max(a.u.c5, num(icc['ephemeral_5m_input_tokens']));
-                a.u.c1h = Math.max(a.u.c1h, num(icc['ephemeral_1h_input_tokens']));
+                slot.model = str(it['model']) || slot.model;
+                slot.u.in = Math.max(slot.u.in, num(it['input_tokens']));
+                slot.u.out = slot.u.outRecorded = Math.max(slot.u.outRecorded, num(it['output_tokens']));
+                slot.u.cr = Math.max(slot.u.cr, num(it['cache_read_input_tokens']));
+                slot.u.cw = Math.max(slot.u.cw, num(it['cache_creation_input_tokens']));
+                slot.u.c5 = Math.max(slot.u.c5, num(icc['ephemeral_5m_input_tokens']));
+                slot.u.c1h = Math.max(slot.u.c1h, num(icc['ephemeral_1h_input_tokens']));
             }
             if (typeof m.stop_reason === 'string')
                 d.stop = m.stop_reason;
@@ -395,11 +400,11 @@ async function parse(file, tag, meta = {}) {
         if (u.c5 + u.c1h < u.cw)
             u.c5 += u.cw - u.c5 - u.c1h;
         u.out = x.stop === null ? Math.max(u.outRecorded, Math.round(x.chars / 4)) : u.outRecorded;
-        for (const a of x.adv) {
+        for (const a of [...x.iters, ...x.adv])
             if (a.u.c5 + a.u.c1h < a.u.cw)
                 a.u.c5 += a.u.cw - a.u.c5 - a.u.c1h;
+        for (const a of x.adv)
             a.cost = usdOf(a.model, a.u);
-        }
         x.cost = costOf(x);
     }
     return { file, tag, iv, msgs: list, tools, first, last, badLines, meta, resumes };
