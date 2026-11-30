@@ -129,63 +129,98 @@ const CD = String.raw`(?:cd|pushd|Set-Location|Push-Location|sl)`
 const PLACES = new RegExp(String.raw`(?:^|[;&|\s])(?:${CD}|popd|Pop-Location)(?=[\s;&|]|$)|\s-C\s|--git-dir|--work-tree`, 'giu')
 const SEGMENT = new RegExp(String.raw`(?:^|[;&|\n])\s*(?:timeout\s+\d+[smhd]?\s+)?git\s+(?:-C\s+${TOKEN}\s+)?push((?:\s+[^\s;&|()\u0001<>]+)*)\s*(?=$|[;&|\n])`, 'u')
 const LEADING_CD = new RegExp(String.raw`^\s*${CD}\s+(?:-(?:Literal)?Path\s+)?${TOKEN}\s*(?:&&|;)`, 'iu')
+// Why a line is not a plain push, so the refusal can say it. `form`: the shape of the line is what failed (other commands, a
+// variable, a flag), and the same push written alone might pass; otherwise the target itself needs his word.
+export type Why = { why: string; form: boolean }
+const form = (why: string): Why => ({ why, form: true })
+const target = (why: string): Why => ({ why, form: false })
 // Case matters here: `git -c` (a config override) is not `git -C` (a path).
-const NO_SHELL_TRICKS = /[`$]|<<|\(|\)|\b(?:ba|z|da|k)?sh\s+-c\b|\b(?:pwsh|[Pp]ower[Ss]hell)\b[^;&|\n]*-c|\beval\b|\b(?:iex|Invoke-Expression)\b|\bxargs\b|\bexport\b|\balias\b|\bcmd\s*\/c|(?:^|[;&|\n])\s*\w+=|\bgit\s+-c\b|\bgit\s+(?:tag|update-ref|branch|config|symbolic-ref|replace|notes|fast-import|filter-branch|worktree|submodule)\b/u
+const TRICKS: [RegExp, string][] = [
+  [/[`$]/u, 'a variable or a command substitution on the line'],
+  [/<</u, 'a heredoc on the line'],
+  [/[()]/u, 'parentheses (a subshell or a group) on the line'],
+  [/\b(?:ba|z|da|k)?sh\s+-c\b|\b(?:pwsh|[Pp]ower[Ss]hell)\b[^;&|\n]*-c|\beval\b|\b(?:iex|Invoke-Expression)\b|\bcmd\s*\/c|\bxargs\b/u, 'a nested shell or eval on the line'],
+  [/(?:^|[;&|\n])\s*\w+=|\bexport\b/u, 'an environment variable set on the line'],
+  [/\balias\b|\bgit\s+-c\b/u, 'a git alias or config override on the line'],
+  [/\bgit\s+(?:tag|update-ref|branch|config|symbolic-ref|replace|notes|fast-import|filter-branch|worktree|submodule)\b/u, 'a command on the line that can make or move the ref it pushes (git tag, update-ref, branch, ...)'],
+]
 const NAME = /^[A-Za-z0-9_][\w./@-]*$/u
 const flagOk = (w: string): boolean => ['-u', '--set-upstream', '-q', '--quiet'].includes(w)
 
-export function parsePlain(cmd: string, _tool: string): PlainPush | undefined {
+function readPlain(cmd: string): PlainPush | Why {
   const m = mask(cmd)
-  if (!m) return undefined
+  if (!m) return form('a quoted string that runs code ($( ), a backtick) or an unclosed quote')
   // A redirection (2>&1, > log, PowerShell *> log) is no word of the command: taken out before the line is cut at & and >.
   // The exit status a line reports on (`$?`, `$LASTEXITCODE`, `$env:TEMP`) runs nothing; any other `$` still does or may.
   const text = m.text.replace(/\$(?:\?|LASTEXITCODE\b|env:\w+)/gu, 'V').replace(/[\d*]?>&\d+|[\d*]?>>?\s*(?:\u0001\d+\u0001|[\w./\\:-]+)/gu, ' ')
-  if (NO_SHELL_TRICKS.test(text)) return undefined
+  const trick = TRICKS.find(([re]) => re.test(text))
+  if (trick) return form(trick[1])
+  const pushesOnLine = text.match(/\bgit\b[^;&|\n]*?\b(?:push|send-pack)\b/gu)?.length ?? 0
+  if (pushesOnLine > 1) return form('more than one push on the line')
   const seg = SEGMENT.exec(text)
-  if ((text.match(/\bgit\b[^;&|\n]*?\b(?:push|send-pack)\b/gu)?.length ?? 0) !== 1 || !seg) return undefined
+  if (!seg) return form('the push is not written as `git [-C path] push ...` at the start of a command (a prefix, a wrapper or a different subcommand)')
   const places = text.match(PLACES)?.length ?? 0
   const lift = (t: string): string => t.replace(/^\u0001(\d+)\u0001$/u, (_all, n: string) => m.quoted[Number(n)] ?? '\u0000')
   let where: string | undefined
-  if (places > 1) return undefined
+  if (places > 1) return form('more than one place named (cd, -C, --git-dir)')
   if (places === 1) where = seg[1] !== undefined ? lift(seg[1]) : LEADING_CD.exec(text)?.[1] !== undefined ? lift(LEADING_CD.exec(text)?.[1] ?? '') : undefined
-  if (places === 1 && (where === undefined || where === '' || /[$`%~*?<>\u0000]/u.test(where))) return undefined // a path the text does not give
+  if (places === 1 && (where === undefined || where === '' || /[$`%~*?<>\u0000]/u.test(where))) return form('a folder (cd, -C) that is not a plain path in front of the push')
   const words = (seg[2] ?? '').split(/\s+/u).filter(Boolean)
+  const badFlag = words.find((w) => w.startsWith('-') && !flagOk(w))
+  if (badFlag !== undefined) return target(`flag ${badFlag} (only -u, --set-upstream, -q need no word)`)
   const args = words.filter((w) => !w.startsWith('-'))
-  if (!words.every((w) => !w.startsWith('-') || flagOk(w)) || args.length !== 2) return undefined
+  if (args.length < 2) return target('no branch named (`git push` alone may go to main)')
+  if (args.length > 2) return target('more than one branch or ref named')
   const [remote = '', spec = ''] = args
   const sides = spec.split(':')
   const src = sides[0] ?? '', dst = sides[1] ?? src
   const branchName = (n: string): boolean => NAME.test(n) && !/\.\.|\/$|\.lock$|^(?:refs|heads|tags|remotes|notes)\//u.test(n)
-  if (!/^[\w][\w.-]*$/u.test(remote) || sides.length > 2) return undefined
-  if (src !== 'HEAD' && !branchName(src)) return undefined
-  if (sides.length === 2 && (dst === 'HEAD' || !branchName(dst))) return undefined // `HEAD` alone is the current branch; a destination is a bare branch name
+  if (!/^[\w][\w.-]*$/u.test(remote)) return target(`"${remote}" is a URL or a path, not a configured remote name`)
+  if (sides.length > 2 || (src !== 'HEAD' && !branchName(src)) || (sides.length === 2 && (dst === 'HEAD' || !branchName(dst)))) return target(`"${spec}" is not a plain branch name (a refs/... name, a tag, a delete, a force or a refspec of another shape)`)
   return { repo: where === undefined ? [] : ['-C', where], remote, src, dst }
+}
+export function parsePlain(cmd: string, _tool: string): PlainPush | undefined {
+  const r = readPlain(cmd)
+  return 'why' in r ? undefined : r
 }
 export const plainPush = (cmd: string, tool: string): boolean => parsePlain(cmd, tool) !== undefined
 
 type Git = Pick<EngineInterface, 'process' | 'session'>
-// Whether git agrees that this push is of a work branch: see 2 above.
-export async function plainPushOk($: Git, cmd: string, tool: string): Promise<boolean> {
-  const p = parsePlain(cmd, tool)
-  if (!p || p.dst === 'main' || p.dst === 'master') return false // no git read for the branch that always asks
+// Whether git agrees that this push is of a work branch (see 2 above): true, or why not.
+export async function plainVerdict($: Git, cmd: string, _tool: string): Promise<true | Why> {
+  const p = readPlain(cmd)
+  if ('why' in p) return p
+  if (p.dst === 'main' || p.dst === 'master') return target(`${p.dst} always needs his word`) // no git read for the branch that always asks
   const cwd = await $.session.cwd()
   const git = async (...args: string[]): Promise<string | undefined> => {
     const r = await $.process.run(['git', '-C', cwd, ...p.repo, ...args], { timeoutMs: 5000, env: { GIT_OPTIONAL_LOCKS: '0' } }).catch(() => undefined)
     return r?.exitCode === 0 ? r.stdout : undefined
   }
-  if (!(await git('remote'))?.split(/\r?\n/u).includes(p.remote)) return false
+  if (!(await git('remote'))?.split(/\r?\n/u).includes(p.remote)) return target(`"${p.remote}" is not a configured remote of this repository (or git could not be read)`)
   const refs = (await git('show-ref'))?.split(/\r?\n/u).map((l) => l.split(' ')[1] ?? '')
-  if (!refs) return false
+  if (!refs) return target('git could not list the refs of this repository')
   // A branch: refs/heads/<name> exists and no tag carries the name (`git push origin v1.2.0` could be either).
   const branch = (n: string | undefined): n is string => n !== undefined && n !== '' && refs.includes(`refs/heads/${n}`) && !refs.includes(`refs/tags/${n}`)
+  const why = (n: string): Why => target(refs.includes(`refs/tags/${n}`) ? `"${n}" is also a tag` : `"${n}" is not an existing local branch`)
   const head = p.src === 'HEAD' ? (await git('symbolic-ref', '--short', 'HEAD'))?.trim() : undefined // undefined: detached
-  if (p.src !== 'HEAD' ? !branch(p.src) : p.dst === 'HEAD' ? !branch(head) : head !== undefined && !branch(head)) return false
+  if (p.src !== 'HEAD' && !branch(p.src)) return why(p.src)
+  if (p.src === 'HEAD' && p.dst === 'HEAD' && !branch(head)) return target('HEAD is detached or not a branch')
+  if (p.src === 'HEAD' && p.dst !== 'HEAD' && head !== undefined && !branch(head)) return why(head)
   const dst = p.dst === 'HEAD' ? head : p.dst
-  if (!branch(dst) || dst === 'main' || dst === 'master') return false
+  if (!branch(dst)) return why(dst ?? 'HEAD')
+  if (dst === 'main' || dst === 'master') return target(`${dst} always needs his word`)
   // origin/HEAD is not set in a repository that was not cloned: then main and master above are all that is known.
   const dflt = (await git('symbolic-ref', `refs/remotes/${p.remote}/HEAD`))?.trim().replace(`refs/remotes/${p.remote}/`, '')
-  return dflt !== dst
+  return dflt === dst ? target(`"${dst}" is the default branch of ${p.remote}`) : true
 }
+export async function plainPushOk($: Git, cmd: string, tool: string): Promise<boolean> {
+  return (await plainVerdict($, cmd, tool)) === true
+}
+
+// The refusal says what stopped the push from being plain. A line that failed on its shape may well be a work branch: it leads
+// with the rerun that needs no word, so the person is not asked for what a plain push does not need.
+const RERUN = 'If it is a work branch (not main/master, no tag, no force or delete), do not ask him: run the push alone, as `git push <remote> <branch>` (or `git -C <path> push <remote> <branch>`), in its own Bash call; that runs without his word.'
+export const refusal = (w: Why): string => `Not a plain push: ${w.why}.${w.form ? ` ${RERUN}` : ''}\n${MESSAGE}`
 
 
 // ok: his word for a push in this turn; lastAsk: this chat's last end-of-turn ask. Fresh on every module load (a reload
@@ -258,7 +293,7 @@ export const register: Register = (on) => {
     if (HEARD.test(command)) return { deny: HEARD_MESSAGE }
     const tool = e.tool === 'PowerShell' ? 'PowerShell' : 'Bash'
     if (state.ok || !pushes(command, tool) || (await $.env.get('MAKARASTY_PUSH_GUARD')) === 'off') return next(e)
-    if (await plainPushOk($, command, tool)) return next(e)
-    return { deny: MESSAGE }
+    const verdict = await plainVerdict($, command, tool)
+    return verdict === true ? next(e) : { deny: refusal(verdict) }
   }).catch((_$, e, next) => next(e))
 }

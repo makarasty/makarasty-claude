@@ -69,3 +69,9 @@ export const reportOf = (json: string): Report => {
 
 // A call of an MCP tool of the host: the tool by its full name, its arguments beside it.
 export const mcpCall = <T extends `mcp__${string}__${string}`>(tool: T, args: Record<string, unknown> = {}): { tool: T } & Record<string, unknown> => ({ ...args, tool })
+
+// A push-guard refusal opens with the reason the push was not a plain one; the tests that mean the refusal itself look past that line.
+export const noReason = (result: unknown): unknown => {
+  const deny = field(result, 'deny')
+  return typeof deny === 'string' && deny.startsWith('Not a plain push: ') ? { ...fieldsOf(result), deny: deny.slice(deny.indexOf('\n') + 1) } : result
+}
