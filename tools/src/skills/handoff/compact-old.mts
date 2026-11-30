@@ -18,7 +18,7 @@ import { spawnSync, type SpawnSyncReturns } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { transcriptPath } from '../history/adapters/claude.mts'
 import { bundledCli, profileRecords, type DesktopRecord, type ProfileRecord } from '../history/profiles.mts'
-import { isObj, num } from '../history/util.mts'
+import { isObj, num, orElse, str } from '../history/util.mts'
 
 type Outcome = [number, string]
 
@@ -26,11 +26,12 @@ const boundaries = (f: string): string[] => readFileSync(f, 'utf8').split('\n').
 // The session's running total (the CLI's own `total_cost_usd` is that total, not this turn's): the last cost-state line.
 const spent = (f: string): number => {
   const l = readFileSync(f, 'utf8').split('\n').filter((x) => x.includes('"cost-state"')).at(-1)
-  try { const o: unknown = JSON.parse(l ?? ''); return isObj(o) ? num(o.totalCostUSD) ?? 0 : 0 } catch { return 0 }
+  try { const o: unknown = JSON.parse(l ?? ''); return isObj(o) ? num(o['totalCostUSD']) ?? 0 : 0 } catch { return 0 }
 }
 
 function find(id: string): { all: ProfileRecord[]; hit: ProfileRecord | undefined } {
-  const host = id.startsWith('local_') ? id : `local_${id}`, all = profileRecords()
+  const host = id.startsWith('local_') ? id : `local_${id}`
+  const all = profileRecords()
   return { all, hit: all.find((r) => r.rec.sessionId === host) }
 }
 
@@ -43,17 +44,20 @@ function check(id: string): Outcome {
   const { all, hit } = find(id)
   if (!hit) return [3, `skip: no app record for ${id}`]
   const r = hit.rec
-  if (!r.cliSessionId) return [3, 'skip: the record has no CLI session id']
-  if (r.worktreePath || r.worktreeName || /[\\/]\.claude[\\/]worktrees[\\/]/i.test(String(r.cwd))) return [3, 'skip: it works in a worktree, and archiving would clean that worktree']
-  const kids = all.filter((x) => x.rec.spawnedFromSessionId === r.sessionId && !x.rec.lineageDetached && !x.rec.isArchived)
-  if (kids.length) return [3, `skip: archiving it would archive its side session(s) too: ${kids.map((k) => k.rec.title || k.rec.sessionId).join(', ')}`]
-  if (!transcriptPath(r.cliSessionId)) return [3, `skip: no transcript ${r.cliSessionId}.jsonl`]
-  const exe = bundledCli(hit.prof), a = cli(exe, ['auth', 'status'], r.cwd, 60e3)
+  if (r.cliSessionId === undefined) return [3, 'skip: the record has no CLI session id']
+  if (r.worktreePath !== undefined || r.worktreeName !== undefined || /[\\/]\.claude[\\/]worktrees[\\/]/ui.test(String(r.cwd))) return [3, 'skip: it works in a worktree, and archiving would clean that worktree']
+  const kids = all.filter((x) => x.rec.spawnedFromSessionId === r.sessionId && x.rec.lineageDetached !== true && x.rec.isArchived !== true)
+  if (kids.length) return [3, `skip: archiving it would archive its side session(s) too: ${kids.map((k) => orElse(k.rec.title, k.rec.sessionId)).join(', ')}`]
+  if (transcriptPath(r.cliSessionId) === undefined) return [3, `skip: no transcript ${r.cliSessionId}.jsonl`]
+  const exe = bundledCli(hit.prof)
+  const a = cli(exe, ['auth', 'status'], r.cwd, 60e3)
   let loggedIn: unknown
-  try { const st: unknown = JSON.parse(a.stdout); loggedIn = isObj(st) ? st.loggedIn : undefined } catch { /* an older CLI without JSON: let run find out */ }
+  try { const st: unknown = JSON.parse(a.stdout); loggedIn = isObj(st) ? st['loggedIn'] : undefined } catch {
+    // an older CLI without JSON: let run find out
+  }
   if (loggedIn === false) return [3, `skip: the CLI this script starts is signed out (the app's own chats get their login in memory, a spawned CLI reads ~/.claude/.credentials.json); sign it in once in a terminal: & "${exe}" auth login`]
-  const pin = r.isStarred ? ' It is pinned: set_pinned false first, set_pinned true after unarchive.' : ''
-  return [0, `ok: ${r.sessionId} (${r.title || 'untitled'}) on ${r.model}; next archive_session, then run.${pin}${sessionLines(r)}`]
+  const pin = r.isStarred === true ? ' It is pinned: set_pinned false first, set_pinned true after unarchive.' : ''
+  return [0, `ok: ${r.sessionId} (${orElse(r.title, 'untitled')}) on ${r.model}; next archive_session, then run.${pin}${sessionLines(r)}`]
 }
 
 // The app's own hook fills a `session` field into archive/unarchive calls, and auto mode then denies the call once.
@@ -61,7 +65,7 @@ function check(id: string): Outcome {
 // title source prints nothing and the old one-retry path stays.
 function sessionLines(r: DesktopRecord): string {
   const label = r.titleSource === 'auto' ? 'auto-generated title' : r.titleSource === 'tool' ? 'title set by an agent' : undefined
-  if (!label || !r.title || !r.lastActivityAt) return ''
+  if (!label || r.title === undefined || r.lastActivityAt === undefined) return ''
   const day = new Date(r.lastActivityAt).toISOString().slice(0, 10)
   const s = (x: string): string => `"${r.title}" (${label}), folder ${r.cwd}, last active ${day}${x} (${r.sessionId})`
   return `\narchive session field: ${s('')}\nunarchive session field: ${s(', archived')}`
@@ -70,36 +74,44 @@ function sessionLines(r: DesktopRecord): string {
 /** The first error the CLI left: its JSON result, a compaction error in the transcript, else stderr. */
 function cliError(p: SpawnSyncReturns<string>, added: string): string {
   let j: unknown
-  try { j = JSON.parse(p.stdout) } catch { /* not JSON */ }
-  const fromJson = isObj(j) && j.is_error ? String(j.result ?? '') : ''
-  const fromLog = added.match(/Error during compaction:[^"\\<]*/)?.[0] ?? ''
-  const fromErr = String(p.stderr || '').split('\n').map((l) => l.trim()).find(Boolean) ?? ''
+  try { j = JSON.parse(p.stdout) } catch {
+    // not JSON
+  }
+  const fromJson = isObj(j) && j['is_error'] === true ? str(j['result']) ?? '' : ''
+  const fromLog = added.match(/Error during compaction:[^"\\<]*/u)?.[0] ?? ''
+  const fromErr = p.stderr.split('\n').map((l) => l.trim()).find(Boolean) ?? ''
   return (fromLog || fromJson || fromErr || 'the CLI printed no error').trim()
 }
 
 function run(id: string): Outcome {
   const [code, why] = check(id)
   if (code) return [code, why]
-  const hit = find(id).hit, rec = hit?.rec
-  if (!hit || !rec?.cliSessionId) return [3, `skip: no app record for ${id}`]
-  if (!rec.isArchived) return [2, 'refused: archive it first; a running chat keeps its old history in memory and writes past the summary']
+  const hit = find(id).hit
+  const rec = hit?.rec
+  if (!hit || rec?.cliSessionId === undefined) return [3, `skip: no app record for ${id}`]
+  if (rec.isArchived !== true) return [2, 'refused: archive it first; a running chat keeps its old history in memory and writes past the summary']
   const f = transcriptPath(rec.cliSessionId)
-  if (!f) return [3, `skip: no transcript ${rec.cliSessionId}.jsonl`]
-  const before = boundaries(f).length, usd0 = spent(f), t0 = Date.now()
+  if (f === undefined) return [3, `skip: no transcript ${rec.cliSessionId}.jsonl`]
+  const before = boundaries(f).length
+  const usd0 = spent(f)
+  const t0 = Date.now()
   const size0 = readFileSync(f, 'utf8').length
   // --safe-mode: no plugin hooks (no phone message, no reminders) in this one-off turn; the summary itself needs none.
-  const args = ['-p', '/compact', '--resume', rec.cliSessionId, ...(rec.model ? ['--model', rec.model] : []), '--safe-mode', '--output-format', 'json']
+  const args = ['-p', '/compact', '--resume', rec.cliSessionId, ...(rec.model === undefined ? [] : ['--model', rec.model]), '--safe-mode', '--output-format', 'json']
   const p = cli(bundledCli(hit.prof), args, rec.cwd, 600e3)
   const after = boundaries(f)
   if (p.error || p.status !== 0 || after.length <= before) return [1, `failed: exit ${p.status ?? p.error?.message}, boundaries ${before} -> ${after.length}; ${cliError(p, readFileSync(f, 'utf8').slice(size0))}`]
   let meta: Record<string, unknown> = {}
-  try { const b: unknown = JSON.parse(after.at(-1) ?? ''); const m = isObj(b) ? b.compactMetadata : undefined; if (isObj(m)) meta = m } catch { /* the size is only for the report */ }
+  try { const b: unknown = JSON.parse(after.at(-1) ?? ''); const m = isObj(b) ? b['compactMetadata'] : undefined; if (isObj(m)) meta = m } catch {
+    // the size is only for the report
+  }
   const k = (n: unknown): string => (typeof n === 'number' ? `${Math.round(n / 1000)}K` : '?')
-  const usd = spent(f) - usd0, cost = usd > 0 ? `; cost $${usd.toFixed(2)} at API prices` : ''
-  return [0, `ok: compacted ${k(meta.preTokens)} -> ${k(meta.postTokens)} in ${Math.round((Date.now() - t0) / 1000)} s${cost}; next unarchive_session ${rec.sessionId}`]
+  const usd = spent(f) - usd0
+  const cost = usd > 0 ? `; cost $${usd.toFixed(2)} at API prices` : ''
+  return [0, `ok: compacted ${k(meta['preTokens'])} -> ${k(meta['postTokens'])} in ${Math.round((Date.now() - t0) / 1000)} s${cost}; next unarchive_session ${rec.sessionId}`]
 }
 
 const [verb, id] = process.argv.slice(2)
-const [code, line]: Outcome = verb === 'check' && id ? check(id) : verb === 'run' && id ? run(id) : [2, 'usage: node compact-old.mjs check|run <local_id>']
+const [code, line]: Outcome = verb === 'check' && id !== undefined ? check(id) : verb === 'run' && id !== undefined ? run(id) : [2, 'usage: node compact-old.mjs check|run <local_id>']
 console.log(line)
 process.exit(code)

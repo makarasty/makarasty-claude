@@ -11,11 +11,14 @@ import { join } from 'node:path'
 import * as zlib from 'node:zlib'
 
 const tmp = mkdtempSync(join(tmpdir(), 'history-'))
-const cfg = join(tmp, 'cfg'), prof = join(tmp, 'profiles'), codex = join(tmp, 'codex'), proj = join(cfg, 'projects', 'C--work-app')
-process.env.CLAUDE_CONFIG_DIR = cfg
-process.env.HISTORY_PROFILES_DIR = prof
-process.env.CODEX_HOME = codex
-process.env.HISTORY_NO_BG = '1'
+const cfg = join(tmp, 'cfg')
+const prof = join(tmp, 'profiles')
+const codex = join(tmp, 'codex')
+const proj = join(cfg, 'projects', 'C--work-app')
+process.env['CLAUDE_CONFIG_DIR'] = cfg
+process.env['HISTORY_PROFILES_DIR'] = prof
+process.env['CODEX_HOME'] = codex
+process.env['HISTORY_NO_BG'] = '1'
 for (const d of [proj, join(prof, 'main', 'claude-code-sessions', 'acc', 'org'), join(prof, 'dev', 'claude-code-sessions', 'acc2', 'org'), join(codex, 'sessions', '2026', '11', '28'), join(codex, 'archived_sessions')]) mkdirSync(d, { recursive: true })
 
 const { Store } = await import('./store.mts')
@@ -25,13 +28,20 @@ const { claudeAdapter } = await import('./adapters/claude.mts')
 const { codexAdapter } = await import('./adapters/codex.mts')
 const { historyDir } = await import('./store.mts')
 import type { Adapter } from './types.mts'
+import { isObj, jsonObj } from './util.mts'
 
-let pass = 0, fail = 0
+let fail = 0
+let pass = 0
 const check = (name: string, ok: boolean, detail = ''): void => { if (ok) pass++; else fail++; console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}${ok ? '' : `  ${detail}`}`) }
 
-const DAY = 864e5, now = Date.now(), iso = (ms: number): string => new Date(ms).toISOString()
-const S1 = '11111111-1111-4111-8111-111111111111', S2 = '22222222-2222-4222-8222-222222222222', S3 = '33333333-3333-4333-8333-333333333333'
-const C1 = '01a22451-0324-7821-b35f-6df618dc8fb3', C2 = '01a0a9ab-26da-75f0-8eb0-09f9de1bb1e9'
+const DAY = 864e5
+const now = Date.now()
+const iso = (ms: number): string => new Date(ms).toISOString()
+const S1 = '11111111-1111-4111-8111-111111111111'
+const S2 = '22222222-2222-4222-8222-222222222222'
+const S3 = '33333333-3333-4333-8333-333333333333'
+const C1 = '01a22451-0324-7821-b35f-6df618dc8fb3'
+const C2 = '01a0a9ab-26da-75f0-8eb0-09f9de1bb1e9'
 const j = (o: unknown): string => `${JSON.stringify(o)}\n`
 const user = (uuid: string, text: unknown, ts: number, extra = {}): string => j({ parentUuid: null, isSidechain: false, type: 'user', message: { role: 'user', content: text }, uuid, timestamp: iso(ts), cwd: 'C:\\work\\app', ...extra })
 const asst = (uuid: string, text: string, ts: number): string => j({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'thinking', thinking: 'x' }, { type: 'text', text }] }, uuid, timestamp: iso(ts) })
@@ -74,7 +84,7 @@ const all = (): Adapter[] => [claudeAdapter(), codexAdapter()]
 const opts = { sinceMs: now - 90 * DAY, budgetMs: 60_000 }
 const r1 = update(store, all(), opts)
 check('first update reads every file and is not locked', !r1.locked && r1.filesSeen === 7 && r1.filesPending === 0, JSON.stringify(r1))
-const n = (sql: string): number => Number(store.one(sql)?.n)
+const n = (sql: string): number => Number(store.one(sql)?.['n'])
 check('rows: text only (no tool result, no meta, no tool_use-only)', n("select count(*) n from msgs where sid='" + S1 + "' and sub=0") === 2, String(n("select count(*) n from msgs where sid='" + S1 + "'")))
 check('subagent row is flagged', n("select count(*) n from msgs where sid='" + S1 + "' and sub=1") === 1)
 check('codex: injected block and developer message skipped, user + assistant kept, archive (zstd) read', n("select count(*) n from msgs where agent='codex'") === 4, String(n("select count(*) n from msgs where agent='codex'")))
@@ -85,7 +95,7 @@ check('Cyrillic search finds the chat, joined with its account, title and projec
 check('tool-result and meta text are not searchable', q('zebra').hits.every((h) => h.matches === 2) && q('zebra-in-a-tool-result').hits.length === 0)
 const sub = q('quokka')
 check('subagent hit is flagged, --no-sub hides it', sub.hits[0]?.sub === true && q('quokka', { sub: false }).hits.length === 0)
-check('snippet is short with the match marked', (sub.hits[0]?.snippet.length ?? 999) <= 200 && /\[quokka\]/.test(sub.hits[0]?.snippet ?? ''), sub.hits[0]?.snippet)
+check('snippet is short with the match marked', (sub.hits[0]?.snippet.length ?? 999) <= 200 && (sub.hits[0]?.snippet ?? '').includes('[quokka]'), sub.hits[0]?.snippet)
 const rank90 = q('pelican', { sinceMs: now - 90 * DAY })
 check('equal text, window 90d: both found, recent first', rank90.hits.length === 2 && rank90.hits[0]?.sid === S2 && rank90.hits[1]?.sid === S3, JSON.stringify(rank90.hits.map((h) => h.sid)))
 check('--since filters by message time, not file mtime', q('marmot').hits.length === 0 && q('marmot', { sinceMs: now - 90 * DAY }).hits.length === 1)
@@ -100,7 +110,7 @@ const spy = (a: Adapter): Adapter => ({ ...a, parse: (f, from, d, m) => { if (f.
 const sizeBefore = statSync(f1).size
 appendFileSync(f1, user('u9', 'новое сообщение про narwhal', now - 1000) + user('u10', 'second narwhal line', now - 500))
 const r2 = update(store, [spy(claudeAdapter()), codexAdapter()], opts)
-check('append: only the new lines are read, from the stored offset', r2.rowsAdded === 2 && calls.length === 1 && calls[0] === sizeBefore, `${JSON.stringify(r2)} ${calls}`)
+check('append: only the new lines are read, from the stored offset', r2.rowsAdded === 2 && calls.length === 1 && calls[0] === sizeBefore, `${JSON.stringify(r2)} ${calls.join()}`)
 const r3 = update(store, all(), opts)
 check('nothing changed: nothing read', r3.rowsAdded === 0 && r3.filesReset === 0)
 // An unfinished last line is not consumed; once it is finished it is read.
@@ -135,6 +145,11 @@ release?.()
 check('and released', !update(store, all(), opts).locked && q('ibex').hits.length === 1)
 
 // Session view.
+// A chat record the app changed is picked up by the next update without re-reading the unchanged ones.
+writeFileSync(join(prof, 'main', 'claude-code-sessions', 'acc', 'org', 'local_aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa.json'),
+  JSON.stringify({ sessionId: 'local_aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', cliSessionId: S1, title: 'Renamed in the app', cwd: 'C:\\work\\app', createdAt: now - 4 * DAY, lastActivityAt: now - 3 * DAY }))
+update(store, all(), opts)
+check('a renamed chat gets its new title on the next update', findSessions(store, S1.slice(0, 8))[0]?.title === 'Renamed in the app')
 const sv = findSessions(store, S1.slice(0, 8))
 check('session found by id prefix and by the app id', sv.length === 1 && findSessions(store, 'local_aaaa').length === 1, JSON.stringify(sv))
 const first = sv[0]
@@ -150,15 +165,18 @@ store.close()
 // The CLI end to end.
 const cli = (args: string[]) => spawnSync(process.execPath, [join(import.meta.dirname, 'history.mjs'), ...args], { encoding: 'utf8', env: { ...process.env, HISTORY_NO_UPDATE: '' } })
 const c1 = cli(['search', 'quokka', '--since', '90d'])
-check('CLI search: one line per chat with agent/account, project, title, id, time, snippet', c1.status === 0 && /^claude\/main \| work\/app \| "Desktop title one" 11111111 \| \d{4}-\d\d-\d\d \d\d:\d\d \| subagent \| .*\[quokka\]/m.test(c1.stdout), c1.stdout + c1.stderr)
-const c2 = JSON.parse(cli(['search', 'platypus', '--json', '--agent', 'codex', '--since', '90d']).stdout) as { hits: { agent: string; sid: string }[] }
-check('CLI search --json', c2.hits.length === 1 && c2.hits[0]?.sid === C2, JSON.stringify(c2))
+check('CLI search: one line per chat with agent/account, project, title, id, time, snippet', c1.status === 0 && /^claude\/main \| work\/app \| "Renamed in the app" 11111111 \| \d{4}-\d\d-\d\d \d\d:\d\d \| subagent \| .*\[quokka\]/um.test(c1.stdout), c1.stdout + c1.stderr)
+const c2 = jsonObj(cli(['search', 'platypus', '--json', '--agent', 'codex', '--since', '90d']).stdout)
+const c2hits = Array.isArray(c2?.['hits']) ? c2['hits'].filter(isObj) : []
+check('CLI search --json', c2hits.length === 1 && c2hits[0]?.['sid'] === C2, JSON.stringify(c2))
 const c3 = cli(['session', '11111111', '--grep', 'wombat', '--chars', '40'])
-check('CLI session --grep truncates each message', c3.status === 0 && /^\[\d{4}-.* user\] .{1,40}$/m.test(c3.stdout) && /with "wombat"/.test(c3.stdout), c3.stdout + c3.stderr)
+const c4 = cli(['session', '11111111', '--grep', 'quokka'])
+check('CLI session --grep also reads subagent messages', c4.stdout.includes('assistant subagent] the subagent found a quokka'), c4.stdout)
+check('CLI session --grep truncates each message', c3.status === 0 && /^\[\d{4}-.* user\] .{1,40}$/um.test(c3.stdout) && c3.stdout.includes('with "wombat"'), c3.stdout + c3.stderr)
 check('CLI bad --since is a usage error', cli(['search', 'x', '--since', 'soon']).status === 2)
-check('CLI stats names both agents', /claude: .*\n.*codex: /s.test(cli(['stats']).stdout))
+check('CLI stats names both agents', /claude: .*\n.*codex: /us.test(cli(['stats']).stdout))
 const slow = spawnSync(process.execPath, [join(import.meta.dirname, 'history.mjs'), 'search', 'ibex'], { encoding: 'utf8' })
-check('CLI search after the files changed brings the index up to date by itself', /ibex/.test(slow.stdout), slow.stdout)
+check('CLI search after the files changed brings the index up to date by itself', slow.stdout.includes('ibex'), slow.stdout)
 
 rmSync(tmp, { recursive: true, force: true })
 console.log(`${pass} passed, ${fail} failed`)

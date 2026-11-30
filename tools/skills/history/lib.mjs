@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { allAdapters } from './adapters/index.mjs';
 import { update } from './indexer.mjs';
 import { Store } from './store.mjs';
-import { num, stamp } from './util.mjs';
+import { envFlag, num, stamp } from './util.mjs';
 export const DEFAULT_BUDGET_MS = 3000;
 /**
  * Opens the index after an incremental update that stops at `budgetMs`. Past the budget the index is used as it is,
@@ -12,7 +12,7 @@ export const DEFAULT_BUDGET_MS = 3000;
  */
 export function openFresh(sinceMs, budgetMs = DEFAULT_BUDGET_MS, agents = []) {
     const store = new Store();
-    if (process.env.HISTORY_NO_UPDATE)
+    if (envFlag('HISTORY_NO_UPDATE'))
         return { store, note: '' };
     const res = update(store, allAdapters(), { sinceMs, budgetMs, agents });
     const at = num(Number(store.getMeta('updated_ms'))) ?? 0;
@@ -20,7 +20,7 @@ export function openFresh(sinceMs, budgetMs = DEFAULT_BUDGET_MS, agents = []) {
     if (res.locked)
         return { store, res, note: `index: another chat is updating it right now, searched as of ${when}` };
     if (res.filesPending > 0) {
-        if (!process.env.HISTORY_NO_BG)
+        if (!envFlag('HISTORY_NO_BG'))
             startBackgroundUpdate(sinceMs);
         return { store, res, note: `index: ${res.filesPending} of ${res.filesSeen} files in the window not read yet (newest were read first), a background update is finishing them; results may miss older text` };
     }
@@ -32,5 +32,7 @@ function startBackgroundUpdate(sinceMs) {
     try {
         spawn(process.execPath, [script, 'update', '--since', since, '--quiet'], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
     }
-    catch { /* the next call tries again */ }
+    catch {
+        // the next call tries again
+    }
 }

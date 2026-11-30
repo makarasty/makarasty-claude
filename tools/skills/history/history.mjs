@@ -16,11 +16,12 @@ import { update } from './indexer.mjs';
 import { DEFAULT_BUDGET_MS, openFresh } from './lib.mjs';
 import { findSessions, search, sessionView } from './query.mjs';
 import { dbPath, Store } from './store.mjs';
-import { cut, num, oneLine, parseSince, projectOf, stamp, str, tail2 } from './util.mjs';
+import { cut, envFlag, num, oneLine, parseSince, projectOf, stamp, str, tail2 } from './util.mjs';
 const VALUE = new Set(['since', 'agent', 'account', 'project', 'limit', 'tail', 'grep', 'chars']);
 function parseArgs(argv) {
     const [verb = '', ...rest] = argv;
-    const words = [], flags = new Map();
+    const words = [];
+    const flags = new Map();
     for (let i = 0; i < rest.length; i++) {
         const a = rest[i] ?? '';
         if (!a.startsWith('--')) {
@@ -34,7 +35,7 @@ function parseArgs(argv) {
 }
 const shortId = (agent, sid) => sid.slice(0, agent === 'claude' ? 8 : 13);
 const label = (s) => (s.account ? `${s.agent}/${s.account}` : s.agent);
-const csv = (v) => (v ? v.split(',').map((x) => x.trim()).filter(Boolean) : []);
+const csv = (v) => (v === undefined ? [] : v.split(',').map((x) => x.trim()).filter(Boolean));
 const out = (s) => { process.stdout.write(`${s}\n`); };
 const fail = (s, code = 2) => { process.stderr.write(`${s}\n`); process.exit(code); };
 function sinceOf(a) {
@@ -52,7 +53,8 @@ function cmdSearch(a) {
     const q = a.words.join(' ');
     if (!q.trim())
         fail('usage: history.mjs search <words> [--since 30d|all] [--agent claude,codex] [--account main] [--project <text>] [--limit 8] [--json]');
-    const sinceMs = sinceOf(a), agents = csv(a.flags.get('agent'));
+    const sinceMs = sinceOf(a);
+    const agents = csv(a.flags.get('agent'));
     const { store, note } = openFresh(sinceMs, DEFAULT_BUDGET_MS, agents);
     try {
         const r = search(store, { q, sinceMs, agents, account: a.flags.get('account'), project: a.flags.get('project'), limit: intFlag(a, 'limit', 8), sub: !a.flags.has('no-sub') });
@@ -78,13 +80,13 @@ function describe(s) {
 }
 function cmdSession(a) {
     const id = a.words[0];
-    if (!id)
+    if (id === undefined)
         fail('usage: history.mjs session <id> [--tail 40] [--grep <words>] [--chars 400] [--sub] [--json]');
     const { store, note } = openFresh(parseSince('30d') ?? 0, DEFAULT_BUDGET_MS);
     try {
         let found = findSessions(store, id ?? '');
         // An id from an older chat: widen the window once, newest files first, before giving up.
-        if (!found.length && !process.env.HISTORY_NO_UPDATE) {
+        if (!found.length && !envFlag('HISTORY_NO_UPDATE')) {
             update(store, allAdapters(), { sinceMs: 0, budgetMs: 8000 });
             found = findSessions(store, id ?? '');
         }
@@ -99,14 +101,18 @@ function cmdSession(a) {
             process.exit(2);
         }
         const s = found[0];
+        if (!s)
+            return;
         const chars = intFlag(a, 'chars', 400);
-        const v = sessionView(store, s, { tail: intFlag(a, 'tail', 40), grep: (a.flags.get('grep') ?? '').split(/\s+/).filter(Boolean), sub: a.flags.has('sub') });
+        const grepWords = (a.flags.get('grep') ?? '').split(/\s+/u).filter(Boolean);
+        // A grep looks everywhere the search did, subagent messages included; a plain read shows the main chat only.
+        const v = sessionView(store, s, { tail: intFlag(a, 'tail', 40), grep: grepWords, sub: a.flags.has('sub') || grepWords.length > 0 });
         if (a.flags.has('json')) {
             out(JSON.stringify({ session: s, total: v.total, messages: v.shown.map((m) => ({ ...m, text: cut(m.text, chars) })), note }));
             return;
         }
         const grep = a.flags.get('grep');
-        out(`${describe(s)} | ${stamp(v.first)} to ${stamp(v.last)} | ${v.total} messages${grep ? `, ${v.shown.length} with "${grep}"` : ''}${v.shown.length < v.total && !grep ? `, last ${v.shown.length}` : ''}`);
+        out(`${describe(s)} | ${stamp(v.first)} to ${stamp(v.last)} | ${v.total} messages${grep === undefined ? '' : `, ${v.shown.length} with "${grep}"`}${v.shown.length < v.total && grep === undefined ? `, last ${v.shown.length}` : ''}`);
         for (const m of v.shown)
             out(`[${stamp(m.ts)} ${m.role}${m.sub ? ' subagent' : ''}] ${cut(oneLine(m.text), chars)}`);
         if (note)
@@ -117,7 +123,8 @@ function cmdSession(a) {
     }
 }
 function cmdUpdate(a) {
-    const sinceMs = sinceOf(a), t0 = Date.now();
+    const sinceMs = sinceOf(a);
+    const t0 = Date.now();
     const store = new Store();
     try {
         const r = update(store, allAdapters(), { sinceMs, budgetMs: 10 * 60e3, agents: csv(a.flags.get('agent')) });
@@ -133,13 +140,14 @@ function cmdStats() {
     const store = new Store();
     try {
         const at = num(Number(store.getMeta('updated_ms'))) ?? 0;
-        out(`index ${dbPath()}: ${(statSync(dbPath()).size / 1e6).toFixed(1)} MB, updated ${at ? stamp(at) : 'never'}, window since ${num(Number(store.getMeta('window_since_ms'))) ? stamp(Number(store.getMeta('window_since_ms'))) : 'all'}`);
+        const windowSince = num(Number(store.getMeta('window_since_ms'))) ?? 0;
+        out(`index ${dbPath()}: ${(statSync(dbPath()).size / 1e6).toFixed(1)} MB, updated ${at ? stamp(at) : 'never'}, window since ${windowSince > 0 ? stamp(windowSince) : 'all'}`);
         for (const r of store.all('select agent, count(*) rows, count(distinct sid) chats, min(ts) oldest, max(ts) newest from msgs group by agent')) {
-            const agent = str(r.agent) ?? '';
+            const agent = str(r['agent']) ?? '';
             const files = store.files(agent).length;
-            out(`${agent}: ${files} files, ${num(r.chats)} chats, ${num(r.rows)} messages, ${stamp(num(r.oldest) ?? 0)} to ${stamp(num(r.newest) ?? 0)}`);
+            out(`${agent}: ${files} files, ${num(r['chats'])} chats, ${num(r['rows'])} messages, ${stamp(num(r['oldest']) ?? 0)} to ${stamp(num(r['newest']) ?? 0)}`);
             const sk = store.getMeta(`skipped_${agent}`);
-            if (sk && sk !== '{}')
+            if (sk !== undefined && sk !== '{}')
                 out(`  skipped: ${sk}`);
         }
     }

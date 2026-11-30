@@ -3,33 +3,34 @@
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
-import { isObj, num, str } from './util.mts'
+import { envFirst, isObj, num, orElse, str } from './util.mts'
 
 export interface DesktopRecord {
   sessionId: string
-  cliSessionId?: string
-  title?: string
-  titleSource?: string
-  cwd?: string
-  model?: string
-  createdAt?: number
-  lastActivityAt?: number
-  isArchived?: boolean
-  isStarred?: boolean
-  worktreePath?: string
-  worktreeName?: string
-  lineageDetached?: boolean
-  spawnedFromSessionId?: string
+  cliSessionId?: string | undefined
+  title?: string | undefined
+  titleSource?: string | undefined
+  cwd?: string | undefined
+  model?: string | undefined
+  createdAt?: number | undefined
+  lastActivityAt?: number | undefined
+  isArchived?: boolean | undefined
+  isStarred?: boolean | undefined
+  worktreePath?: string | undefined
+  worktreeName?: string | undefined
+  lineageDetached?: boolean | undefined
+  spawnedFromSessionId?: string | undefined
 }
 export interface Profile { name: string; dir: string }
 export interface ProfileRecord { prof: Profile; rec: DesktopRecord }
 
 export const profilesDir = (): string =>
-  process.env.HISTORY_PROFILES_DIR || process.env.INBOX_PROFILES_DIR || join(process.env.LOCALAPPDATA ?? '', 'Claude-Profiles')
+  envFirst(['HISTORY_PROFILES_DIR', 'INBOX_PROFILES_DIR'], join(process.env['LOCALAPPDATA'] ?? '', 'Claude-Profiles'))
 
 /** A profile's CLI the app bundled, newest version first; `claude` on PATH when there is none. INBOX_CLAUDE overrides it (tests). */
 export function bundledCli(prof: Profile): string {
-  if (process.env.INBOX_CLAUDE) return process.env.INBOX_CLAUDE
+  const forced = envFirst(['INBOX_CLAUDE'], '')
+  if (forced !== '') return forced
   const top = join(prof.dir, 'claude-code')
   const ver = (v: string): number[] => v.split('.').map((n) => Number(n) || 0)
   const byVersionDesc = (a: string, b: string): number => {
@@ -39,7 +40,9 @@ export function bundledCli(prof: Profile): string {
   }
   try {
     for (const v of readdirSync(top).sort(byVersionDesc)) for (const h of readdirSync(join(top, v))) { const exe = join(top, v, h, 'claude.exe'); if (existsSync(exe)) return exe }
-  } catch { /* no bundled CLI */ }
+  } catch {
+    // no bundled CLI
+  }
   return 'claude'
 }
 
@@ -47,25 +50,43 @@ const ls = (d: string): string[] => { try { return readdirSync(d) } catch { retu
 
 function toRecord(raw: unknown, file: string): DesktopRecord | undefined {
   if (!isObj(raw)) return undefined
-  const spawned = isObj(raw.spawnedFrom) ? str(raw.spawnedFrom.sessionId) : undefined
+  const spawned = isObj(raw['spawnedFrom']) ? str(raw['spawnedFrom']['sessionId']) : undefined
   return {
-    sessionId: str(raw.sessionId) || file.slice(0, -5),
-    cliSessionId: str(raw.cliSessionId), title: str(raw.title), titleSource: str(raw.titleSource), cwd: str(raw.cwd), model: str(raw.model),
-    createdAt: num(raw.createdAt), lastActivityAt: num(raw.lastActivityAt),
-    isArchived: raw.isArchived === true, isStarred: raw.isStarred === true,
-    worktreePath: str(raw.worktreePath), worktreeName: str(raw.worktreeName),
-    lineageDetached: raw.lineageDetached === true, spawnedFromSessionId: spawned,
+    sessionId: orElse(str(raw['sessionId']), file.slice(0, -5)),
+    cliSessionId: str(raw['cliSessionId']), title: str(raw['title']), titleSource: str(raw['titleSource']), cwd: str(raw['cwd']), model: str(raw['model']),
+    createdAt: num(raw['createdAt']), lastActivityAt: num(raw['lastActivityAt']),
+    isArchived: raw['isArchived'] === true, isStarred: raw['isStarred'] === true,
+    worktreePath: str(raw['worktreePath']), worktreeName: str(raw['worktreeName']),
+    lineageDetached: raw['lineageDetached'] === true, spawnedFromSessionId: spawned,
   }
 }
 
 /** Folders that hold `claude-code-sessions`: one per profile (account), or the app's single default folders when there are no profiles. */
 function roots(): Profile[] {
   const base = profilesDir()
-  if (process.env.HISTORY_PROFILES_DIR || process.env.INBOX_PROFILES_DIR) return ls(base).map((name) => ({ name, dir: join(base, name) }))
+  if (envFirst(['HISTORY_PROFILES_DIR', 'INBOX_PROFILES_DIR'], '') !== '') return ls(base).map((name) => ({ name, dir: join(base, name) }))
   const out = ls(base).map((name): Profile => ({ name, dir: join(base, name) }))
-  const app = process.env.APPDATA
-  for (const d of [app && join(app, 'Claude'), join(homedir(), 'Library', 'Application Support', 'Claude'), join(homedir(), '.config', 'Claude')]) if (d) out.push({ name: 'default', dir: d })
+  const defaults = [join(homedir(), 'Library', 'Application Support', 'Claude'), join(homedir(), '.config', 'Claude')]
+  const app = process.env['APPDATA']
+  if (app !== undefined) defaults.unshift(join(app, 'Claude'))
+  for (const d of defaults) out.push({ name: 'default', dir: d })
   return out
+}
+
+/** The chat record files under one `claude-code-sessions` folder (account folder, organisation folder, record). */
+function recordFiles(s: string): { p: string; name: string }[] {
+  const out: { p: string; name: string }[] = []
+  for (const acc of ls(s)) for (const org of ls(join(s, acc))) {
+    for (const name of ls(join(s, acc, org))) if (/^local_[0-9a-f-]{36}\.json$/u.test(name)) out.push({ p: join(s, acc, org, name), name })
+  }
+  return out
+}
+
+function readRecord(p: string, name: string, sinceMs: number): DesktopRecord | undefined {
+  try {
+    if (sinceMs && statSync(p).mtimeMs < sinceMs) return undefined
+    return toRecord(JSON.parse(readFileSync(p, 'utf8')), name)
+  } catch { return undefined }
 }
 
 /** Every chat record of every profile (account folder) of the app; `sinceMs` skips records not touched since. */
@@ -74,12 +95,8 @@ export function profileRecords(sinceMs = 0): ProfileRecord[] {
   for (const prof of roots()) {
     const s = join(prof.dir, 'claude-code-sessions')
     if (!existsSync(s)) continue
-    for (const acc of ls(s)) for (const org of ls(join(s, acc))) for (const f of ls(join(s, acc, org))) {
-      if (!/^local_[0-9a-f-]{36}\.json$/.test(f)) continue
-      const p = join(s, acc, org, f)
-      let raw: unknown
-      try { if (sinceMs && statSync(p).mtimeMs < sinceMs) continue; raw = JSON.parse(readFileSync(p, 'utf8')) } catch { continue }
-      const rec = toRecord(raw, f)
+    for (const f of recordFiles(s)) {
+      const rec = readRecord(f.p, f.name, sinceMs)
       if (rec) out.push({ prof, rec })
     }
   }
@@ -90,6 +107,6 @@ export interface DesktopChat { title: string | null; account: string; archived: 
 /** CLI session id -> the app's title, account (profile folder) and archived flag, for pages that name chats. */
 export function desktopChats(sinceMs = 0): Map<string, DesktopChat> {
   const m = new Map<string, DesktopChat>()
-  for (const { prof, rec } of profileRecords(sinceMs)) if (rec.cliSessionId) m.set(rec.cliSessionId, { title: rec.title ?? null, account: prof.name, archived: rec.isArchived === true })
+  for (const { prof, rec } of profileRecords(sinceMs)) if (rec.cliSessionId !== undefined) m.set(rec.cliSessionId, { title: rec.title ?? null, account: prof.name, archived: rec.isArchived === true })
   return m
 }

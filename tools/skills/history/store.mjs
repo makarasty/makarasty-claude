@@ -3,8 +3,8 @@ import { mkdirSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { num, str } from './util.mjs';
-export const historyDir = () => join(process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude'), 'makarasty', 'history');
+import { envFirst, num, str } from './util.mjs';
+export const historyDir = () => join(envFirst(['CLAUDE_CONFIG_DIR'], join(homedir(), '.claude')), 'makarasty', 'history');
 export const dbPath = () => join(historyDir(), 'index.db');
 const SCHEMA = `
 create table if not exists files(id integer primary key, agent text not null, path text not null unique,
@@ -47,19 +47,19 @@ export class Store {
             throw e;
         }
     }
-    getMeta(k) { return str(this.one('select v from meta where k=?', k)?.v); }
+    getMeta(k) { return str(this.one('select v from meta where k=?', k)?.['v']); }
     setMeta(k, v) { this.run('insert into meta(k, v) values(?, ?) on conflict(k) do update set v=excluded.v', k, v); }
     file(path) {
         const r = this.one('select id, path, agent, size_done, mtime_ms, offset, head from files where path=?', path);
         return r ? toFile(r) : undefined;
     }
     files(agent) {
-        return (agent ? this.all('select id, path, agent, size_done, mtime_ms, offset, head from files where agent=?', agent) : this.all('select id, path, agent, size_done, mtime_ms, offset, head from files')).map(toFile);
+        return (agent === undefined ? this.all('select id, path, agent, size_done, mtime_ms, offset, head from files') : this.all('select id, path, agent, size_done, mtime_ms, offset, head from files where agent=?', agent)).map(toFile);
     }
     upsertFile(agent, path, f) {
         this.run(`insert into files(agent, path, size_done, mtime_ms, offset, head) values(?, ?, ?, ?, ?, ?)
        on conflict(path) do update set size_done=excluded.size_done, mtime_ms=excluded.mtime_ms, offset=excluded.offset, head=excluded.head`, agent, path, f.sizeDone, f.mtimeMs, f.offset, f.head);
-        return Number(this.one('select id from files where path=?', path)?.id);
+        return Number(this.one('select id from files where path=?', path)?.['id']);
     }
     dropFileRows(fid) { this.run('delete from msgs where fid=?', fid); }
     dropFile(fid) { this.dropFileRows(fid); this.run('delete from files where id=?', fid); }
@@ -78,15 +78,15 @@ export class Store {
         const st = this.db.prepare(`insert into sessions(agent, sid, desktop_id, account, cwd, title, created_ms, last_ms, archived) values(?, ?, ?, ?, ?, ?, ?, ?, ?)
        on conflict(agent, sid) do update set ${['desktop_id', 'account', 'cwd', 'title', 'created_ms', 'last_ms'].map(col).join(', ')}${strong ? ', archived=excluded.archived' : ''}`);
         for (const m of metas)
-            st.run(agent, m.sid, m.desktopId ?? null, m.account ?? null, m.cwd ?? null, m.title ?? null, m.createdMs ?? null, m.lastMs ?? null, m.archived ? 1 : 0);
+            st.run(agent, m.sid, m.desktopId ?? null, m.account ?? null, m.cwd ?? null, m.title ?? null, m.createdMs ?? null, m.lastMs ?? null, m.archived === true ? 1 : 0);
     }
 }
 function toFile(r) {
-    return { id: num(r.id) ?? 0, path: str(r.path) ?? '', agent: str(r.agent) ?? '', sizeDone: num(r.size_done) ?? 0, mtimeMs: num(r.mtime_ms) ?? 0, offset: num(r.offset) ?? 0, head: str(r.head) ?? '' };
+    return { id: num(r['id']) ?? 0, path: str(r['path']) ?? '', agent: str(r['agent']) ?? '', sizeDone: num(r['size_done']) ?? 0, mtimeMs: num(r['mtime_ms']) ?? 0, offset: num(r['offset']) ?? 0, head: str(r['head']) ?? '' };
 }
 export function toSession(r) {
     return {
-        agent: str(r.agent) ?? '', sid: str(r.sid) ?? '', desktopId: str(r.desktop_id) ?? '', account: str(r.account) ?? '', cwd: str(r.cwd) ?? '', title: str(r.title) ?? '',
-        createdMs: num(r.created_ms) ?? 0, lastMs: num(r.last_ms) ?? 0, archived: num(r.archived) === 1,
+        agent: str(r['agent']) ?? '', sid: str(r['sid']) ?? '', desktopId: str(r['desktop_id']) ?? '', account: str(r['account']) ?? '', cwd: str(r['cwd']) ?? '', title: str(r['title']) ?? '',
+        createdMs: num(r['created_ms']) ?? 0, lastMs: num(r['last_ms']) ?? 0, archived: num(r['archived']) === 1,
     };
 }

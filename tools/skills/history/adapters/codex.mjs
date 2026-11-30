@@ -6,10 +6,10 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import * as zlib from 'node:zlib';
-import { bufferSource, head, isObj, num, parseJson, scanLines, str, withFile } from '../util.mjs';
-export const codexDir = () => process.env.CODEX_HOME || join(homedir(), '.codex');
+import { bufferSource, envFirst, head, isObj, orElse, num, parseJson, scanLines, str, withFile } from '../util.mjs';
+export const codexDir = () => envFirst(['CODEX_HOME'], join(homedir(), '.codex'));
 const MAX_TEXT = 16000;
-const NAME = /^rollout-.*?([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.jsonl(\.zst)?$/;
+const NAME = /^rollout-.*?([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.jsonl(\.zst)?$/u;
 // Blocks the CLI injects before the first real prompt.
 const INJECTED = ['# AGENTS.md instructions', '<environment_context>', '<user_instructions>', '<INSTRUCTIONS>', '<permissions'];
 const ls = (d) => { try {
@@ -19,37 +19,38 @@ catch {
     return [];
 } };
 function rowOf(o, sid, ts) {
-    const p = o.payload;
-    if (!isObj(p) || p.type !== 'message' || (p.role !== 'user' && p.role !== 'assistant') || !Array.isArray(p.content))
+    const p = o['payload'];
+    if (!isObj(p) || p['type'] !== 'message' || (p['role'] !== 'user' && p['role'] !== 'assistant') || !Array.isArray(p['content']))
         return undefined;
     const parts = [];
-    for (const b of p.content) {
-        if (!isObj(b) || (b.type !== 'input_text' && b.type !== 'output_text'))
+    for (const b of p['content']) {
+        if (!isObj(b) || (b['type'] !== 'input_text' && b['type'] !== 'output_text'))
             continue;
-        const t = str(b.text);
-        if (t && !INJECTED.some((x) => t.startsWith(x)))
+        const t = str(b['text']);
+        if (t !== undefined && !INJECTED.some((x) => t.startsWith(x)))
             parts.push(t);
     }
     const text = parts.join('\n').trim();
-    return text ? { uid: str(p.id) ?? null, sid, ts, role: p.role, sub: false, text: text.slice(0, MAX_TEXT) } : undefined;
+    return text ? { uid: str(p['id']) ?? null, sid, ts, role: p['role'], sub: false, text: text.slice(0, MAX_TEXT) } : undefined;
 }
 function scan(src, file, from, deadlineMs, maxBytes) {
-    const rows = [], metas = [];
-    const nextOffset = scanLines(src, from, deadlineMs, maxBytes, (line) => {
+    const rows = [];
+    const metas = [];
+    const nextOffset = scanLines(src, from, deadlineMs, maxBytes, (line, complete) => {
         const h = head(line, 320);
         const meta = h.includes('"type":"session_meta"');
         if (!meta && !(h.includes('"type":"response_item"') && h.includes('"payload":{"type":"message"')))
-            return;
+            return complete;
         const o = parseJson(line);
         if (!isObj(o))
             return false;
         if (meta) {
-            const cwd = isObj(o.payload) ? str(o.payload.cwd) : undefined;
-            if (cwd)
+            const cwd = isObj(o['payload']) ? str(o['payload']['cwd']) : undefined;
+            if (cwd !== undefined)
                 metas.push({ sid: file.sid, cwd });
             return true;
         }
-        const ts = Date.parse(str(o.timestamp) ?? '');
+        const ts = Date.parse(str(o['timestamp']) ?? '');
         const r = Number.isFinite(ts) ? rowOf(o, file.sid, ts) : undefined;
         if (r)
             rows.push(r);
@@ -64,10 +65,11 @@ export function codexAdapter() {
     return {
         agent: 'codex',
         discover(sinceMs) {
-            const base = codexDir(), out = [];
+            const base = codexDir();
+            const out = [];
             const add = (path, name) => {
                 const m = NAME.exec(name);
-                if (!m?.[1])
+                if (m?.[1] === undefined)
                     return;
                 let s;
                 try {
@@ -79,6 +81,9 @@ export function codexAdapter() {
                 if (s.mtimeMs >= sinceMs)
                     out.push({ agent: 'codex', path, size: s.size, mtimeMs: s.mtimeMs, sid: m[1], sub: false });
             };
+            const addFiles = (dir) => { for (const f of ls(dir))
+                if (f.isFile())
+                    add(join(dir, f.name), f.name); };
             // The day folders say when a rollout began; one that began before the window can still have grown into it, but a
             // chat resumed after a month has its newest messages in a new rollout of its own.
             const dayFloor = sinceMs ? new Date(sinceMs - 864e5).toISOString().slice(0, 10) : '';
@@ -87,13 +92,9 @@ export function codexAdapter() {
                     for (const d of ls(join(base, 'sessions', y.name, mo.name))) {
                         if (!d.isDirectory() || `${y.name}-${mo.name}-${d.name}` < dayFloor)
                             continue;
-                        for (const f of ls(join(base, 'sessions', y.name, mo.name, d.name)))
-                            if (f.isFile())
-                                add(join(base, 'sessions', y.name, mo.name, d.name, f.name), f.name);
+                        addFiles(join(base, 'sessions', y.name, mo.name, d.name));
                     }
-            for (const f of ls(join(base, 'archived_sessions')))
-                if (f.isFile())
-                    add(join(base, 'archived_sessions', f.name), f.name);
+            addFiles(join(base, 'archived_sessions'));
             return out;
         },
         parse(file, fromOffset, deadlineMs, maxBytes) {
@@ -128,16 +129,18 @@ function threads() {
         const db = new DatabaseSync(join(codexDir(), 'state_5.sqlite'), { readOnly: true });
         try {
             for (const r of db.prepare('select id, cwd, title, first_user_message, created_at_ms, updated_at_ms, archived from threads').all()) {
-                const id = str(r.id);
-                if (!id)
+                const id = str(r['id']);
+                if (id === undefined)
                     continue;
-                out.push({ sid: id, cwd: str(r.cwd), title: str(r.title) || str(r.first_user_message)?.slice(0, 80), createdMs: num(r.created_at_ms), lastMs: num(r.updated_at_ms), archived: num(r.archived) === 1 });
+                out.push({ sid: id, cwd: str(r['cwd']), title: orElse(str(r['title']), str(r['first_user_message'])?.slice(0, 80) ?? ''), createdMs: num(r['created_at_ms']), lastMs: num(r['updated_at_ms']), archived: num(r['archived']) === 1 });
             }
         }
         finally {
             db.close();
         }
     }
-    catch { /* no thread list */ }
+    catch {
+        // no thread list
+    }
     return out;
 }

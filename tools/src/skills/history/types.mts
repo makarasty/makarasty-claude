@@ -18,13 +18,13 @@ export interface Row {
 export interface SessionMeta {
   sid: string
   /** The app's own id for the chat (`local_<uuid>`), when the agent has one. */
-  desktopId?: string
-  account?: string
-  cwd?: string
-  title?: string
-  createdMs?: number
-  lastMs?: number
-  archived?: boolean
+  desktopId?: string | undefined
+  account?: string | undefined
+  cwd?: string | undefined
+  title?: string | undefined
+  createdMs?: number | undefined
+  lastMs?: number | undefined
+  archived?: boolean | undefined
 }
 
 /** One transcript file on disk. */
@@ -52,8 +52,8 @@ export interface Adapter {
   discover(sinceMs: number): SourceFile[]
   /** Reads from `fromOffset` until the end, `deadlineMs` (epoch ms) or about `maxBytes`, whichever is first. */
   parse(file: SourceFile, fromOffset: number, deadlineMs: number, maxBytes: number): ParseResult
-  /** Titles, accounts and folders the agent keeps outside the transcripts. */
-  sessions(): SessionMeta[]
+  /** Titles, accounts and folders the agent keeps outside the transcripts; `sinceMs` limits it to records changed since (0 = all). */
+  sessions(sinceMs: number): SessionMeta[]
   /** Files this adapter had to skip, by reason (for `stats`). */
   skipped(): Record<string, number>
 }

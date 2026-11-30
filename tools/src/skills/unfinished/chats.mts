@@ -28,59 +28,59 @@ import { allAdapters } from '../history/adapters/index.mts'
 import { openFresh } from '../history/lib.mts'
 import { desktopChats } from '../history/profiles.mts'
 import { lastExchange, projectSessions } from '../history/query.mts'
-import { isObj, str, type Obj } from '../history/util.mts'
+import { envFirst, isObj, jsonObj, orElse, parseJson, str, type Obj } from '../history/util.mts'
 
 const BIG = 2 * 1024 * 1024
 const LIVE_MS = 5 * 60 * 1000
 const EDIT_TOOLS = new Set(['Edit', 'Write', 'NotebookEdit', 'MultiEdit'])
 const WIN = process.platform === 'win32'
 const WINDOW = 64 * 1024
-const NOISE = /<(system-reminder|command-[a-z]+|local-command-[a-z]+|task-notification)>[\s\S]*?<\/\1>/g
+const NOISE = /<(system-reminder|command-[a-z]+|local-command-[a-z]+|task-notification)>[\s\S]*?<\/\1>/ug
 
-export const slugOf = (cwd: string): string => resolve(cwd).replace(/[^A-Za-z0-9]/g, '-')
-const clip = (s: unknown, n: number): string => { const t = String(s ?? '').replace(/\s+/g, ' ').trim(); return t.length > n ? t.slice(0, n - 1) + '…' : t }
+export const slugOf = (cwd: string): string => resolve(cwd).replace(/[^A-Za-z0-9]/ug, '-')
+const clip = (s: string | null | undefined, n: number): string => { const t = (s ?? '').replace(/\s+/ug, ' ').trim(); return t.length > n ? t.slice(0, n - 1) + '…' : t }
 // Hides pasted credentials in anything that gets printed. Over-masking is fine; leaking is not.
 const MASKED = '‹masked›'
 const SECRETS: [RegExp, string | ((m: string) => string)][] = [
-  [/\bBearer\s+\S+/gi, `Bearer ${MASKED}`],
+  [/\bBearer\s+\S+/ugi, `Bearer ${MASKED}`],
   // the scheme starts a word: unanchored this was quadratic (40k chars 2.4 s; 1 MB never returned)
-  [/(?<![a-z0-9+.-])([a-z][a-z0-9+.-]*:\/\/)[^\s/@:]+:[^\s/@]+@/gi, `$1${MASKED}@`],
-  [/(password|passwd|пароль|token|secret|api[_-]?key|x-api-key)(["']?\s*[:=]\s*)["']?[^\s"']+/gi, `$1$2${MASKED}`],
-  [/(?<![A-Za-z0-9])sk-[A-Za-z0-9_-]{16,}/g, MASKED],
-  [/(?<![A-Za-z0-9])(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})/g, MASKED],
-  [/(?<![A-Za-z0-9])xox[abp]-[A-Za-z0-9-]{10,}/g, MASKED],
-  [/(?<![A-Za-z0-9])AKIA[0-9A-Z]{16}(?![A-Za-z0-9])/g, MASKED],
-  [/eyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]*/g, MASKED],
-  [/(?<![A-Za-z0-9])[0-9a-f]{32,}(?![A-Za-z0-9])/gi, MASKED],
+  [/(?<![a-z0-9+.-])([a-z][a-z0-9+.-]*:\/\/)[^\s/@:]+:[^\s/@]+@/ugi, `$1${MASKED}@`],
+  [/(password|passwd|пароль|token|secret|api[_-]?key|x-api-key)(["']?\s*[:=]\s*)["']?[^\s"']+/ugi, `$1$2${MASKED}`],
+  [/(?<![A-Za-z0-9])sk-[A-Za-z0-9_-]{16,}/ug, MASKED],
+  [/(?<![A-Za-z0-9])(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})/ug, MASKED],
+  [/(?<![A-Za-z0-9])xox[abp]-[A-Za-z0-9-]{10,}/ug, MASKED],
+  [/(?<![A-Za-z0-9])AKIA[0-9A-Z]{16}(?![A-Za-z0-9])/ug, MASKED],
+  [/eyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]*/ug, MASKED],
+  [/(?<![A-Za-z0-9])[0-9a-f]{32,}(?![A-Za-z0-9])/ugi, MASKED],
   // runs are found first and judged after: lookaheads inside the pattern are quadratic on a long run
-  [/[A-Za-z0-9+/]{32,}={0,2}/g, (m) => (/\d/.test(m) && /[A-Z]/.test(m) && /[a-z]/.test(m) ? MASKED : m)],
+  [/[A-Za-z0-9+/]{32,}={0,2}/ug, (m) => (/\d/u.test(m) && /[A-Z]/u.test(m) && /[a-z]/u.test(m) ? MASKED : m)],
 ]
-export const mask = (s: unknown): string => SECRETS.reduce((t, [re, to]) => t.replace(re, to as string), String(s ?? ''))
+export const mask = (s: string | null | undefined): string => SECRETS.reduce((t, [re, to]) => (typeof to === 'string' ? t.replace(re, to) : t.replace(re, to)), s ?? '')
 // head and tail of a long text: a closing question lives at the end
-const cut = (s: unknown, n = 600): string => { const t = String(s ?? '').replace(/\s+/g, ' ').trim(); return t.length > n ? t.slice(0, 150) + ' … ' + t.slice(-(n - 150)) : t }
-const norm = (p: string): string => p.replace(/\\/g, '/').replace(/\/+$/, '')
+const cut = (s: string | null | undefined, n = 600): string => { const t = (s ?? '').replace(/\s+/ug, ' ').trim(); return t.length > n ? t.slice(0, 150) + ' … ' + t.slice(-(n - 150)) : t }
+const norm = (p: string): string => p.replace(/\\/ug, '/').replace(/\/+$/u, '')
 const key = (p: string): string => (WIN || process.platform === 'darwin' ? norm(p).toLowerCase() : norm(p))
 
 // Human text of a user line, or null when the line is a tool result, meta, a compaction summary or only noise.
 export function humanText(o: Obj): { text: string; cmd: string | undefined } | null {
-  if (o.isMeta || o.isCompactSummary || o.isSidechain) return null
-  const c = isObj(o.message) ? o.message.content : undefined
+  if (o['isMeta'] === true || o['isCompactSummary'] === true || o['isSidechain'] === true) return null
+  const c = isObj(o['message']) ? o['message']['content'] : undefined
   let raw: string
   if (typeof c === 'string') raw = c
   else if (Array.isArray(c)) {
-    if (c.some((b) => isObj(b) && b.type === 'tool_result')) return null
-    raw = c.filter((b): b is Obj => isObj(b) && b.type === 'text').map((b) => String(b.text)).join('\n')
+    if (c.some((b) => isObj(b) && b['type'] === 'tool_result')) return null
+    raw = c.filter((b): b is Obj => isObj(b) && b['type'] === 'text').map((b) => String(b['text'])).join('\n')
   } else return null
-  const cmd = /<command-name>\s*([^<]+?)\s*<\/command-name>/.exec(raw)?.[1]
+  const cmd = /<command-name>\s*([^<]+?)\s*<\/command-name>/u.exec(raw)?.[1]
   const text = raw.replace(NOISE, '').trim()
-  if (/^\[Request interrupted/.test(text)) return null
-  const out = text || cmd || ''
+  if (/^\[Request interrupted/u.test(text)) return null
+  const out = orElse(text, cmd ?? '')
   return out ? { text: out, cmd } : null
 }
 
-export const endsWithQuestion = (t: unknown): boolean => /[?？][\s)"'»*_`]*$/.test(String(t ?? '').trim())
+export const endsWithQuestion = (t: string | null | undefined): boolean => /[?？][\s)"'»*_`]*$/u.test((t ?? '').trim())
 
-interface Todo { content?: string; subject?: string; activeForm?: string; status?: string }
+interface Todo { content?: string | undefined; subject?: string | undefined; activeForm?: string | undefined; status?: string | undefined }
 /** What one transcript says about its main chain. */
 export interface Scan {
   id: string; file: string; title: string | null; first: string | null; firstTs: string | null; start: string | null; last: string | null
@@ -93,7 +93,7 @@ type Tasks = Map<string, Todo>
 // Streams one transcript; returns the facts about its main chain, or null when it has no human prompt.
 export async function scanFile(file: string): Promise<Scan | null> {
   const s: ScanState = {
-    id: file.replace(/^.*[\\/]/, '').replace(/\.jsonl$/, ''), file, title: null, first: null, firstTs: null, start: null, last: null,
+    id: file.replace(/^.*[\\/]/u, '').replace(/\.jsonl$/u, ''), file, title: null, first: null, firstTs: null, start: null, last: null,
     prompts: [], sig: [], partial: 0, lastText: null, edited: new Set(), commits: 0, pushes: 0, handoff: false, todos: null,
   }
   const tasks: Tasks = new Map()
@@ -102,33 +102,34 @@ export async function scanFile(file: string): Promise<Scan | null> {
     const isUser = line.includes('"type":"user"')
     const isAsst = !isUser && line.includes('"type":"assistant"')
     if (!isUser && !isAsst) {
-      if (line.includes('"type":"custom-title"')) { try { const t = (JSON.parse(line) as Obj).customTitle; s.title = (typeof t === 'string' && t) || s.title } catch { /* a cut line */ } }
+      if (line.includes('"type":"custom-title"')) { const t = orElse(str(jsonObj(line)?.['customTitle']), s.title ?? ''); s.title = t === '' ? null : t }
       continue
     }
     if (line.includes('"isSidechain":true')) continue
     if (line.length > BIG && !isUser) { bigLine(s, tasks, line); continue }
     let o: unknown
     try { o = JSON.parse(line) } catch { continue }
-    if (!isObj(o) || o.isSidechain) continue
-    const ts = str(o.timestamp)
-    if (ts) { s.start ??= ts; s.last = ts }
-    if (o.type === 'user') {
+    if (!isObj(o) || o['isSidechain'] === true) continue
+    const ts = str(o['timestamp'])
+    if (ts !== undefined) { s.start ??= ts; s.last = ts }
+    if (o['type'] === 'user') {
       const h = humanText(o)
       if (!h) continue
-      if (h.cmd && /makarasty-tools:handoff/.test(h.cmd)) s.handoff = true
+      if (h.cmd !== undefined && h.cmd.includes('makarasty-tools:handoff')) s.handoff = true
       const safe = mask(h.text)
       s.first ??= safe; s.firstTs ??= ts ?? null; s.sig.push(clip(safe, 120))
       s.prompts.push(clip(safe, 300)); if (s.prompts.length > 3) s.prompts.shift()
-    } else if (o.type === 'assistant' && isObj(o.message) && Array.isArray(o.message.content)) {
-      for (const b of o.message.content) {
+    } else if (o['type'] === 'assistant' && isObj(o['message']) && Array.isArray(o['message']['content'])) {
+      for (const b of o['message']['content']) {
         if (!isObj(b)) continue
-        if (b.type === 'text' && typeof b.text === 'string' && b.text.trim()) s.lastText = b.text
-        else if (b.type === 'tool_use') toolUse(s, tasks, b)
+        if (b['type'] === 'text' && typeof b['text'] === 'string' && b['text'].trim()) s.lastText = b['text']
+        else if (b['type'] === 'tool_use') toolUse(s, tasks, b)
       }
     }
   }
   if (s.first == null) return null
-  s.title = s.title && mask(s.title); s.lastText = s.lastText && mask(s.lastText)
+  s.title = s.title === null ? null : mask(s.title)
+  s.lastText = s.lastText === null ? null : mask(s.lastText)
   if (!s.todos && tasks.size) s.todos = [...tasks.values()]
   return { ...s, edited: [...s.edited] }
 }
@@ -136,39 +137,42 @@ export async function scanFile(file: string): Promise<Scan | null> {
 // An assistant line over BIG: read what matters from its first and last 64 KB without parsing it.
 function bigLine(s: ScanState, tasks: Tasks, line: string): void {
   s.partial++
-  const head = line.slice(0, WINDOW), tail = line.slice(-WINDOW)
-  const unesc = (t: string): string => { try { return JSON.parse(`"${t}"`) as string } catch { return t } }
-  const ts = /"timestamp":"([^"]+)"/.exec(head)?.[1] ?? /"timestamp":"([^"]+)"/.exec(tail)?.[1]
-  if (ts) { s.start ??= ts; s.last = ts }
+  const head = line.slice(0, WINDOW)
+  const tail = line.slice(-WINDOW)
+  const unesc = (t: string): string => str(parseJson(`"${t}"`)) ?? t
+  const ts = /"timestamp":"([^"]+)"/u.exec(head)?.[1] ?? /"timestamp":"([^"]+)"/u.exec(tail)?.[1]
+  if (ts !== undefined) { s.start ??= ts; s.last = ts }
   for (const w of [head, tail]) {
-    for (const m of w.matchAll(/"name":"(Edit|Write|NotebookEdit|MultiEdit)"[^]*?"(?:file_path|notebook_path)":"((?:[^"\\]|\\.)*)"/g)) {
+    for (const m of w.matchAll(/"name":"(Edit|Write|NotebookEdit|MultiEdit)"[^]*?"(?:file_path|notebook_path)":"((?:[^"\\]|\\.)*)"/ug)) {
       toolUse(s, tasks, { type: 'tool_use', name: m[1], input: { file_path: unesc(m[2] ?? '') } })
     }
   }
   let t: string | undefined
   const mt = tail.lastIndexOf('"type":"text"')
-  if (mt >= 0) t = /^"type":"text","text":"((?:[^"\\]|\\.)*)/.exec(tail.slice(mt))?.[1]
-  else if (head.lastIndexOf('"type":"text"') > head.lastIndexOf('"type":"tool_use"')) { // the text block runs into the tail
-    const q = /^(?:[^"\\]|\\.)*/.exec(tail)?.[0] ?? '', tu = tail.indexOf('"type":"tool_use"')
+  if (mt >= 0) t = /^"type":"text","text":"((?:[^"\\]|\\.)*)/u.exec(tail.slice(mt))?.[1]
+  // the text block runs into the tail
+  else if (head.lastIndexOf('"type":"text"') > head.lastIndexOf('"type":"tool_use"')) {
+    const q = /^(?:[^"\\]|\\.)*/u.exec(tail)?.[0] ?? ''
+    const tu = tail.indexOf('"type":"tool_use"')
     if (tu < 0 || q.length < tu) t = q
   }
-  if (t && t.trim()) s.lastText = unesc(t)
+  if (t !== undefined && t.trim()) s.lastText = unesc(t)
 }
 
 function toolUse(s: ScanState, tasks: Tasks, b: Obj): void {
-  const i = isObj(b.input) ? b.input : {}
-  const name = str(b.name) ?? ''
+  const i = isObj(b['input']) ? b['input'] : {}
+  const name = str(b['name']) ?? ''
   if (EDIT_TOOLS.has(name)) {
-    const p = str(i.file_path) ?? str(i.notebook_path)
-    if (p) { s.edited.add(p); if (/[\\/]handoff[\\/]/.test(p)) s.handoff = true }
+    const p = str(i['file_path']) ?? str(i['notebook_path'])
+    if (p !== undefined) { s.edited.add(p); if (/[\\/]handoff[\\/]/u.test(p)) s.handoff = true }
   } else if (name === 'Bash' || name === 'PowerShell') {
-    const c = String(i.command ?? '')
-    if (/\bgit\s+(?:-C\s+\S+\s+)?commit\b/.test(c)) s.commits++
-    if (/\bgit\s+(?:-C\s+\S+\s+)?push\b/.test(c)) s.pushes++
-  } else if (name === 'TodoWrite' && Array.isArray(i.todos)) s.todos = i.todos.filter(isObj).map((t) => ({ content: str(t.content), subject: str(t.subject), activeForm: str(t.activeForm), status: str(t.status) }))
-  else if (name === 'TaskCreate') tasks.set(String(tasks.size + 1), { content: str(i.subject) ?? str(i.title) ?? '', status: 'pending' })
-  else if (name === 'TaskUpdate') { const t = tasks.get(String(i.taskId)); const st = str(i.status); if (t && st) t.status = st }
-  else if (name === 'Skill' && /handoff/.test(String(i.skill ?? ''))) s.handoff = true
+    const c = str(i['command']) ?? ''
+    if (/\bgit\s+(?:-C\s+\S+\s+)?commit\b/u.test(c)) s.commits++
+    if (/\bgit\s+(?:-C\s+\S+\s+)?push\b/u.test(c)) s.pushes++
+  } else if (name === 'TodoWrite' && Array.isArray(i['todos'])) s.todos = i['todos'].filter(isObj).map((t) => ({ content: str(t['content']), subject: str(t['subject']), activeForm: str(t['activeForm']), status: str(t['status']) }))
+  else if (name === 'TaskCreate') tasks.set(String(tasks.size + 1), { content: str(i['subject']) ?? str(i['title']) ?? '', status: 'pending' })
+  else if (name === 'TaskUpdate') { const t = tasks.get(String(i['taskId'])); const st = str(i['status']); if (t && st !== undefined) t.status = st }
+  else if (name === 'Skill' && (str(i['skill']) ?? '').includes('handoff')) s.handoff = true
 }
 
 // The sidebar title of one Desktop session, by its CLI session id; null when the Desktop app has no record of it.
@@ -177,18 +181,26 @@ export const desktopTitle = (id: string): string | null => desktopChats().get(id
 export const desktopSessions = (): { id: string; title: string | null; account: string }[] => [...desktopChats()].map(([id, v]) => ({ id, title: v.title, account: v.account }))
 
 function projectFiles(cfg: string, cwd: string, sinceMs: number): { p: string; mtime: number }[] {
-  const root = join(cfg, 'projects'), slug = slugOf(cwd), out: { p: string; mtime: number }[] = []
+  const root = join(cfg, 'projects')
+  const slug = slugOf(cwd)
+  const out: { p: string; mtime: number }[] = []
   let dirs: string[] = []
-  try { dirs = readdirSync(root) } catch { /* no projects folder */ }
+  try { dirs = readdirSync(root) } catch {
+    // no projects folder
+  }
   for (const d of dirs) {
-    const dd = WIN ? d.toLowerCase() : d, ss = WIN ? slug.toLowerCase() : slug // Windows paths ignore case
+    // Windows paths ignore case
+    const dd = WIN ? d.toLowerCase() : d
+    const ss = WIN ? slug.toLowerCase() : slug
     if (dd !== ss && !dd.startsWith(ss + '--claude-worktrees-')) continue
     let ents
     try { ents = readdirSync(join(root, d), { withFileTypes: true }) } catch { continue }
     for (const e of ents) {
       if (!e.isFile() || !e.name.endsWith('.jsonl')) continue
       const p = join(root, d, e.name)
-      try { const st = statSync(p); if (st.mtimeMs >= sinceMs) out.push({ p, mtime: st.mtimeMs }) } catch { /* gone meanwhile */ }
+      try { const st = statSync(p); if (st.mtimeMs >= sinceMs) out.push({ p, mtime: st.mtimeMs }) } catch {
+        // gone meanwhile
+      }
     }
   }
   return out
@@ -201,11 +213,13 @@ interface Dirty { p: string; dir: boolean }
 function statusItems(top: string): Dirty[] | null {
   const st = git(top, ['status', '--porcelain=v1', '-z'])
   if (st.status !== 0) return null
-  const parts = st.stdout.split('\0'), items: Dirty[] = []
+  const parts = st.stdout.split('\0')
+  const items: Dirty[] = []
   for (let k = 0; k < parts.length; k++) {
     const e = parts[k] ?? ''
     if (e.length < 4) continue
-    if (/[RC]/.test(e.slice(0, 2))) k++ // rename/copy: next field is the old path
+    // rename/copy: next field is the old path
+    if (/[RC]/u.test(e.slice(0, 2))) k++
     const rel = e.slice(3)
     items.push({ p: key(join(top, rel)), dir: rel.endsWith('/') })
   }
@@ -216,7 +230,8 @@ type RepoState = 'dirty' | 'clean' | 'unchecked'
 // A file belongs to the repo that owns its directory, not to cwd: a worktree under .claude/worktrees is gitignored
 // in the main checkout. Returns 'dirty', 'clean' or 'unchecked' (directory gone, not a repo, status failed).
 function repoCheck(): (f: string) => RepoState {
-  const tops = new Map<string, string | null>(), status = new Map<string, Dirty[] | null>()
+  const tops = new Map<string, string | null>()
+  const status = new Map<string, Dirty[] | null>()
   return (f) => {
     const dir = dirname(f)
     if (!tops.has(dir)) {
@@ -224,10 +239,10 @@ function repoCheck(): (f: string) => RepoState {
       tops.set(dir, r && r.status === 0 ? r.stdout.trim() : null)
     }
     const top = tops.get(dir)
-    if (!top) return 'unchecked'
+    if (top === undefined || top === null) return 'unchecked'
     if (!status.has(top)) status.set(top, statusItems(top))
     const items = status.get(top)
-    return !items ? 'unchecked' : uncommitted([f], items).length ? 'dirty' : 'clean'
+    return items ? uncommitted([f], items).length ? 'dirty' : 'clean' : 'unchecked'
   }
 }
 
@@ -239,13 +254,13 @@ export function uncommitted(edited: string[], dirty: Dirty[] | null): string[] {
 interface Verdict { verdict: string; date: string }
 // Ledger of settled chats: id8 -> {verdict, date}; the last line of an id wins. A missing or unreadable file is an empty ledger.
 export function readLedger(cfg: string, cwd: string): Map<string, Verdict> {
-  const main = resolve(cwd).replace(/[\\/]\.claude[\\/]worktrees[\\/].*$/, '')
+  const mainPath = resolve(cwd).replace(/[\\/]\.claude[\\/]worktrees[\\/].*$/u, '')
   const m = new Map<string, Verdict>()
   let text: string
-  try { text = readFileSync(join(cfg, 'makarasty', 'unfinished', basename(main) + '.md'), 'utf8') } catch { return m }
-  for (const line of text.split(/\r?\n/)) {
-    const x = /^- ([\w-]+)\s*\|\s*([^|]+?)\s*\|\s*(\d{4}-\d{2}-\d{2})\s*\|/i.exec(line)
-    if (x?.[1] && x[2] && x[3]) m.set(x[1].toLowerCase(), { verdict: x[2], date: x[3] })
+  try { text = readFileSync(join(cfg, 'makarasty', 'unfinished', basename(mainPath) + '.md'), 'utf8') } catch { return m }
+  for (const line of text.split(/\r?\n/u)) {
+    const x = /^- ([\w-]+)\s*\|\s*([^|]+?)\s*\|\s*(\d{4}-\d{2}-\d{2})\s*\|/ui.exec(line)
+    if (x?.[1] !== undefined && x[2] !== undefined && x[3] !== undefined) m.set(x[1].toLowerCase(), { verdict: x[2], date: x[3] })
   }
   return m
 }
@@ -257,8 +272,8 @@ export function settledOf(ids: string[], act: number, ledger: Map<string, Verdic
   const k = [...ledger.keys()].find((x) => ids.some((i) => i.startsWith(x)))
   const v = k === undefined ? undefined : ledger.get(k)
   if (!v) return null
-  const later = /^later:(\d{4}-\d{2}-\d{2})$/.exec(v.verdict)
-  if (later?.[1]) return { hidden: now < dayStart(later[1]), mark: `settled: ${v.verdict}` }
+  const later = /^later:(\d{4}-\d{2}-\d{2})$/u.exec(v.verdict)
+  if (later?.[1] !== undefined) return { hidden: now < dayStart(later[1]), mark: `settled: ${v.verdict}` }
   if (act > dayStart(v.date) + 864e5 - 1) return { hidden: false, mark: `settled earlier: ${v.verdict} ${v.date}` }
   return { hidden: true, mark: `settled: ${v.verdict} ${v.date}` }
 }
@@ -285,7 +300,8 @@ function otherAgents(cwd: string, since: number, limit: number): OtherChat[] {
         return { agent: s.agent, id: s.sid, title: mask(s.title), last: s.lastMs, ask: clip(mask(x.ask), 300), reply: cut(mask(x.reply)) }
       })
     } finally { store.close() }
-  } catch { return [] } // the index is an extra: a broken one never costs the Claude chats
+  // the index is an extra: a broken one never costs the Claude chats
+  } catch { return [] }
 }
 
 export async function collect({ cwd, days = 7, limit = 40, self = null, cfg, showAll = false }: CollectOpts): Promise<Result> {
@@ -293,18 +309,19 @@ export async function collect({ cwd, days = 7, limit = 40, self = null, cfg, sho
   const files = projectFiles(cfg, cwd, since)
   const titles = desktopChats(since)
   const sessions: Session[] = []
-  let skipped = 0, next = 0
+  let next = 0
+  let skipped = 0
   const worker = async (): Promise<void> => {
     while (next < files.length) {
       const f = files[next++]
       if (!f) break
-      const id = f.p.replace(/^.*[\\/]/, '').replace(/\.jsonl$/, '')
-      if (self && id === self) continue
+      const id = f.p.replace(/^.*[\\/]/u, '').replace(/\.jsonl$/u, '')
+      if (self !== undefined && id === self) continue
       let s: Scan | null
       try { s = await scanFile(f.p) } catch { s = null }
       if (!s) { skipped++; continue }
       // mtime is also bumped by a title write or a resume, so the last message decides the age
-      const act = s.last ? Date.parse(s.last) : f.mtime
+      const act = s.last === null ? f.mtime : Date.parse(s.last)
       if (act < since) continue
       sessions.push({ ...s, act, mtime: f.mtime, clones: [], forkOf: null, settled: null })
     }
@@ -313,9 +330,11 @@ export async function collect({ cwd, days = 7, limit = 40, self = null, cfg, sho
   // clones: the same first prompt and one chat's prompts a prefix of the other's are one chat; the latest activity stays.
   // The same start with diverging prompts is a fork: both stay.
   const related = (a: string[], b: string[]): boolean => { const n = Math.min(a.length, b.length); return a.slice(0, n).every((x, i) => x === b[i]) }
-  const groups = new Map<string, Session[]>(), all: Session[] = []
+  const groups = new Map<string, Session[]>()
+  const all: Session[] = []
   for (const s of sessions.sort((a, b) => b.act - a.act || b.mtime - a.mtime)) {
-    const k = s.firstTs + '\0' + s.first, g = groups.get(k) ?? []
+    const k = s.firstTs + '\0' + s.first
+    const g = groups.get(k) ?? []
     groups.set(k, g)
     const m = g.find((x) => related(s.sig, x.sig))
     if (m) {
@@ -329,20 +348,21 @@ export async function collect({ cwd, days = 7, limit = 40, self = null, cfg, sho
   let hidden = 0
   for (const s of all) {
     s.settled = settledOf([s.id, ...s.clones], s.act, ledger)
-    if (s.settled?.hidden && !showAll) { s.drop = true; hidden++ }
+    if (s.settled?.hidden === true && !showAll) { s.drop = true; hidden++ }
   }
-  const kept = all.filter((s) => !s.drop)
+  const kept = all.filter((s) => s.drop !== true)
   const check = repoCheck()
   const gitRepo = git(cwd, ['rev-parse', '--show-toplevel']).status === 0
   const rel = (f: string): string | null => { const r = relative(cwd, f); return r && !r.startsWith('..') && !isAbsolute(r) ? r.split(sep).join('/') : null }
   const chats = kept.sort((a, b) => b.act - a.act || b.mtime - a.mtime).slice(0, limit).map((s): Chat => {
     const d = titles.get(s.id)
     const open = (s.todos ?? []).filter((t) => t.status !== 'completed').map((t) => clip(mask(t.content ?? t.subject ?? t.activeForm), 120))
-    const mine = s.edited.filter((f) => rel(f) !== null) // files outside the project (scratchpads, temp) are not its open work
+    // files outside the project (scratchpads, temp) are not its open work
+    const mine = s.edited.filter((f) => rel(f) !== null)
     const state = new Map(mine.map((f) => [f, check(f)]))
     const pick = (v: RepoState): string[] => mine.filter((f) => state.get(f) === v).map((f) => rel(f) ?? f)
     return {
-      id: s.id, title: mask(s.title ?? d?.title ?? '') || null, account: d?.account ?? null, archived: !!d?.archived,
+      id: s.id, title: mask(s.title ?? d?.title ?? '') || null, account: d?.account ?? null, archived: d?.archived === true,
       start: s.start, last: s.last, live: Date.now() - s.mtime < LIVE_MS && Date.now() - s.act < 6 * LIVE_MS,
       first: clip(s.first, 300), prompts: s.prompts, lastText: cut(s.lastText), asks: endsWithQuestion(s.lastText),
       edited: mine.map((f) => rel(f) ?? f), editedOutside: s.edited.length - mine.length, uncommitted: pick('dirty'), unchecked: pick('unchecked'),
@@ -358,12 +378,12 @@ export function render(r: Result): string {
   const bigs = r.chats.reduce((n, c) => n + c.partial, 0)
   const L = [`# ${r.total > r.chats.length ? `showing ${r.chats.length} of ${r.total}` : r.chats.length} chats in ${r.cwd} (last ${r.days}d)${bigs ? `, ${bigs} line(s) over 2 MB read only partly` : ''}${r.skipped ? `, ${r.skipped} without a human prompt skipped` : ''}${r.hidden ? `, ${r.hidden} settled earlier hidden` : ''}${r.gitRepo ? '' : ', not a git repo'}`]
   r.chats.forEach((c, i) => {
-    const age = c.last ? ago(Date.now() - Date.parse(c.last)) + ' ago' : '?'
+    const age = c.last === null ? '?' : ago(Date.now() - Date.parse(c.last)) + ' ago'
     const head = c.title ?? clip(c.first, 60)
-    L.push('', `## ${i + 1}. ${head} (${c.id.slice(0, 8)}, ${c.live ? 'LIVE, ' : ''}last msg ${age}${c.account ? ', ' + c.account : ''}${c.archived ? ', archived' : ''}${c.forkOf ? ', fork of ' + c.forkOf.slice(0, 8) : ''})`)
-    if (c.settled) L.push(`- ${c.settled}`)
+    L.push('', `## ${i + 1}. ${head} (${c.id.slice(0, 8)}, ${c.live ? 'LIVE, ' : ''}last msg ${age}${c.account === null ? '' : ', ' + c.account}${c.archived ? ', archived' : ''}${c.forkOf === null ? '' : ', fork of ' + c.forkOf.slice(0, 8)})`)
+    if (c.settled !== null) L.push(`- ${c.settled}`)
     if (!c.prompts.includes(c.first)) L.push(`- first: ${c.first}`)
-    c.prompts.forEach((p, k) => L.push(`- ${k === c.prompts.length - 1 ? 'last' : 'prev'} ask: ${p}`))
+    c.prompts.forEach((p, k) => { L.push(`- ${k === c.prompts.length - 1 ? 'last' : 'prev'} ask: ${p}`) })
     L.push(`- reply${c.asks ? ' (ends with a question)' : ''}: ${c.lastText || '-'}`)
     if (c.edited.length) L.push(`- edited ${c.edited.length}: ${c.edited.slice(0, 6).join(', ')}${c.edited.length > 6 ? ', …' : ''}${c.editedOutside ? ` (+${c.editedOutside} outside the project)` : ''}${c.uncommitted.length ? `; uncommitted ${c.uncommitted.length}: ${c.uncommitted.slice(0, 6).join(', ')}${c.uncommitted.length > 6 ? ', …' : ''}` : c.unchecked.length ? '' : '; none uncommitted'}${c.unchecked.length ? `; NOT CHECKED ${c.unchecked.length} (worktree gone or not a repo): ${c.unchecked.slice(0, 4).join(', ')}${c.unchecked.length > 4 ? ', …' : ''}` : ''}`)
     if (c.partial) L.push(`- partly read: ${c.partial} assistant line(s) over 2 MB, edits and todos in them can be missing`)
@@ -383,10 +403,11 @@ async function selftest(): Promise<void> {
   const root = mkdtempSync(join(tmpdir(), 'chats-st-'))
   try {
     const cwd = join(root, 'proj'); mkdirSync(cwd)
-    const cfg = join(root, 'cfg'), dir = join(cfg, 'projects', slugOf(cwd))
+    const cfg = join(root, 'cfg')
+    const dir = join(cfg, 'projects', slugOf(cwd))
     mkdirSync(dir, { recursive: true })
     // The history index and the other agents' folders stay inside the temp dir.
-    process.env.CLAUDE_CONFIG_DIR = cfg; process.env.CODEX_HOME = join(root, 'codex'); process.env.HISTORY_PROFILES_DIR = join(root, 'profiles'); process.env.HISTORY_NO_BG = '1'
+    process.env['CLAUDE_CONFIG_DIR'] = cfg; process.env['CODEX_HOME'] = join(root, 'codex'); process.env['HISTORY_PROFILES_DIR'] = join(root, 'profiles'); process.env['HISTORY_NO_BG'] = '1'
     spawnSync('git', ['-C', cwd, 'init', '-q'])
     writeFileSync(join(cwd, 'a.txt'), 'x')
     const U = (text: string, ts: string, extra: Obj = {}): string => JSON.stringify({ type: 'user', timestamp: ts, message: { role: 'user', content: text }, ...extra })
@@ -408,7 +429,8 @@ async function selftest(): Promise<void> {
     const r = await collect({ cwd, days: 1e5, cfg, self: 'me' })
     assert.equal(r.chats.length, 2, 'clone pair is one, sidechain-only and self are gone')
     assert.equal(r.skipped, 1, 'sidechain-only counted as skipped')
-    const c = must(r.chats.find((x) => x.id === 'work')), k = must(r.chats.find((x) => x.id !== 'work'))
+    const c = must(r.chats.find((x) => x.id === 'work'))
+    const k = must(r.chats.find((x) => x.id !== 'work'))
     assert.equal(c.title, 'Build X'); assert.equal(c.first, 'build X', 'noise stripped')
     assert.equal(c.asks, true); assert.equal(c.commits, 1)
     assert.deepEqual(c.openTodos, ['step two'])
@@ -416,10 +438,11 @@ async function selftest(): Promise<void> {
     assert.equal(k.id, 'clone2', 'clone with the later activity is kept'); assert.deepEqual(k.clones, ['clone1'])
     assert.equal(k.prompts.length, 2)
     assert.ok(render(r).includes('## ') && render(r).includes('Build X'), 'markdown renders')
-    assert.equal(slugOf('C:\\Users\\mky\\Desktop\\x-y'), resolve('C:\\Users\\mky\\Desktop\\x-y').replace(/[^A-Za-z0-9]/g, '-'))
+    assert.equal(slugOf('C:\\Users\\mky\\Desktop\\x-y'), resolve('C:\\Users\\mky\\Desktop\\x-y').replace(/[^A-Za-z0-9]/ug, '-'))
     // a Codex chat of the same project comes from the history index, and the app's account shows on a Claude chat
     const cxDir = join(root, 'codex', 'sessions', '2026', '11', '28'); mkdirSync(cxDir, { recursive: true })
-    const cxId = '01a22451-0324-7821-b35f-6df618dc8fb3', now = Date.now()
+    const cxId = '01a22451-0324-7821-b35f-6df618dc8fb3'
+    const now = Date.now()
     const line = (o: Obj): string => JSON.stringify(o) + '\n'
     writeFileSync(join(cxDir, `rollout-2026-11-28T10-00-00-${cxId}.jsonl`),
       line({ timestamp: new Date(now - 6e4).toISOString(), type: 'session_meta', payload: { id: cxId, cwd } }) +
@@ -428,7 +451,7 @@ async function selftest(): Promise<void> {
     const pdir = join(root, 'profiles', 'dev', 'claude-code-sessions', 'a', 'o'); mkdirSync(pdir, { recursive: true })
     writeFileSync(join(pdir, 'local_aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa.json'), JSON.stringify({ sessionId: 'local_aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', cliSessionId: 'work', title: 'Desktop X' }))
     const rx = await collect({ cwd, days: 1e5, cfg, self: 'me' })
-    assert.equal(rx.other.length, 1, JSON.stringify(rx.other)); assert.equal(rx.other[0]?.agent, 'codex'); assert.match(render(rx), /codex 01a22451-0324 "codex please add the widget".*reply: widget added in codex/)
+    assert.equal(rx.other.length, 1, JSON.stringify(rx.other)); assert.equal(rx.other[0]?.agent, 'codex'); assert.match(render(rx), /codex 01a22451-0324 "codex please add the widget".*reply: widget added in codex/u)
     assert.equal(rx.chats.find((x) => x.id === 'work')?.account, 'dev', 'the app account joins the chat')
     // second project: a worktree under .claude/worktrees, secrets, forks, huge assistant lines
     const cwd2 = join(root, 'proj2'); mkdirSync(cwd2)
@@ -438,11 +461,11 @@ async function selftest(): Promise<void> {
     g2('add', '.'); g2('commit', '-qm', 'i')
     const wt = join(cwd2, '.claude', 'worktrees', 'wt1')
     g2('worktree', 'add', '-q', wt, '-b', 'wt1'); writeFileSync(join(wt, 'new.txt'), 'work')
-    const w2 = (n: string, lines: string[]): void => writeFileSync(join(dir2, n + '.jsonl'), lines.join('\n'))
+    const w2 = (n: string, lines: string[]): void =>{  writeFileSync(join(dir2, n + '.jsonl'), lines.join('\n')); }
     const X = 'X'.repeat((2.2 * 1024 * 1024) | 0)
     w2('wtchat', [U('in worktree', '2026-10-25T10:00:00Z'), A([T('Write', { file_path: join(wt, 'new.txt') }), T('Write', { file_path: join(cwd2, '.claude', 'worktrees', 'gone1', 'x.txt') })], '2026-10-25T10:01:00Z')])
     w2('sec', [U('use password: Hunter2Secret! and key sk-ant-api03-ABCDEFGHIJKLMNOPQRSTUV and postgres://admin:p4ss@db.prod:5432/x', '2026-10-25T11:00:00Z'),
-      JSON.stringify({ type: 'custom-title', customTitle: 'ghp_' + 'a1B2c3D4e5F6g7H8i9J0k1L2' }),
+      JSON.stringify({ type: 'custom-title', customTitle: ['ghp_', 'a1B2c3D4e5F6g7H8i9J0k1L2'].join('') }),
       A([{ type: 'text', text: 'lorem ipsum '.repeat(75) + ' Shall I drop the production table users? ' }], '2026-10-25T11:01:00Z')])
     const fork: [string, string] = ['refactor X', '2026-10-24T10:00:00Z']
     w2('f1', [U(...fork), U('go left', '2026-10-24T10:01:00Z'), A([T('Write', { file_path: join(cwd2, 'f1.txt') })], '2026-10-24T10:05:00Z')])
@@ -455,44 +478,47 @@ async function selftest(): Promise<void> {
     const by = (id: string): Chat | undefined => r2.chats.find((x) => x.id === id)
     assert.deepEqual(by('wtchat')?.uncommitted, ['.claude/worktrees/wt1/new.txt'], 'worktree edit is uncommitted although the main checkout ignores it')
     assert.deepEqual(by('wtchat')?.unchecked, ['.claude/worktrees/gone1/x.txt'], 'gone worktree is unchecked, not clean')
-    assert.match(render(r2), /NOT CHECKED 1 \(worktree gone/)
+    assert.match(render(r2), /NOT CHECKED 1 \(worktree gone/u)
     const out = JSON.stringify(r2) + render(r2)
     for (const leak of ['Hunter2Secret', 'sk-ant-api03', 'p4ss', 'ghp_a1B2']) assert.ok(!out.includes(leak), 'leaked ' + leak)
     assert.ok(out.includes('postgres://‹masked›@db.prod'), 'scheme and host kept')
-    assert.ok(by('sec')?.asks && by('sec')?.lastText.includes('drop the production table users?'), 'trailing question survives the cut')
+    assert.ok(by('sec')?.asks === true && by('sec')?.lastText.includes('drop the production table users?') === true, 'trailing question survives the cut')
     assert.ok(must(by('sec')).lastText.length < 620 && must(by('sec')).lastText.startsWith('lorem'), 'head and tail kept')
     assert.ok(by('f1') && by('f2') && (by('f1')?.forkOf === 'f2' || by('f2')?.forkOf === 'f1'), 'diverging prompts are a fork, both stay')
-    assert.match(render(r2), /fork of f[12]/)
-    assert.ok(!by('c1') && by('c2')?.clones.includes('c1'), 'prefix clone merges')
+    assert.match(render(r2), /fork of f[12]/u)
+    assert.ok(!by('c1') && by('c2')?.clones.includes('c1') === true, 'prefix clone merges')
     assert.deepEqual(by('c2')?.edited.sort(), ['c1.txt', 'c2.txt'], 'merge unions edited files')
     assert.deepEqual(by('big1')?.edited, ['b1.txt'], 'edit in a 2 MB assistant line')
     assert.equal(by('big1')?.last, '2026-10-22T10:01:00Z'); assert.equal(by('big1')?.partial, 1)
-    assert.ok(by('big1')?.asks && by('big1')?.lastText.endsWith('Shall I drop users?'), 'question at the end of a huge text')
+    assert.ok(by('big1')?.asks === true && by('big1')?.lastText.endsWith('Shall I drop users?') === true, 'question at the end of a huge text')
     assert.deepEqual(by('big2')?.edited, ['b2.txt'], 'edit in the tail of a 2 MB line'); assert.equal(by('big2')?.last, '2026-10-21T10:01:00Z')
-    assert.match(render(r2), /2 line\(s\) over 2 MB read only partly/)
+    assert.match(render(r2), /2 line\(s\) over 2 MB read only partly/u)
     const r3 = await collect({ cwd: cwd2, days: 1e5, cfg, limit: 2 })
-    assert.equal(r3.chats.length, 2); assert.match(render(r3), /^# showing 2 of \d+ chats/)
-    if (WIN) assert.equal((await collect({ cwd: cwd2.replace(/^./, (ch) => ch.toLowerCase()), days: 1e5, cfg })).chats.length, r2.chats.length, 'lowercase drive')
+    assert.equal(r3.chats.length, 2); assert.match(render(r3), /^# showing 2 of \d+ chats/u)
+    if (WIN) assert.equal((await collect({ cwd: cwd2.replace(/^./u, (ch) => ch.toLowerCase()), days: 1e5, cfg })).chats.length, r2.chats.length, 'lowercase drive')
     for (const bad of ['0', '-3', 'abc', '']) assert.equal(spawnSync(process.execPath, [fileURLToPath(import.meta.url), '--cwd', cwd2, '--days', bad]).status, 2, '--days ' + bad)
     // every kind of secret, and plain text left alone
     for (const s of ['sk-abcdefghijklmnopqrstuv', 'ghp_' + 'a'.repeat(24), 'github_pat_' + 'a'.repeat(24), 'xoxb-1234567890-abc', 'AKIAABCDEFGHIJKLMNOP', 'eyJhbGciOi.eyJzdWIiOiIx.SflKxwRJSMeKKF2QT4', 'Bearer abc.def',
-      'api_key=zzz', 'x-api-key: zzz', 'token: zzz', 'пароль: zzz', 'secret=zzz', 'passwd: zzz', 'a'.repeat(32), 'aB3'.repeat(12)]) assert.ok(mask(`x ${s} y`).includes('‹masked›') && !/zzz/.test(mask(s)), 'not masked: ' + s)
+      'api_key=zzz', 'x-api-key: zzz', 'token: zzz', 'пароль: zzz', 'secret=zzz', 'passwd: zzz', 'a'.repeat(32), 'aB3'.repeat(12)]) assert.ok(mask(`x ${s} y`).includes('‹masked›') && !mask(s).includes('zzz'), 'not masked: ' + s)
     assert.equal(mask('risk-assessment-framework src/components/features/authentication/x.ts'), 'risk-assessment-framework src/components/features/authentication/x.ts')
     { const t = Date.now(); mask('x'.repeat(200000)); mask('a.b+'.repeat(50000)); assert.ok(Date.now() - t < 1000, `mask is linear: 400k chars took ${Date.now() - t} ms`) }
     // ledger: hidden, shown because newer, later before and after its date, --all
     const ymd = (d: Date): string => new Date(d.getTime() - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10)
-    const tomorrow = ymd(new Date(Date.now() + 864e5)), yesterday = ymd(new Date(Date.now() - 864e5))
+    const tomorrow = ymd(new Date(Date.now() + 864e5))
+    const yesterday = ymd(new Date(Date.now() - 864e5))
     const ldir = join(cfg, 'makarasty', 'unfinished'); mkdirSync(ldir, { recursive: true })
     writeFileSync(join(ldir, 'proj2.md'), ['# Settled chats', 'garbage line', '- wtchat | skip | 2026-11-01 | not ours',
       '- sec | closed | 2026-10-20 | was checked', `- f1 | later:${tomorrow} | 2026-10-01 | wait`, `- f2 | later:${yesterday} | 2026-10-01 | wait`].join('\n'))
-    const r4 = await collect({ cwd: cwd2, days: 1e5, cfg }), by4 = (id: string): Chat | undefined => r4.chats.find((x) => x.id === id)
+    const r4 = await collect({ cwd: cwd2, days: 1e5, cfg })
+    const by4 = (id: string): Chat | undefined => r4.chats.find((x) => x.id === id)
     assert.ok(!by4('wtchat'), 'settled and not newer: hidden')
     assert.ok(!by4('f1'), 'later:<tomorrow> is hidden')
-    assert.equal(r4.hidden, 2); assert.match(render(r4), /, 2 settled earlier hidden/)
+    assert.equal(r4.hidden, 2); assert.match(render(r4), /, 2 settled earlier hidden/u)
     assert.equal(by4('sec')?.settled, 'settled earlier: closed 2026-10-20', 'newer message: shown with the old verdict')
     assert.equal(by4('f2')?.settled, `settled: later:${yesterday}`, 'later:<yesterday> is shown again')
-    assert.match(render(r4), /- settled earlier: closed 2026-10-20/)
-    const r5 = await collect({ cwd: cwd2, days: 1e5, cfg, showAll: true }), by5 = (id: string): Chat | undefined => r5.chats.find((x) => x.id === id)
+    assert.match(render(r4), /- settled earlier: closed 2026-10-20/u)
+    const r5 = await collect({ cwd: cwd2, days: 1e5, cfg, showAll: true })
+    const by5 = (id: string): Chat | undefined => r5.chats.find((x) => x.id === id)
     assert.equal(by5('wtchat')?.settled, 'settled: skip 2026-11-01'); assert.equal(by5('f1')?.settled, `settled: later:${tomorrow}`)
     assert.equal(r5.chats.length, r4.chats.length + 2); assert.equal(r5.hidden, 0)
     const wtLedger = readLedger(cfg, join(cwd2, '.claude', 'worktrees', 'wt1'))
@@ -506,7 +532,7 @@ async function main(argv: string[]): Promise<void> {
   if (argv[0] === '--selftest') return selftest()
   const flag = (n: string): string | undefined => { const i = argv.indexOf(n); return i < 0 ? undefined : argv[i + 1] }
   const cwd = resolve(flag('--cwd') ?? process.cwd())
-  const cfg = process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude')
+  const cfg = envFirst(['CLAUDE_CONFIG_DIR'], join(homedir(), '.claude'))
   const num = (n: string, d: number): number => {
     const i = argv.indexOf(n)
     if (i < 0) return d
@@ -518,6 +544,6 @@ async function main(argv: string[]): Promise<void> {
   console.log(argv.includes('--json') ? JSON.stringify(r, null, 1) : render(r))
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (process.argv[1] !== undefined && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   main(process.argv.slice(2)).catch((e: unknown) => { console.error(e instanceof Error ? e.stack : e); process.exit(1) })
 }

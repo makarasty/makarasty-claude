@@ -31,11 +31,13 @@ export function withFile(path, use) {
 const CHUNK = 4 << 20;
 /**
  * Calls `onLine` for every complete line from `from`, stopping at the end, `deadlineMs` or about `maxBytes`.
- * Returns the offset after the last line consumed. A last line with no newline counts only when `onLine`
- * returns true for it (it parsed), so a line still being written is read again next time.
+ * Returns the offset after the last line consumed. A last line with no newline (`complete` false) counts only when
+ * `onLine` returns true for it (it parsed), so a line still being written is read again next time.
  */
 export function scanLines(src, from, deadlineMs, maxBytes, onLine) {
-    let pos = from, consumed = from, carry = Buffer.alloc(0);
+    let pos = from;
+    let consumed = from;
+    let carry = Buffer.alloc(0);
     while (pos < src.size && Date.now() < deadlineMs && pos - from < maxBytes) {
         const chunk = src.read(pos, Math.min(CHUNK, src.size - pos));
         if (!chunk.length)
@@ -47,13 +49,13 @@ export function scanLines(src, from, deadlineMs, maxBytes, onLine) {
             const nl = buf.indexOf(10, s);
             if (nl < 0)
                 break;
-            onLine(buf.subarray(s, nl));
+            onLine(buf.subarray(s, nl), true);
             s = nl + 1;
         }
         consumed += s;
         carry = buf.subarray(s);
     }
-    if (carry.length && pos >= src.size && onLine(carry) === true)
+    if (carry.length && pos >= src.size && onLine(carry, false))
         consumed += carry.length;
     return consumed;
 }
@@ -69,14 +71,32 @@ export function stamp(ms) {
 export function parseSince(v, now = Date.now()) {
     if (v === 'all')
         return 0;
-    const m = /^(\d+)([hdw])$/.exec(v);
+    const m = /^(\d+)([hdw])$/u.exec(v);
     if (!m)
         return undefined;
-    const unit = { h: 3600e3, d: 864e5, w: 6048e5 }[m[2]];
-    return now - Number(m[1]) * unit;
+    const units = { h: 3600e3, d: 864e5, w: 6048e5 };
+    return now - Number(m[1]) * (units[m[2] ?? ''] ?? 0);
 }
 /** A chat's folder with a worktree path folded back to its main project, so one project reads as one name. */
-export const projectOf = (cwd) => cwd.replace(/[\\/]\.claude[\\/]worktrees[\\/][^\\/]+$/i, '');
-export const tail2 = (p) => p.split(/[\\/]/).filter(Boolean).slice(-2).join('/');
-export const oneLine = (s) => s.replace(/\s+/g, ' ').trim();
+export const projectOf = (cwd) => cwd.replace(/[\\/]\.claude[\\/]worktrees[\\/][^\\/]+$/ui, '');
+export const tail2 = (p) => p.split(/[\\/]/u).filter(Boolean).slice(-2).join('/');
+export const oneLine = (s) => s.replace(/\s+/ug, ' ').trim();
 export const cut = (s, n) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
+/** The first of these environment variables that is set and not empty, else `fallback`. */
+export function envFirst(names, fallback) {
+    for (const n of names) {
+        const v = process.env[n];
+        if (v !== undefined && v !== '')
+            return v;
+    }
+    return fallback;
+}
+/** `s` unless it is missing or empty, then `fallback`. */
+export const orElse = (s, fallback) => (s === undefined || s === '' ? fallback : s);
+/** `text` parsed as one JSON object; undefined when it is not JSON or not an object. */
+export function jsonObj(text) {
+    const v = parseJson(text);
+    return isObj(v) ? v : undefined;
+}
+/** An environment switch: set to anything but the empty string. */
+export const envFlag = (name) => envFirst([name], '') !== '';
