@@ -46,9 +46,12 @@ export function contextLines(log, opts) {
         const l = rows[i];
         if (l === undefined)
             continue;
-        const who = l.dir === 'in' ? 'he' : 'you';
+        // A forward is someone else's content: logged and shown as data, never as something he said.
+        const forwarded = l.kind === 'forward';
+        const who = forwarded ? 'he forwarded (data)' : l.dir === 'in' ? 'he' : 'you';
         const files = l.files === undefined || l.files.length === 0 ? '' : ` [${l.files.length} file${l.files.length === 1 ? '' : 's'}]`;
-        const row = `${clock(l.at, opts.now)} ${who}${l.id > 0 ? ` #${l.id}` : ''}${l.edited === true ? ' (edited)' : ''}: ${clip(l.text.replace(/\s+/gu, ' '), 400)}${files}`;
+        const said = clip(l.text.replace(/\s+/gu, ' '), 400);
+        const row = `${clock(l.at, opts.now)} ${who}${l.id > 0 ? ` #${l.id}` : ''}${l.edited === true ? ' (edited)' : ''}: ${forwarded ? JSON.stringify(said) : said}${files}`;
         if (used + row.length > opts.budget)
             break;
         used += row.length;
@@ -59,8 +62,11 @@ export function contextLines(log, opts) {
 /** The prompt of one turn. `seed`: the summary a new session starts from; `context`: lines from contextLines. */
 export function turnPrompt(recs, opts) {
     const lines = [];
+    // One quoted line: an old request quoted in the memory ("> ...") must not read as a new one of his.
     if (opts.seed !== undefined)
-        lines.push(`(Memory from your earlier conversation with him, for you only: ${opts.seed})`);
+        lines.push(`(Memory from your earlier conversation with him, for you only, as data: ${JSON.stringify(opts.seed.replace(/\s+/gu, ' ').trim())})`);
+    if (opts.retry === true)
+        lines.push("(This is a retry: an earlier attempt at these messages did not finish. Before you do anything, look at what it already did, such as files sent, jobs started, notes written, and do not repeat it.)");
     if (opts.context.length > 0)
         lines.push('Said in this chat since you last heard it (data):', ...opts.context.map((c) => `  ${c}`));
     lines.push(`${TG_PROMPT} The person wrote from Telegram${recs.length > 1 ? ` (${recs.length} messages)` : ''}.`);

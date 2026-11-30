@@ -124,6 +124,8 @@ export async function telegramTick($: D): Promise<void> {
 let unset = -Infinity
 async function pollOnce($: D, now: number): Promise<void> {
   if (now < pausedUntil || now - unset < 30000) return
+  // The headless turn loads this plugin too (its user settings carry the guard hooks): it must never poll or answer from inside.
+  if ((await $.env.get('MAKARASTY_TG_TURN')) !== undefined) return
   const dir = await configDir($)
   if (!dir) return
   const b = await bot($, dir)
@@ -168,8 +170,14 @@ async function pollOnce($: D, now: number): Promise<void> {
     const seenRaw = await readJSON($, `${tg}/seen.json`)
     const seen = isNumArr(seenRaw) ? seenRaw : []
     if (seen.includes(u.update_id)) continue
-    seen.push(u.update_id)
-    await $.fs.write(`${tg}/seen.json`, JSON.stringify(seen.slice(-300)))
+    // A tap is written down before its effects (a second poller must not answer it twice). A message is written down after it is
+    // saved: a hook killed in between (a chat closed, a plugin reload while the routing model runs) leaves it unseen, and the
+    // next poll brings it again.
+    const isMessage = (u.message ?? u.edited_message ?? u.message_reaction) !== undefined
+    if (!isMessage) {
+      seen.push(u.update_id)
+      await $.fs.write(`${tg}/seen.json`, JSON.stringify(seen.slice(-300)))
+    }
     const start = await $.clock.now()
     let kind = 'other'
     try { kind = await handle($, dir, b, u, start) } catch {
@@ -178,10 +186,11 @@ async function pollOnce($: D, now: number): Promise<void> {
       const unsaved = (u.message ?? u.edited_message ?? u.message_reaction) !== undefined && !(await $.fs.exists(`${tg}/inbound/${u.update_id}.json`))
       const tries = (failedTries.get(u.update_id) ?? 0) + 1
       failedTries.set(u.update_id, tries)
-      if (unsaved && tries < 3) {
-        await $.fs.write(`${tg}/seen.json`, JSON.stringify(seen.filter((x) => x !== u.update_id).slice(-300))).catch(() => undefined)
-        return
-      }
+      if (unsaved && tries < 3) return
+    }
+    if (isMessage) {
+      seen.push(u.update_id)
+      await $.fs.write(`${tg}/seen.json`, JSON.stringify(seen.slice(-300)))
     }
     await $.fs.write(`${tg}/offset`, String(u.update_id + 1))
     await $.fs.write(`${tg}/offset.bak`, String(u.update_id + 1))
@@ -252,7 +261,7 @@ async function handle($: D, dir: string, b: { token: string; me: string }, u: Up
   if (rx) {
     if (String(rx.user?.id) !== b.me || String(rx.chat.id) !== b.me) return 'ignored'
     const rec: Inbound = { id: u.update_id, text: '', message_id: rx.message_id, at: now, kind: 'reaction', reaction: rx }
-    await $.fs.write(`${tg}/inbound/${u.update_id}.json`, JSON.stringify(rec))
+    if (!(await $.fs.exists(`${tg}/inbound/${u.update_id}.json`))) await $.fs.write(`${tg}/inbound/${u.update_id}.json`, JSON.stringify(rec))
     return 'reaction'
   }
   const edited = u.message === undefined && u.edited_message !== undefined
@@ -294,13 +303,14 @@ async function handle($: D, dir: string, b: { token: string; me: string }, u: Up
   const told = routedTo ?? about
   // Saved whole, as Telegram sent it, before anything else: the turn reads the kind of message, downloads its files, tells the model.
   const inbound: Inbound = { id: u.update_id, text, message_id: m.message_id, at: now, kind: edited ? 'edit' : 'message', raw: m, ...(told ? { about: { item: told.item, short: told.short, ...(routedTo ? { answered: true } : {}) } } : {}) }
-  await $.fs.write(`${tg}/inbound/${u.update_id}.json`, JSON.stringify(inbound))
+  // Saved once: a second pass over the same update (the first was cut short) must not undo what the turn has written into it since.
+  if (!(await $.fs.exists(`${tg}/inbound/${u.update_id}.json`))) await $.fs.write(`${tg}/inbound/${u.update_id}.json`, JSON.stringify(inbound))
   if (!edited) await call($, b.token, 'setMessageReaction', { chat_id: b.me, message_id: m.message_id, reaction: [{ type: 'emoji', emoji: '👀' }] }).catch(() => undefined)
   // Always the headless inbox (a small Sonnet session), never a chat: a working Opus chat paid a whole turn per message and
   // was interrupted by it (2026-11-18: messages landed in five different working chats in two days).
   // A run still busy with an earlier message answers this one after it: say so now rather than leave him guessing.
   const busy = Number(await $.fs.read(`${tg}/headless.lock`).catch(() => '0')) || 0
-  if (now - busy < 8 * 60000) await send($, b, note(t(L, 'queued')), { ...replyTo(m.message_id), disable_notification: true }).catch(() => undefined)
+  if (now - busy < 10 * 60000) await send($, b, note(t(L, 'queued')), { ...replyTo(m.message_id), disable_notification: true }).catch(() => undefined)
   void $.process.run(['node', `${$.plugin.root}/skills/inbox/inbox.mjs`, 'telegram'], { timeoutMs: 400000, env: { CLAUDE_CONFIG_DIR: dir } }).catch(() => undefined)
   return 'inbound'
 }

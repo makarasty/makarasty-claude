@@ -23,6 +23,7 @@ export declare function turnPrompt(recs: readonly PromptRec[], opts: {
     now: number;
     seed?: string;
     context: readonly string[];
+    retry?: boolean;
 }): string;
 /** Every file of a turn, for the log line. */
 export declare const pathsOf: (inbound: Inbound) => string[];

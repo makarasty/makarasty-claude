@@ -45,12 +45,11 @@ export function accountEnv(account, base = process.env) {
 }
 export const isAvailable = (state, now) => Math.max(state?.limitedUntil ?? 0, state?.badUntil ?? 0) <= now;
 // ---- reading a limit out of a result ----
-const LIMIT_START = /^\s*(?:claude ai )?(?:you['’]ve|you have) (?:hit|reached|exceeded) your .{0,50}limit/iu;
 const LIMIT_ANY = /(?:hit|reached|exceeded) your .{0,50}limit|usage limit|rate[_ ]limit|limit reached|"type"\s*:\s*"rate_limit_error"|\b429\b/iu;
 const AUTH_BAD = /invalid (?:api key|x-api-key|bearer token|token)|authentication_error|please run \/login|not logged in|oauth token .{0,40}(?:expired|revoked|invalid)|invalid_grant|\b401\b/iu;
 /** Whether a finished headless run says the account ran out of usage: the CLI's own words, never the model's talk about limits. */
 export function isLimit(text, failed) {
-    return failed ? LIMIT_ANY.test(text) : LIMIT_START.test(text) && text.length < 400;
+    return failed && LIMIT_ANY.test(text);
 }
 export const isAuthFailure = (text, failed) => failed && AUTH_BAD.test(text);
 const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];

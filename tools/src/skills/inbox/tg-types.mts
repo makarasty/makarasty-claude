@@ -53,6 +53,8 @@ export type About = { item: string; short: string; answered?: boolean }
 export type InboundFile = {
   id: number; text: string; message_id: number; at: number; about?: About; kind?: 'message' | 'edit' | 'reaction'
   raw?: TgMessage; reaction?: TgReactionUpdate; taken?: number; done?: number; fails?: number; until?: number
+  // The answer the model produced, kept until it reaches Telegram: a retry sends it again and never runs the turn twice.
+  reply?: { html: string; to: number }
 }
 
 /** A line of telegram/log.jsonl: everything said in the chat, newest last. `id` is Telegram's message id (0: not sent for real). */

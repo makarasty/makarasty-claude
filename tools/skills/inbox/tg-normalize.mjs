@@ -165,7 +165,7 @@ export function mediaLine(m, withTranscript = true) {
     const base = `${label}${dims(m)}: ${where(m)}`;
     if (m.transcript === undefined || !withTranscript)
         return base;
-    return `${base}\n    transcript (machine speech recognition, may have errors): ${m.transcript}`;
+    return `${base} | transcript (machine speech recognition, may have errors): ${JSON.stringify(m.transcript)}`;
 }
 const clip = (text, max) => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
 /** The lines about one message that are not his own words: files, facts, forward, what it replies to. They are data. */
@@ -193,5 +193,7 @@ export function dataLines(inbound, ownWords = false) {
         for (const fact of r.facts)
             lines.push(`${tag} replied-to ${fact}`);
     }
-    return lines;
+    // Whatever a message carries (a link text, a poll option, a contact name) ends up on one line: a newline inside it could
+    // start a line with "> ", which is how his own words are marked.
+    return lines.map((l) => clip(l.split(/\s+/u).join(' '), 2500));
 }

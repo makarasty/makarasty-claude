@@ -16,7 +16,7 @@ let worlds = 0
 // o.config: notify.json text (null: none). o.steal: another session overwrites the poll claim at once. o.getUpdates: the
 // n-th getUpdates answer (status and body); by default the same `updates` list every time, as Telegram does until the offset moves.
 // o.model: the small model's reply to a prompt (default: the explanation text).
-function world(o: { config?: string | null; profile?: string | null; steal?: boolean; failWrite?: (p: string) => boolean; getUpdates?: (n: number) => [number, object]; model?: (prompt: string) => string } = {}) {
+function world(o: { config?: string | null; profile?: string | null; steal?: boolean; failWrite?: (p: string) => boolean; env?: Record<string, string>; getUpdates?: (n: number) => [number, object]; model?: (prompt: string) => string } = {}) {
   const NOW = 1_000_000_000 + ++worlds * 100_000_000 // a module that keeps state between tests never sees a time it has paused until
   let t = NOW
   const disk = new Map<string, string>()
@@ -25,16 +25,17 @@ function world(o: { config?: string | null; profile?: string | null; steal?: boo
   if (o.profile !== null) disk.set('/cfg/makarasty/profile.md', o.profile ?? 'Language: Russian')
   const calls: Call[] = []
   const log: string[] = [] // every fetch and process.run, in order
+  const writes: string[] = [] // every file written, in order
   const runs: { argv: string[]; stdin?: string | undefined }[] = []
   const completions: string[] = []
   let updates: object[] = []
   let gets = 0
   const reply = (status: number, body: object) => ({ status, ok: status < 300, headers: {}, text: JSON.stringify(body) })
   const $ = {
-    env: { get: async (name: string) => (name === 'CLAUDE_CONFIG_DIR' ? '/cfg' : undefined) },
+    env: { get: async (name: string) => (name === 'CLAUDE_CONFIG_DIR' ? '/cfg' : o.env?.[name]) },
     fs: {
       read: async (p: string) => { if (!disk.has(p)) throw new Error('ENOENT'); return disk.get(p)! },
-      write: async (p: string, text: string) => { if (o.failWrite?.(p)) throw new Error('EIO'); disk.set(p, text); if (o.steal && p === `${TG}/polled`) disk.set(p, '1 someone-else') },
+      write: async (p: string, text: string) => { if (o.failWrite?.(p)) throw new Error('EIO'); writes.push(p); disk.set(p, text); if (o.steal && p === `${TG}/polled`) disk.set(p, '1 someone-else') },
       exists: async (p: string) => disk.has(p),
       list: async (p: string) => {
         const names = [...disk.keys()].filter((k) => k.startsWith(`${p}/`) && !k.slice(p.length + 1).includes('/')).map((k) => k.slice(p.length + 1))
@@ -75,7 +76,7 @@ function world(o: { config?: string | null; profile?: string | null; steal?: boo
   const ask = (msg: number, extra: object = {}) => put(`${TG}/asks/${msg}.json`, { item: 'chatB~t1', html: `<b>${Q}</b>\n<i>reports-app · вопрос · 5 мин</i>`, short: Q, options: ['Postgres', 'SQLite'], reply: true, at: NOW, ...extra })
   const inbound = () => [...disk.keys()].filter((k) => k.startsWith(`${TG}/inbound/`))
   const sent = (method: string) => calls.filter((c) => c.method === method)
-  return { NOW, disk, calls, log, runs, completions, advance, tick, wait, json, put, item, ask, inbound, sent, feed: (u: object[]) => { updates = u } }
+  return { NOW, disk, calls, log, writes, runs, completions, advance, tick, wait, json, put, item, ask, inbound, sent, feed: (u: object[]) => { updates = u } }
 }
 
 const tap = (id: number, from: number, msg: number, data: string) => ({ update_id: id, callback_query: { id: `cb${id}`, from: { id: from }, data, message: { message_id: msg, chat: { id: 42 } } } })
@@ -590,6 +591,30 @@ test('a message that cannot be saved is not let go: the offset stays and the nex
   await w.tick()
   expect(w.json(`${TG}/inbound/7.json`).text).toBe('важное')
   expect(w.disk.get(`${TG}/offset`)).toBe('8')
+})
+
+test('a message is written down as seen only after it is saved; a hook cut off in between brings it again, and the second pass keeps what the turn wrote', async () => {
+  let cut = true
+  const w = world({ failWrite: (p) => cut && p.endsWith('/seen.json') })
+  w.feed([say(7, 'не потеряй')])
+  await w.tick().catch(() => undefined)
+  expect(w.writes.some((p) => p.endsWith('/inbound/7.json'))).toBe(true)
+  expect(w.disk.get(`${TG}/seen.json`)).toBeUndefined()
+  expect(w.disk.get(`${TG}/offset`)).toBeUndefined()
+  w.put(`${TG}/inbound/7.json`, { ...w.json<Record<string, unknown>>(`${TG}/inbound/7.json`), taken: 5, done: 6 })
+  cut = false
+  await w.advance(1000)
+  await w.tick()
+  expect(w.json(`${TG}/inbound/7.json`)).toMatchObject({ text: 'не потеряй', taken: 5, done: 6 })
+  expect(w.writes.indexOf(`${TG}/seen.json`)).toBeGreaterThan(w.writes.lastIndexOf(`${TG}/inbound/7.json`))
+  expect(w.disk.get(`${TG}/offset`)).toBe('8')
+})
+
+test('inside the headless turn (MAKARASTY_TG_TURN) the poll never starts', async () => {
+  const w = world({ env: { MAKARASTY_TG_TURN: '1' } })
+  w.feed([say(7, 'привет')])
+  await w.tick()
+  expect(w.calls).toEqual([])
 })
 
 test('the computer was off 1 to 23 h: one silent line says so, and the waiting messages are answered as usual', async () => {
