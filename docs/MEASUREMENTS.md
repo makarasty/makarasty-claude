@@ -1983,3 +1983,29 @@ shared-dev-server cause in the Pulse project is that project's setup, recorded t
   anyway), 10 another chat, 3 a build; median 21 s each. javascript_tool 45 s timeouts 34, 18 with the pane hidden, all
   of them waiting scripts (setTimeout, rAF, polling), 3 repeats in a chat; about 13.5 min lost. Refusing shell reads is
   out: one sed/grep/cat is 46% of turns [M36].
+
+## M94 — Narrow reviewers against the single-pass review, on 7 commits with a bug fixed later (2026-11-30)
+
+- **Method:** 7 commits of this repository from the last 3 weeks, each with a later `fix` commit that names the bug
+  (9 known bugs in all). Per case the commit's source and test diff and the code tree at that commit, with no git
+  history and no project search, so a reviewer could not see the fix. Five readers on Sonnet (high), read-only, one
+  subagent per case and reader, 35 runs: a type-design and invariant reader, a silent-failure reader, a test-coverage
+  reader and a comment reader from a third-party review plugin, and this skill's single pass (sections 3-5). One
+  Opus judge per case merged duplicates and sorted each finding into real, minor, style or false; tests were not run.
+- **Known bugs caught (of 9):** type-design reader 5 (+1 partial), silent-failure reader 3, single pass 2, test
+  reader 2 (+2 partial), comment reader 1 (+1 partial). Uniquely caught by the type-design reader and high
+  severity: answered asks re-sent after a plugin reload because an old record lacks a new mark; a bare "yes" on a
+  one-item list picking a delete-by-name item. The silent-failure reader's unique catches were swallowed send errors
+  and a failed read that wipes data. Nobody caught 3 of the 7 cases (a predicate already too strict, an engine
+  behaviour not in the diff, the order of two branches in `main`).
+- **Noise:** share of findings that were a known bug or real: single pass about 60%, silent-failure 43%,
+  type-design 38%, test reader about 22%, comment reader about 15%; false findings 1-2 per 28-67. The test and
+  comment readers added no real finding beyond the single pass.
+- **Tokens:** 4.42M for the 35 reader runs (about 100-190K per run, the single pass the largest at 0.97M over 7 cases),
+  0.90M for the 7 judges.
+- **Rule:** the review skill adds a state-and-guards reader only for diffs that touch persisted state, marks,
+  consent or selection, or a guard, and a silent-failure reader only for error handling, retries, network sends or
+  "sent"/"done" records; other diffs keep the single pass.
+- **Limits:** 7 cases and 9 bugs picked after the fact from bugs the owner fixed, so biased to bugs visible in the
+  code; the single pass was one Sonnet pass, not the full loop with a judge (section 10), which may catch more; judges
+  knew the target bug and marked caught or partial themselves; engine behaviour could not be judged.

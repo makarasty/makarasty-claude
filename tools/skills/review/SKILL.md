@@ -82,6 +82,27 @@ Not findings, because each costs the author a reply and fixes nothing:
   class of defect is not style: section 10.4);
 - "breaks if the input were X" with no path that delivers X.
 
+### Extra finders, only for diffs that match
+
+A diff that matches below gets one more finder subagent (`model: "sonnet"`, `effort: "high"`, brief as in
+section 2) next to your own pass and the group finders. Any other diff keeps the single pass: on past commits
+with a bug found later, the extra reader caught 5 of 9 where the single pass caught 2, and the other narrow
+readers added mostly noise [M94]. In a `--loop` round the match is judged on that round's diff.
+
+- **State and guards**, when the diff adds or touches persisted state, a mark or flag (delivered, sent, done,
+  brief-sent), a consent or selection path ("yes", "all", a push, a delete by name), or a guard condition. It hunts:
+  a guard that one special case walks around (a one-item list, an empty input, a second path to the same action);
+  a new mark or flag that records written before the change do not have, and what then happens to them
+  (re-sent, re-asked, deleted); something kept only in memory and lost on a reload or restart; a selection or
+  consent path that skips the check the main path makes, so a bare "yes" picks something destructive.
+- **Silent failures**, only when the diff touches error handling, a retry, a network send or a "sent" or "done"
+  record. It hunts: an error swallowed and the record still marked done; a send that failed before it left
+  treated as maybe-delivered; a failed read that wipes what it could not read; a branch that exits 0 with no
+  record written.
+
+Each returns finding lines in the same format, with the input or sequence that breaks it, and they go through
+section 4 like the rest.
+
 ## 4. Verify (skip with `--quick`)
 
 Try to disprove each candidate before reporting it. Open the caller, the guard, the type, the test that
