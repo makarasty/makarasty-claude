@@ -104,7 +104,9 @@ what the command line itself shows and lets the command through when the guard i
   (`python -c "shutil.rmtree('..')"`, `node -e "fs.rmSync('.git', {recursive: true})"`, `perl`, `ruby`, `deno`,
   a heredoc fed to one, `[IO.Directory]::Delete`), and refuses a recursive delete of another git repository
   (`rm -rf ../neighbour`), which it checks on disk. Over 145,023 real commands from 60 days of transcripts the
-  new readings refused nothing the old guard let through [M75].
+  new readings refused nothing the old guard let through [M75]. It also refuses a recursive delete of `C:\Windows`
+  (its Temp aside), Program Files and ProgramData, and of a project beside this one (a folder directly in the folder
+  that holds the repository); a folder inside another project may still go [M95].
 - **snapshot** saves the project's uncommitted files (changed tracked ones and new ones .gitignore lets in,
   under 20 MB each) as a commit on `refs/makarasty/snapshot` before a line that may overwrite or delete what
   no guard can read: `> file`, `mv`, `cp`, `sed -i`, `Set-Content`, a script, interpreter code. A temporary

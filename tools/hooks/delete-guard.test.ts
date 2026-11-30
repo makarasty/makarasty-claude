@@ -340,7 +340,7 @@ test('$PWD, cmd /c rd /s /q . and find . -delete are refused', () => {
 test('a folder outside the project runs, unless it is the project, holds it, or is home or a drive', () => {
   const run = ['rm -rf ../other', 'rm -rf ../other/dist', 'rm -rf /etc/x', 'rm -rf /opt/foo', 'rm -rf D:\\scratch\\x', 'rm -rf C:\\llq', 'cd / && rm -rf usr', 'rm -rf ~/proj2/dist', 'rm -rf ~/Documents/old/x']
   expect(run.filter((c) => (check(c, 'Bash', DEEP) ?? '') !== '')).toEqual([])
-  expect(['Remove-Item -Recurse -Force C:\\llq', 'Remove-Item -Recurse D:\\scratch', 'Remove-Item -Recurse -Force ..\\other', 'Remove-Item -Recurse -Force "C:\\Program Files\\x"'].filter((c) => (check(c, 'PowerShell', DEEP) ?? '') !== '')).toEqual([])
+  expect(['Remove-Item -Recurse -Force C:\\llq', 'Remove-Item -Recurse D:\\scratch', 'Remove-Item -Recurse -Force ..\\other'].filter((c) => (check(c, 'PowerShell', DEEP) ?? '') !== '')).toEqual([])
   const stop = ['rm -rf ..', 'rm -rf ../..', 'rm -rf .', 'rm -rf ../../..', 'cd .. && rm -rf proj', 'rm -rf ~', 'rm -rf ~/Documents', 'rm -rf ~/.ssh', 'rm -rf ~/proj-sibling', 'rm -rf /', 'rm -rf .git', 'rm -rf .git/objects', 'rm -rf $TMPDIR']
   expect(stop.filter((c) => (check(c, 'Bash', DEEP) ?? '') === '')).toEqual([])
 })
@@ -491,6 +491,99 @@ test('hook: a recursive delete of another git repository, or a folder holding on
   expect(await call('rm -rf C:/src')).toEqual({ deny: expect.stringContaining('C:/src/app') })
   expect(await call('rm -rf ../plain-folder')).toEqual({ result: 'ok' })
   expect(await call('rm -rf ../neighbour/node_modules')).toEqual({ result: 'ok' })
+})
+
+// Owner's answer 2026-11-30 (question 3): Windows system folders and the projects beside this one are refused; inside them runs.
+const SHELF: Env = { ...DEEP, root: 'C:\\Users\\dev\\work\\proj' }
+test('Windows system folders and the projects beside this one are refused; their safe twins run', () => {
+  const stop = ['rm -rf C:/Windows', 'rm -rf C:/Windows/System32', 'rm -rf "/c/Program Files"', 'rm -rf "/c/Program Files (x86)/Common Files"', 'rm -rf /c/ProgramData',
+    'rm -rf D:/ProgramData/x', 'rm -rf ../other', 'rm -rf ../other/', 'rm -rf C:/Users/dev/work/other', 'cmd /c rd /s /q ..\\other']
+  expect(stop.filter((c) => (check(c, 'Bash', SHELF) ?? '') === '')).toEqual([])
+  expect(['Remove-Item -Recurse -Force "C:\\Program Files\\nodejs"', 'Remove-Item -Recurse -Force ..\\other', 'cmd /c rd /s /q C:\\ProgramData\\Microsoft']
+    .filter((c) => (check(c, 'PowerShell', SHELF) ?? '') === '')).toEqual([])
+  const run = ['rm -rf C:/Windows/Temp/x', 'rm -rf ../other/node_modules', 'rm -rf ../other/.review/p1', 'rm -rf node_modules dist', 'rm -rf $TEMP/x',
+    'rm -rf D:/backup', 'rm -rf C:/llq', 'rm ../other/a.txt', 'rm -rf .claude/worktrees/w1', 'rm C:/Windows/Temp/a.log', 'rm -rf "D:/Program Files Backup"']
+  expect(run.filter((c) => (check(c, 'Bash', SHELF) ?? '') !== '')).toEqual([])
+  expect(check('rm -rf ../other', 'Bash', SHELF)).toContain("another project's folder beside this one")
+  expect(check('rm -rf C:/Windows/System32', 'Bash', SHELF)).toContain('Windows system folder')
+  // Without a repository root the hook found, the folders beside the session's folder are not a projects shelf.
+  expect(check('rm -rf ../other', 'Bash', DEEP)).toBeNull()
+  // A project directly in home or on a drive root has no shelf: home's own rule and the drive rule apply.
+  expect(check('rm -rf C:/other', 'Bash', { ...WIN, cwd: 'C:\\proj', root: 'C:\\proj' })).toBeNull()
+  expect(check('rm -rf ~/proj2/dist', 'Bash', { ...WIN, root: WIN.cwd })).toBeNull()
+  // POSIX: /c/Windows on Linux is nobody's system folder.
+  expect(check('rm -rf /c/Windows/x', 'Bash', NIX)).toBeNull()
+})
+
+// Red team 2026-11-30: spellings that reached a system folder or a sibling, and honest work the first version refused.
+test('system folders and siblings through variables, globs, escapes, device paths and literal lists', () => {
+  const bash = ['rm -rf "$PROGRAMFILES/nodejs"', 'rm -rf $WINDIR/System32', 'rm -rf $ProgramData/x', 'rm -rf $ALLUSERSPROFILE/x', 'rm -rf $SYSTEMDRIVE/Windows',
+    'cmd /c rd /s /q %windir%\\System32', 'cmd /c rd /s /q "%ProgramFiles(x86)%\\x"', 'cd $WINDIR && rm -rf System32', 'rm -rf C:/Win*', 'rm -rf C:/Windows*',
+    'rm -rf "C:/Program Files"*', 'rm -rf /c/[W]indows', 'cd /c && rm -rf Win*', 'rm -rf C:/{Windows,x}', 'rm -rf /c/{"Program Files",x}', 'rm -rf /c/Win\\dows',
+    "rm -rf $'C:/Windows'", 'd=Windows; rm -rf C:/$d', 'for d in Windows ProgramData; do rm -rf "/c/$d"; done', 'cmd /c rd /s /q "C:\\Program Files"',
+    "rm -rf '//?/C:/Windows'", 'cmd /c "rd /s /q C:\\Win^dows"', 'rm -rf /c/PROGRA~1', 'rm -rf "C:/Windows "', 'rm -rf ../other/.*', 'rm -rf ../other/.git',
+    'rm -rf ../other/{*,.[!.]*}', 'cd ../other && rm -rf [!.]* .[!.]*', "rm -rf $'../other'",
+    `node -e 'require("fs").rmSync("../other",{"recursive":true})'`]
+  expect(bash.filter((c) => (check(c, 'Bash', SHELF) ?? '') === '')).toEqual([])
+  const ps = ['Remove-Item -Recurse -Force $env:windir\\System32', 'Remove-Item -Recurse -Force "${env:ProgramFiles(x86)}\\x"', 'Set-Location $env:SystemRoot; Remove-Item -Recurse System32',
+    "Remove-Item -Recurse -Force -Path @('C:\\Windows')", 'Remove-Item -Recurse -LiteralPath ("C:\\Program Files")', 'Remove-Item -Recurse -Force FileSystem::C:\\Windows',
+    'Remove-Item -Recurse \\\\?\\C:\\Windows', 'Remove-Item -Recurse \\\\localhost\\c$\\Windows', "Remove-Item -Recurse 'C:\\Windows.'", 'Remove-Item -Recurse -Force ..\\other\\?*',
+    'Remove-Item -Recurse -Force ${env:USERPROFILE}\\work\\other']
+  expect(ps.filter((c) => (check(c, 'PowerShell', SHELF) ?? '') === '')).toEqual([])
+  const run = ['rm -rf C:/Windows.old', 'rm -rf D:/ProgramData-backup', 'rm -rf D:/Windows/Temp/x', 'rm -rf ../other/*.log', 'find ../other -name "*.log" -mtime +7 -delete',
+    'rm -rf ${x:-dist}', 'cmd /c rd /s /q build',
+    `node -e 'require("fs").rmSync("dist",{"recursive":true})'`]
+  expect(run.filter((c) => (check(c, 'Bash', SHELF) ?? '') !== '')).toEqual([])
+  expect(["Remove-Item -Recurse -Force ('dist','build')", "Remove-Item -Recurse -Force @('.\\dist')", 'Remove-Item -Recurse -Include *.log ..\\other\\*', 'Remove-Item -Recurse ${env:TEMP}\\x']
+    .filter((c) => (check(c, 'PowerShell', SHELF) ?? '') !== '')).toEqual([])
+  // A project kept under ProgramData deletes its own build output.
+  const pd: Env = { ...WIN, cwd: 'C:\\ProgramData\\proj', root: 'C:\\ProgramData\\proj' }
+  expect(check('rm -rf node_modules dist', 'Bash', pd)).toBeNull()
+  expect(check('rm -rf C:/Windows', 'Bash', SHELF)).toContain('Windows system folder')
+  // Round 2: a find test narrows nothing in a system folder; -Include *.* is every file; a session in System32 or at a
+  // drive root owns nothing of the system; a temp folder kept under ProgramData stays scratch.
+  expect(["find C:/Windows/System32 -name '*.dll' -delete", 'find "C:/Program Files" -size +0 -delete', 'rm -rf ../other/.git/objects', 'rm -rf "../other/.git."',
+    'rm -rf ../other/[!.s]*', 'find /c/ProgramData/MyApp/logs -mtime +14 -type f -delete', "rm -rf 'D:/**********z'"].filter((c) => (check(c, 'Bash', SHELF) ?? '') === '')).toEqual([])
+  expect(check('Remove-Item -Recurse -Force C:\\Windows\\System32 -Include *.*', 'PowerShell', SHELF)).toContain('Windows system folder')
+  expect(check('rm -rf drivers', 'Bash', { ...WIN, cwd: 'C:\\Windows\\System32' })).toContain('Windows system folder')
+  expect(check('rm -rf Windows', 'Bash', { ...WIN, cwd: 'C:\\' })).toContain('Windows system folder')
+  expect(check('rm -rf $TEMP/x', 'Bash', { ...SHELF, tmp: 'C:\\ProgramData\\agent\\tmp' })).toBeNull()
+  // Round 3 (regressions of the fixes): a quoted brace inside ${...}, cmd /c's command word, files beside the project,
+  // PowerShell's backslash separators.
+  expect(["echo ${a:-'}'}; rm -rf /", 'echo ${a:-"}"}; rm -rf /', 'cmd /c "rd /s /q ." dummy'].filter((c) => (check(c, 'Bash', SHELF) ?? '') === '')).toEqual([])
+  expect(check('rm -rf ../*.log', 'Bash', SHELF)).toBeNull()
+  expect(check('Remove-Item -Recurse -Force ..\\..\\work\\proj\\dist', 'PowerShell', SHELF)).toBeNull()
+  // Cleanup across projects and inside one runs: a glob above the shelf, a glob under a drive's top, a named folder.
+  expect(['rm -rf ../../*/dist', 'rm -rf D:/*/node_modules', 'rm -rf ../other/src', 'rm -rf ../other/.git/hooks/x', 'rm -f ../other/.git/index.lock']
+    .filter((c) => (check(c, 'Bash', SHELF) ?? '') !== '')).toEqual([])
+})
+
+test('hook: a failed disk read while looking for the project root leaves the rest of the guard on', async ($, on) => {
+  on('tool.call', () => ({ result: 'ok' }))
+  mock.env(on, { CLAUDE_CONFIG_DIR: '/cfg', MAKARASTY_SCREEN: 'off', USERPROFILE: WIN.home, TEMP: WIN.tmp, MAKARASTY_SNAPSHOT: 'off' })
+  mock.clock(on, { now: 1_000_000 })
+  on('session.id', () => ({ value: 's1' }))
+  on('session.cwd', () => ({ value: DEEP.cwd }))
+  on('fs.exists', () => ({ deny: 'EACCES' }))
+  on('fs.list', () => ({ value: [] }))
+  on('fs.read', () => ({ deny: 'ENOENT' }))
+  expect(await $.tool.call({ tool: 'Bash', command: 'rm -rf ~' })).toEqual({ deny: expect.stringContaining('home folder') })
+})
+
+test('hook: the project root is the outermost folder with .git, so a worktree session protects the projects beside the repository', async ($, on) => {
+  on('tool.call', () => ({ result: 'ok' }))
+  mock.env(on, { CLAUDE_CONFIG_DIR: '/cfg', MAKARASTY_SCREEN: 'off', USERPROFILE: WIN.home, TEMP: WIN.tmp, MAKARASTY_SNAPSHOT: 'off' })
+  mock.clock(on, { now: 1_000_000 })
+  on('session.id', () => ({ value: 's1' }))
+  on('session.cwd', () => ({ value: 'C:\\Users\\dev\\work\\proj\\.claude\\worktrees\\w1' }))
+  const git = new Set(['C:/Users/dev/work/proj/.git', 'C:/Users/dev/work/proj/.claude/worktrees/w1/.git', 'C:/Users/dev/.git'])
+  on('fs.exists', (_$, e) => ({ value: git.has(asText(field(e, 'path')).replaceAll('\\', '/')) }))
+  on('fs.list', () => ({ value: [] }))
+  on('fs.read', () => ({ deny: 'ENOENT' }))
+  const call = (command: string) => $.tool.call({ tool: 'Bash', command })
+  expect(await call('rm -rf C:/Users/dev/work/other')).toEqual({ deny: expect.stringContaining("another project's folder beside this one (C:/Users/dev/work/proj)") })
+  expect(await call('rm -rf C:/Users/dev/work/proj/.claude/worktrees/w2')).toEqual({ result: 'ok' })
+  expect(await call('rm -rf C:/Users/dev/work/other/dist')).toEqual({ result: 'ok' })
 })
 
 // Wrappers and pieced words: the first word that runs another command, or one the shell joins from quotes, escapes and $IFS.

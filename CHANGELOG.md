@@ -1,5 +1,18 @@
 # Changelog
 
+## makarasty-tools 1.20.58 — 2026-11-30
+
+- **delete-guard: Windows system folders and the projects beside this one.** A recursive delete of `C:\Windows` (its
+  Temp aside), Program Files, Program Files (x86) or ProgramData on any drive is refused, and so is one of a folder
+  directly beside the project root (the outermost folder holding .git, found on disk; a worktree belongs to its
+  repository), its `.git`, or a glob that empties it. Inside another project a named folder may still go (149 real
+  lines did that). Read through the system variables (`$WINDIR`, `$env:ProgramFiles`, `%ProgramData%`,
+  `${env:ProgramFiles(x86)}`), 8.3 names, a trailing dot, device and admin-share paths, `$'...'`, carets, a glob at a
+  drive's top, PowerShell literal lists, and `cmd /c` with a quoted path. A project kept in ProgramData owns what is
+  inside it; a session in System32 or at a drive root owns nothing of the system. A failed disk read no longer turns the
+  guard off. Measured on 38,886 real delete lines: 7 newly refused, all agents deleting scratch copies they had made
+  beside a project; the third-party corpus' safe commands refused stay 12 of 333 [M95]. Red-teamed in three rounds.
+
 ## makarasty-tools 1.20.57, makarasty 1.18.25 — 2026-11-30
 
 - **Guards: wrappers, pieced words, download-and-run, disk destroyers; a crash refuses.** A shared reader

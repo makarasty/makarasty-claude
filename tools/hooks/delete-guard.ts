@@ -23,7 +23,8 @@ import { commandIndex, failClosed, flat as spelled, head as joined, isWrapper, s
 // variable, `$1`, `$(ls)`, `$_`), a pipeline (`| xargs rm -rf`, `| Remove-Item -Recurse`) and a folder reached by a computed
 // `cd` are allowed, because guessing at them blocks honest work; what the line does settle (`$HOME`, `$PWD`, `~`, literal
 // loop lists, literal assignments, `mktemp`, Join-Path of those, `cd` and `pushd`/`popd` with literal folders) is resolved.
-export type Env = { cwd: string; home: string; tmp: string }
+// `root`: the outermost folder holding .git at or above cwd (the project, its worktrees inside it), when the hook found one.
+export type Env = { cwd: string; home: string; tmp: string; root?: string | undefined }
 // Besides the delete commands, pseudo-commands keep what later words depend on, in order: `=` (a variable assignment:
 // name, value), `for` (a loop variable and its literal items), `cd` (a change of folder), `deep` (the text past the
 // nesting limit, when it holds a delete word), `scope`/`end` (a nested shell or substitution: its cd and assignments end
@@ -90,6 +91,8 @@ function findNarrowed(t: string[]): boolean {
         i = e - 1
       } else if (NARROWS.test(w) && !/^(!|-not)$/u.test(b[i - 1] ?? '') && (!PATTERN_TEST.test(w) || !/^(\.?\*+|\*\.\*|\?\*|\*\?|\[!\.\]\*|)$/u.test(b[i + 1] ?? ''))) return true
     }
+    // `-type l` reaches links only (cleanup's "unlink links first").
+    if (b.some((y, k) => y === '-type' && b[k + 1] === 'l' && !/^(!|-not)$/u.test(b[k - 1] ?? ''))) return true
     return b.includes('-maxdepth') && b.some((y, k) => y === '-type' && b[k + 1] === 'f')
   }
   const orNarrows = (b: string[], all: boolean): boolean => {
@@ -170,7 +173,8 @@ function shellLine(s: string, from: number): string | undefined {
 // Reads interpreter code for deletes; each found delete is pushed as the `rm` it amounts to.
 function scanCode(code: string, out: Cmd[], depth: number): void {
   if (depth > 4) { if (DELETISH.test(code)) out.push(mk('deep', [code], false)); return }
-  const rec = /recursive\s*[:=]\s*(?:true|True|1)\b/u.test(code)
+  // `{ recursive: true }`, `{"recursive": true}` (JSON style), `recursive=True`, `!0`.
+  const rec = /["']?recursive["']?\s*[:=]\s*(?:true\b|True\b|1\b|!0)/u.test(code)
   for (const [re, kind] of DELETE_CALLS) for (const m of code.matchAll(re)) {
     const { vals } = literals(code, m.index + m[0].length)
     if (!vals.length) continue
@@ -295,16 +299,25 @@ function lex(src: string, ps: boolean, out: Cmd[], depth = 0): void {
         } else { body += d; end++ }
       }
       cur += body; has = true; i = end
-    } else if (c === '$' && src[i + 1] === '(') {
+    } else if (c === '$' && src[i + 1] === '{' && src.indexOf('}', i) > 0 && !/[$`'"\\]/u.test(src.slice(i + 2, src.indexOf('}', i)))) {
+      // ${NAME} and ${env:ProgramFiles(x86)} hold one name, parens included; one holding a substitution or a quote
+      // (`${a:-'}'}`, where the quoted brace does not close it) is read char by char.
+      const e = src.indexOf('}', i); cur += src.slice(i, e + 1); has = true; i = e
+    } else if (!ps && c === '$' && (src[i + 1] === "'" || src[i + 1] === '"')) has = true // $'...' and $"..." quote as '...' and "..." do
+    else if (c === '(' && /%\w+$/u.test(cur) && src.startsWith('(x86)%', i)) { cur += '(x86)'; i += 4 } // %ProgramFiles(x86)%
+    else if (c === '$' && src[i + 1] === '(') {
       const e = closing(src, i + 2, esc), inner = src.slice(i + 2, e)
       nest(inner, ps, out, depth + 1); cur += subst(inner); has = true; i = e
     } else if (!ps && c === '`') {
       const e = src.indexOf('`', i + 1), end = e < 0 ? src.length : e, inner = src.slice(i + 1, end)
       nest(inner, ps, out, depth + 1); cur += subst(inner); has = true; i = end
-    } else if (ps && c === '(' && !has && words.length && !/^(if|elseif|while|until|foreach|for|switch|catch)$/iu.test(must(words[0]))) {
-      // A PowerShell (expression) in argument position is an operand whose value only the run knows.
+    } else if (ps && c === '(' && (!has || cur === '@') && words.length && !/^(if|elseif|while|until|foreach|for|switch|catch)$/iu.test(must(words[0]))) {
+      // A PowerShell (expression) or @(array) in argument position is an operand whose value only the run knows, unless
+      // it is a list of plain strings: ('C:\x'), @('a', "b").
       const e = closing(src, i + 1, esc), inner = src.slice(i + 1, e)
-      nest(inner, ps, out, depth + 1); cur += subst(inner); has = true; i = e
+      const lit = /^\s*(?:'[^']*'|"[^"$`]*")(?:\s*,\s*(?:'[^']*'|"[^"$`]*"))*\s*$/u.test(inner)
+      if (cur === '@') cur = ''
+      nest(inner, ps, out, depth + 1); cur += lit ? inner.split(',').map((y) => strip(y.trim())).join(',') : subst(inner); has = true; i = e
     } else if (ps && has && src.startsWith('()', i)) { cur += '()'; i++ } // a method call with no arguments: [IO.Path]::GetTempPath()
     else if ((c === '{' || c === '}') && !has && /\s/u.test(src[i + 1] ?? ' ')) seg() // a brace standing alone opens or closes a block
     else if (c === '\n' || c === ';' || c === '|' || c === '(' || c === ')') seg()
@@ -370,7 +383,10 @@ function oneCommand(w: string[], ps: boolean, out: Cmd[], depth: number): void {
   if (SHELL.test(head)) {
     const inner = WINSH.test(head)
     const fs = /(^|[\\/])(pwsh|powershell)(\.exe)?$/iu.test(head) ? psStart(rest) : [((k) => k < 0 ? -1 : k + 1)(rest.findIndex((y) => SHELL_CMD.test(y)))]
-    for (const f of fs) if (f >= 0 && rest[f] !== undefined) nest(inner ? rest.slice(f).join(' ') : rest[f], inner, out, depth + 1)
+    // cmd takes its command line as written, quotes kept, so a word the outer shell unquoted (`"C:\Program Files"`) is
+    // one path there; PowerShell splits such a word (checked 2026-11-30: `powershell -Command Write-Output "a b"` prints two lines).
+    const cmdq = /(^|[\\/])cmd(\.exe)?$/iu.test(head)
+    for (const f of fs) if (f >= 0 && rest[f] !== undefined) nest(inner ? rest.slice(f).map((y, j) => cmdq && j > 0 && /\s/u.test(y) ? `"${y}"` : y).join(' ') : rest[f], inner, out, depth + 1)
     const e = rest.findIndex((y) => ENCODED.test(y))
     if (e >= 0 && rest[e + 1] !== undefined) nest(decode(must(rest[e + 1])), true, out, depth + 1)
   } else if (/^(eval|iex|invoke-expression)$/u.test(b)) lex(rest.join(' '), ps, out, depth + 1)
@@ -389,6 +405,10 @@ function resolve(p: string, cwd: string, win: boolean): string {
   let s = win ? p.replace(/\\/gu, '/') : p
   const dir = win ? cwd.replace(/\\/gu, '/') : cwd
   if (win) {
+    // Device, admin-share and provider spellings of a drive path: \\?\C:\x, \\localhost\c$\x, FileSystem::C:\x.
+    s = s.replace(/^(?:microsoft\.powershell\.core\/)?filesystem::/iu, '').replace(/^\/\/[?.]\/unc\//iu, '//').replace(/^\/\/[?.]\/(?=[A-Za-z]:)/u, '')
+      .replace(/^\/\/(?:localhost|127\.0\.0\.1)\/([A-Za-z])\$(?=\/|$)/iu, '$1:')
+      .replace(/^\/\/(?:localhost|127\.0\.0\.1)\/admin\$(?=\/|$)/iu, () => `${dir.slice(0, 2)}/Windows`)
     s = s.replace(/^\/(?:cygdrive\/)?([A-Za-z])(?=\/|$)/u, '$1:')
     if (/^[A-Za-z]:$/u.test(s)) s += '/'
     if (!/^[A-Za-z]:\//u.test(s)) s = s.startsWith('/') ? dir.slice(0, 2) + s : `${dir}/${s}`
@@ -405,9 +425,17 @@ function resolve(p: string, cwd: string, win: boolean): string {
 // Bash names are case-sensitive, so a user's $tmp or $home is not the OS temp or home; PowerShell's env: names and its
 // automatic $HOME are not.
 const HOME_B = /^(~|\$\{?(?:HOME|USERPROFILE)\}?|%(?:HOME|USERPROFILE)%)(?=$|[\\/])/u
-const HOME_P = /^(~|\$\{?home\}?|\$env:(?:HOME|USERPROFILE)|%(?:HOME|USERPROFILE)%)(?=$|[\\/])/iu
+const HOME_P = /^(~|\$\{?home\}?|\$\{?env:(?:HOME|USERPROFILE)\}?|%(?:HOME|USERPROFILE)%)(?=$|[\\/])/iu
 const TMP_B = /^(\$\{?(?:TMPDIR|TEMP|TMP)(?::-[^}]*)?\}?|%(?:TEMP|TMP)%)(?=$|[\\/])/u
-const TMP_P = /^(\$env:(?:TMPDIR|TEMP|TMP)|%(?:TEMP|TMP)%)(?=$|[\\/])/iu
+const TMP_P = /^(\$\{?env:(?:TMPDIR|TEMP|TMP)\}?|%(?:TEMP|TMP)%)(?=$|[\\/])/iu
+const SYS_VARS: Record<string, string> = {
+  programfiles: 'Program Files', programw6432: 'Program Files', 'programfiles(x86)': 'Program Files (x86)', programdata: 'ProgramData',
+  allusersprofile: 'ProgramData', systemroot: 'Windows', windir: 'Windows', commonprogramfiles: 'Program Files/Common Files',
+  commonprogramw6432: 'Program Files/Common Files', 'commonprogramfiles(x86)': 'Program Files (x86)/Common Files',
+}
+const SYS_NAME = '(programfiles(?:\\(x86\\))?|programw6432|programdata|allusersprofile|systemroot|windir|commonprogramfiles(?:\\(x86\\))?|commonprogramw6432)'
+// %NAME%, $env:NAME, ${env:NAME}, $NAME, ${NAME}.
+const SYS_VAR = new RegExp(`^(?:%${SYS_NAME}%|\\$\\{env:${SYS_NAME}\\}|\\$\\{?(?:env:)?${SYS_NAME}\\}?)(?=$|[\\\\/])`, 'iu')
 const PWD_B = /^\$\{?PWD\}?(?=$|[\\/])/u
 const PWD_P = /^\$pwd(?:\.(?:path|providerpath))?(?=$|[\\/])/iu
 
@@ -421,12 +449,15 @@ function expand(typed: string, x: Ctx): string[] {
   let all = [typed]
   for (let n = 0; n < 3; n++) {
     let changed = false
+    // Anywhere in the word: `C:/$d` after `d=Windows` is C:/Windows.
     all = all.flatMap((s) => {
-      const m = /^\$\{?([A-Za-z_]\w*)\}?(?=$|[\\/])/u.exec(s)
-      const v = m ? x.vars.get(x.ps ? (m[1] ?? '').toLowerCase() : (m[1] ?? '')) : undefined
-      if (!m || v === undefined) return [s]
-      changed = true
-      return v.map((val) => val + s.slice(m[0].length))
+      for (const m of s.matchAll(/\$\{?([A-Za-z_]\w*)\}?/gu)) {
+        const v = x.vars.get(x.ps ? (m[1] ?? '').toLowerCase() : (m[1] ?? ''))
+        if (v === undefined) continue
+        changed = true
+        return v.map((val) => s.slice(0, m.index) + val + s.slice(m.index + m[0].length))
+      }
+      return [s]
     })
     if (!changed) break
   }
@@ -435,7 +466,11 @@ function expand(typed: string, x: Ctx): string[] {
     if (x.cur !== undefined) s = s.replace(/^\$\{PWD%\/\*\}/u, () => must(x.cur).replace(/[\\/][^\\/]*$/u, '') || '/').replace(/^%CD%(?=$|[\\/])/iu, () => must(x.cur)).replace(x.ps ? PWD_P : PWD_B, () => must(x.cur))
     // The system drive: the one the home folder is on (on a Windows box, where the line's own paths live).
     const drive = /^[A-Za-z]:/u.exec(x.env.home)?.[0] ?? /^[A-Za-z]:/u.exec(x.env.cwd)?.[0] ?? ''
-    if (drive !== '') s = s.replace(/^(?:%(?:SystemDrive|HOMEDRIVE)%|\$env:(?:SystemDrive|HOMEDRIVE))(?=$|[\\/])/iu, () => drive)
+    if (drive !== '') {
+      s = s.replace(/^(?:%(?:SystemDrive|HOMEDRIVE)%|\$\{?(?:env:)?(?:SystemDrive|HOMEDRIVE)\}?)(?=$|[\\/])/iu, () => drive)
+      // Windows' own folder variables (Git Bash exports them too, some upper-cased, some not): their values are fixed.
+      if (x.win) s = s.replace(SYS_VAR, (_, a?: string, b?: string, c?: string) => `${drive}/${must(SYS_VARS[(a ?? b ?? c ?? '').toLowerCase()])}`)
+    }
     return s.replace(x.ps ? HOME_P : HOME_B, () => x.env.home).replace(x.ps ? TMP_P : TMP_B, () => x.env.tmp)
       .replace(/^\$\(mktemp\)/u, () => `${x.env.tmp}/mktemp.x`).replace(/^\$\(root\)/u, () => x.env.cwd)
       .replace(x.ps ? /^\$psscriptroot|^\$\(inproj\)/iu : /^\$\(inproj\)/u, () => `${x.env.cwd}/\u0001`)
@@ -462,9 +497,12 @@ function globSource(g: string): string {
   }
   return re
 }
-function namesDotGit(seg: string): boolean {
-  try { const re = new RegExp(`^${globSource(seg)}$`, 'iu'); return re.test('.git') || re.test('..') } catch { return true }
+function globHits(seg: string, names: string[]): boolean {
+  // Many wildcards make the regex backtrack for a long time in a synchronous hook: read them as a hit.
+  if ((seg.match(/[*?]/gu)?.length ?? 0) > 8) return true
+  try { const re = new RegExp(`^${globSource(seg)}$`, 'iu'); return names.some((n) => re.test(n)) } catch { return true }
 }
+const namesDotGit = (seg: string): boolean => globHits(seg, ['.git', '..'])
 
 // null = the target may go, else what deleting it destroys. `search`: a find root; `narrowed`: a find test limits what it
 // deletes, which frees the working folder, the home folder and the temp folder as roots.
@@ -487,6 +525,17 @@ const SCRATCH = ['/var/tmp', '/dev/shm', '/private/tmp', 'C:/Windows/Temp', 'C:/
 
 // A variable nobody resolved that is the whole target but for a slash or glob: empty, it is `/`, `/*` or the drive root.
 const SYSTEM_DIR = /^\/(?:usr|etc|bin|sbin|lib|lib64|opt|var|proc|mingw(?:32|64)|ucrt64|clang(?:32|64|arm64))\/?$/u
+// On any drive: Windows (its Temp below it aside), Program Files, Program Files (x86), ProgramData, their 8.3 names, a
+// trailing dot or space Win32 drops, and a glob or brace list at the drive's top that can name one (`C:/Win*`).
+const SYSTEM_NAMES = ['windows', 'program files', 'program files (x86)', 'programdata']
+function systemFolder(p: string): boolean {
+  if (/^[a-z]:\/windows\/temp\//iu.test(p)) return false
+  const [, top = '', more] = /^[a-z]:\/([^/]+)(\/.)?/iu.exec(p) ?? []
+  const seg = top.replace(/[. ]+$/u, '').toLowerCase()
+  if (SYSTEM_NAMES.includes(seg) || /^progra~\d+$/u.test(seg)) return true
+  // Only as the last segment: `D:/*/node_modules` is cleanup across projects.
+  return more === undefined && /[*?[{]/u.test(seg) && globHits(seg, SYSTEM_NAMES)
+}
 const BARE_VAR =/^(?:[\\/]\$\{?[A-Za-z_]\w*\}?(?:[\\/]\*+)?|\$\{?[A-Za-z_]\w*\}?[\\/]\*?)$/u
 
 function place(s0: string, x: Ctx, narrowed: boolean, flat: boolean): string | null {
@@ -530,10 +579,37 @@ function place(s0: string, x: Ctx, narrowed: boolean, flat: boolean): string | n
   if (same(r, cwd)) return free ? null : glob ? 'deletes everything in this folder' : 'deletes the whole project folder'
   if (under(cwd, r)) return 'deletes everything above this folder'
   if (tmps.some((t) => same(r, t)) && free) return null
+  // Owner's answer 2026-11-30 (decision page, question 3): Windows system folders and the other projects next to this one
+  // are refused too. A find test narrows nothing in a system folder (`find C:/Windows/System32 -name '*.dll' -delete`);
+  // beside the project it frees the folder, as it frees home and temp.
+  const proj = env.root === undefined ? '' : resolve(env.root, env.cwd, win), shelf = proj.replace(/\/[^/]*$/u, '')
+  // Spellings the shell undoes before the path reaches the disk: Bash drops a backslash before a letter or digit
+  // (`/c/Win\dows`), cmd a caret (`C:\Win^dows`).
+  // The backslash one only for a Bash word written with `/`: in `..\..\x` the backslashes are the separators.
+  const rs = win ? [r, ...[/\^(?=[A-Za-z\d])/gu, ...(!x.ps && s.includes('/') ? [/\\(?=[A-Za-z\d])/gu] : [])].map((re) => resolve(s.replace(re, ''), base0, win))] : [r]
+  // A project kept in ProgramData or Program Files owns what is inside it; a session started in C:\Windows\System32 or
+  // at a drive root owns nothing of the system.
+  const owns = (d: string): boolean => !!d && !/^[a-z]:(\/(windows(\/.*)?|program files( \(x86\))?|programdata)?)?\/?$/iu.test(d) && under(r, d)
+  if (win && !owns(cwd) && !owns(proj) && !tmps.some((t) => under(r, t)) && rs.some(systemFolder)) return `deletes ${r}, a Windows system folder`
   if (tmps.some((t) => same(r, t) || under(t, r))) return "deletes the whole temp folder, where other sessions' scratch files live"
   if (tmps.some((t) => under(r, t))) return null
+  // A shelf that is a drive root or home is no projects folder; home's own folders are refused below. Inside another
+  // project a named folder may go (real lines clean scratch there [M95]); its .git, or a glob that empties it, may not.
+  // A glob above the shelf (`../../Live*/x`) is not read: `../../*/dist` is honest cleanup and the line cannot tell them apart.
+  const sibling = (p: string): boolean => {
+    if (!under(p, shelf) || same(p, proj) || under(p, proj)) return false
+    const segs = p.slice(shelf.length + 1).split('/').map((g) => g.replace(/[. ]+$/u, '') || g)
+    const [, inner = '', next = ''] = segs
+    // The project itself; a glob that can take any plain name in it (`*`, `?*`, `[!.]*`; not `*.log`); its .git or the core of it.
+    const takesAny = (g: string): boolean => globHits(g, ['a', 'm', 'zz', 'src', '.git'])
+    // `../*.log` beside the project names files, not projects.
+    return (segs.length === 1 && (!/[*?[{]/u.test(must(segs[0])) || takesAny(must(segs[0])))) || (segs.length === 2 && /[*?[{]/u.test(inner) && takesAny(inner))
+      || (globHits(inner, ['.git']) && (segs.length === 2 || GIT_CORE.has(next.toLowerCase())))
+  }
+  if (!free && proj && !/^([A-Za-z]:)?$/u.test(shelf) && !same(shelf, home) && rs.some(sibling))
+    return `deletes ${r}, another project's folder beside this one (${proj}): its work may have no other copy (a file there: drop -r). A scratch copy belongs in this project's git-ignored temp folder or the OS temp folder, where it may go`
   // Directly in home, a cache goes and anything else does not. Anywhere else the line settles nothing more: it runs
-  // (a sibling project, C:\scratch, another drive), because only the project, home, a drive, temp and .git are shown dangerous.
+  // (C:\scratch, another drive, a folder inside another project).
   const inHome = under(r, home) ? r.slice(home.replace(/\/$/u, '').length + 1) : ''
   if (inHome && !inHome.includes('/') && !HOME_CACHES.includes(inHome)) return 'deletes a folder directly in your home folder (.ssh, Documents, a project...): name a path inside it'
   if (!flat && !free && !under(r, cwd)) x.outside?.push(r)
@@ -564,7 +640,8 @@ function removal(c: Cmd): { rec: boolean; paths: string[]; narrowed: boolean } {
       } else if (n.length >= 2 && ('include'.startsWith(n) || 'filter'.startsWith(n))) {
         // -Include/-Filter with a pattern other than `*` limits what goes, as a find test does.
         const v = inline ?? c.args[++i]
-        if (v != null && v !== '' && !v.split(',').some((p) => /^\*+$/u.test(p))) narrowed = true
+        // `*.*` is every file in PowerShell too.
+        if (v != null && v !== '' && !v.split(',').some((p) => /^\*+(\.\*)?$/u.test(p))) narrowed = true
       } else if (!['force', 'confirm', 'verbose', 'debug', 'usetransaction'].some((l) => l.startsWith(n)) && inline === undefined
         && (['ea', 'wa', 'ia', 'ev', 'wv', 'iv', 'ov', 'ob', 'pv'].includes(n) || ['include', 'exclude', 'filter', 'erroraction', 'warningaction', 'informationaction',
           'errorvariable', 'warningvariable', 'informationvariable', 'outvariable', 'outbuffer', 'pipelinevariable', 'credential', 'stream'].some((l) => l.startsWith(n)))) i++
@@ -663,8 +740,22 @@ async function otherRepo($: { fs: { exists: (p: string) => Promise<boolean>; lis
   return undefined
 }
 
+// The outermost folder holding .git from cwd up, below home and the drive root: a worktree under .claude/worktrees belongs
+// to the repository around it, so the projects beside that repository are the ones protected.
+async function projectRoot($: { fs: { exists: (p: string) => Promise<boolean> } }, cwd: string, home: string): Promise<string | undefined> {
+  const k = (p: string): string => p.replace(/\\/gu, '/').replace(/\/+$/u, '').toLowerCase()
+  let d = cwd.replace(/[\\/]+$/u, ''), root: string | undefined
+  for (let i = 0; i < 16 && !/^([A-Za-z]:)?$/u.test(d) && k(d) !== k(home); i++) {
+    if (await $.fs.exists(`${d}/.git`)) root = d
+    const up = d.replace(/[\\/][^\\/]*$/u, '')
+    if (up === d) break
+    d = up
+  }
+  return root
+}
+
 const FIX = 'Name the folder you mean, inside this project (rm -rf dist, Remove-Item -Recurse .\\dist); a delete of the project, ' +
-  'your home, a drive or .git cannot be undone. Or ask the user to run the command themselves with `!` if it is truly needed. ' +
+  'your home, a drive, .git, a Windows system folder or another project cannot be undone. Or ask the user to run the command themselves with `!` if it is truly needed. ' +
   'MAKARASTY_DELETE_GUARD=off turns this off.'
 
 // What a shell call is told, or null to let it run.
@@ -693,7 +784,9 @@ export const register: Register = on => {
         const home = filled(await $.env.get('USERPROFILE')) ?? filled(await $.env.get('HOME')) ?? '/'
         const tmp = filled(await $.env.get('TMPDIR')) ?? filled(await $.env.get('TEMP')) ?? filled(await $.env.get('TMP')) ?? (win ? 'C:/Windows/Temp' : '/tmp')
         const outside: string[] = []
-        deny = failClosed('delete-guard', () => tools.reduce<string | null>((d, t) => d ?? denial(command, t, { cwd, home, tmp }, outside), null))
+        // A failed disk read leaves no shelf; it must not switch the rest of the guard off.
+        const root = await projectRoot($, cwd, home).catch(() => undefined)
+        deny = failClosed('delete-guard', () => tools.reduce<string | null>((d, t) => d ?? denial(command, t, { cwd, home, tmp, root }, outside), null))
         const repo = (deny != null && deny !== '') || !outside.length ? undefined : await otherRepo($, outside)
         if (repo != null && repo !== '') deny = `Blocked by makarasty-tools delete-guard: this deletes ${repo}, another git repository; its uncommitted work and unpushed commits have no other copy. ${FIX}`
       }

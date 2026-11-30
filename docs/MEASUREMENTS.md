@@ -2017,3 +2017,46 @@ shared-dev-server cause in the Pulse project is that project's setup, recorded t
 - **Limits:** 7 cases and 9 bugs picked after the fact from bugs the owner fixed, so biased to bugs visible in the
   code; the single pass was one Sonnet pass, not the full loop with a judge (section 10), which may catch more; judges
   knew the target bug and marked caught or partial themselves; engine behaviour could not be judged.
+
+## M95 — delete-guard: Windows system folders and the projects beside this one (2026-11-30)
+
+- **Method:** every Bash and PowerShell call that names a delete word in 18,751 transcripts of this machine
+  (`~/.claude/projects`, 40,465 unique lines, 38,886 the guard reads), each run through `denial()` with its own cwd
+  and the root the hook finds (the outermost folder holding `.git`, below home), before and after the change. Plus
+  the guard harness: 333 safe commands from two third-party guard test suites and 1,352 cases in all, with 20 new
+  pairs for this rule (system folders and siblings refused, their safe twins allowed).
+- **Result:** the corpus' safe commands refused stay 12 of 333 (none new); the listed dangerous cases let through
+  drop from 12 to 2 (both older and unrelated). Real lines refused go from 11 to 18: the 7 new ones are all agents
+  deleting scratch copies they had made beside a project (`mk-exp`, `sdb-perf-baseline-dist`, `SkullDogsBot-dev`,
+  `5056_life_lines-app-deps`, `-zod`, three `ll-wt-*`). 149 real lines deleted a folder *inside* another project
+  (`.review/p10/dbg`, `node_modules/.tmp/x`, `.fleet/.../tmp`): those stay allowed. No real line touched
+  `C:\Windows`, Program Files or ProgramData.
+- **Rule:** a recursive delete of `C:\Windows` (its Temp aside), Program Files, Program Files (x86) or ProgramData on
+  any drive, or of a folder that sits directly beside the project root, is refused; inside another project it runs.
+- **Limits:** a session outside any git repository has no projects shelf; a project directly in home or on a drive
+  root has none either (home's and the drive's own rules apply). `C:\Users\Public` and other users' profiles are not
+  covered (the owner's answer named system folders and projects only).
+
+## M96 — impeccable's detector against the walk probes on LifeLines screens (2026-11-30)
+
+- **Method:** the impeccable release binary (engine 0.1.32, sha256 and Authenticode checked), `detect --json
+  --no-config` only, telemetry and update check off, its home in an empty folder. Test 1: `frontend/src` of the
+  LifeLines app (7,836 files), the public landing at 1280 and 390, /features/, the app's splash, four mockups and all
+  320 mockups statically. Test 2: the same five rendered screens (landing 1280 and 390, /features/, mockups review-a
+  and permissions-rework) through impeccable and through design-probe, visual-probe and walk's probePage, each
+  finding marked on the screenshot and judged real, taste or false by looking at it (82 impeccable, 80 probe
+  findings looked at, not blind, one judge).
+- **Result:** impeccable 333 findings on the five screens, 5-13 s a page; of those looked at 24 real, 28 taste, 30
+  false. Real ones by rule: low-contrast 19 of 21 (placeholders at 3.0:1 and text on gradients or photos, which the
+  probes skip), line-length 4 of 4, gray-on-color 1 of 3; tiny-text and undersized-ui-text had real hits only on the
+  app splash in test 1 ("Sandbox" 8.3 px). Noise: ai-color-palette 0 real of 18 (150 hits, the brand's highlight
+  colour), cramped-padding, text-overflow on icon fonts, hard-offset-shadow, repeated-container-text and
+  heading-rhythm 0 real. The probes: 16 real of 80; collisions, escaping, unevenGaps and misaligned all false where
+  looked at; they alone caught small grey labels inside drawn mockups and a 21.8 px phone target. Both caught long
+  lines. Page: `Desktop/impeccable-vs-ours.html`; data: handoff `2026-11-30-bcf647-guards-impeccable/compare/`.
+- **Rule:** antislop (on a URL) and walk (`--impeccable`, through its own signed-in window) run the pinned detector;
+  low-contrast, line-length, tiny-text, undersized-ui-text and gray-on-color are flagged, every other rule is advice
+  (owner's answer, decision page question 4). `detect --json` printing `[]` with exit 1 is "not scanned" (#1713).
+- **Limits:** the app behind the sign-in was not in the comparison (its dev server was down); samples of 1-4 for
+  several rules; judged by one agent, not blind; the rules change about weekly, so the pin is re-checked before an
+  upgrade.
