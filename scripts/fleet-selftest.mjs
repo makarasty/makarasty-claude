@@ -21,6 +21,7 @@ import { readdirSync } from 'node:fs';
 import { freemem } from 'node:os';
 import { spawnSync } from 'node:child_process';
 import { run } from 'node:test';
+import { filled } from '../hooks/safe.mjs';
 // Run from scripts/ the compiled parts are .mjs; run by node straight from src/scripts/ they are .mts.
 const ext = import.meta.filename.endsWith('.mts') ? '.test.mts' : '.test.mjs';
 const dir = `${import.meta.dirname}/selftest`;
@@ -38,8 +39,8 @@ function detail(e) {
     return (c instanceof Error ? c.message : e.message).split('\n')[0] ?? '';
 }
 // A kill-after limit per part: a part that hangs is ended and reported as a failure, never retried.
-const traw = process.env['FLEET_SELFTEST_TIMEOUT_MS'] || '600000';
-if (!/^[1-9][0-9]*$/.test(traw)) {
+const traw = filled(process.env['FLEET_SELFTEST_TIMEOUT_MS']) ?? '600000';
+if (!/^[1-9][0-9]*$/u.test(traw)) {
     process.stderr.write(`fleet-selftest: FLEET_SELFTEST_TIMEOUT_MS '${traw}' is not a whole number above 0\n`);
     process.exit(2);
 }
@@ -77,7 +78,7 @@ function part(file) {
                 lines.push(`  FAIL  ${ev.data.name}`, `        ${detail(ev.data.details.error)}`);
             }
             else if (ev.type === 'test:stdout' || ev.type === 'test:stderr') {
-                lines.push(ev.data.message.replace(/\n$/, ''));
+                lines.push(ev.data.message.replace(/\n$/u, ''));
             }
         });
         stream.on('end', () => { clearTimeout(timer); done(lines); });
@@ -87,8 +88,8 @@ function part(file) {
 // several sessions on one box running every CPU's worth at once pushed it into the pagefile.
 const ji = process.argv.indexOf('--jobs');
 const jeq = process.argv.find((a) => a.startsWith('--jobs='));
-const jraw = jeq === undefined ? ji >= 0 ? process.argv[ji + 1] ?? '' : process.env['FLEET_SELFTEST_JOBS'] || '3' : jeq.slice(7);
-if (!/^[1-9][0-9]*$/.test(jraw)) {
+const jraw = jeq === undefined ? ji >= 0 ? process.argv[ji + 1] ?? '' : filled(process.env['FLEET_SELFTEST_JOBS']) ?? '3' : jeq.slice(7);
+if (!/^[1-9][0-9]*$/u.test(jraw)) {
     process.stderr.write(`fleet-selftest: --jobs '${jraw}' is not a whole number above 0\n`);
     process.exit(2);
 }
@@ -101,7 +102,7 @@ function nodeCount() {
     if (r.status !== 0 || typeof r.stdout !== 'string')
         return 'unknown';
     // tasklist: `"node.exe","1234",...`; ps: `node` or `/usr/bin/node`.
-    return String(r.stdout.split('\n').filter((l) => /(^|\/)node(\.exe)?$/i.test((l.split(',')[0] ?? '').replace(/"/g, '').trim())).length);
+    return String(r.stdout.split('\n').filter((l) => /(^|\/)node(\.exe)?$/iu.test((l.split(',')[0] ?? '').replace(/"/gu, '').trim())).length);
 }
 console.log(`fleet-selftest: ${(freemem() / 2 ** 30).toFixed(1)} GB free RAM, ${nodeCount()} node process(es) live, ${jobs} part(s) at once`);
 // Printed in file order once all are done, so parts running at once do not interleave.
@@ -115,7 +116,7 @@ await Promise.all(Array.from({ length: jobs }, lane));
 files.forEach((f, i) => {
     const l = out[i] ?? [];
     if (l.length)
-        console.log(`\n${f.replace(/\.test\.m[jt]s$/, '')}\n${l.join('\n')}`);
+        console.log(`\n${f.replace(/\.test\.m[jt]s$/u, '')}\n${l.join('\n')}`);
 });
 console.log(`${pass} passed, ${fail} failed`);
 process.exitCode = fail ? 1 : 0;

@@ -16,7 +16,8 @@
 // Exit 2 with a sentence on stderr is Claude Code's "do not stop yet, here is why".
 import fs from 'node:fs';
 import path from 'node:path';
-import { findRuns, cal } from './run-dir.mjs';
+import { findRuns, cal, parsePayload } from './run-dir.mjs';
+import { filled, nonEmpty } from './safe.mjs';
 const bail = () => process.exit(0);
 // How long after a claim this hook still treats silence as death. Past it, a quiet claim is long work and
 // belongs to the planner's sweep. Read from calibration.json so it has one spelling, like every other
@@ -25,19 +26,19 @@ const windowMin = cal('hook_claim_window_minutes', 10);
 let payload = {};
 try {
     const raw = fs.readFileSync(0, 'utf8');
-    payload = (raw ? JSON.parse(raw) : null) || {}; // `null` is valid JSON with no fields
+    payload = parsePayload(raw);
 }
 catch {
     bail();
 }
-if (payload.stop_hook_active)
+if (payload.stop_hook_active === true)
     bail();
-const session = payload.session_id || process.env['CLAUDE_CODE_SESSION_ID'] || '';
-const cwd = payload.cwd || process.cwd();
+const session = filled(payload.session_id) ?? process.env['CLAUDE_CODE_SESSION_ID'] ?? '';
+const cwd = filled(payload.cwd) ?? process.cwd();
 if (!session)
     bail();
 const { fleetDir, runs } = findRuns(cwd);
-if (!fleetDir)
+if (!nonEmpty(fleetDir))
     bail();
 for (const run of runs) {
     const chipFile = path.join(run, 'chips', session);
@@ -67,7 +68,7 @@ for (const run of runs) {
         continue;
     }
     for (const id of claimed) {
-        if (/\.(dead|released)-/.test(id))
+        if (/\.(dead|released)-/u.test(id))
             continue;
         if (fs.existsSync(path.join(run, 'tasks', 'done', id)))
             continue;
@@ -88,9 +89,9 @@ for (const run of runs) {
         // teaches the next worker to distrust the hook.
         let beaten = false;
         try {
-            const claimedAt = (/^claimed (.+)$/m.exec(owner) || [])[1];
+            const claimedAt = (/^claimed (.+)$/mu.exec(owner) ?? [])[1];
             const beat = fs.readFileSync(path.join(claimDir, 'heartbeat'), 'utf8').trim();
-            beaten = Boolean(beat) && beat !== (claimedAt || '').trim();
+            beaten = Boolean(beat) && beat !== (claimedAt ?? '').trim();
         }
         catch {
             beaten = false;

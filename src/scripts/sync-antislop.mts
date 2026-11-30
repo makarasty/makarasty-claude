@@ -15,22 +15,24 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
+import { errMessage, isObj, nonEmpty, parseJson } from '../hooks/safe.mjs';
 
 const self = resolve(import.meta.dirname);
 const ROOT = basename(dirname(self)) === 'src' ? resolve(self, '..', '..') : resolve(self, '..');
 const OUT = join(ROOT, 'tools', 'hooks', 'antislop');
 const REPO = 'https://github.com/miqdadbadjuber/anti-slop';
 const API = 'https://api.github.com/repos/miqdadbadjuber/anti-slop';
-const TAG_RE = /^v\d+\.\d+\.\d+$/;
+const TAG_RE = /^v\d+\.\d+\.\d+$/u;
 const DEFAULT_RULES = 38;
 
 interface FileInfo { sha256: string; bytes: number; from: string }
 interface Upstream { source: string; tag: string; commit: string; fetched: string; rules: { count: number; ids: string }; files: Record<string, FileInfo> }
 
+const isUpstream = (v: unknown): v is Upstream => isObj(v);
 const lf = (s: string): string => s.split('\r\n').join('\n');
 const sha = (s: string): string => createHash('sha256').update(s).digest('hex');
 const readUp = (): Upstream | undefined => {
-  try { return JSON.parse(readFileSync(join(OUT, 'UPSTREAM.json'), 'utf8')) as Upstream; } catch { return undefined; }
+  try { const v = parseJson(readFileSync(join(OUT, 'UPSTREAM.json'), 'utf8')); return isUpstream(v) ? v : undefined; } catch { return undefined; }
 };
 class Fail extends Error {}
 const fail = (msg: string): never => { throw new Fail(msg); };
@@ -44,7 +46,8 @@ async function api(path: string): Promise<GitHubJson> {
     signal: AbortSignal.timeout(15000),
   });
   if (!r.ok) throw new Error(`GitHub answered ${r.status} for ${path}`);
-  return r.json() as Promise<GitHubJson>;
+  const v: unknown = await r.json();
+  return isObj(v) ? v : {};
 }
 
 async function check(): Promise<void> {
@@ -53,7 +56,7 @@ async function check(): Promise<void> {
     const latest = String((await api('releases/latest')).tag_name);
     console.log(latest === have ? `antislop: up to date ${have}` : `antislop: ${latest} available (you have ${have})`);
   } catch (e) {
-    console.log(`antislop: could not reach GitHub (${(e as Error).message}); you have ${have}`);
+    console.log(`antislop: could not reach GitHub (${errMessage(e)}); you have ${have}`);
   }
 }
 
@@ -63,8 +66,9 @@ async function check(): Promise<void> {
 function find(lines: string[], prefix: string, from = 0): number {
   let fence = false;
   for (let i = 0; i < lines.length; i++) {
-    if (lines[i]!.startsWith('```')) fence = !fence;
-    if (i >= from && !fence && lines[i]!.startsWith(prefix)) return i;
+    const line = lines[i] ?? '';
+    if (line.startsWith('```')) fence = !fence;
+    if (i >= from && !fence && line.startsWith(prefix)) return i;
   }
   return fail(`heading missing: "${prefix}"`);
 }
@@ -74,7 +78,8 @@ function slice(text: string, start: string, end?: string): string {
   const a = find(lines, start);
   const b = end === undefined ? lines.length : find(lines, end, a + 1);
   const out = lines.slice(a, b);
-  while (out.length && (out[out.length - 1]!.trim() === '' || out[out.length - 1]!.trim() === '---')) out.pop();
+  const last = (): string => (out[out.length - 1] ?? '').trim();
+  while (out.length > 0 && (last() === '' || last() === '---')) out.pop();
   return out.join('\n');
 }
 function replaceAll(text: string, from: string, to: string, where: string): string {
@@ -93,14 +98,14 @@ function ruleIndex(rules: string): { text: string; ids: string[] } {
   let tier = '';
   const lines = rules.split('\n');
   for (let i = 0; i < lines.length; i++) {
-    const g = /^### Group (\d)/.exec(lines[i]!);
-    if (g) tier = TIER[g[1]!] ?? fail(`unknown rule group ${g[1]}`);
-    const m = /^#### (R-\d\d) — (.+)$/.exec(lines[i]!);
+    const g = /^### Group (\d)/u.exec(lines[i] ?? '');
+    if (g) tier = TIER[g[1] ?? ''] ?? fail(`unknown rule group ${g[1]}`);
+    const m = /^#### (R-\d\d) — (.+)$/u.exec(lines[i] ?? '');
     if (!m) continue;
     if (!tier) fail(`${m[1]} appears before any group heading`);
     const first = lines.slice(i + 1).find((l) => l.startsWith('- ')) ?? '';
-    const gist = first.slice(2).split('**').join('').split('|').join('/').replace(/\s+/g, ' ').trim();
-    rows.push({ id: m[1]!, line: `${m[1]} | ${tier} | ${m[2]} | ${gist.length > 90 ? `${gist.slice(0, 87)}...` : gist}` });
+    const gist = first.slice(2).split('**').join('').split('|').join('/').replace(/\s+/gu, ' ').trim();
+    rows.push({ id: m[1] ?? '', line: `${m[1]} | ${tier} | ${m[2]} | ${gist.length > 90 ? `${gist.slice(0, 87)}...` : gist}` });
   }
   rows.sort((x, y) => x.id.localeCompare(y.id));
   const ids = rows.map((r) => r.id);
@@ -133,7 +138,7 @@ function build(src: string): { pieces: Record<string, Piece>; ids: string[] } {
   human = human.slice(0, cutFrom) + human.slice(cutTo);
   human = replaceAll(human, 'Three layers, from most to least convenient:', 'No script ships in this copy, so the formula and the table are the checker:', 'human.md');
   human = replaceAll(human, '(formula + reference table + script)', '(formula + reference table)', 'human.md');
-  const left = /python|contrast-check|contrast-mcp|\.py\b/i.exec(human);
+  const left = /python|contrast-check|contrast-mcp|\.py\b/iu.exec(human);
   if (left) fail(`human.md: leftover "${left[0]}" after the cut; the transform needs a look`);
 
   const { text: index, ids } = ruleIndex(rules);
@@ -160,7 +165,7 @@ const git = (args: string[], cwd?: string): string =>
 function lineDiff(oldPath: string, newPath: string): string {
   if (!existsSync(oldPath)) return `new, +${readFileSync(newPath, 'utf8').split('\n').length}`;
   const r = spawnSync('git', ['diff', '--no-index', '--numstat', oldPath, newPath], { encoding: 'utf8' });
-  const m = /^(\d+)\s+(\d+)/.exec(r.stdout);
+  const m = /^(\d+)\s+(\d+)/u.exec(r.stdout);
   return !m || (m[1] === '0' && m[2] === '0') ? 'same' : `+${m[1]}/-${m[2]}`;
 }
 
@@ -173,16 +178,21 @@ async function apply(tag: string, rulesArg: string | undefined): Promise<void> {
   // What GitHub says the tag points at; an annotated tag is followed to its commit.
   let want: string;
   try {
-    let o = (await api(`git/ref/tags/${tag}`)).object as { sha: string; type: string };
-    if (o.type === 'tag') o = (await api(`git/tags/${o.sha}`)).object as { sha: string; type: string };
+    const ref = async (p: string): Promise<{ sha: string; type: string }> => {
+      const obj = (await api(p)).object;
+      if (!isObj(obj) || typeof obj['sha'] !== 'string' || typeof obj['type'] !== 'string') throw new Error(`GitHub gave no object for ${p}`);
+      return { sha: obj['sha'], type: obj['type'] };
+    };
+    let o = await ref(`git/ref/tags/${tag}`);
+    if (o.type === 'tag') o = await ref(`git/tags/${o.sha}`);
     want = o.sha;
-  } catch (e) { return fail(`could not verify ${tag} with GitHub: ${(e as Error).message}`); }
+  } catch (e) { return fail(`could not verify ${tag} with GitHub: ${errMessage(e)}`); }
 
   const tmp = mkdtempSync(join(tmpdir(), 'sync-antislop-'));
   try {
     const src = join(tmp, 'repo');
     try { git(['clone', '--quiet', '--depth', '1', '--branch', tag, '-c', 'core.autocrlf=false', REPO, src]); }
-    catch (e) { return fail(`clone of ${tag} failed: ${(e as Error).message.split('\n')[0]}`); }
+    catch (e) { return fail(`clone of ${tag} failed: ${errMessage(e).split('\n')[0]}`); }
     const got = git(['rev-parse', 'HEAD'], src);
     if (got !== want) fail(`${tag} is ${got} in the clone but GitHub says ${want}; refusing`);
 
@@ -204,7 +214,7 @@ async function apply(tag: string, rulesArg: string | undefined): Promise<void> {
     if (!files['LICENSE-antislop'].includes('Permission is hereby granted') || !files['LICENSE-antislop'].includes('Copyright')) fail('LICENSE is not the MIT text the copy needs');
     const from: Record<string, string> = { 'LICENSE-antislop': 'LICENSE' };
     for (const [name, p] of Object.entries(pieces)) from[name] = p.from;
-    for (const [name, text] of Object.entries(files)) info[name] = { sha256: sha(text), bytes: Buffer.byteLength(text), from: from[name]! };
+    for (const [name, text] of Object.entries(files)) info[name] = { sha256: sha(text), bytes: Buffer.byteLength(text), from: from[name] ?? '' };
 
     // Every check passed: stage, diff against the vendored copy, then write.
     const stage = join(tmp, 'new');
@@ -212,7 +222,7 @@ async function apply(tag: string, rulesArg: string | undefined): Promise<void> {
     const summary: string[] = [];
     for (const [name, text] of Object.entries(files)) {
       writeFileSync(join(stage, name), text);
-      summary.push(`  ${name.padEnd(18)} ${String(info[name]!.bytes).padStart(6)} B  ${lineDiff(join(OUT, name), join(stage, name))}`);
+      summary.push(`  ${name.padEnd(18)} ${String(info[name]?.bytes ?? 0).padStart(6)} B  ${lineDiff(join(OUT, name), join(stage, name))}`);
     }
     const next: Upstream = { source: REPO, tag, commit: got, fetched: new Date().toISOString().slice(0, 10), rules: { count: ids.length, ids: idStr }, files: info };
     mkdirSync(OUT, { recursive: true });
@@ -229,7 +239,7 @@ async function apply(tag: string, rulesArg: string | undefined): Promise<void> {
 const [cmd, a, b, c] = process.argv.slice(2);
 try {
   if (cmd === '--check') await check();
-  else if (cmd === '--apply' && a) await apply(a, b === '--rules' ? c : undefined);
+  else if (cmd === '--apply' && nonEmpty(a)) await apply(a, b === '--rules' ? c : undefined);
   else throw new Fail('usage: node scripts/sync-antislop.mjs --check | --apply <tag> [--rules <count>]');
 } catch (e) {
   if (!(e instanceof Fail)) throw e;

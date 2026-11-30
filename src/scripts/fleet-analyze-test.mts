@@ -9,6 +9,7 @@ import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:
 import { dirname, join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { spawnSync } from 'node:child_process';
+import { isObj, nonEmpty, parseJson } from '../hooks/safe.mjs';
 
 interface TokOut { in: number; out: number; cr: number; cw: number; c5: number; c1h: number; cost: number; msgs: number }
 interface Report {
@@ -24,7 +25,16 @@ interface Report {
   per_task: { id: string; cost: number }[];
   pauses: { source: string; paused_min: number };
   context: { carry_over: { share: number; tokens: number }; subagent_start: { by_type: Record<string, { n: number; median: number }> } };
+  coordinator_sessions: number;
+  one_chat: boolean;
+  coordinator_subagents: { count: number; by_type_model: { type: string; model: string; agents: number; cost: number }[] };
+  workers_seen: number;
+  per_worker: { chip: string; subagents: number }[];
+  prices: { price_assumed_from: Record<string, string> };
 }
+const isReport = (v: unknown): v is Report => isObj(v);
+// The report the script printed, or a throw (which the callers report as a failure) when it is not an object.
+const parseReport = (text: string): Report => { const v = parseJson(text); if (!isReport(v)) throw new Error('the output is not a JSON object'); return v; };
 
 let failed = 0, passed = 0;
 function check(name: string, got: unknown, want: unknown, tol = 1e-6): void {
@@ -36,7 +46,7 @@ const tmp = mkdtempSync(join(tmpdir(), 'fleet-analyze-'));
 const root = join(tmp, 'proj_x');
 const run = join(root, '.fleet', 'r1');
 const cfg = join(tmp, 'cfg');
-const projects = join(cfg, 'projects', root.replace(/[^A-Za-z0-9]/g, '-')); // the default the script derives
+const projects = join(cfg, 'projects', root.replace(/[^A-Za-z0-9]/gu, '-')); // the default the script derives
 const A = 'aaaaaaaa-0000-4000-8000-000000000001', B = 'bbbbbbbb-0000-4000-8000-000000000002';
 const C = 'cccccccc-0000-4000-8000-000000000003', GONE = 'dddddddd-0000-4000-8000-000000000004';
 
@@ -121,7 +131,7 @@ const env = { ...process.env, CLAUDE_CONFIG_DIR: cfg };
 const res = spawnSync(process.execPath, [script, run, '--json'], { encoding: 'utf8', env, maxBuffer: 64e6 });
 if (res.status !== 0) { console.log(`FAIL fleet-analyze exited ${res.status}: ${res.stderr}`); failed++; }
 let r: Report | null = null;
-try { r = JSON.parse(res.stdout) as Report; } catch { console.log(`FAIL output is not JSON: ${res.stdout.slice(0, 300)}`); failed++; }
+try { r = parseReport(res.stdout); } catch { console.log(`FAIL output is not JSON: ${res.stdout.slice(0, 300)}`); failed++; }
 
 if (r) {
   check('tasks done', [r.tasks.done, r.tasks.claimed], [1, 1]);
@@ -164,7 +174,7 @@ const pf = join(tmp, 'prices.json');
 writeFileSync(pf, JSON.stringify({ 'claude-sonnet-5-5': { out: 0 } }));
 const res2 = spawnSync(process.execPath, [script, run, '--json', '--prices', pf], { encoding: 'utf8', env, maxBuffer: 64e6 });
 try {
-  const r2 = JSON.parse(res2.stdout) as Report;
+  const r2 = parseReport(res2.stdout);
   check('--prices override', r2.tokens.workers_subagents.cost, (9000 * 0.1 + 30000 * 2.5) / 1e6, 1e-9);
 } catch { console.log(`FAIL --prices run: ${res2.stderr}`); failed++; }
 
@@ -211,7 +221,7 @@ writeFileSync(join(projects, P, 'subagents', 'agent-c.jsonl'), jsonl([
 writeFileSync(join(projects, P, 'subagents', 'agent-c.meta.json'), JSON.stringify({ agentType: 'makarasty:fleet-coder' }));
 const runP = (): Report | null => {
   const x = spawnSync(process.execPath, [script, prun, '--json'], { encoding: 'utf8', env, maxBuffer: 64e6 });
-  try { return JSON.parse(x.stdout) as Report; } catch { console.log(`FAIL pause run: ${x.stderr}`); failed++; return null; }
+  try { return parseReport(x.stdout); } catch { console.log(`FAIL pause run: ${x.stderr}`); failed++; return null; }
 };
 writeFileSync(join(prun, 'pauses.log'), `paused ${at('12:00:10')} operator asked\nresumed ${at('22:00:10')}\n`);
 let rp = runP();
@@ -245,7 +255,7 @@ const wt = `${projects}--claude-worktrees-wt`;
 // With `cmd` the coordinator ran it in a Bash call (what makes a coordinator); `text` alone is only said or quoted.
 const coordRows = (text: string, id: string, cmd?: string): string => jsonl([
   user('09:00:00', text),
-  asst('09:00:30', id, OPUS, { input_tokens: 100, output_tokens: 1000 }, cmd ? tool('t' + id, 'Bash', { command: cmd }) : { type: 'text', text: 'ok' }, 'end_turn'),
+  asst('09:00:30', id, OPUS, { input_tokens: 100, output_tokens: 1000 }, nonEmpty(cmd) ? tool('t' + id, 'Bash', { command: cmd }) : { type: 'text', text: 'ok' }, 'end_turn'),
 ]);
 writeFileSync(join(projects, `${K1}.jsonl`), coordRows('relaunch', 'k1', `sh fleet.sh resume ${rrun} --take-over`));
 mkdirSync(join(wt, K2, 'subagents'), { recursive: true });
@@ -259,7 +269,7 @@ writeFileSync(join(projects, `${DECOY}.jsonl`), coordRows(`please look at ${rrun
 writeFileSync(join(projects, 'f5555555-0000-4000-8000-000000000015.jsonl'), coordRows('relaunch', 'k5', `sh fleet.sh resume ${rrun}2 --take-over`)); // another run's name
 const xr = spawnSync(process.execPath, [script, rrun, '--json'], { encoding: 'utf8', env, maxBuffer: 64e6 });
 try {
-  const rr = JSON.parse(xr.stdout) as Report & { coordinator_sessions: number };
+  const rr = parseReport(xr.stdout);
   check('relaunched run: three coordinator sessions', rr.coordinator_sessions, 3);
   check('relaunched run: coordinator tokens', [rr.tokens.coordinator.msgs, rr.tokens.coordinator.out], [4, 3 * 1000 + 50]);
   check('relaunched run: coordinator $', rr.tokens.coordinator.cost, (3 * (100 * 4 + 1000 * 20) + 50 * 10) / 1e6, 1e-9);
@@ -274,7 +284,7 @@ const pad = `{"type":"x","pad":"${'x'.repeat(1e6)}"}\n`;
 const KB = 'f7777777-0000-4000-8000-000000000017';
 writeFileSync(join(projects, `${KB}.jsonl`), coordRows('relaunch', 'kb', `sh fleet.sh resume ${brun} --take-over`) + pad.repeat(66));
 const br = spawnSync(process.execPath, [script, brun, '--json'], { encoding: 'utf8', env, maxBuffer: 64e6 });
-try { check('a transcript over 64 MB is still searched for its take-over line', (JSON.parse(br.stdout) as { coordinator_sessions: number }).coordinator_sessions, 1); }
+try { check('a transcript over 64 MB is still searched for its take-over line', parseReport(br.stdout).coordinator_sessions, 1); }
 catch { console.log(`FAIL big transcript: ${br.stderr}`); failed++; }
 rmSync(join(projects, `${KB}.jsonl`));
 
@@ -307,7 +317,7 @@ writeFileSync(join(projects, `${QUO}.jsonl`), jsonl([
 ]));
 const fr = spawnSync(process.execPath, [script, frun, '--json'], { encoding: 'utf8', env, maxBuffer: 64e6 });
 try {
-  const f = JSON.parse(fr.stdout) as Report & { coordinator_sessions: number };
+  const f = parseReport(fr.stdout);
   check('fork + quote: one coordinator session', f.coordinator_sessions, 1);
   check('fork + quote: cost counted once', [f.tokens.coordinator.msgs, f.tokens.coordinator.cost], [1, (100 * 4 + 1000 * 20) / 1e6], 1e-9);
 } catch { console.log(`FAIL fork run: ${fr.stderr}`); failed++; }
@@ -338,7 +348,7 @@ writeFileSync(join(subDir, 'agent-y', 'subagents', 'agent-z.jsonl'), oneMsg('oz'
 writeFileSync(join(subDir, 'agent-y', 'subagents', 'agent-z.meta.json'), JSON.stringify({ agentType: 'makarasty:fleet-coder' }));
 const orr = spawnSync(process.execPath, [script, orun, '--json'], { encoding: 'utf8', env, maxBuffer: 64e6 });
 try {
-  const o = JSON.parse(orr.stdout) as Report & { one_chat: boolean; coordinator_subagents: { count: number; by_type_model: { type: string; model: string; agents: number; cost: number }[] } };
+  const o = parseReport(orr.stdout);
   const oc = o.coordinator_subagents;
   check('one-chat: mode and subagent count', [o.one_chat, oc.count], [true, 3]);
   check('one-chat: workers are the subagents', [o.tokens.workers_subagents.msgs, o.tokens.workers_subagents.out, o.tokens.workers_parent.msgs], [3, 600, 0]);
@@ -350,11 +360,9 @@ try {
   check('one-chat: fleet-reviewer on Sonnet', [row('makarasty:fleet-reviewer', SONNET)?.agents, row('makarasty:fleet-reviewer', SONNET)?.cost], [1, 200 * 10 / 1e6]);
   check('one-chat: total $', o.cost.total_usd, (100 * 4 + 1000 * 20 + 100 * 20 + 200 * 10 + 300 * 10) / 1e6, 1e-9);
   // The slot id from the task is the worker; the subagents started inside its task window feed the time and habit pass.
-  const oj = o as unknown as { workers_seen: number; per_worker: { chip: string; subagents: number }[]; time: { total_min: number; buckets_min: Record<string, number> };
-    habits: { turns: number }; subagents: { count: number } };
-  check('one-chat: slot is the worker', [oj.workers_seen, oj.per_worker[0]?.chip, oj.per_worker[0]?.subagents], [1, '09', 3]);
-  check('one-chat: time buckets filled', [oj.time.total_min > 0, oj.time.buckets_min['model']! > 0], [true, true]);
-  check('one-chat: habits see the subagent turns', [oj.habits.turns, oj.subagents.count], [3, 3]);
+  check('one-chat: slot is the worker', [o.workers_seen, o.per_worker[0]?.chip, o.per_worker[0]?.subagents], [1, '09', 3]);
+  check('one-chat: time buckets filled', [o.time.total_min > 0, (o.time.buckets_min['model'] ?? 0) > 0], [true, true]);
+  check('one-chat: habits see the subagent turns', [o.habits.turns, o.subagents.count], [3, 3]);
   check('one-chat: tokens still counted once', o.tokens.workers_subagents.msgs, 3);
 } catch { console.log(`FAIL one-chat run: ${orr.stderr}`); failed++; }
 
@@ -371,7 +379,7 @@ writeFileSync(join(projects, `${Q}.jsonl`), jsonl([
 ]));
 const qx = spawnSync(process.execPath, [script, qrun, '--json'], { encoding: 'utf8', env, maxBuffer: 64e6 });
 try {
-  const q = JSON.parse(qx.stdout) as Report & { prices: { price_assumed_from: Record<string, string> } };
+  const q = parseReport(qx.stdout);
   // out + cache read per million: Fable 5.2 40+0.2, Fable 5.3 assumed as 5.2, Opus 4.5 25+0.5, Sonnet 5.5 10+0.1
   check('prices: rows, family fallback and suffixes', q.tokens.workers_parent.cost, 40.2 + 40.2 + 25.5 + 10.1, 1e-9);
   check('prices: only the id without a row is named', q.prices.price_assumed_from, { 'claude-fable-5-3': 'claude-fable-5-2' });

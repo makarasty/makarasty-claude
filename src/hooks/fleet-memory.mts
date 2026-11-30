@@ -23,38 +23,40 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { findRuns, chipOf, rel, pauseGate } from './run-dir.mjs';
+import { findRuns, chipOf, rel, pauseGate, parsePayload } from './run-dir.mjs';
 import type { HookPayload } from './run-dir.mjs';
 import { field, NEEDS } from '../scripts/fleet/lib.mjs';
+import { filled, isObj, nonEmpty, parseJson } from './safe.mjs';
 
 // What `fleet-load.mjs --json` prints, the fields this hook reads.
 interface Census { tight?: boolean; freeGB?: number; groups?: Record<string, { n: number; totalMB?: number; maxMB?: number }> }
+const isCensus = (v: unknown): v is Census => isObj(v);
 
 const bail: () => never = () => process.exit(0);
 
 let payload: HookPayload = {};
 try {
   const raw = fs.readFileSync(0, 'utf8');
-  payload = (raw ? JSON.parse(raw) : null) || {};   // `null` is valid JSON with no fields
+  payload = parsePayload(raw);
 } catch { bail(); }
 
-const tool = payload.tool_name || '';
-const input = payload.tool_input || {};
-const session = payload.session_id || process.env['CLAUDE_CODE_SESSION_ID'] || '';
+const tool = payload.tool_name ?? '';
+const input = payload.tool_input ?? {};
+const session = filled(payload.session_id) ?? process.env['CLAUDE_CODE_SESSION_ID'] ?? '';
 if (!session) bail();
 
 // The shell tools, Monitor (a command that runs for as long as it likes) included: on Windows the PowerShell tool is often the primary one, and a suite run through it
 // costs the machine exactly what the same run through Bash does. `preview_start` is deliberately absent:
 // a worker whose pane is gone needs it to start again, so refusing it would be a loop.
 const SHELL = tool === 'Bash' || tool === 'PowerShell' || tool === 'Monitor';
-const BROWSER = /^mcp__(.*[Bb]rowser|claude-in-chrome)__(navigate|browser_batch|computer)$/;
+const BROWSER = /^mcp__(.*[Bb]rowser|claude-in-chrome)__(navigate|browser_batch|computer)$/u;
 // A pause comes before everything below, and it is wider than the memory rules: every browser tool, not
 // only the three that cost memory, Agent/Task, so a paused worker cannot start a subagent, and Skill, which
 // loads a new instruction set into a session that was told to stop. The common
 // case - no paused run anywhere - is one readdir inside pauseGate.
-if (!SHELL && !BROWSER.test(tool) && !/^mcp__(.*[Bb]rowser|claude-in-chrome)__/.test(tool) && !/^(Agent|Task|Skill)$/.test(tool)) bail();
+if (!SHELL && !BROWSER.test(tool) && !/^mcp__(.*[Bb]rowser|claude-in-chrome)__/u.test(tool) && !/^(Agent|Task|Skill)$/u.test(tool)) bail();
 const held = pauseGate(payload);
-if (held) { process.stderr.write(held + '\n'); process.exit(2); }
+if (nonEmpty(held)) { process.stderr.write(held + '\n'); process.exit(2); }
 if (!SHELL && !BROWSER.test(tool)) bail();
 
 // A whole-repository run of one of these, in command position: `cat vitest.config.ts`, `npm i -D vitest`
@@ -65,12 +67,12 @@ if (!SHELL && !BROWSER.test(tool)) bail();
 // A shell `-c`/`/c`/`-Command` body and a PowerShell `{ ... }` block (`Measure-Command`, `Start-Job`) are command positions too.
 // The flag counts only after a shell's name: `rg -c "npm test"` and `ls -c` are counts, not shells.
 const SHELL_C = String.raw`(?<![\w.-])(?:(?:ba|z|da|k)?sh|pwsh|powershell|cmd)(?:\.exe)?(?:\s+[-/]\S+)*?\s+(?:-[a-z]*c|/[cC]|-Command)\s+`;
-const RUNNERS = new RegExp(String.raw`(?:^|[;&|({]|\bthen|\bdo|${SHELL_C}\$?["']?)\s*(?:(?:[A-Z_][A-Z0-9_]*=\S*|g?timeout(?:\s+(?:-[ks]\s*\S+|--(?:signal|kill-after)\s+\S+|--?[\w-]+(?:=\S+)?))*\s+\d+(?:\.\d+)?[smhd]?|nice(?:\s+-n\s*-?\d+|\s+-\d+)?|time(?:\s+-p)?|env(?:\s+(?:-u\s*\S+|--unset\s+\S+|-\S+))*|command|nohup)\s+)*(?:(?:npx|bunx|pnpm\s+(?:exec|dlx)|yarn(?:\s+run)?|python3?\s+-m)\s+(?:--?[\w-]+(?:=\S+)?\s+)*)?(vitest|jest|pytest|vue-tsc|tsc|(?:\.[\\/])?gradlew(?:\.bat)?|gradle|mvn|cargo\s+test|go\s+test|(?:npm|pnpm(?:\s+(?:-r|--recursive))?|yarn(?:\s+workspaces\s+foreach(?:\s+-\S+)*)?|bun)\s+(?:run\s+)?test|(?:npm\s+run|pnpm(?:\s+(?:-r|--recursive))?(?:\s+run)?|yarn(?:\s+run)?|bun\s+run)\s+(?:typecheck|type-check|tsc)|npm\s+t)(?![\w.-]|:watch(?![\w-]))`);
+const RUNNERS = new RegExp(String.raw`(?:^|[;&|({]|\bthen|\bdo|${SHELL_C}\$?["']?)\s*(?:(?:[A-Z_][A-Z0-9_]*=\S*|g?timeout(?:\s+(?:-[ks]\s*\S+|--(?:signal|kill-after)\s+\S+|--?[\w-]+(?:=\S+)?))*\s+\d+(?:\.\d+)?[smhd]?|nice(?:\s+-n\s*-?\d+|\s+-\d+)?|time(?:\s+-p)?|env(?:\s+(?:-u\s*\S+|--unset\s+\S+|-\S+))*|command|nohup)\s+)*(?:(?:npx|bunx|pnpm\s+(?:exec|dlx)|yarn(?:\s+run)?|python3?\s+-m)\s+(?:--?[\w-]+(?:=\S+)?\s+)*)?(vitest|jest|pytest|vue-tsc|tsc|(?:\.[\\/])?gradlew(?:\.bat)?|gradle|mvn|cargo\s+test|go\s+test|(?:npm|pnpm(?:\s+(?:-r|--recursive))?|yarn(?:\s+workspaces\s+foreach(?:\s+-\S+)*)?|bun)\s+(?:run\s+)?test|(?:npm\s+run|pnpm(?:\s+(?:-r|--recursive))?(?:\s+run)?|yarn(?:\s+run)?|bun\s+run)\s+(?:typecheck|type-check|tsc)|npm\s+t)(?![\w.-]|:watch(?![\w-]))`, 'u');
 // A config file is not a scope (`--config ./vitest.config.ts` runs everything), and `--noEmit` is followed
 // by a path only when the next word on its line is not a redirect, a pipe or a comment (`2>&1 | tail`).
-const SCOPED = /(--changed|--project|--filter|--testPathPattern|--test-name-pattern|(?:^|\s)-[tp]\s|--tests\s|--watch(?:All)?(?!=false)\b|--related|\.(test|spec)\.[jt]sx?|[\\/](?![\w.-]*\.config\.)[\w.-]+\.(ts|tsx|js|py|kt|java)\b|--noEmit[ \t]+(?![|&;<>#]|\d*>)[^-\s])/;
+const SCOPED = /(--changed|--project|--filter|--testPathPattern|--test-name-pattern|(?:^|\s)-[tp]\s|--tests\s|--watch(?:All)?(?!=false)\b|--related|\.(test|spec)\.[jt]sx?|[\\/](?![\w.-]*\.config\.)[\w.-]+\.(ts|tsx|js|py|kt|java)\b|--noEmit[ \t]+(?![|&;<>#]|\d*>)[^-\s])/u;
 
-const cmd = SHELL ? String(input.command || '') : '';
+const cmd = SHELL ? input.command ?? '' : '';
 // A message names a runner without running one (`git commit -am "fix; npm t"`, `-m"..."`, `$'...'`), so its
 // text is blanked; so is any other quoted text that names a runner (`gh pr create --body "fix; npm test"`,
 // `grep -E "jest|vitest"`). A quoted path stays: it is the runner's scope. A shell's `-c` body is a command,
@@ -78,33 +80,34 @@ const cmd = SHELL ? String(input.command || '') : '';
 // A `:watch` script given `--run` or `--watch=false` is a one-shot run.
 // sh single quotes have no escapes; a double-quoted body holding `$(...)` runs a command, so it stays
 // (`echo "$(npm test)"`) - except `$(cat <<'EOF'`, the usual way to pass a long commit message.
-const QUOTED = new RegExp(String.raw`(?:(${SHELL_C})|((?:^|\s)(?:-[a-z]*m|--message|echo|printf)(?:\s*|=)))?(\$?"(?:[^"\\]|\\.)*"|\$'(?:[^'\\]|\\.)*'|'[^']*')`, 'g');
+const QUOTED = new RegExp(String.raw`(?:(${SHELL_C})|((?:^|\s)(?:-[a-z]*m|--message|echo|printf)(?:\s*|=)))?(\$?"(?:[^"\\]|\\.)*"|\$'(?:[^'\\]|\\.)*'|'[^']*')`, 'gu');
 const blank = (s: string): string => s.replace(QUOTED, (m: string, sh: string | undefined, msg: string | undefined, body: string) => {
   const open = body.startsWith('$') ? 2 : 1;
-  if (sh) return sh + body.slice(0, open) + blank(body.slice(open, -1)) + body.slice(-1);
-  if (/^\$?"/.test(body) && /\$\((?!\s*cat\s+<<)/.test(body)) return m;
+  if (nonEmpty(sh)) return sh + body.slice(0, open) + blank(body.slice(open, -1)) + body.slice(-1);
+  if (/^\$?"/u.test(body) && /\$\((?!\s*cat\s+<<)/u.test(body)) return m;
   // A quoted path (`"jest/setup.test.ts"`) is a scope even when it starts with a runner's name: keep it.
   const inner = body.slice(open, -1);
-  return msg || (RUNNERS.test(inner) && !SCOPED.test(inner)) ? `${msg || ''}""` : m;
+  return nonEmpty(msg) || (RUNNERS.test(inner) && !SCOPED.test(inner)) ? `${msg ?? ''}""` : m;
 });
 let shown = blank(cmd);
-if (/--run\b|--watch=false/.test(shown)) shown = shown.replace(/:watch\b/g, '');
+if (/--run\b|--watch=false/u.test(shown)) shown = shown.replace(/:watch\b/gu, '');
 const runner = SHELL ? RUNNERS.exec(shown) : null;
+const runnerName = runner?.[1] ?? '';
 // Scope is read from the runner on: a wrapper's own flags (`time -p`) are not the runner's `-p`/`-t`.
-const fromRunner = runner ? shown.slice(runner.index + runner[0].length - runner[1]!.length) : '';
+const fromRunner = runner ? shown.slice(runner.index + runner[0].length - runnerName.length) : '';
 // To tsc, `-p .` or `-p tsconfig.json` is the whole project; `-p packages/a/tsconfig.json` is one package.
-const scopeOf = runner && /tsc|typecheck|type-check/.test(runner[1]!)
-  ? fromRunner.replace(/(?:^|\s)(?:-p|--project)(?:\s+|=)(?:\.\/)?[^\s/\\]+(?=\s|$)/g, ' ') : fromRunner;
+const scopeOf = runner && /tsc|typecheck|type-check/u.test(runnerName)
+  ? fromRunner.replace(/(?:^|\s)(?:-p|--project)(?:\s+|=)(?:\.\/)?[^\s/\\]+(?=\s|$)/gu, ' ') : fromRunner;
 // A workspace is a scope to the package manager, before any `--`; to jest after it, `-w 2` is --maxWorkers.
-const workspace = !!runner && /^(npm|pnpm|yarn|bun)\b/.test(runner[1]!) && /(?:^|\s)(?:-w|-F|--workspace)[\s=]/.test(cmd.split(/\s--(?:\s|$)/)[0]!);
+const workspace = !!runner && /^(npm|pnpm|yarn|bun)\b/u.test(runnerName) && /(?:^|\s)(?:-w|-F|--workspace)[\s=]/u.test(cmd.split(/\s--(?:\s|$)/u)[0] ?? '');
 if (SHELL && (!runner || workspace || SCOPED.test(scopeOf))) bail();
 
-const { fleetDir, runs } = findRuns(payload.cwd || process.cwd());
-if (!fleetDir) bail();
+const { fleetDir, runs } = findRuns(filled(payload.cwd) ?? process.cwd());
+if (!nonEmpty(fleetDir)) bail();
 const { run, chip } = chipOf(runs, session, payload.agent_id);
 // A once-marker per agent: subagents of one chat are separate workers, each told once.
-const who = payload.agent_id ? `${session}.${payload.agent_id}` : session;
-if (!run || !chip) bail();
+const who = nonEmpty(payload.agent_id) ? `${session}.${payload.agent_id}` : session;
+if (!nonEmpty(run) || !nonEmpty(chip)) bail();
 
 // A browser action is not rare the way a full suite is: every click and screenshot lands here, and the
 // census costs two PowerShell spawns - 0.7 s on an idle box, past its own timeout on a paging one. Free
@@ -113,7 +116,7 @@ if (!run || !chip) bail();
 // The census's release line: below 4 GB it calls the box tight when much is paged out, so this cannot be
 // lower (2.25 let browser calls through on a box the census called tight).
 const CLEAR_GB = 4;
-if (BROWSER.test(tool) && !process.env['FLEET_LOAD'] && os.freemem() / 2 ** 30 >= CLEAR_GB) bail();
+if (BROWSER.test(tool) && !nonEmpty(process.env['FLEET_LOAD']) && os.freemem() / 2 ** 30 >= CLEAR_GB) bail();
 
 // A browser refusal is said once per session, like the one for a suite below: a worker refused on every
 // click stops reading the reason and starts working around it.
@@ -127,27 +130,28 @@ if (BROWSER.test(tool) && fs.existsSync(browserOnce)) bail();
 // guard whose decisive case cannot be exercised is a guard nobody can trust. A port that reads memory some
 // other way uses the same door.
 const loader = [
-  process.env['FLEET_LOAD']!,
+  process.env['FLEET_LOAD'],
   path.join(import.meta.dirname ?? '.', '..', 'scripts', 'fleet-load.mjs'),
-].filter(Boolean).find((f) => fs.existsSync(f));
+].filter(nonEmpty).find((f) => fs.existsSync(f));
 let census: Census | null = null;
-if (loader) {
+if (nonEmpty(loader)) {
   try {
     const out = execFileSync(process.execPath, [loader, '--json'], { encoding: 'utf8', timeout: 4000, stdio: ['ignore', 'pipe', 'ignore'] });
     const i = out.lastIndexOf('{"when"');
-    if (i !== -1) census = JSON.parse(out.slice(i));
+    const parsed = i === -1 ? null : parseJson(out.slice(i));
+    if (isCensus(parsed)) census = parsed;
   } catch { /* a census that will not answer is not a reason to block work */ }
 }
 
 const say = (msg: string) => { process.stderr.write(msg + '\n'); process.exit(2); };
 
 if (BROWSER.test(tool)) {
-  if (!census || !census.tight) bail();
+  if (!census || census.tight !== true) bail();
   try { fs.mkdirSync(path.dirname(browserOnce), { recursive: true }); fs.writeFileSync(browserOnce, new Date().toISOString()); } catch { bail(); }
   const heaviest = census.groups?.['browser pane or window']?.maxMB;
   say(
     `The machine is down to ${census.freeGB} GB free and this session is driving a browser pane` +
-    (heaviest ? `; the largest renderer on the box is ${heaviest} MB` : '') + `.\n\n` +
+    ((heaviest ?? 0) === 0 ? '' : `; the largest renderer on the box is ${heaviest} MB`) + `.\n\n` +
     `A tab holds its renderer until it is closed, and a reload returns none of it - one tab measured ` +
     `132 MB empty and 2,061 MB after a large page [M34]. Swap the heavy tab for an empty one - tabs_create, ` +
     `tabs_select the new tab, then tabs_close the heavy one - and load the heavy page again only once the ` +
@@ -195,9 +199,9 @@ if (holdsVerify) bail();
 
 const live = ['toolchain: typecheck', 'toolchain: tests']
   .map((k) => census?.groups?.[k]).filter(Boolean)
-  .reduce((n, g) => n + g!.n, 0);
+  .reduce((n, g) => n + (g?.n ?? 0), 0);
 
-if (!census?.tight && !live) bail();
+if (census?.tight !== true && !live) bail();
 
 // Raised once per session: a worker that cannot get past this stops trusting it and starts working around
 // it, which is worse than the run it was going to make.
@@ -207,7 +211,7 @@ if (fs.existsSync(once)) bail();
 try { fs.mkdirSync(path.dirname(once), { recursive: true }); fs.writeFileSync(once, new Date().toISOString()); } catch { bail(); }
 
 say(
-  `A full run of \`${(cmd.match(RUNNERS) || [])[1] || 'the suite'}\` is the whole machine, and the machine is not free right now` +
+  `A full run of \`${filled((cmd.match(RUNNERS) ?? [])[1]) ?? 'the suite'}\` is the whole machine, and the machine is not free right now` +
   (census ? `: ${census.freeGB} GB left` : '') +
   (live ? `, with ${live} typecheck or test process(es) already running` : '') + `.\n\n` +
   // A brief worker has no queue to claim the verify lane from: `next` sends it back to its brief.

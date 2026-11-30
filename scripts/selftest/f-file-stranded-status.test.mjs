@@ -62,7 +62,7 @@ r = fleet(['next', fr, '09', 'repo']);
 code('next holds a task the operator owes and the tasks after it', 7, r.code);
 r = fleet(['cleared', fr, 'a1']);
 check('cleared says so', 'CLEARED a1', r.out);
-truthy('and removes the line', !/^operator:/m.test(read(`${fr}/tasks/ready/a1.md`)), read(`${fr}/tasks/ready/a1.md`));
+truthy('and removes the line', !/^operator:/mu.test(read(`${fr}/tasks/ready/a1.md`)), read(`${fr}/tasks/ready/a1.md`));
 r = fleet(['next', fr, '09', 'repo']);
 check('then next hands it out', 'a1', r.out);
 truthy('cleared leaves a mark the wake loop sees', exists(`${fr}/tasks/cleared/a1`));
@@ -81,7 +81,7 @@ write(`${fr}/chips/06.model`, 'opus high\n');
 r = fleet(['status', fr]);
 check('a 1.5.8 or 1.5.9 record, with no version, is named older', 'OTHER PLUGIN: worker 06 runs makarasty 1.5.8 or 1.5.9', r.out);
 fleet(['whoami', fr, '07', 'm', 'x'], { env: { CLAUDE_CODE_SESSION_ID: 'sess-v' } });
-const version = /"version": "([^"]*)"/.exec(read(`${ROOT}/.claude-plugin/plugin.json`))?.[1] ?? '';
+const version = /"version": "([^"]*)"/u.exec(read(`${ROOT}/.claude-plugin/plugin.json`))?.[1] ?? '';
 check('whoami records the plugin version', `plugin ${version}`, read(`${fr}/chips/07.model`));
 // Model and effort wishes: chips records them, whoami stops a worker on the wrong one until the switch.
 fleet(['chips', fr, '11-12', 'repo', '--model', 'claude-opus-5-5', '--effort', 'high']);

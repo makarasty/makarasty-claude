@@ -51,12 +51,12 @@ check('and its brief says the proof is of the seam fix', 'It proves the seam fix
 
 // A second run over the same queue must not gate a task twice, or it can never be claimed.
 // One member here has no command reproduction, so the rewritten root has none either.
-write(`${q}/task-002-area.md`, read(`${q}/task-002-area.md`).replace(/^repro: .*$/m, 'repro:'));
+write(`${q}/task-002-area.md`, read(`${q}/task-002-area.md`).replace(/^repro: .*$/mu, 'repro:'));
 out = gn(['cluster', '.fleet/r1', '--queue', '.fleet/fix-r1']).out;
 check('running the gate twice does not gate a task twice', '0 task(s) gated', out);
 check('a root whose member has no command reproduction gets none', '\nrepro:\n---', read(`${q}/task-root-001.md`));
 // A member's ` # note` would comment out every member joined after it, so that root gets none either.
-write(`${q}/task-002-area.md`, read(`${q}/task-002-area.md`).replace(/^repro:.*$/m, 'repro: npm test -- f2 # flaky'));
+write(`${q}/task-002-area.md`, read(`${q}/task-002-area.md`).replace(/^repro:.*$/mu, 'repro: npm test -- f2 # flaky'));
 gn(['cluster', '.fleet/r1', '--queue', '.fleet/fix-r1']);
 check('a root whose member repro has a # comment gets none', '\nrepro:\n---', read(`${q}/task-root-001.md`));
 
@@ -430,6 +430,8 @@ if (exists(mg)) {
   // Both halves of the reconciliation have to be able to disagree. Break the merge on purpose: the halves
   // that stood here before were the arrays the grouping had just built, and agreed by construction.
   const src = readFileSync(mg, 'utf8');
+  // The copies sit beside the run, and the merge imports hooks/safe.mjs from beside its own folder.
+  write(`${mrun}/../hooks/safe.mjs`, read(`${HOOKS}/safe.mjs`));
   write(`${mrun}/short-write.mjs`, src.split("w('backlog.jsonl', merged);").join("w('backlog.jsonl', merged.slice(0, -1));"));
   truthy('the sabotaged copy really is sabotaged', read(`${mrun}/short-write.mjs`).includes('merged.slice(0, -1)'));
   r = node([`${mrun}/short-write.mjs`, 'merge', mrun]);

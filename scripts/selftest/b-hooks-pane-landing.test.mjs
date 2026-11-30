@@ -72,8 +72,8 @@ else {
 // ---- the documents point at files that exist ---------------------------------------------------------------
 const walk = (d) => readdirSync(d, { withFileTypes: true }).flatMap((e) => e.name === '.git' || e.name === 'node_modules' ? [] : e.isDirectory() ? walk(join(d, e.name)) : [join(d, e.name)]);
 const broken = [];
-for (const f of walk(ROOT).filter((f) => f.endsWith('.md'))) {
-    for (const m of read(f).matchAll(/\]\((?!https?:)([^)#]+)\)/g)) {
+for (const f of walk(ROOT).filter((file) => file.endsWith('.md'))) {
+    for (const m of read(f).matchAll(/\]\((?!https?:)([^)#]+)\)/gu)) {
         const target = m[1] ?? '';
         if (!exists(resolve(dirname(f), target)))
             broken.push(`${basename(f)} -> ${target}`);
@@ -86,10 +86,10 @@ if (exists(led)) {
     const ledger = read(led);
     // grep -r over docs/, commands/ and tools/: every file, not only the markdown.
     const ruleText = [`${ROOT}/docs`, `${ROOT}/commands`, `${ROOT}/tools`].filter(exists).flatMap(walk).map(read).join('\n');
-    const cited = [...new Set([...ruleText.matchAll(/\[(M\d\d)\]/g)].map((m) => m[1] ?? ''))].sort();
-    const missing = cited.filter((id) => !new RegExp(`^## ${id} `, 'm').test(ledger));
+    const cited = [...new Set([...ruleText.matchAll(/\[(M\d\d)\]/gu)].map((m) => m[1] ?? ''))].sort();
+    const missing = cited.filter((id) => !new RegExp(`^## ${id} `, 'mu').test(ledger));
     truthy('every measurement a rule cites exists in the ledger', missing.length === 0, `missing: ${missing.join(' ')}`);
-    const entries = [...ledger.matchAll(/^## (M\d\d)/gm)].map((m) => m[1] ?? '');
+    const entries = [...ledger.matchAll(/^## (M\d\d)/gmu)].map((m) => m[1] ?? '');
     const uncited = entries.filter((id) => !ruleText.includes(`[${id}]`));
     truthy('every ledger entry is cited by a rule', uncited.length === 0, `uncited: ${uncited.join(' ')}`);
 }

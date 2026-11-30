@@ -131,7 +131,7 @@ starts('and its next call passes', '0 ', o);
 // ...but never later than four graces after the pause.
 agePause(GRACE * 4 - 10);
 o = hp(MEM, 'sess-w4', 'Bash', 'ls');
-const left = /You have (\d+) s from now/.exec(o)?.[1];
+const left = /You have (\d+) s from now/u.exec(o)?.[1];
 const n = left === undefined ? NaN : Number(left);
 truthy(left !== undefined && n <= 11 && n >= 5 ? `a first call near the ceiling gets only what is left of it (${n} s)` : 'a first call near the ceiling gets only what is left of it', left !== undefined && n <= 11 && n >= 5, o);
 agePause(GRACE * 4 + 60);
@@ -181,7 +181,7 @@ absent('and no longer tells a coordinator to relaunch at 400K', 'use the relaunc
 r = fleet(['resume', R]);
 code('resume exits 0', 0, r.code);
 check('and says so', 'RESUMED r1', r.out);
-truthy('and closes the window in pauses.log', /^paused .*\r?\nresumed \d{4}-/m.test(read(`${R}/pauses.log`)), read(`${R}/pauses.log`));
+truthy('and closes the window in pauses.log', /^paused .*\r?\nresumed \d{4}-/mu.test(read(`${R}/pauses.log`)), read(`${R}/pauses.log`));
 check('and that a worker carries on with the claim it holds', 'resumed: carry on with the claim you hold, call next only if you hold none', r.out);
 truthy('it removes PAUSED, the acks and the global marker', !exists(`${R}/PAUSED`) && !exists(`${R}/stopped/03`) && markers().length === 0, `${readdirSync(R).join(' ')} ${markers().join(' ')}`);
 o = hp(MEM, 'sess-w4', 'Bash', 'npm test');
@@ -236,8 +236,8 @@ check('and pointed the task waiting on it at the new id', 't-c: its after: now n
 truthy('03.retired is written', exists(`${R}/03.retired`));
 truthy('the claim is renamed the way a release renames it', readdirSync(`${R}/tasks/claimed`).some((f) => f.startsWith('t-a.released-')));
 const ar1 = `${R}/tasks/ready/t-a-r1.md`;
-truthy('the new task carries its own id and continue-from', has(ar1, /^task-id: t-a-r1$/m) && has(ar1, /^continue-from: fleet\/03\/t-a$/m), read(ar1));
-truthy('and the rest of the frontmatter', has(ar1, /^needs: repo$/m));
+truthy('the new task carries its own id and continue-from', has(ar1, /^task-id: t-a-r1$/mu) && has(ar1, /^continue-from: fleet\/03\/t-a$/mu), read(ar1));
+truthy('and the rest of the frontmatter', has(ar1, /^needs: repo$/mu));
 truthy('the old task file leaves the queue without entering released/', !exists(`${R}/tasks/ready/t-a.md`) && exists(`${R}/tasks/handed-back/t-a.md`));
 truthy('a worker not named keeps its claim', exists(`${R}/tasks/claimed/t-b`));
 r = fleet(['next', R, '03', 'repo']);
@@ -296,7 +296,7 @@ check('the started check goes by the run record, not by title', 'by the run\'s o
 absent('and no worker chip', 'CHIP 06', r.out);
 // The operator's own words, read from the coordinators' transcripts into <run>/operator-words.md [M64]: the
 // coordinator now, an earlier one found by its fleet-sessions record, a worker chip's session left out.
-const jl = (...o) => o.map((x) => JSON.stringify(x)).join('\n') + '\n';
+const jl = (...objs) => objs.map((x) => JSON.stringify(x)).join('\n') + '\n';
 const usr = (ts, content, extra = {}) => ({ type: 'user', timestamp: ts, message: { role: 'user', content }, ...extra });
 write(`${pc}/projects/p/sess-co0.jsonl`, jl(usr('2026-11-10T10:00:00.000Z', 'never touch the billing page, answer in Russian'), usr('2026-11-10T10:01:00.000Z', [{ type: 'tool_result', tool_use_id: 'x', content: 'a tool result, not his' }], { toolUseResult: { stdout: 'x' } }), usr('2026-11-10T10:02:00.000Z', [{ type: 'text', text: '<system-reminder>hook output</system-reminder>' }]), usr('2026-11-10T10:03:00.000Z', '<task-notification><task-id>t</task-id></task-notification>', { origin: { kind: 'task-notification' } }), { type: 'assistant', timestamp: '2026-11-10T10:04:00.000Z', message: { role: 'assistant', content: [{ type: 'text', text: 'my words, not his' }], usage: { input_tokens: 1 } } }));
 write(`${pc}/projects/p/sess-co1.jsonl`, jl(usr('2026-11-10T10:30:00.000Z', 'You are the coordinator of fleet run r1, taking over. Read STATE.md in full'), usr('2026-11-10T11:00:00.000Z', [{ type: 'tool_result', tool_use_id: 'q', content: 'The user answered: "Which one?"="Option B". Read the answers carefully' }], { toolUseResult: { questions: [{ question: 'Which one?' }], answers: { 'Which one?': 'Option B' } } }), usr('2026-11-10T11:10:00.000Z', [{ type: 'tool_result', tool_use_id: 'r', is_error: true, content: "The user doesn't want to proceed with this tool use. The tool use was rejected (eg. if it was a file edit, the new_string was NOT written to the file). To tell you how to proceed, the user said:\nuse the second one instead" }]), usr('2026-11-10T11:20:00.000Z', [{ type: 'tool_result', tool_use_id: 'r2', is_error: true, content: "The user doesn't want to proceed with this tool use. The tool use was rejected (eg. if it was a file edit, the new_string was NOT written to the file). STOP what you are doing and wait for the user to tell you how to proceed." }]), usr('2026-11-10T11:30:00.000Z', 'Base directory for this skill: x', { isMeta: true }), usr('2026-11-10T12:00:00.000Z', [{ type: 'text', text: 'Caveat: the messages below were generated by the user while running local commands' }, { type: 'text', text: 'stop, use <pasted_content id="1">the old API</pasted_content>' }])));
@@ -308,7 +308,7 @@ r = fleet(['relaunch', R, '--wait', '0']);
 const OW = `${R}/operator-words.md`, ow = read(OW);
 check('relaunch call 1 writes operator-words.md and says so', 'operator-words.md: 4 messages and answers', r.out);
 check('it opens with the header the successor reads first', "Operator's own words in this run, verbatim, oldest first. Read all of it before you act; a wish or ban here outranks STATE.md.", ow);
-truthy('it holds exactly the operator text and the answer, oldest first, across both coordinators', ow.split('\n').filter((l) => !l.startsWith('# ') && l !== '' && !/^\d+ messages and answers from 2 /.test(l)).join('|') === [
+truthy('it holds exactly the operator text and the answer, oldest first, across both coordinators', ow.split('\n').filter((l) => !l.startsWith('# ') && l !== '' && !/^\d+ messages and answers from 2 /u.test(l)).join('|') === [
     '## 2026-11-10T10:00:00.000Z', 'OPERATOR:', 'never touch the billing page, answer in Russian',
     '## 2026-11-10T11:00:00.000Z', 'ASKED, ANSWERED:', 'Q: Which one?', 'A: Option B',
     '## 2026-11-10T11:10:00.000Z', 'OPERATOR:', 'use the second one instead',
@@ -405,7 +405,7 @@ const subj = git(`${pr}/wtk1`, 'log', '-1', '--format=%s').out;
 truthy('the commit is on the task branch', subj === 'wip: handed back', subj);
 truthy('and the tree is clean', git(`${pr}/wtk1`, 'status', '--porcelain').out === '');
 const k1r1 = `${K}/tasks/ready/t-k1-r1.md`;
-truthy('the new task carries continue-from, continued-from-chip and handback-of', has(k1r1, /^continue-from: fleet\/01\/t-k1$/m) && has(k1r1, /^continued-from-chip: 01$/m) && has(k1r1, /^handback-of: t-k1$/m), read(k1r1));
+truthy('the new task carries continue-from, continued-from-chip and handback-of', has(k1r1, /^continue-from: fleet\/01\/t-k1$/mu) && has(k1r1, /^continued-from-chip: 01$/mu) && has(k1r1, /^handback-of: t-k1$/mu), read(k1r1));
 sleep(1);
 write(`${K}/STATE.md`, '# state\n');
 r = fleet(['relaunch', K, '--keep-coordinator', '--wait', '0', '01']);
@@ -434,13 +434,13 @@ r = fleet(['handback', K, '02']);
 check('a worktree on a detached HEAD gets a branch first', 'was on a detached HEAD: its work is now on branch fleet/02/t-k2-handback', r.out);
 check('the unsaved work is committed there', 'COMMITTED the unsaved work of 02 on fleet/02/t-k2-handback', r.out);
 const k2r1 = `${K}/tasks/ready/t-k2-r1.md`;
-truthy('and the new task continues from it', has(k2r1, /^continue-from: fleet\/02\/t-k2-handback$/m), read(k2r1));
+truthy('and the new task continues from it', has(k2r1, /^continue-from: fleet\/02\/t-k2-handback$/mu), read(k2r1));
 r = fleet(['handback', K, '04']);
 check('a tree on some other branch is committed too', 'COMMITTED the unsaved work of 04 on feature/x', r.out);
 check('but the new task gets no continue-from, and says so', 'WARNING: 04 has no registered worktree on fleet/04/t-k3 (it is on feature/x)', r.out);
 const k3r1 = `${K}/tasks/ready/t-k3-r1.md`;
-truthy("continue-from only for the task's own branch", !has(k3r1, /^continue-from:/m), read(k3r1));
-truthy('while the chip whose notes to read is still named', has(k3r1, /^continued-from-chip: 04$/m));
+truthy("continue-from only for the task's own branch", !has(k3r1, /^continue-from:/mu), read(k3r1));
+truthy('while the chip whose notes to read is still named', has(k3r1, /^continued-from-chip: 04$/mu));
 mk(`${pr}/wtk5`);
 exec('git', ['init', '-q', '.'], { cwd: `${pr}/wtk5` });
 exec('git', [...T, 'commit', '-q', '--allow-empty', '-m', 'init'], { cwd: `${pr}/wtk5` });
@@ -505,7 +505,7 @@ const bw = t.tmp('fleet-bw');
 mk(`${bw}/tasks/ready`);
 write(`${bw}/brief-01.md`, '---\nbrief\n---\n');
 fleet(['whoami', bw, '01', 'm', 'x'], sess('sess-brief'));
-truthy("a brief worker's whoami registers its session for the pause hooks", read(`${bw}/chips/sess-brief`).replace(/\n+$/, '') === '01', exists(`${bw}/chips`) ? readdirSync(`${bw}/chips`).join(' ') : 'no chips/');
+truthy("a brief worker's whoami registers its session for the pause hooks", read(`${bw}/chips/sess-brief`).replace(/\n+$/u, '') === '01', exists(`${bw}/chips`) ? readdirSync(`${bw}/chips`).join(' ') : 'no chips/');
 const bwCfg = { env: { CLAUDE_CONFIG_DIR: `${bw}/cfg` } };
 r = fleet(['pause', bw], bwCfg);
 check('the pause counts a registered brief worker as holding work', '1 worker(s) hold claims: 01', r.out);
@@ -589,7 +589,7 @@ check('and stops counting it once it is done', '0 worker(s) hold claims', r.out)
     write(`${OR}/offered/02`, 'repo\n');
     code('a number that is not a slot is still refused to the coordinator', 2, fleet(['paused', OR, '02'], as('sess-coord')).code);
     check('a pause reason with a newline is kept to one line', 'line one line two', read(`${OR}/PAUSED`).split('\n')[0] ?? '');
-    truthy('and so is its pauses.log record', /^paused \S+ line one line two$/m.test(read(`${OR}/pauses.log`)), read(`${OR}/pauses.log`));
+    truthy('and so is its pauses.log record', /^paused \S+ line one line two$/mu.test(read(`${OR}/pauses.log`)), read(`${OR}/pauses.log`));
     touch(`${OR}/PAUSED`, ago(GRACE * 5));
     starts('the coordinator is never held by its own pause', '0 ', oh(MEM, 'sess-coord', 'npm test'));
     o = oh(MEM, 'sess-coord', 'npm test', 'ag1');
@@ -598,7 +598,7 @@ check('and stops counting it once it is done', '0 worker(s) hold claims', r.out)
     starts('a subagent of a chat that is not the coordinator is not held', '0 ', oh(MEM, 'sess-other', 'npm test', 'ag1'));
     starts('and the contract hook holds the subagent too', '2 RUN PAUSED', hpAt(CON, op, 'sess-coord', 'Edit', '{"file_path":"/x/a.txt","old_string":"a","new_string":"b"}', 'ag1', { env: ocfg }));
     r = fleet(['resume', OR], as('sess-coord'));
-    truthy('resume closes the window in pauses.log', /^resumed \d{4}-/m.test(read(`${OR}/pauses.log`)), read(`${OR}/pauses.log`));
+    truthy('resume closes the window in pauses.log', /^resumed \d{4}-/mu.test(read(`${OR}/pauses.log`)), read(`${OR}/pauses.log`));
     starts('after resume the subagent is free again', '0 ', oh(MEM, 'sess-coord', 'npm test', 'ag1'));
     // An unproven fix the coordinator gives up on: handback re-files it and the slot stays the coordinator's.
     write(`${OR}/tasks/ready/t-h.md`, '---\ntask-id: t-h\nneeds: repo\nkind: fix\nbudget: 10\n---\nfix\n');
@@ -609,7 +609,7 @@ check('and stops counting it once it is done', '0 worker(s) hold claims', r.out)
     check('and says the slot is still the coordinator\'s', 'RELEASED 01: 1 task(s) filed again', r.out);
     absent('without the worktree warning a chat worker gets', 'starts from base', r.out);
     truthy('it writes no 01.retired', !exists(`${OR}/01.retired`), names(OR).join(' '));
-    truthy('the re-filed task names the old claim', has(`${OR}/tasks/ready/t-h-r1.md`, /^handback-of: t-h$/m), read(`${OR}/tasks/ready/t-h-r1.md`));
-    truthy('and what waited on it now waits on the new id', has(`${OR}/tasks/ready/t-a.md`, /t-h-r1/), read(`${OR}/tasks/ready/t-a.md`));
+    truthy('the re-filed task names the old claim', has(`${OR}/tasks/ready/t-h-r1.md`, /^handback-of: t-h$/mu), read(`${OR}/tasks/ready/t-h-r1.md`));
+    truthy('and what waited on it now waits on the new id', has(`${OR}/tasks/ready/t-a.md`, /t-h-r1/u), read(`${OR}/tasks/ready/t-a.md`));
     check('the same slot claims the re-filed task', 'CLAIMED t-h-r1', fleet(['next', OR, '01', 'repo'], as('sess-coord')).out);
 }

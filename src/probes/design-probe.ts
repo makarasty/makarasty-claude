@@ -48,7 +48,7 @@
     if (known !== undefined) return known;
     const part = (e: Element): string => {
       if (e.id) return `#${CSS.escape(e.id)}`;
-      const cls = (e.getAttribute('class') || '').trim().split(/\s+/).filter(Boolean).slice(0, 2);
+      const cls = (e.getAttribute('class') ?? '').trim().split(/\s+/u).filter(Boolean).slice(0, 2);
       const base = e.tagName.toLowerCase() + cls.map((c) => `.${CSS.escape(c)}`).join('');
       const sibs = e.parentElement ? [...e.parentElement.children].filter((s) => s.tagName === e.tagName) : [];
       return sibs.length > 1 ? `${base}:nth-of-type(${sibs.indexOf(e) + 1})` : base;
@@ -64,14 +64,14 @@
   const r2 = (v: number): number => Math.round(v * 2) / 2;
   const rectOf = (el: Element): Rect => { const r = el.getBoundingClientRect(); return { x: r1(r.left), y: r1(r.top), w: r1(r.width), h: r1(r.height) }; };
   // A text node's nodeValue is never null; the `?? ''` only satisfies the Node type.
-  const ownText = (el: Element): string => { let t = ''; for (const n of el.childNodes) if (n.nodeType === 3) t += n.nodeValue ?? ''; return t.replace(/\s+/g, ' ').trim(); };
+  const ownText = (el: Element): string => { let t = ''; for (const n of el.childNodes) if (n.nodeType === 3) t += n.nodeValue ?? ''; return t.replace(/\s+/gu, ' ').trim(); };
   const px = (v: string): number => { const n = parseFloat(v); return Number.isFinite(n) ? n : 0; };
   const hist = <K>() => {
     const m = new Map<K, number>();
     return {
-      add: (k: K) => m.set(k, (m.get(k) || 0) + 1),
+      add: (k: K) => m.set(k, (m.get(k) ?? 0) + 1),
       top: (n: number) => [...m].sort((a, b) => b[1] - a[1]).slice(0, n).map(([k, c]) => ({ value: k, n: c })),
-      size: () => m.size, get: (k: K) => m.get(k) || 0, total: () => [...m.values()].reduce((a, b) => a + b, 0),
+      size: () => m.size, get: (k: K) => m.get(k) ?? 0, total: () => [...m.values()].reduce((a, b) => a + b, 0),
     };
   };
   type Hist<K> = ReturnType<typeof hist<K>>;
@@ -81,8 +81,8 @@
 
   // Colour: `rgb(a)` in, {r,g,b,a} out; relative luminance and contrast as WCAG defines them.
   const parse = (c: string | null | undefined): Rgba | null => {
-    const m = String(c || '').match(/rgba?\(([^)]+)\)/); if (!m) return null;
-    const p = m[1].split(/[\s,/]+/).filter(Boolean).map(parseFloat);
+    const m = (c ?? '').match(/rgba?\(([^)]+)\)/u); if (!m) return null;
+    const p = m[1].split(/[\s,/]+/u).filter(Boolean).map(parseFloat);
     return { r: p[0], g: p[1], b: p[2], a: p.length > 3 ? p[3] : 1 };
   };
   const hex = (c: Rgba): string => '#' + [c.r, c.g, c.b].map((v) => Math.round(v).toString(16).padStart(2, '0')).join('');
@@ -136,7 +136,7 @@
     const sorted = [...kids].sort((a, b) => (horizontal ? a.r.top - b.r.top : a.r.left - b.r.left));
     const groups: Node1[][] = [];
     for (const k of sorted) {
-      const g = groups[groups.length - 1];
+      const g = groups.at(-1);
       const near = g ? (horizontal ? Math.abs(k.r.top - g[0].r.top) : Math.abs(k.r.left - g[0].r.left)) : Infinity;
       if (g && near < MAX_ALIGN) g.push(k); else groups.push([k]);
     }
@@ -215,7 +215,7 @@
     // vote for 13, not four, or a single odd box would vote itself onto the scale.
     const own = new Map<number, string>();
     for (const p of ['paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft'] as const) { const v = r2(px(cs[p])); if (v > 0 && !own.has(v)) own.set(v, p); }
-    if (/flex|grid/.test(cs.display)) for (const p of ['rowGap', 'columnGap'] as const) { const v = r2(px(cs[p])); if (v > 0 && !own.has(v)) own.set(v, p); }
+    if (/flex|grid/u.test(cs.display)) for (const p of ['rowGap', 'columnGap'] as const) { const v = r2(px(cs[p])); if (v > 0 && !own.has(v)) own.set(v, p); }
     for (const [v, p] of own) { spacing.add(v); note(spacingAt, v, el, p); }
     const radius = r2(px(cs.borderTopLeftRadius));
     const bordered = px(cs.borderTopWidth) > 0 && cs.borderTopStyle !== 'none';
@@ -224,13 +224,16 @@
     if (bgc && bgc.a >= 0.99) bgs.add(hex(bgc));
     if (n.t.length >= 2) {
       const fs = r2(px(cs.fontSize)); sizes.add(fs); note(sizeAt, fs, el, 'font-size');
-      const fam = cs.fontFamily.split(',')[0].replace(/["']/g, '').trim(); families.add(fam);
+      const fam = cs.fontFamily.split(',')[0].replace(/["']/gu, '').trim(); families.add(fam);
       weights.add(cs.fontWeight);
       ramp.add(`${fam} ${fs}px ${cs.fontWeight}`);
       const fg = parse(cs.color); if (fg) fgs.add(hex(fg));
     }
   }
-  const given = window.__fleetScale || null;
+  // The page sets `__fleetScale` by hand; whatever it is, only an object is a scale.
+  const isFleetScale = (v: unknown): v is FleetScale => typeof v === 'object' && v !== null;
+  const rawScale: unknown = Reflect.get(window, '__fleetScale');
+  const given = isFleetScale(rawScale) ? rawScale : null;
   const inScale = (h: Hist<number>, v: number, override?: Override): boolean => (override ? override.map(Number).some((x) => Math.abs(x - v) < 0.26) : h.get(v) >= Math.max(3, Math.ceil(h.total() * 0.02)));
   const scaleOf = (h: Hist<number>, override: Override): number[] => (override ? override.map(Number) : h.top(40).filter((e) => inScale(h, e.value)).map((e) => e.value).sort((a, b) => a - b));
   const scale = {
@@ -271,10 +274,10 @@
     if (!el.matches(interactive)) continue;
     if (r.width >= MIN_TARGET && r.height >= MIN_TARGET) continue;
     const p = el.parentElement;
-    if (el.tagName === 'A' && p && [...p.childNodes].some((c) => c.nodeType === 3 && c.nodeValue?.trim())) continue;
+    if (el.tagName === 'A' && p !== null && [...p.childNodes].some((c) => c.nodeType === 3 && (c.nodeValue?.trim() ?? '') !== '')) continue;
     const label = el.closest('label');
     if (label && label !== el) { const lr = label.getBoundingClientRect(); if (lr.width >= MIN_TARGET && lr.height >= MIN_TARGET) continue; }
-    push('smallTargets', { selector: selectorFor(el), text: (n.t || el.getAttribute('aria-label') || el.getAttribute('title') || '').slice(0, 40), rect: rectOf(el), minPx: MIN_TARGET });
+    push('smallTargets', { selector: selectorFor(el), text: ([n.t, el.getAttribute('aria-label'), el.getAttribute('title')].find((s) => s !== null && s !== '') ?? '').slice(0, 40), rect: rectOf(el), minPx: MIN_TARGET });
   }
 
   // 5. Images drawn at the wrong aspect ratio.
@@ -295,7 +298,7 @@
     if (el.matches('input, select, textarea, button, [contenteditable]')) continue;   // an empty field is a field
     const bordered = px(cs.borderTopWidth) > 0 && cs.borderTopStyle !== 'none';
     const bgc = parse(cs.backgroundColor);
-    const filled = bgc && bgc.a > 0.05;
+    const filled = bgc !== null && bgc.a > 0.05;
     if (!bordered && !filled) continue;
     if (el.textContent?.trim()) continue;
     if (el.querySelector('img, svg, canvas, video, iframe, picture, input, select, textarea, button')) continue;
@@ -316,10 +319,10 @@
   const styleOf = (el: Element) => {
     const cs = getComputedStyle(el); const bg = bgBehind(el); const c = parse(cs.color);
     return {
-      font: `${cs.fontWeight} ${cs.fontSize}/${cs.lineHeight} ${cs.fontFamily.split(',')[0].replace(/["']/g, '').trim()}`,
+      font: `${cs.fontWeight} ${cs.fontSize}/${cs.lineHeight} ${cs.fontFamily.split(',')[0].replace(/["']/gu, '').trim()}`,
       color: c ? hex(c) : cs.color, background: bg.color ? hex(bg.color) : (bg.image ? 'image' : null),
       padding: cs.padding, border: px(cs.borderTopWidth) > 0 ? cs.borderTop : 'none', radius: cs.borderRadius,
-      shadow: cs.boxShadow === 'none' ? 'none' : cs.boxShadow.slice(0, 60), gap: /flex|grid/.test(cs.display) ? cs.gap : undefined, display: cs.display,
+      shadow: cs.boxShadow === 'none' ? 'none' : cs.boxShadow.slice(0, 60), gap: /flex|grid/u.test(cs.display) ? cs.gap : undefined, display: cs.display,
     };
   };
   const pick = ['header', '[role=banner]', 'nav', '[role=navigation]', 'aside', 'main', '[role=main]', 'footer', 'h1', 'h2', 'h3', 'button', 'a[class*=btn]',
@@ -335,7 +338,7 @@
   }
   const rootCs = getComputedStyle(document.documentElement), bodyCs = getComputedStyle(document.body);
   const bodyFg = parse(bodyCs.color), bodyBg = bgBehind(document.body);
-  const root = { fontSize: rootCs.fontSize, fontFamily: bodyCs.fontFamily.split(',').slice(0, 2).join(',').replace(/["']/g, ''), color: bodyFg ? hex(bodyFg) : bodyCs.color, background: bodyBg.color ? hex(bodyBg.color) : 'image' };
+  const root = { fontSize: rootCs.fontSize, fontFamily: bodyCs.fontFamily.split(',').slice(0, 2).join(',').replace(/["']/gu, ''), color: bodyFg ? hex(bodyFg) : bodyCs.color, background: bodyBg.color ? hex(bodyBg.color) : 'image' };
 
   return JSON.stringify({
     viewport: { w: innerWidth, h: innerHeight, docW: document.documentElement.scrollWidth, docH: document.documentElement.scrollHeight, dpr: +(devicePixelRatio || 1).toFixed(2), zoom: rootCs.zoom, path: location.pathname + location.search },
@@ -347,6 +350,4 @@
 
 // The page sets this by hand, so every list may hold numbers or numeric strings. Declared after the IIFE
 // because an erased declaration takes its leading comments with it.
-interface Window {
-  __fleetScale?: { spacing?: ReadonlyArray<number | string>; fontSizes?: ReadonlyArray<number | string>; radii?: ReadonlyArray<number | string> } | null;
-}
+interface FleetScale { spacing?: ReadonlyArray<number | string>; fontSizes?: ReadonlyArray<number | string>; radii?: ReadonlyArray<number | string> }

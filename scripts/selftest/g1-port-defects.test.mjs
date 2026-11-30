@@ -285,7 +285,7 @@ if (has('git')) {
     code('worktree refuses a chip id with a path in it', 2, r.code);
     truthy('and writes nothing outside the run', !exists(`${m}/.fleet/FINISHED`), 'written');
     // A creation killed half way (locked 'initializing', files missing) is made again, not handed out.
-    const wt5 = (/^WORKTREE (.*)$/m.exec(fleet(['worktree', '.fleet/r1', '05', '--create', 'HEAD'], { cwd: m }).out)?.[1] ?? '').replace(/\r$/, '');
+    const wt5 = (/^WORKTREE (.*)$/mu.exec(fleet(['worktree', '.fleet/r1', '05', '--create', 'HEAD'], { cwd: m }).out)?.[1] ?? '').replace(/\r$/u, '');
     if (wt5 && exists(`${wt5}/conf`)) {
         git(m, 'worktree', 'lock', '--reason', 'initializing', wt5);
         rm(`${wt5}/conf`);
@@ -306,7 +306,7 @@ write(`${hs}/tasks/ready/t-a.md`, '---\ntask-id: t-a\nneeds: repo\n---\n');
 write(`${hs}/tasks/ready/t-d.md`, '---\ntask-id: t-d\nafter:t-a\n---\n');
 fleet(['handback', hs, '05'], { env: { CLAUDE_CONFIG_DIR: `${tmp}/hs-cfg` } });
 const td = read(`${hs}/tasks/ready/t-d.md`);
-truthy('handback renames after:t-a, written with no space', /^after: t-a-r1$/m.test(td), td);
+truthy('handback renames after:t-a, written with no space', /^after: t-a-r1$/mu.test(td), td);
 rm(hs, `${tmp}/hs-cfg`);
 // A run has one watch: arming a second ends the first, and the second does not repeat what the first said.
 if (has('timeout')) {
@@ -330,9 +330,9 @@ if (has('timeout')) {
         const out = () => read(`${dir}/live.out`);
         const until = (ok) => { for (let i = 0; i < 480 && !ok(); i++)
             sleep(0.25); return ok(); };
-        const ticks = () => Number([...out().matchAll(/TICK (\d+)/g)].pop()?.[1] ?? 0);
+        const ticks = () => Number([...out().matchAll(/TICK (\d+)/gu)].pop()?.[1] ?? 0);
         // `more` further passes: at least that many seconds, so longer than the quiet=3 a STALL waits for.
-        const passes = (more) => { const t = ticks() + more; return until(() => ticks() >= t); };
+        const passes = (more) => { const want = ticks() + more; return until(() => ticks() >= want); };
         const count = (prefix) => out().split('\n').filter((l) => l.startsWith(prefix)).length;
         const stop = async () => { write(`${dir}/.fleet/r/FINISHED`, ''); await done; return out(); };
         return { out, until, passes, count, stop };
@@ -405,7 +405,7 @@ if (has('timeout')) {
     rm(`${ww}/.fleet/r/replaced/01`, `${ww}/.fleet/r/offered/02`);
     write(`${ww}/.fleet/r/PAUSED`, 'relaunch\n');
     const pw = live(ww);
-    pw.until(() => /BUT THE RUN IS PAUSED|run complete/.test(pw.out())); // either ends the wait; a wrong "run complete" fails below
+    pw.until(() => /BUT THE RUN IS PAUSED|run complete/u.test(pw.out())); // either ends the wait; a wrong "run complete" fails below
     pw.passes(3); // a few more passes: the notice is said once, "run complete" never
     const paused = await pw.stop();
     absent('the watch calls no run complete while it is paused', 'run complete', paused);
@@ -449,11 +449,11 @@ if (has('timeout')) {
     ww = watchDir('onechat', 1, 'slots', 'tasks/done', 'tasks/ready');
     write(`${ww}/.fleet/r/tasks/done/d1`, '');
     write(`${ww}/.fleet/r/01.done`, '');
-    const oc = watch(ww, 10);
-    absent('in one chat a finished task is not announced', 'task finished', oc);
-    absent('nor a worker .done', 'worker finished queue', oc);
-    check('but the run still completes', 'run complete: 1 of 1', oc);
-    check('a run with no Services line is told so', "WATCH: no '- Services:' line in FLEET.md", oc);
+    const oneChat = watch(ww, 10);
+    absent('in one chat a finished task is not announced', 'task finished', oneChat);
+    absent('nor a worker .done', 'worker finished queue', oneChat);
+    check('but the run still completes', 'run complete: 1 of 1', oneChat);
+    check('a run with no Services line is told so', "WATCH: no '- Services:' line in FLEET.md", oneChat);
     rm(ww);
     // A run that is not there is named, with exit 1, rather than watched.
     mk(`${tmp}/norun`);

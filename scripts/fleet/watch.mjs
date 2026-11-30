@@ -3,6 +3,7 @@ import { appendFileSync, existsSync, readdirSync, readFileSync, rmSync, statSync
 import { basename } from 'node:path';
 import { tmpdir } from 'node:os';
 import { lf, sub, out, isDir, read, firstLine, names, now, slashes, cal, calint, pluginVersion, live, claimsOf, laneGaps, cat, noCr, mtimeMs, newer, olderThanMin, chipFinished, started, recordedVersion, versionReadable, versionOlder, installedVersion, claimHolders, openClaims, draining, workerSessions, sessionCtx, coordinatorSid, recordFleetSession, coordCtx, gt, afterIds, operatorOwed, isFile, diskMin } from './lib.mjs';
+import { nonEmpty } from '../../hooks/safe.mjs';
 // ---- ctx and contexts ------------------------------------------------------------------------------------
 // A ready task nobody has claimed or finished: a fresh coordinator still has work to hand out.
 const unstarted = (run) => names(`${run}/tasks/ready`).some((n) => n.endsWith('.md') && !existsSync(`${run}/tasks/done/${n.slice(0, -3)}`) && !isDir(`${run}/tasks/claimed/${n.slice(0, -3)}`));
@@ -102,7 +103,7 @@ export function ctx(c) {
         }
     }
     // The watch runs this in the coordinator's session: that keeps its fleet-sessions record fresh.
-    const sid = process.env['CLAUDE_CODE_SESSION_ID'] || '';
+    const sid = process.env['CLAUDE_CODE_SESSION_ID'] ?? '';
     if (sid && coordinatorSid(c) === sid)
         recordFleetSession(absrun, sid);
     runawayLogs(c);
@@ -139,7 +140,7 @@ export function ctx(c) {
                 continue;
             }
             // `read -r hm he _a wm we`: four words, and the rest of the line in the last.
-            const words = (body.split('\n')[0] ?? '').replace(/^[ \t]+|[ \t]+$/g, '').split(/[ \t]+/);
+            const words = (body.split('\n')[0] ?? '').replace(/^[ \t]+|[ \t]+$/gu, '').split(/[ \t]+/u);
             const [hm = '', he = '', , wm = ''] = words;
             const we = noCr(words.slice(4).join(' '));
             const calls = [];
@@ -152,7 +153,7 @@ export function ctx(c) {
         const sf = `${run}/chips/${chip}.switch-failed`;
         if (existsSync(sf) && !existsSync(`${sf}-warned`)) {
             writeFileSync(`${sf}-warned`, '');
-            out(`WORKER MODEL ${chip} DID NOT TAKE: ${noCr(read(sf)).replace(/\n+$/, '')}. It works on what it has. Switch it again and message it, or accept it: rm ${absrun}/want/${chip}.\n`);
+            out(`WORKER MODEL ${chip} DID NOT TAKE: ${noCr(read(sf)).replace(/\n+$/u, '')}. It works on what it has. Switch it again and message it, or accept it: rm ${absrun}/want/${chip}.\n`);
         }
         if (!started(c, chip))
             continue;
@@ -195,8 +196,8 @@ function measured(run) {
     const work = [], bud = [];
     for (const id of names(`${run}/tasks/done`)) {
         try {
-            const o = readFileSync(`${run}/tasks/claimed/${id}/owner`, 'utf8').match(/claimed (\S+)/);
-            const t = readFileSync(`${run}/tasks/ready/${id}.md`, 'utf8').match(/^budget:\s*(\d+)/m);
+            const o = readFileSync(`${run}/tasks/claimed/${id}/owner`, 'utf8').match(/claimed (\S+)/u);
+            const t = readFileSync(`${run}/tasks/ready/${id}.md`, 'utf8').match(/^budget:\s*(\d+)/mu);
             if (!o)
                 continue;
             work.push((statSync(`${run}/tasks/done/${id}`).mtimeMs - Date.parse(o[1] ?? '')) / 60000);
@@ -249,10 +250,10 @@ function operatorAsks(c) {
         if (existsSync(`${c.run}/answers/operator/${f}`) || existsSync(`${dir}/${id}.defaulted`))
             continue;
         const text = read(`${dir}/${f}`);
-        const dl = Number(/^deadline:[ \t]*(\d+)/m.exec(text)?.[1] ?? NaN);
+        const dl = Number(/^deadline:[ \t]*(\d+)/mu.exec(text)?.[1] ?? NaN);
         if (!(dl <= Math.floor(Date.now() / 1000)))
             continue;
-        const rec = noCr(/^recommended:[ \t]*(.*)$/m.exec(text)?.[1] ?? '').trim();
+        const rec = noCr(/^recommended:[ \t]*(.*)$/mu.exec(text)?.[1] ?? '').trim();
         writeFileSync(`${dir}/${id}.defaulted`, `${now()}\n${rec}\n`);
         const st = `${c.run}/STATE.md`;
         if (existsSync(st))
@@ -393,7 +394,7 @@ export function status(c) {
             out(`== held on ${why}: ${held.map((t) => `${t} `).join('')}\n`);
     }
     out('== markers\n');
-    const mk = names(run).filter((n) => /\.(done|blocked|retired|waiting)$/.test(n));
+    const mk = names(run).filter((n) => /\.(done|blocked|retired|waiting)$/u.test(n));
     out(mk.length ? mk.map((m) => `  ${m}\n`).join('') : '  none\n');
     out('== questions without answers\n');
     const bc = `${run}/answers/00-broadcast.md`;
@@ -425,13 +426,13 @@ export function status(c) {
         if (existsSync(`${run}/want/${nn}`) && !chipFinished(c, nn)) {
             const w = noCr(read(`${run}/want/${nn}`)).split('\n')[0] ?? '';
             out(`    wants ${w}\n`);
-            const rm = existsSync(model) ? read(model).split('\n').map((l) => l.split(' ')[0]).join('\n').replace(/\n+$/, '') : '';
+            const rm = existsSync(model) ? read(model).split('\n').map((l) => l.split(' ')[0]).join('\n').replace(/\n+$/u, '') : '';
             if (existsSync(`${run}/chips/${nn}.switch`))
-                out(`    WAITS FOR A MODEL SWITCH: ${noCr(read(`${run}/chips/${nn}.switch`)).replace(/\n+$/, '')}\n`);
+                out(`    WAITS FOR A MODEL SWITCH: ${noCr(read(`${run}/chips/${nn}.switch`)).replace(/\n+$/u, '')}\n`);
             else if (existsSync(`${run}/chips/${nn}.switch-failed`))
-                out(`    SWITCH DID NOT TAKE: ${noCr(read(`${run}/chips/${nn}.switch-failed`)).replace(/\n+$/, '')}\n`);
+                out(`    SWITCH DID NOT TAKE: ${noCr(read(`${run}/chips/${nn}.switch-failed`)).replace(/\n+$/u, '')}\n`);
             // A worker on 1.5.12 or older never compares; neither does one that skipped whoami.
-            else if (rm && rm.split('[')[0] !== (w.split(' ')[0] ?? '').split('\n').map((l) => l.replace(/\[.*/, '')).join('\n'))
+            else if (rm && rm.split('[')[0] !== (w.split(' ')[0] ?? '').split('\n').map((l) => l.replace(/\[.*/u, '')).join('\n'))
                 out(`    RUNS OFF ITS WISH: records ${rm}\n`);
         }
         // A worker on another plugin version follows another protocol: say so while it still runs.
@@ -494,19 +495,19 @@ function queueShape(run) {
             bad.push(`${id}: not valid UTF-8`);
             continue;
         }
-        const fm = (s.replace(/^﻿/, '').match(/^---\r?\n([\s\S]*?)\r?\n---/) || [])[1];
+        const fm = (s.replace(/^﻿/u, '').match(/^---\r?\n([\s\S]*?)\r?\n---/u) ?? [])[1];
         if (fm === undefined) {
             bad.push(`${id}: no --- frontmatter`);
             continue;
         }
-        const g = (k) => ((fm.match(new RegExp(`^${k}:[ \t]*(.*)$`, 'm')) || [])[1] || '').trim();
-        if (!/^(pane|repo|verify)\b/.test(g('needs')))
+        const g = (k) => ((fm.match(new RegExp(`^${k}:[ \t]*(.*)$`, 'mu')) ?? [])[1] ?? '').trim();
+        if (!/^(pane|repo|verify)\b/u.test(g('needs')))
             bad.push(`${id}: needs: "${g('needs')}" is not pane, repo or verify, so no worker claims it`);
         if (done.has(id))
             continue;
         let who = '';
         try {
-            who = (readFileSync(`${T}/claimed/${id}/owner`, 'utf8').match(/^chip (\S+)/m) || [])[1] || '';
+            who = (readFileSync(`${T}/claimed/${id}/owner`, 'utf8').match(/^chip (\S+)/mu) ?? [])[1] ?? '';
         }
         catch { /* unclaimed */ }
         // What `next` holds the task on, read the way `next` reads it.
@@ -524,7 +525,7 @@ function queueShape(run) {
         }
         return seen.size;
     };
-    const st = (id) => t[id]?.who ? `claimed by ${t[id]?.who}` : 'ready, unclaimed';
+    const st = (id) => nonEmpty(t[id]?.who) ? `claimed by ${t[id]?.who}` : 'ready, unclaimed';
     // `next` releases a task only on a done marker for every after: id, so one naming an id nothing filed
     // and nothing finished waits for ever.
     const dangling = Object.keys(t).flatMap((id) => (t[id]?.after ?? []).filter((a) => !done.has(a) && !filed.has(a)).map((a) => [id, a]));
@@ -553,9 +554,9 @@ function queueShape(run) {
     if (roots.length) {
         out('== bottlenecks\n');
         for (const [id, n] of roots)
-            out(`  ${id}: ${n} open task(s) wait behind it, ${st(id)}${t[id]?.op ? ', WAITS ON THE OPERATOR' : ''}\n`);
+            out(`  ${id}: ${n} open task(s) wait behind it, ${st(id)}${nonEmpty(t[id]?.op) ? ', WAITS ON THE OPERATOR' : ''}\n`);
     }
-    const ops = Object.keys(t).filter((id) => t[id]?.op);
+    const ops = Object.keys(t).filter((id) => nonEmpty(t[id]?.op));
     if (ops.length) {
         out('== waiting on the operator (next holds these until fleet.sh cleared <run> <id>)\n');
         for (const id of ops)

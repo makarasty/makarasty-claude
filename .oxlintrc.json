@@ -95,23 +95,28 @@
         "typescript/prefer-nullish-coalescing": "error"
       }
     },
+    // src/ (fleet scripts, hooks, selftests, probes): the same as the ported skills, except the three style counters
+    // below, which stay off until the owner rules on them: no-inline-comments (the house style puts a why-comment at
+    // the end of the line), sort-vars (`let a, b` lists, order that initialisers can depend on) and max-depth.
+    {
+      "files": [
+        "src/hooks/**/*.mts",
+        "src/scripts/**/*.mts",
+        "src/probes/**/*.ts"
+      ],
+      "rules": {
+        "eslint/require-unicode-regexp": "error",
+        "eslint/no-negated-condition": "error",
+        "eslint/no-useless-concat": "error",
+        "eslint/no-underscore-dangle": "error",
+        "eslint/require-await": "error",
+        "typescript/strict-boolean-expressions": "error",
+        "typescript/prefer-nullish-coalescing": "error"
+      }
+    },
     {
       "files": [
         "hooks/gate.ts",
-        "src/hooks/fleet-contract.mts",
-        "src/scripts/fleet-analyze-test.mts",
-        "src/scripts/fleet-analyze.mts",
-        "src/scripts/fleet-gate.mts",
-        "src/scripts/fleet-load.mts",
-        "src/scripts/fleet-retro.mts",
-        "src/scripts/fleet/lib.mts",
-        "src/scripts/fleet/ops.mts",
-        "src/scripts/fleet/pane.mts",
-        "src/scripts/fleet/pause.mts",
-        "src/scripts/fleet/planner.mts",
-        "src/scripts/fleet/queue.mts",
-        "src/scripts/selftest/lib.mts",
-        "src/scripts/sync-antislop.mts",
         "tools/hooks/ask-guard.test.ts",
         "tools/hooks/ask-guard.ts",
         "tools/hooks/budget-guard.test.ts",
@@ -166,13 +171,6 @@
       "files": [
         "hooks/gate.test.ts",
         "hooks/gate.ts",
-        "src/hooks/fleet-memory.mts",
-        "src/scripts/fleet-analyze-test.mts",
-        "src/scripts/fleet-analyze.mts",
-        "src/scripts/fleet-gate.mts",
-        "src/scripts/fleet-load.mts",
-        "src/scripts/fleet-merge.mts",
-        "src/scripts/sync-antislop.mts",
         "tools/hooks/ask-guard.test.ts",
         "tools/hooks/ask-guard.ts",
         "tools/hooks/budget-guard.test.ts",
@@ -222,18 +220,6 @@
     },
     {
       "files": [
-        "src/scripts/fleet-analyze.mts",
-        "src/scripts/fleet-gate.mts",
-        "src/scripts/fleet-load.mts",
-        "src/scripts/fleet-merge.mts",
-        "src/scripts/fleet/lib.mts",
-        "src/scripts/fleet/ops.mts",
-        "src/scripts/fleet/waitwatch.mts",
-        "src/scripts/selftest/a-queue.test.mts",
-        "src/scripts/selftest/b-hooks-pane-landing.test.mts",
-        "src/scripts/selftest/d-finish-throttle-pause.test.mts",
-        "src/scripts/selftest/e-pause-hooks-relaunch.test.mts",
-        "src/scripts/selftest/g1-port-defects.test.mts",
         "tools/hooks/budget-guard.test.ts",
         "tools/hooks/budget-guard.ts",
         "tools/hooks/delete-guard.test.ts",
@@ -251,13 +237,6 @@
     },
     {
       "files": [
-        "src/hooks/fleet-memory.mts",
-        "src/hooks/run-dir.mts",
-        "src/probes/design-probe.ts",
-        "src/scripts/fleet-gate.mts",
-        "src/scripts/fleet-merge.mts",
-        "src/scripts/fleet/ops.mts",
-        "src/scripts/selftest/g2-port-defects-parity.test.mts",
         "tools/hooks/consent.ts",
         "tools/hooks/detach.ts",
         "tools/hooks/gates.ts",
@@ -279,10 +258,6 @@
     {
       "files": [
         "hooks/gate.ts",
-        "src/hooks/run-dir.mts",
-        "src/scripts/fleet-analyze.mts",
-        "src/scripts/fleet-merge.mts",
-        "src/scripts/fleet-retro.mts",
         "tools/hooks/delete-guard.ts",
         "tools/hooks/detach.ts",
         "tools/hooks/git-guard.ts",
@@ -306,14 +281,6 @@
     {
       "files": [
         "hooks/gate.test.ts",
-        "src/hooks/fleet-contract.mts",
-        "src/hooks/fleet-guard.mts",
-        "src/hooks/fleet-memory.mts",
-        "src/hooks/run-dir.mts",
-        "src/scripts/fleet-gate.mts",
-        "src/scripts/fleet-load.mts",
-        "src/scripts/fleet-merge.mts",
-        "src/scripts/fleet-retro.mts",
         "tools/hooks/ask-guard.ts",
         "tools/hooks/inbox-reports.test.ts",
         "tools/hooks/inbox.test.ts",
@@ -353,9 +320,6 @@
     {
       "files": [
         "hooks/gate.test.ts",
-        "src/hooks/run-dir.mts",
-        "src/scripts/fleet-load.mts",
-        "src/scripts/fleet-retro.mts",
         "tools/hooks/ask-guard.ts",
         "tools/hooks/gates.test.ts",
         "tools/hooks/inbox-concept.test.ts",
@@ -374,8 +338,6 @@
     },
     {
       "files": [
-        "src/scripts/fleet-analyze.mts",
-        "src/scripts/fleet-gate.mts",
         "tools/hooks/git-guard.ts",
         "tools/hooks/inbox-concept.test.ts",
         "tools/hooks/inbox-prose.test.ts",
@@ -393,8 +355,6 @@
     {
       "files": [
         "hooks/gate.ts",
-        "src/scripts/fleet-load.mts",
-        "src/scripts/fleet-merge.mts",
         "tools/hooks/gates.test.ts",
         "tools/hooks/inbox-concept.test.ts",
         "tools/hooks/inbox-prose.test.ts",
@@ -425,9 +385,6 @@
     },
     {
       "files": [
-        "src/scripts/fleet-analyze.mts",
-        "src/scripts/fleet-load.mts",
-        "src/scripts/fleet/planner.mts",
         "tools/hooks/budget-guard.ts",
         "tools/hooks/delete-guard.ts",
         "tools/hooks/git-guard.ts",
@@ -439,9 +396,6 @@
     },
     {
       "files": [
-        "src/scripts/fleet-gate.mts",
-        "src/scripts/fleet-load.mts",
-        "src/scripts/fleet-retro.mts",
         "tools/hooks/ask-guard.ts",
         "tools/hooks/inbox-reports.test.ts",
         "tools/hooks/inbox.test.ts",
@@ -453,7 +407,6 @@
     },
     {
       "files": [
-        "src/scripts/fleet-load.mts",
         "tools/hooks/git-guard.ts",
         "tools/hooks/kill-guard.ts",
         "tools/hooks/push-guard.ts"
@@ -464,7 +417,6 @@
     },
     {
       "files": [
-        "src/scripts/fleet-retro.mts",
         "tools/hooks/ask-guard.ts",
         "tools/src/hooks/antislop-selftest.mts",
         "tools/src/hooks/notify-selftest.mts"
@@ -475,7 +427,6 @@
     },
     {
       "files": [
-        "src/scripts/fleet/pause.mts",
         "tools/hooks/git-guard.ts",
         "tools/hooks/inbox.ts"
       ],
@@ -509,14 +460,6 @@
       ],
       "rules": {
         "typescript/no-unnecessary-type-parameters": "warn"
-      }
-    },
-    {
-      "files": [
-        "src/probes/design-probe.ts"
-      ],
-      "rules": {
-        "eslint/no-unused-vars": "warn"
       }
     },
     {

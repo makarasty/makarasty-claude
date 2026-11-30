@@ -26,7 +26,7 @@ const owner = (dir: string, chip: string): void =>{  write(`${dir}/owner`, `chip
 // `cat outputs | grep -c '^CLAIMED'`.
 const claims = (outs: Out[]): number => outs.reduce((n, o) => n + o.out.split('\n').filter((l) => l.startsWith('CLAIMED')).length, 0);
 // A pid that belonged to a node process which has already exited: what a killed holder leaves in its lock.
-const deadPid = (): string => String(spawnSync(process.execPath, ['-e', 'process.stdout.write(String(process.pid))'], { encoding: 'utf8' }).stdout);
+const deadPid = (): string => spawnSync(process.execPath, ['-e', 'process.stdout.write(String(process.pid))'], { encoding: 'utf8' }).stdout;
 // A live node holding a lock: it writes its pid file and sleeps. A Git Bash $$ is not a Windows pid.
 function holder(script: string, file: string): ChildProcess {
   const c = spawn(process.execPath, ['-e', `${script}; setTimeout(() => {}, 30000)`, file], { stdio: 'ignore' });
@@ -180,7 +180,7 @@ absent('and is not split at it (q1/a is another file)', 'overlaps', clash('["q1/
 // More than five clashes are five NOTE lines and a count; a code kind spelled with a vowel reads "an".
 mkq(); for (let i = 1; i <= 7; i++) fleet(['file', r, `p${i}`], { input: own('big/') });
 o = fleet(['file', r, 'p8'], { input: own('big/a') });
-truthy('seven clashes are five NOTE lines and "and 2 more"', (o.out.match(/NOTE: owns: overlaps/g) ?? []).length === 5 && o.out.includes('NOTE: owns: and 2 more tasks overlap'), o.out);
+truthy('seven clashes are five NOTE lines and "and 2 more"', (o.out.match(/NOTE: owns: overlaps/gu) ?? []).length === 5 && o.out.includes('NOTE: owns: and 2 more tasks overlap'), o.out);
 check('an implement task with no owns: reads "an implement"', 'NOTE: an implement task has no owns:', note('p9', '---\nneeds: repo\nkind: implement\n---\n'));
 // 300 chained tasks: each filing reads each ready file once.
 mkq(); for (let i = 1; i <= 300; i++) ready(`c${i}`, `---\nneeds: repo\nowns: dir${i}/\n${i > 1 ? `after: c${i - 1}\n` : ''}---\n`);
@@ -207,15 +207,15 @@ ready('c', '---\ntask-id: c\nneeds: repo\nafter:\n  - a\n---\n');
 fleet(['next', r, '01', 'repo']);
 fleet(['handback', r, '01'], { env: QC });
 let b = read(`${r}/tasks/ready/b.md`), c = read(`${r}/tasks/ready/c.md`);
-truthy('handback renames a quoted after: and a list item', /^after: a-r1$/m.test(b) && /^ {2}- a-r1$/m.test(c), b + c);
-truthy('and leaves the body\'s prose alone', /^After: the login works, check it$/m.test(b), b);
+truthy('handback renames a quoted after: and a list item', /^after: a-r1$/mu.test(b) && /^ {2}- a-r1$/mu.test(c), b + c);
+truthy('and leaves the body\'s prose alone', /^After: the login works, check it$/mu.test(b), b);
 code('file refuses an id that was handed back', 2, fleet(['file', r, 'a'], { input: '---\nneeds: repo\n---\n' }).code);
 // A handback whose reader is gone still finishes: the old claim closed, every dependent renamed.
 mkq(); write(`${r}/offered/01`, 'repo\n'); plain('t1');
 for (let i = 1; i <= 12; i++) ready(`d${i}`, `---\ntask-id: d${i}\nneeds: repo\nafter: t1\n---\n`);
 fleet(['next', r, '01', 'repo']);
 code('handback into a closed pipe ends with 141', 141, closedPipe(`handback "${r}" 01`, `CLAUDE_CONFIG_DIR="${q}/cfg"`));
-const renamed = readdirSync(`${r}/tasks/ready`).filter((f) => /^d.*\.md$/.test(f) && /^after: t1-r1$/m.test(read(`${r}/tasks/ready/${f}`))).length;
+const renamed = readdirSync(`${r}/tasks/ready`).filter((f) => /^d.*\.md$/u.test(f) && /^after: t1-r1$/mu.test(read(`${r}/tasks/ready/${f}`))).length;
 truthy('and still closes the claim and renames all 12 dependents',
   !exists(`${r}/tasks/ready/t1.md`) && !exists(`${r}/tasks/claimed/t1`) && renamed === 12, ls(`${r}/tasks/ready`, `${r}/tasks/claimed`));
 // A handback that died after filing t1-r1 is finished by the next one, not filed a third time.
@@ -236,7 +236,7 @@ ready('w', '---\ntask-id: w\nneeds: repo\nafter:\n  - z  # waits for z\n---\n');
 fleet(['next', r, '01', 'repo']);
 fleet(['handback', r, '01'], { env: QC });
 const y = read(`${r}/tasks/ready/y.md`), w = read(`${r}/tasks/ready/w.md`);
-truthy('handback renames a dependent with no frontmatter and a commented list item', /^after: z-r1$/m.test(y) && /^ {2}- z-r1$/m.test(w), y + w);
+truthy('handback renames a dependent with no frontmatter and a commented list item', /^after: z-r1$/mu.test(y) && /^ {2}- z-r1$/mu.test(w), y + w);
 write(`${r}/tasks/done/z-r1`, ''); owner(`${r}/tasks/claimed/z-r1`, '02');
 check('and the one with a comment is released once z-r1 is done', 'CLAIMED w', fleet(['next', r, '03', 'repo']).out);
 // A handback run again after one that stopped past moving the task file names what it filed.
@@ -282,7 +282,7 @@ mkq(); ready('o3', '\uFEFF---\ntask-id: o3\nneeds: repo\nOperator: approve\nnote
 fleet(['cleared', r, 'o3']);
 code('cleared removes Operator: under a BOM, and an operator : nested in notes holds nothing', 0, fleet(['next', r, '02', 'repo']).code);
 const o3 = read(`${r}/tasks/ready/o3.md`);
-truthy('and the nested line is left as written', /^ {2}operator : bob$/m.test(o3), o3);
+truthy('and the nested line is left as written', /^ {2}operator : bob$/mu.test(o3), o3);
 // A released task a planner put back in play under the same id is not released again, nor its dependents.
 mkq(); mk(`${r}/tasks/released`);
 owner(`${r}/tasks/claimed/A`, '01'); owner(`${r}/tasks/claimed/Z`, '02');
@@ -313,7 +313,7 @@ truthy('and keeps both rows', read(`${r}/backlog.jsonl`).split('\n').filter((l) 
 write(`${r}/clusters.jsonl`, '{"id":"C-1","severity":"blocker","area":"x","observed":"o","evidence":"e.ts:1"}\n');
 o = node([MG, 'merge', r]);
 check('merge does not read clusters.jsonl as a chip file', 'chip files read  2: 07.jsonl, 08.jsonl', o.out);
-truthy('and lists it among the files not read', !(o.out.includes('07.jsonl, 08.jsonl, clusters') || /clusters\.jsonl, [\s\S]*chip files/.test(o.out)), o.out);
+truthy('and lists it among the files not read', !(o.out.includes('07.jsonl, 08.jsonl, clusters') || /clusters\.jsonl, [\s\S]*chip files/u.test(o.out)), o.out);
 // A decision shows in asks with no question filed, and decide refuses a run that does not exist.
 const G = `${SCRIPTS}/fleet-gate.mjs`;
 node([G, 'decide', r, '03'], { input: '{"token":"/api/x","why":"w"}\n' });
@@ -378,7 +378,7 @@ sleep(1); write(`${rr}/STATE.md`, '# state\n');
 o = fleet(['relaunch', rr, '--keep-coordinator', '--wait', '0', '03'], { env: QC });
 check('relaunch of a chip retire replaced says its chip was offered before', 'was offered before: offer its chip below only if it is not on screen', o.out);
 // A chip clicked twice: the second live session as that chip is refused before it claims anything.
-const nw = read(`${rr}/replaced/03`).replace(/\s+$/, '');
+const nw = read(`${rr}/replaced/03`).replace(/\s+$/u, '');
 const sessions = `${t.cfg}/sessions`; mk(sessions);
 // The live session's record names a live process, as Claude Code's does.
 h = holder('require("fs").writeFileSync(process.argv[1], JSON.stringify({ pid: process.pid, sessionId: "sA" }))', `${sessions}/1.json`);
@@ -405,14 +405,14 @@ const bn = String(parseInt(lastOffered, 10) + 1).padStart(2, '0'); write(`${rr}/
 fleet(['relaunch', rr, '--keep-coordinator', '--wait', '0', '01']); sleep(1); write(`${rr}/STATE.md`, '# state\n');
 fleet(['relaunch', rr, '--keep-coordinator', '--wait', '0', '01']);
 const rep01 = read(`${rr}/replaced/01`);
-truthy('relaunch skips a number a brief file holds', rep01.length > 0 && rep01.replace(/\s+$/, '') !== bn, `brief ${bn}, replaced by ${rep01}`);
+truthy('relaunch skips a number a brief file holds', rep01.length > 0 && rep01.replace(/\s+$/u, '') !== bn, `brief ${bn}, replaced by ${rep01}`);
 o = fleet(['recover', rr]);
 truthy('recover counts a retired chip as landed', !(o.out.includes('RESPAWN chip 03') || o.out.includes('RESUME chip 03')), o.out);
 // recover --release retires a dead chip that held nothing, so the watch does not wait for its marker.
 const PJ = { CLAUDE_PROJECTS_DIR: `${q}/proj` };
 mkq(); write(`${r}/chips/sDead`, '08\n'); write(`${q}/proj/p/other.jsonl`, '{}\n');
 fleet(['recover', r, '--release'], { env: PJ });
-truthy('recover --release retires a dead chip that held nothing', /^respawned/m.test(read(`${r}/08.retired`)), ls(r));
+truthy('recover --release retires a dead chip that held nothing', /^respawned/mu.test(read(`${r}/08.retired`)), ls(r));
 // A dead host's walk is named as held and given back, not left claimed until its lease.
 mk(`${r}/pane/results`); write(`${r}/offered/11`, 'pane\n'); write(`${r}/chips/sHost`, '11\n');
 write(`${r}/pane/requests/07-1.md`, 'walk\n'); fleet(['pane-next', r, '11']);
@@ -580,7 +580,7 @@ fleet(['file', r, 'n'], { input: '---\nneeds: repo\nkind: fix\n---\nA\n' });
 fleet(['next', r, '01', 'repo']);
 fleet(['handback', r, '01'], { env: QC });
 const nr1 = read(`${r}/tasks/ready/n-r1.md`);
-truthy('a task filed with no task-id: keeps its handback-of', /^handback-of: n$/m.test(nr1), nr1);
+truthy('a task filed with no task-id: keeps its handback-of', /^handback-of: n$/mu.test(nr1), nr1);
 // file: `after: .` and a budget the clock cannot use are refused; a path in /dev is read by the shell.
 for (const v of ['after: .', 'budget: 0', 'budget: abc', 'budget: 99999999999']) {
   code(`file refuses '${v}'`, 2, fleet(['file', r, 'v'], { input: `---\nneeds: repo\n${v}\n---\n` }).code);
@@ -647,7 +647,7 @@ rm(q);
   write(`${pk}/cfg/sessions/9300000.json`, JSON.stringify({ pid: 9300000, sessionId: 'cccccccc-1111-2222-3333-444444444444', startedAt: st }));
   const LOAD = `${SCRIPTS}/fleet-load.mjs`;
   o = node([LOAD, '--leftovers', '--kill'], { env: { FLEET_LISTEN_PIDS: '9100005', CLAUDE_CONFIG_DIR: `${pk}/cfg`, FLEET_PROCS_JSON: `${pk}/p1.json` } });
-  truthy('a watcher (tsc -w, tsc -b -w, vitest watch) is never taken for a finished run', !/WOULD KILL[\s\S]*(9100001|9100002|9100003)/.test(o.out), o.out);
+  truthy('a watcher (tsc -w, tsc -b -w, vitest watch) is never taken for a finished run', !/WOULD KILL[\s\S]*(9100001|9100002|9100003)/u.test(o.out), o.out);
   check('while a finished one-shot run still is', 'WOULD KILL (a test process list: nothing was ended)  pid 9100004', o.out);
   check('and a run holding a port is left for the operator', 'holding a port: left alone (ask the operator)  pid 9100005', o.out);
   o = node([LOAD, '--leftovers', '--kill'], { env: { FLEET_LISTEN_PIDS: '', CLAUDE_CONFIG_DIR: `${pk}/cfg`, FLEET_PROCS_JSON: `${pk}/p2.json` } });

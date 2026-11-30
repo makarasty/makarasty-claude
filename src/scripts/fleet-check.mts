@@ -15,6 +15,7 @@
 import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { basename, dirname, resolve } from 'node:path';
+import { nonEmpty } from '../hooks/safe.mjs';
 
 const up = resolve(import.meta.dirname, '..');
 // Run by node from src/scripts/ or compiled in scripts/: the plugin root is above either one.
@@ -53,7 +54,7 @@ if (!['all', 'types', 'lint'].includes(mode)) {
 
 let failed = 0;
 for (const t of TARGETS) {
-  if (t.needs && !existsSync(`${ROOT}/${t.needs}`)) { process.stdout.write(`SKIP  ${t.name}: no ${t.needs} (the host writes it)\n`); continue; }
+  if (nonEmpty(t.needs) && !existsSync(`${ROOT}/${t.needs}`)) { process.stdout.write(`SKIP  ${t.name}: no ${t.needs} (the host writes it)\n`); continue; }
   if (mode !== 'lint') {
     const r = run([TSC, '-p', `${ROOT}/${t.tsconfig}`, '--noEmit']);
     const errors = r.out.split('\n').filter((l) => l.includes('error TS')).length;

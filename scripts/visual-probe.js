@@ -27,7 +27,7 @@
         const part = (e) => {
             if (e.id)
                 return `#${CSS.escape(e.id)}`;
-            const cls = (e.getAttribute('class') || '').trim().split(/\s+/).filter(Boolean).slice(0, 2);
+            const cls = (e.getAttribute('class') ?? '').trim().split(/\s+/u).filter(Boolean).slice(0, 2);
             const base = e.tagName.toLowerCase() + cls.map((c) => `.${CSS.escape(c)}`).join('');
             const sibs = e.parentElement ? [...e.parentElement.children].filter((s) => s.tagName === e.tagName) : [];
             return sibs.length > 1 ? `${base}:nth-of-type(${sibs.indexOf(e) + 1})` : base;
@@ -45,7 +45,7 @@
         for (const n of el.childNodes)
             if (n.nodeType === 3)
                 t += n.nodeValue ?? '';
-        return t.replace(/\s+/g, ' ').trim();
+        return t.replace(/\s+/gu, ' ').trim();
     };
     const rectOf = (el) => {
         const r = el.getBoundingClientRect();
@@ -53,7 +53,7 @@
     };
     const opaque = (cs) => {
         const bg = cs.backgroundColor || '';
-        const m = bg.match(/rgba?\(([^)]+)\)/);
+        const m = bg.match(/rgba?\(([^)]+)\)/u);
         if (!m)
             return false;
         const parts = m[1].split(',').map((v) => parseFloat(v));

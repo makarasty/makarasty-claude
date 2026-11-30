@@ -10,13 +10,14 @@ import { spawnSync } from 'node:child_process';
 import { basename, dirname, resolve } from 'node:path';
 import { err, out, isDir, isFile, read, names, sub, slashes, configDir, calint, context, pipeClosed } from './lib.mjs';
 import { ctx } from './watch.mjs';
+import { filled, nonEmpty } from '../../hooks/safe.mjs';
 const secs = () => Math.floor(Date.now() / 1000);
 const pause = (ms) => { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); };
 const say = (l) => { out(`${l}\n`); };
 // `read -r x < file`: the first line as it stands.
 const head1 = (p) => { const t = read(p), i = t.indexOf('\n'); return i < 0 ? t : t.slice(0, i); };
 const mtimeSecs = (p) => Math.floor(statSync(p).mtimeMs / 1000);
-const digits = (s) => /^[0-9]+$/.test(s);
+const digits = (s) => /^[0-9]+$/u.test(s);
 const withSuffix = (dir, ...suffixes) => names(dir).filter((n) => suffixes.some((s) => n.endsWith(s)));
 // Workers that landed: a .done, .blocked or .retired each, one per name.
 const landed = (d) => new Set(withSuffix(d, '.done', '.blocked', '.retired').map((n) => n.slice(0, n.lastIndexOf('.')))).size;
@@ -38,7 +39,7 @@ function sedRange(text, start, end) {
     }
     return got;
 }
-const lines = (text) => text === '' ? [] : text.replace(/\n$/, '').split('\n');
+const lines = (text) => text === '' ? [] : text.replace(/\n$/u, '').split('\n');
 // A verb of fleet.sh, run in its own node: its output is filtered here.
 function verb(c, name, stderr = 'inherit') {
     const r = spawnSync(process.execPath, [process.argv[1] ?? '', c.sh, name, c.run], { encoding: 'utf8', stdio: ['ignore', 'pipe', stderr] });
@@ -48,15 +49,15 @@ function verb(c, name, stderr = 'inherit') {
 function services(file) {
     const urls = [];
     for (const l of read(file).split('\n')) {
-        const m = /^- Services: *(.*)$/.exec(l.replace(/\r$/, ''));
+        const m = /^- Services: *(.*)$/u.exec(l.replace(/\r$/u, ''));
         if (m)
-            for (const u of (m[1] ?? '').replace(/\(start:[^)]*\)/g, '').matchAll(/(?:^|; *)(https?:\/\/[^ ;]+)/g))
+            for (const u of (m[1] ?? '').replace(/\(start:[^)]*\)/gu, '').matchAll(/(?:^|; *)(https?:\/\/[^ ;]+)/gu))
                 urls.push(u[1] ?? '');
     }
     return urls;
 }
 function thisChatRecord() {
-    const dir = `${configDir()}/sessions`, needle = `"sessionId":"${process.env['CLAUDE_CODE_SESSION_ID'] || 'none'}"`;
+    const dir = `${configDir()}/sessions`, needle = `"sessionId":"${filled(process.env['CLAUDE_CODE_SESSION_ID']) ?? 'none'}"`;
     try {
         for (const n of readdirSync(dir).sort())
             if (n.endsWith('.json') && readFileSync(`${dir}/${n}`, 'utf8').includes(needle))
@@ -68,7 +69,7 @@ function thisChatRecord() {
 // args: <run-id or run directory> <n> [quiet seconds]
 export function waitWatch(sh, runArg, args) {
     const n0 = args[0] ?? '';
-    if (!/^[0-9]+$/.test(n0) || (args[1] !== undefined && !digits(args[1]))) {
+    if (!/^[0-9]+$/u.test(n0) || (args[1] !== undefined && !digits(args[1]))) {
         err('usage: fleet.sh wait-watch <run-id> <expected worker count> [quiet seconds]\n');
         return 2;
     }
@@ -80,7 +81,7 @@ export function waitWatch(sh, runArg, args) {
     let d = [runArg, `.fleet/${id}`].find(isDir) ?? `${m}/.fleet/${id}`;
     const fleetMd = isFile('FLEET.md') ? 'FLEET.md' : `${m}/FLEET.md`;
     const svc = services(fleetMd);
-    const extra = (process.env['FLEET_WATCH_SERVICES'] || '').split(/\s+/).filter(Boolean); // the integration checkout's dev server
+    const extra = (process.env['FLEET_WATCH_SERVICES'] ?? '').split(/\s+/u).filter(Boolean); // the integration checkout's dev server
     if (!svc.length)
         say("WATCH: no '- Services:' line in FLEET.md, services are not being checked");
     if (!isDir(d)) {
@@ -90,12 +91,12 @@ export function waitWatch(sh, runArg, args) {
     d = slashes(process.platform === 'win32' ? realpathSync.native(resolve(d)) : resolve(d));
     const c = context(sh, d);
     const quiet = args[1] === undefined ? calint(c, 'quiet_interval_seconds', 600) : Number(args[1]);
-    const tickMs = Number(process.env['FLEET_WATCH_TICK'] || 10) * 1000, expire = Number(process.env['FLEET_WATCH_EXPIRE'] || 1780);
+    const tickMs = Number(filled(process.env['FLEET_WATCH_TICK']) ?? 10) * 1000, expire = Number(filled(process.env['FLEET_WATCH_EXPIRE']) ?? 1780);
     // .watch-seen holds paths relative to the run, wherever a watch was armed from; older watches wrote them
     // from the cwd (.fleet/<run>/...) or absolute, and an entry in another spelling would be announced again.
     // A .waiting is keyed by its mtime, so a worker blind a second time is announced again; an older watch's
     // bare entry gets the mtime of the file it announced.
-    const seen = `${d}/.watch-seen`, prefix = new RegExp(`^.*\\.fleet/${id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}/`);
+    const seen = `${d}/.watch-seen`, prefix = new RegExp(`^.*\\.fleet/${id.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&')}/`, 'u');
     const old = lines(read(seen)).map((e) => e.replace(prefix, '')).map((e) => e.endsWith('.waiting') && existsSync(`${d}/${e}`) ? `${e}@${mtimeSecs(`${d}/${e}`)}` : e);
     writeFileSync(seen, old.map((e) => `${e}\n`).join(''));
     const seenNow = () => lines(read(seen));
@@ -106,13 +107,13 @@ export function waitWatch(sh, runArg, args) {
     const tok = `${process.pid}.${t0}`;
     writeFileSync(`${d}/.watch-owner`, `${tok}\n`); // one watch per run: arming a new one ends the one before
     const sf = thisChatRecord(); // this chat's record; gone when it ends
-    if (process.env['CLAUDE_CODE_SESSION_ID'])
+    if (nonEmpty(process.env['CLAUDE_CODE_SESSION_ID']))
         writeFileSync(`${d}/coordinator`, `${process.env['CLAUDE_CODE_SESSION_ID']}\n`); // whoever watches, coordinates
     const claimed = `${d}/tasks/claimed`;
     const deadlines = () => names(claimed).map((t) => [t, `${claimed}/${t}/deadline`]).filter(([, f]) => isFile(f));
     // The 150 s `status` header of a pause, the stall report's sections: the lines of a range of `status`.
-    const statusPaused = () => sedRange(verb(c, 'status'), /^== PAUSED/, /^== /).filter((l) => /^== PAUSED/.test(l) || l.includes('still working'));
-    const statusStall = () => sedRange(verb(c, 'status'), /^== (markers|lanes with work|waits for ever|bottlenecks|waiting on the operator|task files)/, /^== workers/).filter((l) => !/^== workers/.test(l));
+    const statusPaused = () => sedRange(verb(c, 'status'), /^== PAUSED/u, /^== /u).filter((l) => /^== PAUSED/u.test(l) || l.includes('still working'));
+    const statusStall = () => sedRange(verb(c, 'status'), /^== (markers|lanes with work|waits for ever|bottlenecks|waiting on the operator|task files)/u, /^== workers/u).filter((l) => !/^== workers/u.test(l));
     for (;;) {
         if (pipeClosed())
             return 141;
@@ -152,8 +153,8 @@ export function waitWatch(sh, runArg, args) {
             ctx(c);
         }
         if (tick % 30 === 2) { // every five minutes: what closed chats left running
-            for (const l of verb(c, 'procs', 'ignore').split('\n').filter((l) => /^(CLOSED CHAT|ORPHANED RUN|CLOSED CHAT SERVING.*\))  pid /.test(l))) {
-                const p = /.*  pid ([0-9]*) .*/.exec(l)?.[1] ?? '';
+            for (const l of verb(c, 'procs', 'ignore').split('\n').filter((row) => /^(CLOSED CHAT|ORPHANED RUN|CLOSED CHAT SERVING.*\))  pid /u.test(row))) {
+                const p = /.*  pid ([0-9]*) .*/u.exec(l)?.[1] ?? '';
                 if (lines(read(`${d}/.leftover-seen`)).includes(p))
                     continue;
                 writeFileSync(`${d}/.leftover-seen`, read(`${d}/.leftover-seen`) + `${p}\n`);
@@ -277,7 +278,7 @@ export function waitWatch(sh, runArg, args) {
         for (const dir of ['chips', 'replaced'])
             for (const f of names(`${d}/${dir}`))
                 if (isFile(`${d}/${dir}/${f}`))
-                    reg.add(head1(`${d}/${dir}/${f}`).replace(/\r$/, ''));
+                    reg.add(head1(`${d}/${dir}/${f}`).replace(/\r$/u, ''));
         const n2 = names(`${d}/offered`).filter((o) => reg.has(o)).length; // a chip that started, or a retire's replacement
         if (n2 > n)
             n = n2;
@@ -297,7 +298,7 @@ export function waitWatch(sh, runArg, args) {
                 break;
             }
         }
-        if (process.env['FLEET_WATCH_TRACE'])
+        if (nonEmpty(process.env['FLEET_WATCH_TRACE']))
             say(`TICK ${tick}`);
         pause(tickMs);
     }
