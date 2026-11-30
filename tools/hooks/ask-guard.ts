@@ -218,6 +218,67 @@ export function continueBox(ask: string, actions: readonly { label?: unknown; ac
   return onlyContinue(ask, actions.length ? actions.map((a) => str(a?.label)) : ['Да', 'Нет'], recap)
 }
 
+// How a question reads to a person who opens the task for the first time: the owner's complaint six times in 30 days
+// (11-07 .. 11-30: a deploy question that never said the chat had SSH access, how long the server would be down, or that a
+// second copy needs no downtime, and a wrap_up box with the chat's own label "(без WARP)" he had never seen). Two checks on
+// shape, no jargon count (too many false positives). MAKARASTY_ASK_SHAPE=off drops them and the free-text watch below; MAKARASTY_SCREEN=off does too (it is the switch of every pre-ask check).
+export const NO_COST =
+  'Not asked: this question puts a real step to the person (deploy, prod, merge to main, restart, delete, migration, a server) and never says what it costs them. ' +
+  'Rewrite it for someone who opens this task for the first time: (a) what you have or know that they may not remember (access, a copy, what you read); ' +
+  '(b) what you want to do and why, one sentence; (c) what it costs or risks in plain words: downtime and for how long, what stops working, whether it can be undone, whether they must be there; ' +
+  '(d) options that each say what happens to them, with the other way when there is one (a second copy, no downtime). One decision per question: a side task is its own question.' + NOT_DROPPED
+export const UNSEEN = 'Not asked: the end-of-turn question names a term the person has not seen in this chat: '
+export const UNSEEN_TAIL = '. Say in words what it is (or drop it), or put it in the recap first; a label, file, branch or flag you made up is not theirs to know. Then call wrap_up again.'
+// The act: deploy, prod, a merge into main or master, a restart, a delete, a migration, a step on a server. "Перезапустил"
+// (done, past tense) and a bare "server" are not it; the question must propose the act.
+const SHAPE_ACT = /(?<![a-zа-яё0-9_])(?:выкат|деплой|деплою|задеплои|deploy|production|prod(?![a-z])|прод(?:акшен[а-яё]*|е|у|а|ом)?(?![а-яё])|перезапуст(?:ить|им|ю|ите|и(?![а-яё]))|перезапуск(?![а-яё])|перезагруз|restart|reboot|удал(?:ить|им|ю|ите|яем|ение|и(?![а-яё]))|delete|drop (?:table|database)|wipe|миграци|migrat|на сервер(?:е|у)?(?![а-яё])|on the server|ssh(?![a-z]))/i
+const MERGE = /(?<![a-zа-яё0-9_])(?:merge|мерж|смерж|слит|слить|слей|влит|влить|влей|слия|слиян)/i
+const TRUNK = /(?<![a-zа-яё0-9_-])(?:main|master|мейн|мастер)(?![a-zа-яё0-9_-])/i
+// A word that tells the person what the step costs or whether it can be taken back. Bounded: "сейчас", "часть" are not "час".
+const COST = /(?<![a-zа-яё])(?:простой(?![а-яё])|простои|простоя|даунтайм|downtime|недоступн|не будет (?:работать|доступ)|перестан|остановит|минут|секунд|час(?:а|ов|у|е)?(?![а-яё])|сутк|откат|вернуть|вернём|обратим|необратим|отмен(?:ить|а)|не затронет|не сломается|ничего не (?:сломается|пропадёт|потеряется)|без остановки|потер|корзин|бэкап|backup|копи[яюи]|резервн|undo|revert|roll ?back|undone|irreversible|reversible|unavailable|outage|minutes?|hours?|seconds?|won'?t affect|nothing (?:breaks|is lost)|can be (?:undone|restored)|\$\d|\d\s?(?:₽|руб|€|usd))/i
+// What the question proposes: its text and its labels. An option description may name prod or a server as what it reads, so it only counts toward the cost.
+const proposed = (q: Q): string => [str(q?.question), ...(Array.isArray(q?.options) ? q.options : []).map((o: Opt) => str(o?.label))].join('\n')
+const described = (q: Q): string => (Array.isArray(q?.options) ? q.options : []).map((o: Opt) => str(o?.description)).join('\n')
+const stepTaken = (t: string): boolean => SHAPE_ACT.test(t) || (MERGE.test(t) && TRUNK.test(t))
+// A step proposed in `t` (the question and its labels) with no word on its cost in `t` or in `more` (option descriptions, a wrap_up recap).
+export const noCost = (t: string, more = ''): boolean => stepTaken(t) && !COST.test(`${t}\n${more}`)
+// The 1-based numbers of the questions of a dialog that propose a step and never name its cost.
+export function costless(questions: readonly Q[]): number[] {
+  if (!Array.isArray(questions)) return []
+  return questions.flatMap((q, i) => (noCost(proposed(q), described(q)) ? [i + 1] : []))
+}
+// A Latin or ALLCAPS word, a dotted or hyphenated name (update.sh, update-2026-11) or a backticked token in a wrap_up ask.
+// The person has seen a term when the recap, a button or one of his last messages holds it; the rest is the chat's own.
+const COMMON = new Set(['git', 'github', 'commit', 'push', 'claude', 'the', 'and', 'for', 'yes', 'ask'])
+export function unseenTerms(ask: string, seen: string): string[] {
+  const ticked = [...ask.matchAll(/`([^`\n]{1,60})`/g)].map((m) => m[1]!.trim())
+  const rest = ask.replace(/`[^`\n]*`/g, ' ')
+  const bare = [...rest.matchAll(/(?<![A-Za-z0-9_])[A-Za-z][A-Za-z0-9_]*(?:[.-][A-Za-z0-9_]+)*/g)].map((m) => m[0]).filter((t) => t.length >= 3 && !COMMON.has(t.toLowerCase()))
+  const hay = seen.toLowerCase()
+  return [...new Set([...ticked, ...bare])].filter((t) => t && !hay.includes(t.toLowerCase()))
+}
+
+const shapeOn = async ($: { env: { get(k: string): Promise<string | undefined> } }): Promise<boolean> => (await $.env.get('MAKARASTY_ASK_SHAPE')) !== 'off' && (await $.env.get('MAKARASTY_SCREEN')) !== 'off'
+
+// A free-text answer to a stake question: the person typed something that is none of the options and does not say yes or
+// no ("про WARP: убери его логи"). The chat must say what it understood and ask again before it acts; a chat that
+// then ran a deploy, a merge, a restart or a delete is sent back at the Stop, once.
+const YESNO = /(?<![a-zа-яё])(?:да|yes|нет|no|ага|ок|ok|давай|не надо|не нужно|не стоит|пока нет)(?![a-zа-яё])/i
+const ACTED = /\b(?:git\s+(?:merge|push|pull)|ssh|scp|rsync|docker(?:[ -]compose)?\s+(?:up|down|restart|rm)|kubectl|pm2|systemctl|rm\s+-|migrate)\b|update\.sh|deploy|Remove-Item/i
+const norm = (s: string): string => s.trim().toLowerCase()
+// The answers of a dialog that match no option label (a multi-select joins its labels with ", ") and say neither yes nor no.
+export function freeAnswers(questions: readonly Q[], answers: unknown): { question: string; answer: string }[] {
+  if (!Array.isArray(questions) || !answers || typeof answers !== 'object') return []
+  const given = answers as Record<string, unknown>
+  return questions.flatMap((q) => {
+    const question = str(q?.question), answer = str(given[question]).trim()
+    if (!answer || !(stepTaken(proposed(q)) || stakedOne(q))) return []
+    const labels = (Array.isArray(q?.options) ? q.options : []).map((o: Opt) => norm(str(o?.label)))
+    if (labels.includes(norm(answer)) || answer.split(/\s*,\s*/).every((a) => labels.includes(norm(a)))) return []
+    return YESNO.test(answer) ? [] : [{ question, answer }]
+  })
+}
+
 // A refused ask still needs the person, or one line saying the chat settled it. Of 75 chains of refused asks 11-06..11-20,
 // 3 lost a question outright (6 in all, 4 of them one dialog its chat forgot while the investigation the refusal asked for
 // ran) [M85]. `ledger` (registered right after loop-guard, so it sees every guard's refusal) notes each refused dialog or
@@ -225,8 +286,9 @@ export function continueBox(ask: string, actions: readonly { label?: unknown; ac
 // refused call, covers it. The rest goes back to the chat from the plugin's one Stop hook (gates.ts), at most once a turn.
 type Msg = { role: string; text: string; toolUses?: readonly { tool_use_id?: string }[] }
 type Refusal = { question: string; why: string; id: string; turn: number; session: string }
-export type Ledger = { refused: Refusal[]; sentBack: boolean }
-export const freshLedger = (): Ledger => ({ refused: [], sentBack: false })
+type Open = { question: string; answer: string; turn: number; session: string; acted: string }
+export type Ledger = { refused: Refusal[]; open: Open[]; sentBack: boolean }
+export const freshLedger = (): Ledger => ({ refused: [], open: [], sentBack: false })
 const ledgerNow = freshLedger()
 // Five-letter stems, so a re-ask in other word forms ("сессий" / "сессии") still matches; numbers stay whole (PR 41 / PR 42).
 // The inbox's "<project> · <chat title>: " tag is dropped first: every question it relays from one chat carries it.
@@ -268,6 +330,28 @@ export function noteRefusal(st: Ledger, questions: readonly string[], deny: stri
 // is a line the person reads, not a question, so it is judged as one.
 export function notePassed(st: Ledger, asks: readonly string[], said = ''): void {
   st.refused = st.refused.filter((r) => !asks.some((t) => covers(t, r.question)) && !(said && saidIn(said, r.question)))
+  st.open = st.open.filter((o) => !asks.some((t) => covers(t, o.question)) && !(said && saidIn(said, o.question)))
+}
+// A free-text answer to a stake question stays open until a later ask covers it or the chat writes the question again.
+export function noteFree(st: Ledger, free: readonly { question: string; answer: string }[], turn = 0, session = ''): void {
+  for (const f of free) st.open.push({ ...f, turn, session, acted: '' })
+}
+// A command that deploys, merges, restarts or deletes, run while a free-text answer is open: the chat acted without a yes.
+export function noteActed(st: Ledger, command: string): void {
+  if (!ACTED.test(command)) return
+  for (const o of st.open) if (!o.acted) o.acted = command.trim().replace(/\s+/g, ' ').slice(0, 120)
+}
+// At a Stop: the open answers whose chat ran such a command and never wrote the question again. The list empties.
+export function actedAtStop(st: Ledger, msgs: readonly Msg[], last = '', turn = 0, session = ''): Open[] {
+  const said = `${msgs.filter((m) => m.role === 'assistant').map((m) => m.text).join('\n')}\n${last}`
+  const left = st.open.filter((o) => o.acted && o.turn === turn && o.session === session && !saidIn(said, o.question))
+  st.open = []
+  return left
+}
+export function openReminder(left: readonly Open[]): string {
+  return 'Not finished: the person answered ' + left.map((o) => `«${o.question.length > 200 ? `${o.question.slice(0, 200)}…` : o.question}» with his own words, not an option: «${o.answer.slice(0, 200)}»; then this turn ran \`${o.acted}\``).join('; and ') +
+    '. His words are not a yes. Say in one line what you understood and ask again with AskUserQuestion, one option for each reading, before going further. ' +
+    'A general "продолжай / доведи до конца" is not a yes to a deploy, a merge to main, a restart or a delete. If it is already done, tell him plainly what was done and how to undo it.'
 }
 // At a Stop: this turn's refusals that nothing after their call covered. A refusal from an earlier prompt (an aborted or
 // failed turn) or another conversation (/clear) is dropped: the person was there or the turn is gone. The ledger empties.
@@ -300,13 +384,15 @@ export function askStopSeen(e: { stop_hook_active?: boolean }): void {
   if (!e.stop_hook_active) ledgerNow.sentBack = false
 }
 export async function askStop($: { env: { get(k: string): Promise<string | undefined> } } & Session, e: { last_assistant_message?: string }): Promise<string | undefined> {
-  if (!ledgerNow.refused.length) return undefined
-  if (ledgerNow.sentBack || (await $.env.get('MAKARASTY_ASK_GUARD')) === 'off') { ledgerNow.refused = []; return undefined }
+  if (!ledgerNow.refused.length && !ledgerNow.open.length) return undefined
+  if (ledgerNow.sentBack || (await $.env.get('MAKARASTY_ASK_GUARD')) === 'off') { ledgerNow.refused = []; ledgerNow.open = []; return undefined }
   const [turn, session] = await where($)
-  const left = leftAtStop(ledgerNow, await $.session.messages().catch(() => []), e.last_assistant_message ?? '', turn, session)
-  if (!left.length) return undefined
+  const msgs = await $.session.messages().catch(() => [])
+  const left = leftAtStop(ledgerNow, msgs, e.last_assistant_message ?? '', turn, session)
+  const acted = actedAtStop(ledgerNow, msgs, e.last_assistant_message ?? '', turn, session)
+  if (!left.length && !acted.length) return undefined
   ledgerNow.sentBack = true
-  return reminder(left)
+  return [...(left.length ? [reminder(left)] : []), ...(acted.length ? [openReminder(acted)] : [])].join('\n\n')
 }
 const askTexts = (qs: readonly Q[]): string[] => [...qs.map((q) => str(q?.question)), qs.map((q) => [str(q?.question), ...(Array.isArray(q?.options) ? q.options : []).map((o) => `${str(o?.label)} ${str(o?.description)}`)].join('\n')).join('\n')]
 // Everything after next(e): a throw there must not run the dialog twice, so nothing here may throw.
@@ -324,6 +410,19 @@ export const ledger: Register = (on) => {
     if (i.agentId) return r
     const qs = (Array.isArray(i.questions) ? i.questions : []) as readonly Q[]
     await record($, r, i.tool_use_id, () => { const cont = new Set(continueQuestions(qs)); return qs.filter((_, n) => !cont.has(n + 1)).map((q) => str(q?.question)) }, () => askTexts(qs))
+    // After the passing ask has cleared what it covers: a stake question answered in his own words stays open.
+    try {
+      const answers = (r as { result?: { answers?: unknown } })?.result?.answers
+      if (!('deny' in (r as object)) && await shapeOn($)) {
+        const [turn, session] = await where($)
+        noteFree(ledgerNow, freeAnswers(qs, answers), turn, session)
+      }
+    } catch { /* the ledger is advice */ }
+    return r
+  })
+  on('tool.call', { tool: /^(Bash|PowerShell|mcp__terminal__run_in_terminal)$/ }, async (_$, e, next) => {
+    const r = await next(e)
+    if (!('deny' in (r as object))) noteActed(ledgerNow, str((e as unknown as { command?: unknown }).command))
     return r
   })
   on('tool.call', { tool: 'mcp__ccd_turn__wrap_up' }, async ($, e, next) => {
@@ -349,14 +448,25 @@ export const register: Register = (on) => {
       if (behaviour(e.questions) && !investigated(meta)) return { deny: BEHAVIOUR }
     }
     const n = continueQuestions(e.questions)
-    if (!n.length) return next(e)
-    if (n.length === e.questions.length) return { deny: MESSAGE }
-    return { deny: `${MESSAGE} Ask the other questions again without question ${n.join(', ')}.` }
+    if (n.length && n.length === e.questions.length) return { deny: MESSAGE }
+    if (n.length) return { deny: `${MESSAGE} Ask the other questions again without question ${n.join(', ')}.` }
+    // A question the inbox relays from another chat already passed this check there.
+    const bare = (await shapeOn($)) && !/^inbox:/.test(str((meta as { source?: unknown } | undefined)?.source)) ? costless(e.questions) : []
+    return bare.length ? { deny: `${NO_COST} (question ${bare.join(', ')})` } : next(e)
   }).catch((_$, e, next) => next(e))
 
   on('tool.call', { tool: 'mcp__ccd_turn__wrap_up' }, async ($, e, next) => {
     const i = e as unknown as { recap?: unknown; ask?: unknown; actions?: { label?: unknown; action?: unknown }[] }
-    if ((await $.env.get('MAKARASTY_ASK_GUARD')) === 'off' || !continueBox(str(i.ask), Array.isArray(i.actions) ? i.actions : [], str(i.recap))) return next(e)
-    return { deny: BOX }
+    if ((await $.env.get('MAKARASTY_ASK_GUARD')) === 'off') return next(e)
+    const acts = Array.isArray(i.actions) ? i.actions : []
+    if (continueBox(str(i.ask), acts, str(i.recap))) return { deny: BOX }
+    const ask = str(i.ask)
+    if (!ask.trim() || !(await shapeOn($))) return next(e)
+    const labels = acts.map((a) => str(a?.label)).join('\n')
+    if (noCost(`${ask}\n${labels}`, str(i.recap))) return { deny: NO_COST }
+    // What the person has seen: the recap, the buttons, his last messages (a failed read leaves the recap and buttons).
+    const said = (await $.session.messages().catch(() => [])).filter((m) => m.role === 'user').slice(-3).map((m) => m.text).join('\n')
+    const unseen = unseenTerms(ask, `${str(i.recap)}\n${labels}\n${said}`)
+    return unseen.length ? { deny: `${UNSEEN}${unseen.slice(0, 5).map((t) => `«${t}»`).join(', ')}${UNSEEN_TAIL}` } : next(e)
   }).catch((_$, e, next) => next(e))
 }

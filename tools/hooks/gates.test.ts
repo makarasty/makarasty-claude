@@ -402,7 +402,7 @@ test('asking: one line names each rule the person asked for, under its budget', 
   expect(asking).toMatch(/investigation pass/)
   expect(asking).toMatch(/"source": "investigated: /)
   expect(asking).not.toMatch(/screened/) // the screen refusal was dropped 11-26 [M85]
-  expect(asking.length).toBeLessThan(2000)
+  expect(asking.length).toBeLessThan(3600)
 })
 
 test('profile.md: added after the rules when present, BOM dropped, capped', async ($, on) => {
