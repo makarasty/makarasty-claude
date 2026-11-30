@@ -24,6 +24,9 @@
 - Fixed on the way: scripts that ran a `.mjs` through node and anything else directly now do so for `.mts` too
   (Telegram turn notify, the fake CLIs in tests); budget-guard knows `fleet-selftest.mts` as a whole-suite run; the walk
   sitemap and notify EPERM tests strip types from the source they cut out.
+- **Selftest red before this change, now green:** the document link check skips code (a `![caption](file.png)`
+  example) and `tools/skills/forge/rules/texts/` (prompt pieces the rule evals paste, linking an imitated project's
+  memory); M74, M78, M82, M84, M91 and M93 are cited as `[Mnn]` where their rules live.
 
 ## makarasty-tools 1.20.60 — 2026-12-01
 

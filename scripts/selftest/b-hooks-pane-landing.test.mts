@@ -7,7 +7,7 @@
 import { chmodSync, readdirSync, statSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import {
-  setup, fleet, node, git, exec, has, nativePath, ROOT, SCRIPTS, HOOKS,
+  setup, fleet, node, git, exec, has, nativePath, fwd, ROOT, SCRIPTS, HOOKS,
   check, absent, code, truthy, skip, write, read, exists, mk, rm, touch, OLD, task, junction,
 } from './lib.mts';
 
@@ -87,8 +87,13 @@ if (exists(guard)) {
 const walk = (d: string): string[] => readdirSync(d, { withFileTypes: true }).flatMap((e) =>
   e.name === '.git' || e.name === 'node_modules' ? [] : e.isDirectory() ? walk(join(d, e.name)) : [join(d, e.name)]);
 const broken: string[] = [];
-for (const f of walk(ROOT).filter((file) => file.endsWith('.md'))) {
-  for (const m of read(f).matchAll(/\]\((?!https?:)([^)#]+)\)/gu)) {
+// forge/rules/texts/ holds prompt pieces the rule evals paste into a system prompt (R148-delivery.json: file:texts/...);
+// their links name the memory files of the project they imitate, which this repo does not have.
+const PROMPT_TEXTS = `${fwd(join('tools', 'skills', 'forge', 'rules', 'texts'))}/`;
+for (const f of walk(ROOT).filter((file) => file.endsWith('.md') && !fwd(file).includes(PROMPT_TEXTS))) {
+  // Code is not a link: a fenced block or an inline span may show link syntax (report SKILL.md: `![caption](file.png)`).
+  const prose = read(f).replace(/```[\s\S]*?```/gu, '').replace(/`[^`\n]*`/gu, '');
+  for (const m of prose.matchAll(/\]\((?!https?:)([^)#]+)\)/gu)) {
     const target = m[1] ?? '';
     if (!exists(resolve(dirname(f), target))) broken.push(`${basename(f)} -> ${target}`);
   }

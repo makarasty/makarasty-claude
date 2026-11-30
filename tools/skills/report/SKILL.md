@@ -84,7 +84,7 @@ UTF-8 (PowerShell 5.1 `Set-Content` turns Cyrillic into `?`), then:
 `node "${CLAUDE_SKILL_DIR}/report.mts" <name>.md "<Desktop>/<Topic>.html" --chat-id ${CLAUDE_SESSION_ID}`
 (`--chat "<title as in the sidebar>"` when the id finds no title). Every page has the same fixed skeleton, built by the
 script so no chat can drift from it: the name of the chat that made it on top (the reader pastes answers there), the
-title and opening paragraph, the question cards, the rest of the text, «Чем проверено» last. A page with no
+title and opening paragraph, the question cards, the rest of the text, «Чем проверено» last [M78]. A page with no
 questions says «От тебя ничего не нужно». An ERROR names what is missing (the chat, «## Чем проверено», what an
 option changes, how sure you are).
 `<Topic>` is a short name of the subject that stays the same across updates («Stedi на проде»), not the title
@@ -153,7 +153,7 @@ reads in the dark theme),
 
 A page is done when a reader without your context understands it. Give one fresh agent (Sonnet) the `.md` path and
 nothing about your work. If it needs to know who the reader is, give it a card written only from the person's own
-messages and profile (their company, people, products), never from this work and never a term the page explains.
+messages and profile (their company, people, products), never from this work and never a term the page explains [M84].
 Ask, in the page's language:
 1. Retell in 3–6 sentences what this is about and what happened.
 2. What must you do now, step by step, and which text goes into which chat?

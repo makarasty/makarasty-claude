@@ -7,7 +7,7 @@
 //
 // The order is check, [unpin], archive_session, run, unarchive_session, [pin again] (the receiving chat does the app
 // calls; the app refuses to archive a pinned chat). A live app process keeps its history in memory and writes past
-// the boundary, so run refuses an unarchived chat; after unarchive the CLI loads the compacted view (M82). Archiving
+// the boundary, so run refuses an unarchived chat; after unarchive the CLI loads the compacted view [M82]. Archiving
 // cleans the chat's worktree and archives its finished side sessions, so check skips both cases.
 // The app hands its own CLIs the login in memory; a CLI spawned here reads ~/.claude/.credentials.json, so check
 // asks `claude auth status` first and skips while that login is gone, before anything is archived.
