@@ -174,7 +174,7 @@ function bigLine(s: ScanState, tasks: Tasks, line: string): void {
 // no `actions`) closes the plan: models set `items` at the start and end the turn without advancing every step. A wrap_up
 // with an ask keeps the steps open, and so does one whose recap says work is left. A TodoWrite list is not touched.
 const planLists = new WeakSet<Todo[]>()
-const LEFT = /не\s+(?:сделан|доделан|проверен|готов|закончен|заверш)|остал(?:ось|ся|ись)|остаётся|остаются|позже|not\s+(?:done|verified|finished|checked)|\b(?:remaining|left|todo|open|still)\b/iu
+const LEFT = /не\s+(?:сделан|доделан|проверен|готов|закончен|заверш)|остал(?:ось|ся|ись)|остаётся|остаются|позже|not\s+(?:done|verified|finished|checked)|\b(?:remaining|left|todo)\b/iu
 
 function wrapUp(s: ScanState, i: Obj): void {
   if (!s.todos || !planLists.has(s.todos)) return
