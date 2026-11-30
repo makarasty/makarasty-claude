@@ -1,4 +1,4 @@
-import type { Register } from 'claude-code'
+import type { EngineInterface, Register } from 'claude-code'
 import { gitSubs } from './git-guard.ts'
 import { PLUGIN_FRAME, ownWords } from './own-words.ts'
 import { isTelegramPrompt, telegramWords } from './telegram.ts'
@@ -16,7 +16,8 @@ import { must, asText, field, isRecord, fieldsOf } from './narrow.mjs'
 //    prompt that starts this turn, only beside the hook's record of his act (consent.ts Heard), never on its text alone.
 // A brief, another session's message, a paste, an app reminder or a standing answer is not his word. Typed during a
 // turn, "stop, don't push" withdraws it. `--dry-run`/`-n` is no push. MAKARASTY_PUSH_GUARD=off drops it.
-// 2026-11-16 «можешь спокойно сам пушить»: a plain push of a named branch runs without his word; only main/master,
+// 2026-11-16 «можешь спокойно сам пушить»: a plain push of a named branch runs without his word (a bare name that is a tag in
+// the repository, or that git cannot say, needs it: pushesTag); only main/master,
 // force, delete, tags, mirror, any other flag, or a push with no branch named (it may be main) still needs it.
 // A push inside a script (`npm run release`), an alias from ~/.gitconfig or a GUI client is not seen; this
 // stops a chat's own unasked `git push`, not a determined bypass.
@@ -90,6 +91,22 @@ export function plainPush(cmd: string, tool: string): boolean {
   })
 }
 
+// A bare name after the remote is a branch or a tag, and the text cannot say which: `git push origin v1.2.0` publishes a release.
+// The names the plain pushes of this line send (the destination side of `src:dst`; a full refs/... name says what it is).
+const plainNames = (cmd: string, tool: string): string[] => gitSubs(cmd, tool).map(({ sub }) => sub).filter((s) => /^push\s/u.test(s))
+  .flatMap((s) => s.split(/\s+/u).slice(1).filter((w) => !w.startsWith('-')).slice(1).map((r) => r.split(':').pop() ?? r).filter((r) => !r.startsWith('refs/')))
+// A command that moves git to another tree (cd, -C, --git-dir): the session's tree is not the one that is pushed.
+const OTHER_TREE = /(^|[;&|\s])(cd|pushd|Set-Location|sl)\s|\s-C\s|--git-dir|--work-tree/iu
+// Whether a name of a plain push is a tag and no branch (local or remote-tracking) of that name. What cannot be read counts as a tag:
+// the guard asks for his word rather than guess, like for a push with no branch named.
+export async function pushesTag($: Pick<EngineInterface, 'process' | 'session'>, cmd: string, tool: string): Promise<boolean> {
+  if (OTHER_TREE.test(cmd)) return true
+  const r = await $.process.run(['git', '-C', await $.session.cwd(), 'show-ref'], { timeoutMs: 5000, env: { GIT_OPTIONAL_LOCKS: '0' } }).catch(() => undefined)
+  if (r?.exitCode !== 0 && r?.exitCode !== 1) return true // 1: a repository with no refs at all
+  const refs = r.stdout.split(/\r?\n/u).map((l) => l.split(' ')[1] ?? '')
+  return plainNames(cmd, tool).some((n) => refs.includes(`refs/tags/${n}`) && !refs.some((x) => x === `refs/heads/${n}` || (x.startsWith('refs/remotes/') && x.endsWith(`/${n}`))))
+}
+
 // ok: his word for a push in this turn; lastAsk: this chat's last end-of-turn ask. Fresh on every module load (a reload
 // forgets a word: one more question, never a push).
 let state = { ok: false, lastAsk: '' }
@@ -159,7 +176,8 @@ export const register: Register = (on) => {
     const command = asText(field(e, 'command'))
     if (HEARD.test(command)) return { deny: HEARD_MESSAGE }
     const tool = e.tool === 'PowerShell' ? 'PowerShell' : 'Bash'
-    if (state.ok || !pushes(command, tool) || plainPush(command, tool) || (await $.env.get('MAKARASTY_PUSH_GUARD')) === 'off') return next(e)
+    if (state.ok || !pushes(command, tool) || (await $.env.get('MAKARASTY_PUSH_GUARD')) === 'off') return next(e)
+    if (plainPush(command, tool) && !(await pushesTag($, command, tool))) return next(e)
     return { deny: MESSAGE }
   }).catch((_$, e, next) => next(e))
 }

@@ -4,7 +4,8 @@ import { HEARD_MESSAGE, MESSAGE, asksPush, deliveredYes, plainPush, pushes } fro
 import { promptInput } from './test-events.ts'
 
 // The whole plugin runs; the bottom runs every call it is handed and answers a dialog with the test's answers.
-function world(on: On, o: { env?: Record<string, string>; answers?: Record<string, string> } = {}) {
+// o.refs: the repository's refs as `git show-ref` prints them (default: none); o.gitFails: git cannot be run.
+function world(on: On, o: { env?: Record<string, string>; answers?: Record<string, string>; refs?: string[]; gitFails?: boolean } = {}) {
   const ran: string[] = []
   on('tool.call', (_$, e) => {
     if (e.tool === 'AskUserQuestion') return { result: { questions: e.questions, answers: o.answers ?? {} } }
@@ -18,6 +19,12 @@ function world(on: On, o: { env?: Record<string, string>; answers?: Record<strin
   on('session.cwd', () => ({ value: '/work' }))
   on('fs.exists', () => ({ value: false }))
   on('fs.read', () => ({ deny: 'ENOENT' }))
+  on('process.run', (_$, e) => {
+    if (o.gitFails === true) return { deny: 'no git' }
+    const out = (o.refs ?? []).map((r) => `0123456789abcdef0123456789abcdef01234567 ${r}`).join('\n')
+    if (e.argv[3] !== 'show-ref') return { value: { exitCode: 0, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } } // another guard's own git call
+    return { value: { exitCode: out === '' ? 1 : 0, stdout: out, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
+  })
   return ran
 }
 const typed = (text: string) => promptInput({ text, origin: { kind: 'composer' } })
@@ -216,6 +223,27 @@ test('a plain push of a named work branch needs no word; main, force, delete, ta
   await $.tool.call(bash('git push origin Max'))
   expect(await $.tool.call(bash('git push origin main'))).toEqual({ deny: MESSAGE })
   expect(ran).toEqual(['git push origin Max'])
+})
+
+// Review 2026-11-30: `git push origin v1.2.0` looked like a work branch, and it publishes a release.
+test('a bare name that is a tag needs his word; the same name as a branch, an unreadable repository and a moved tree decide the careful way', async ($, on) => {
+  const ran = world(on, { refs: ['refs/heads/Max', 'refs/tags/v1.2.0', 'refs/tags/Max', 'refs/tags/both', 'refs/heads/both', 'refs/remotes/origin/rem', 'refs/tags/rem'] })
+  await $.prompt.submit(typed('исправь тест'))
+  for (const c of ['git push origin v1.2.0', 'git push origin Max v1.2.0', 'git push origin HEAD:v1.2.0', 'cd ../x && git push origin Max', 'git -C ../x push origin Max'])
+    expect([c, await $.tool.call(bash(c))]).toEqual([c, { deny: MESSAGE }])
+  for (const c of ['git push --tags origin', 'git push --follow-tags origin Max', 'git push origin refs/tags/v1.2.0'])
+    expect([c, await $.tool.call(bash(c))]).toEqual([c, { deny: MESSAGE }])
+  for (const c of ['git push origin Max', 'git push origin both', 'git push origin rem', 'git push origin new-branch', 'git push origin HEAD:refs/heads/v1.2.0'])
+    expect([c, await $.tool.call(bash(c))]).toEqual([c, { result: 'ok' }])
+  expect(ran).toEqual(['git push origin Max', 'git push origin both', 'git push origin rem', 'git push origin new-branch', 'git push origin HEAD:refs/heads/v1.2.0'])
+})
+test('a push of a bare name when git cannot be read: his word is needed, and his word lets a tag push run', async ($, on) => {
+  const ran = world(on, { gitFails: true })
+  await $.prompt.submit(typed('исправь тест'))
+  expect(await $.tool.call(bash('git push origin Max'))).toEqual({ deny: MESSAGE })
+  await $.prompt.submit(typed('запушь тег'))
+  await $.tool.call(bash('git push origin v1.2.0'))
+  expect(ran).toEqual(['git push origin v1.2.0'])
 })
 
 test('hook: MAKARASTY_PUSH_GUARD=off', async ($, on) => {
