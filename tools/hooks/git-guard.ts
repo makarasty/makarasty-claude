@@ -1,6 +1,6 @@
 import type { Register } from 'claude-code'
 import { must, asText, field } from './narrow.mts'
-import { commandIndex, failClosed, flat, head as joined, inQuoteAt, isWrapper, splitIfs, stripMarks, wrapperName } from './shell-words.ts'
+import { commandIndex, failClosed, flat, head as joined, heredocs, isWrapper, psStart, splitIfs, stripMarks, wrapperName } from './shell-words.ts'
 
 // Refuses git commands that throw away uncommitted work. Several sessions often share one working tree, so
 // "my changes" is never all the changes: a stash once wiped 171 files of other sessions' work. A function
@@ -10,12 +10,13 @@ import { commandIndex, failClosed, flat, head as joined, inQuoteAt, isWrapper, s
 // this guard is about uncommitted work). The person can still run anything themselves with `!`.
 // A discard (third element `true`) is allowed in a private tree: a fleet worker's own worktree under `.claude/worktrees/`
 // or a clone under the OS temp dir, which no other session shares. A root-level `wt*` worktree (C:\wtmerge, /c/wtRM01) is not one for a discard.
+// `git stash` and the autostash config (third element `temp`) are allowed only in a temp clone: refs/stash and the config are shared by every worktree of a repo.
 // Everything else is refused in every tree. `git add -A` / `add .` / `commit -a` sweep other sessions' files: refused in the shared tree.
 // `'sweep'` (add -A, commit -a) also runs in a root-level `wt*` worktree and in a folder this very line makes with `git init <path>`
 // or `git clone`: no other session's files are there. Every other discard stays refused in a `wt*` worktree.
 // A worktree elsewhere is not seen (no process or file read here); upgrade if one bites.
 // `'tree'` is `'sweep'` without the scratch-index exemption: a commit rewrite still hits the real HEAD.
-type Rule = [RegExp | ((s: string) => boolean), string, (boolean | 'sweep' | 'tree')?]
+type Rule = [RegExp | ((s: string) => boolean), string, (boolean | 'sweep' | 'tree' | 'temp')?]
 // Git takes any unambiguous prefix of a long option (`reset --har` is --hard); an ambiguous prefix fails in git,
 // so over-matching it is harmless. `opt('force')` matches --force and its prefixes, never --force-with-lease.
 const pre = (w: string): string => w[0] + Array.from(w.slice(1)).reduceRight((a, c) => `(?:${c}${a})?`, '')
@@ -49,15 +50,17 @@ const resolveDir = (base: string, path: string): string => {
   }
   return top + out.join('/')
 }
-// A private tree: under `.claude/worktrees/<name>` or inside the OS temp dir, as Windows, Git Bash or /tmp spell it.
-const isPrivate = (dir: string, tmp: string[] = []): boolean => {
+// Inside the OS temp dir, as Windows, Git Bash or /tmp spell it.
+const isTemp = (dir: string, tmp: string[] = []): boolean => {
   const d = dir.toLowerCase()
   if (!d || d === '?') return false
-  if (/(^|\/)\.claude\/worktrees\/[^/]/u.test(d) || /^(\/[a-z]|[a-z]:)\/users\/[^/]+\/appdata\/local\/temp\/[^/]/u.test(d)) return true
+  if (/^(\/[a-z]|[a-z]:)\/users\/[^/]+\/appdata\/local\/temp\/[^/]/u.test(d)) return true
   const roots = ['/tmp']
   for (const t of tmp) if (t) { const r = t.replace(/\\/gu, '/').replace(/\/+$/u, '').toLowerCase(); roots.push(r, r.replace(/^([a-z]):/u, '/$1')) }
   return roots.some((r) => d.startsWith(r + '/') && d.length > r.length + 1)
 }
+// A private tree: a fleet worker's `.claude/worktrees/<name>`, or a temp dir.
+const isPrivate = (dir: string, tmp: string[] = []): boolean => /(^|\/)\.claude\/worktrees\/[^/]/u.test(dir.toLowerCase()) || isTemp(dir, tmp)
 const operands = (s: string): string[] => s.split(' ').slice(1).filter((w) => w !== '' && !w.startsWith('-'))
 // A boolean config value spelled false: false/no/off/0, or empty (`-c commit.gpgsign=`), in any case.
 const FALSY = `=(?:${['false', 'no', 'off'].map(ci).join('|')}|0|)(?=\\s|$)`
@@ -111,6 +114,11 @@ const skipsConfig = (s: string): boolean => {
     || (new RegExp(`^${ci('gpg.program')}$`, 'u').test(k) && new RegExp(`^(${GPG_BAD}|\\u0003)$`, 'u').test(v))
     || (new RegExp(`^(${ci('commit')}|${ci('tag')})${ci('.gpgsign')}$`, 'u').test(k) && new RegExp(`^(false|no|off|0|${EMPTY_WORD})$`, 'iu').test(v))
 }
+// `git config rebase.autoStash <value>` (or merge.autoStash) with any value but a falsy one.
+const autostashConfig = (s: string): boolean => {
+  const w = cfgWrite(s)
+  return w != null && new RegExp(`^(${ci('rebase')}|${ci('merge')})${ci('.autostash')}$`, 'u').test(w[0]) && !new RegExp(`^${FALSY}`, 'u').test(`=${w[1].replaceAll(EMPTY_WORD, '')}`)
+}
 // A pathspec that means the whole tree: `.`, `./`, `:/`, `:/.`.
 // `*` stages the whole top folder (the shell expands it, or git matches it); `:(top)` is the root by magic.
 const ALLPATH = /^(\.\/?|:\/\.?|:|(?:\.\/|:\/)?\*+|:\((?:top|glob|literal|icase)(?:,[^)]*)?\)(?:\.\/?|\*)?)$/u
@@ -127,7 +135,9 @@ const isWt =(dir: string): boolean => /^(\/[a-z]|[a-z]:)\/wt[^/]*(\/|$)/u.test(d
 const RULES: Rule[] = [
   // Read-only stash subcommands pass, and create, which only writes a commit object; branch applies and
   // drops the stash, so it is refused too.
-  [(s) => /^stash(\s|$)/u.test(s) && !/^stash\s+(list|show|create)(\s|$)/u.test(s), "git stash pulls every uncommitted change out of the tree, other sessions' included", true],
+  // 'temp': refs/stash is one stack for every worktree of a repo, so in a worktree (.claude/worktrees, C:\wt*) worker A's stash pops into worker B's
+  // tree (2026-12-01). Only a temp clone, which has a .git directory of its own, is exempt: a linked worktree cannot be told from a clone without reading the disk.
+  [(s) => /^stash(\s|$)/u.test(s) && !/^stash\s+(list|show|create)(\s|$)/u.test(s), "git stash pulls every uncommitted change out of the tree, other sessions' included, and refs/stash is shared by every worktree of the repo", 'temp'],
   [new RegExp(`^reset\\b.*\\s${opt('hard', 'merge', 'keep')}`, 'u'), 'git reset --hard/--merge/--keep overwrites uncommitted changes', true],
   [(s) => /^clean\b/u.test(s) && new RegExp(`\\s(-\\w*f|${opt('force')})`, 'u').test(s) && !new RegExp(`\\s(-[a-z]*n[a-z]*|${opt('dry-run')})`, 'u').test(s),
     "git clean -f deletes untracked files, other sessions' new files included", true],
@@ -182,7 +192,11 @@ const RULES: Rule[] = [
   [(s) => /^(commit|merge|rebase|cherry-pick|tag|pull|revert)\b/u.test(s) && new RegExp(`\\s${opt('no-gpg-sign')}`, 'u').test(flagsOf(s)), SKIP],
   // The same switches written into the config for good: hooksPath, gpg.program, signing off.
   [skipsConfig, SKIP],
-  [/^-deep$/u, 'the line nests shells or substitutions deeper than this guard reads, and still names git: write the git command out on its own'],
+  // The config belongs to the repo, every worktree reads it, so only a temp clone is exempt.
+  [autostashConfig, "git config rebase.autoStash / merge.autoStash makes every later pull and rebase stash every uncommitted change, other sessions' included", 'temp'],
+  // --global, --system and --file write a config outside the repo, which every repo reads: no clone is exempt (reviewed 2026-12-01).
+  [(s) => autostashConfig(s) && /\s(--(gl|sy|fi)\w*|-f)(=|\s|$)/u.test(s), "git config --global/--system/--file rebase.autoStash turns autostash on for every repo, other sessions' uncommitted changes included"],
+  [/^-deep$/u,'the line nests shells or substitutions deeper than this guard reads, and still names git: write the git command out on its own'],
   [/^-c hooks$/u, SKIP],
   [/^-c env$/u, 'GIT_CONFIG_* variables set config (hooksPath, gpgsign, aliases) where this guard cannot read it: ask the person to run it themselves with `!`'],
   [/^-c alias$/u, '-c alias.* defines an alias inline, and aliases hide the real subcommand from this guard'],
@@ -217,21 +231,6 @@ const GIT = /(^|[\\/])git(\.exe)?$/iu
 // The flag after which a shell takes its command line: bash -c / -lc, powershell -Command, cmd /c.
 const SHELL_CMD = /^-\w*c$|^-command$|^\/{1,2}[ck]$/iu
 const WINPS = /(^|[\\/])(pwsh|powershell)(\.exe)?$/iu
-// Windows PowerShell runs the first word past its own options as the command (`powershell git stash`); -c/-Command, any prefix, takes the
-// rest. Returns where the command starts in `w`, or -1 (-File, -EncodedCommand: nothing readable).
-const psStart = (w: string[], from = 0): number[] => {
-  const out: number[] = []
-  for (let k = from; k < w.length; k++) {
-    if (/^-c(o(m(m(a(nd?)?)?)?)?)?$/iu.test(must(w[k]))) return [...out, k + 1] // the options end here; a later -c is the command's own
-    if (/^-(f(ile)?|e(c|nc\w*)?)$/iu.test(must(w[k]))) return out
-    if (!must(w[k]).startsWith('-')) return [...out, k]
-    if (/^-(no\w*|sta|mta|l(ogin)?)$/iu.test(must(w[k]))) continue
-    if (/^-(ex\w*|ep|w\w*|i(f|nputformat)|o(f|utputformat)|v(e\w*)?|conf\w*|settingsfile|psconsolefile|custompipename)$/iu.test(must(w[k]))) k++
-    // An unknown option: its next word is its value or the command. Both are read; a guard that checks more is safe.
-    else if (w[k + 1] !== undefined && !must(w[k + 1]).startsWith('-')) { out.push(k + 1); k++ }
-  }
-  return out
-}
 const MARK = new RegExp(`^${LIT}(\\d+)${LIT}$`, 'u')
 // Redirections (2>&1, > /dev/null, &>f, *> $null, < f) are not part of the command.
 const REDIR = /[\d*]*(?:>>?|<)&?\s*[^\s;&|()<>]+|&>>?\s*[^\s;&|()<>]+/gu
@@ -285,44 +284,6 @@ function lex(src: string, lits: string[], nested: string[], ps: boolean): string
   return out
 }
 
-// Heredoc bodies, cut from `cmd`. One fed to a shell's own stdin (`bash <<EOF`, flags only, or `cat <<EOF | bash`) is code and goes to
-// `nested`; one fed to a script (`sh x.sh <<EOF`) or any other command (commit messages) is that command's text and is dropped. Only the body
-// goes: the rest of the opening line (`<<EOF && git push`) is still a command line. A `<<` inside quotes or `$(( ))` is no heredoc, and one
-// with no terminator line leaves its lines as commands. Linear: each line is read once, at most 20 openers per line and a scan budget in
-// total (a regex over 160 KB of `a<<b` took 17 s, past the hook's time limit, and the guard was skipped).
-// A pipe into a wrapper (`| sudo bash`, `| xargs`) is not read as a shell; upgrade if that bites.
-// `opener` is what stays in place of each real heredoc's `<<TAG` (a caller that must know the command has its own stdin passes a redirect).
-export function heredocs(cmd: string, nested: string[], opener = ' '): string {
-  const lines = cmd.split('\n'), out: string[] = []
-  let budget = 100000
-  for (let i = 0; i < lines.length; i++) {
-    const line = must(lines[i])
-    let n = 0, p = i + 1, from = 0, text = ''
-    for (const m of line.matchAll(/(?<!<)<<-?[ \t]*['"]?(\w+)['"]?/gu)) {
-      if (++n > 20) break
-      const head = line.slice(0, m.index)
-      if (inQuoteAt(head) || head.lastIndexOf('((') > head.lastIndexOf('))')) continue
-      const tag = (m[1] ?? '')
-      let j = p
-      while (j < lines.length && budget-- > 0) {
-        const t = must(lines[j]).trim()
-        if (t.startsWith(tag) && !/\w/u.test(t[tag.length] ?? '')) break
-        j++
-      }
-      if (j >= lines.length || budget <= 0) continue
-      const before = line.slice(Math.max(0, m.index - 80), m.index), rest = line.slice(m.index + m[0].length, m.index + m[0].length + 200)
-      const SH = '(?:ba|z|da|k)?sh(?:\\.exe)?'
-      if (new RegExp(`(?:^|[\\s;&|(/\\\\])${SH}(?:[ \\t]+-[\\w-]+)*[ \\t]*$`, 'u').test(before)
-        || new RegExp(`^[^;&|]*\\|\\s*(?:\\S*[\\\\/])?${SH}(?:\\s+-[\\w-]+)*\\s*(?:$|[;&|])`, 'u').test(rest)) nested.push(lines.slice(p, j).join('\n'))
-      text += line.slice(from, m.index) + opener; from = m.index + m[0].length // only a real heredoc's opener goes
-      p = j + 1
-    }
-    out.push(text + line.slice(from))
-    i = p - 1
-  }
-  return out.join('\n')
-}
-
 // A git subcommand line, and the variable that stood in for git when one did.
 type Sub = { sub: string; via?: string | undefined; dir: string; idx?: boolean }
 // `cwd` is the tree a command runs in until a `cd`, `pushd` or `Set-Location` before it moves it.
@@ -341,7 +302,7 @@ function subcommands(cmd: string, ps: boolean, depth = 0, cwd = '', husky = fals
   // (`sh x.sh <<EOF`) or any other command (commit messages) is that command's text. Only the body goes: the rest
   // of the opening line (`<<EOF && git push`) is still a command line.
   // A pipe into a wrapper (`| sudo bash`, `| xargs`) is not read as a shell; upgrade if that bites.
-  let text = heredocs(cmd, nested)
+  let text = heredocs(cmd, nested, ' ', undefined, false)
   if (ps) text = text.replace(/@'[\s\S]*?'@|@"[\s\S]*?"@/gu, ' ') // PowerShell here-strings; in Bash `@'` is a quote after @
   // A here-string (`bash <<< "git stash"`) becomes one \u0004-led word, read below as a shell's stdin or dropped.
   const cleaned = lex(text, lits, nested, ps)
@@ -531,7 +492,8 @@ export function check(cmd: string, tool = 'Bash', where: Where = {}): string | n
     const own = isPrivate(dir, where.tmp)
     if ((via == null || via === '') && name.includes('$')) return `git ${name}: ${VARIABLE}`
     // A bare `$var` before a guarded subcommand word is read as git, so `$pkg restore` is refused too.
-    for (const [rule, why, discard] of RULES) if (!(discard === 'sweep' ? own || isWt(dir) || made.has(norm(dir)) || idx === true : discard === 'tree' ? own || isWt(dir) || made.has(norm(dir)) : own && discard === true) && (typeof rule === 'function' ? rule(sub) : rule.test(sub))) return via != null && via !== '' ? `${via} ${name}: ${VARIABLE}` : `git ${name}: ${why}`
+    const temp = isTemp(dir, where.tmp)
+    for (const [rule, why, discard] of RULES) if (!(discard === 'temp' ? temp : discard === 'sweep' ? own || isWt(dir) || made.has(norm(dir)) || idx === true : discard === 'tree' ? own || isWt(dir) || made.has(norm(dir)) : own && discard === true) && (typeof rule === 'function' ? rule(sub) : rule.test(sub))) return via != null && via !== '' ? `${via} ${name}: ${VARIABLE}` : `git ${name}: ${why}`
   }
   return null
   })()
@@ -557,7 +519,7 @@ export function denial(command: string, off: boolean, tool = 'Bash', where: Wher
   // No command is named as a way round: a discard by another route (`git show HEAD:f > f`) loses the same work.
   return why == null || why === '' ? why : `Blocked by makarasty-tools git-guard: ${why}. It is refused because it cannot be undone and other chats' uncommitted work may share this tree. ` +
     'Safe ways: commit your own change or copy the file aside first; undo your own edit by changing only the lines you edited; ' +
-    'or ask them to run it themselves with `!`. No answer in the chat releases this guard, so do not ask for a yes: it would be refused again (2026-11-17). A discard (stash, reset --hard, checkout --) in your own `.claude/worktrees/` worktree or a temp clone is not guarded; `add -A` and `commit -a` are also not guarded in a C:\\wt* worktree, but a discard there still is.' +
+    'or ask them to run it themselves with `!`. No answer in the chat releases this guard, so do not ask for a yes: it would be refused again (2026-11-17). A discard (reset --hard, checkout --) in your own `.claude/worktrees/` worktree or a temp clone is not guarded, and stash only in a temp clone (refs/stash is shared by every worktree); `add -A` and `commit -a` are also not guarded in a C:\\wt* worktree, but a discard there still is.' +
     'MAKARASTY_GIT_GUARD=off turns this off.'
 }
 

@@ -1,6 +1,6 @@
 import type { Register } from 'claude-code'
 import { must, filled, asText, field } from './narrow.mts'
-import { commandIndex, failClosed, flat as spelled, head as joined, isWrapper, splitIfs } from './shell-words.ts'
+import { commandIndex, failClosed, flat as spelled, head as joined, heredocs, isWrapper, psStart, splitIfs } from './shell-words.ts'
 
 // Refuses recursive deletes that reach past a named folder inside the project: `rm -rf ..`, `Remove-Item -Recurse *`,
 // `rd /s C:\`, `find / -delete`. One mistyped or empty path takes the project, the home folder or a drive with it, and
@@ -50,21 +50,6 @@ const SHELL = /(^|[\\/])((ba|z|da|k)?sh|pwsh|powershell|cmd|su|script)(\.exe)?$/
 const WINSH = /(^|[\\/])(pwsh|powershell|cmd)(\.exe)?$/iu
 // bash -c / -lc, powershell -Command (and its prefixes), cmd /c; -EncodedCommand carries base64 UTF-16.
 const SHELL_CMD = /^(-\w*c|-c(o(m(m(a(nd?)?)?)?)?)?|\/{1,2}[ck])$/iu // `cmd //c` is Git Bash's spelling of cmd /c
-// Windows PowerShell runs the first word past its own options as the command (`powershell Remove-Item -Recurse -Force ..`); -c/-Command, any
-// prefix, takes the rest. Returns where the command starts in `w`, or -1 (-File, -EncodedCommand: read apart).
-const psStart = (w: string[], from = 0): number[] => {
-  const out: number[] = []
-  for (let k = from; k < w.length; k++) {
-    if (/^-c(o(m(m(a(nd?)?)?)?)?)?$/iu.test(must(w[k]))) return [...out, k + 1] // the options end here; a later -c is the command's own
-    if (/^-(f(ile)?|e(c|nc\w*)?)$/iu.test(must(w[k]))) return out
-    if (!must(w[k]).startsWith('-')) return [...out, k]
-    if (/^-(no\w*|sta|mta|l(ogin)?)$/iu.test(must(w[k]))) continue
-    if (/^-(ex\w*|ep|w\w*|i(f|nputformat)|o(f|utputformat)|v(e\w*)?|conf\w*|settingsfile|psconsolefile|custompipename)$/iu.test(must(w[k]))) k++
-    // An unknown option: its next word is its value or the command. Both are read; a guard that checks more is safe.
-    else if (w[k + 1] !== undefined && !must(w[k + 1]).startsWith('-')) { out.push(k + 1); k++ }
-  }
-  return out
-}
 const ENCODED = /^-e(c|nc[a-z]*)?$/iu
 // Node's rimraf and del-cli (and trash) delete recursively without a flag; they unlink links, as rm does.
 const NODE_DEL = new Set(['rimraf', 'del-cli', 'trash'])
@@ -217,33 +202,6 @@ function nest(src: string, ps: boolean, out: Cmd[], depth: number): void {
 }
 // An argv handed on as a command line (find -exec): each word quoted again so a space or `$` in it stays inside the word.
 const requote = (ws: string[], ps: boolean): string => ws.map((w) => /^[\w@%+=:,./{}-]+$/u.test(w) ? w : `'${w.replace(/'/gu, ps ? "''" : "'\\''")}'`).join(' ')
-// A heredoc on a shell's own stdin is code; one fed to any other command is that command's text.
-const SHELL_BEFORE = /(?:^|[\s;&|(/\\])(?:ba|z|da|k)?sh(?:\.exe)?(?:[ \t]+-[\w-]+)*[ \t]*$/u
-const INTERP_BEFORE = /(?:^|[\s;&|(/\\])(?:python[\d.]*|py|pypy[\d.]*|node|nodejs|bun|deno(?:[ \t]+run)?|perl|ruby)(?:\.exe)?(?:[ \t]+-[\w-]*)*[ \t]*$/u
-// Cuts every heredoc body out of `src` (what follows the marker on its line stays) and hands a body that feeds a shell to
-// `code`, one that feeds an interpreter to `script`. The terminator is looked for from each `<<TAG`; after 50 openers
-// (`cout << x << y` is one too) the rest is left in place, so a long input costs a bounded number of passes, and more text
-// is read, never less.
-function heredocs(src: string, code: (body: string) => void, script: (body: string) => void): string {
-  let out = '', pos = 0, tries = 0
-  const re = /(?<!<)<<(?!<)-?[ \t]*['"]?(\w+)['"]?/gu
-  for (let m = re.exec(src); m && tries < 50; m = re.exec(src)) {
-    tries++
-    const nl = src.indexOf('\n', re.lastIndex)
-    if (nl < 0) break
-    const end = new RegExp(`\\n[ \\t]*${m[1]}\\b`, 'gu')
-    end.lastIndex = nl
-    const t = end.exec(src)
-    if (!t) continue
-    const before = src.slice(Math.max(pos, m.index - 120), m.index)
-    if (SHELL_BEFORE.test(before)) code(src.slice(nl + 1, t.index))
-    else if (INTERP_BEFORE.test(before)) script(src.slice(nl + 1, t.index))
-    out += src.slice(pos, nl) + '\n'
-    pos = t.index + t[0].length
-    re.lastIndex = pos
-  }
-  return out + src.slice(pos)
-}
 const base = (w: string): string => must(w.replace(/\\/gu, '/').split('/').pop()).toLowerCase().replace(/\.(exe|cmd|bat)$/u, '')
 
 // Index of the `)` that closes a paren whose body starts at `from`. `esc` is the shell's escape character.
@@ -267,7 +225,11 @@ function lex(src: string, ps: boolean, out: Cmd[], depth = 0): void {
   src = src.replace(ps ? /`\r?\n/gu : /\\\r?\n/gu, ' ')
   if (!ps) src = splitIfs(src)
   if (ps) src = src.replace(/<#[\s\S]*?#>/gu, ' ') // PowerShell block comments
-  src = heredocs(src, (body) =>{  nest(body, false, out, depth + 1); }, (body) =>{  scanCode(body, out, depth + 1); }).replace(/@'[\s\S]*?'@|@"[\s\S]*?"@/gu, ' ')
+  // A heredoc or here-string on a shell's stdin is code; one on an interpreter's is its script; any other is that command's text.
+  const code: string[] = [], scripts: string[] = []
+  src = heredocs(src, code, ' ', scripts).replace(/@'[\s\S]*?'@|@"[\s\S]*?"@/gu, ' ')
+  for (const body of code) nest(body, false, out, depth + 1)
+  for (const body of scripts) scanCode(body, out, depth + 1)
   if (ps) for (const m of src.matchAll(NET_DELETE)) out.push(mk('rm', [(m[1] ?? '').toLowerCase() === 'directory' && m[4] != null && m[4] !== '' ? '-r' : '-f', '--', m[2] ?? (m[3] ?? '')], true))
   const esc = ps ? '`' : '\\'
   let words: string[] = [], cur = '', has = false

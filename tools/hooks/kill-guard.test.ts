@@ -194,3 +194,17 @@ test('npm exec and winpty in front of a kill by name do not hide it; kill -1 is 
   expect(['npm exec -- pkill node', 'npm x pkill node', 'winpty taskkill /IM node.exe', 'cross-env A=1 pkill node', 'dotenv -- killall node', 'kill -9 -1', 'kill -1', 'kill -s KILL -1', 'kill -9 -- -1'].filter((c) => (check(c) ?? '') === '')).toEqual([])
   expect(['npm exec -- tsc', 'npm run kill-port', 'winpty bash', 'kill 4242', 'kill -9 4242', 'kill -l', 'kill -0 4242'].filter((c) => (check(c) ?? '') !== '')).toEqual([])
 })
+
+// 2026-12-01: one shared heredoc reader. A shell named by path, with .exe or a closing quote, or fed a here-string, still runs its body.
+test('a heredoc or here-string fed to a shell by path, .exe or a quoted path is code; fed to a non-shell it is text', () => {
+  expect(["/bin/bash <<'EOF'\npkill -f node\nEOF", '/bin/sh <<EOF\npkill node\nEOF', '/usr/bin/bash <<EOF\npkill node\nEOF', 'bash.exe <<EOF\npkill node\nEOF',
+    "\"C:\\Program Files\\Git\\bin\\bash.exe\" <<'EOF'\npkill -f node\nEOF", 'bash <<< "pkill node"', "sh <<<'taskkill /IM node.exe'", "cat <<< 'pkill node' | bash"].filter((c) => (check(c) ?? '') === '')).toEqual([])
+  expect(['cat <<< "pkill node"', "cat <<'EOF'\npkill node\nEOF", 'bash x.sh <<< "pkill node"', 'bash -c "kill 4242" <<< "pkill node"'].filter((c) => (check(c) ?? '') !== '')).toEqual([])
+})
+
+// Reviewed 2026-12-01.
+test('a quote or a title that merely ends in a shell name makes no shell; an ANSI-C here-string to a shell is code', () => {
+  const body = (b: string): string[] => [`gh issue create --body-file - --title "Guard misses /bin/bash" <<'EOF'\n${b}\nEOF`, `grep -c 'sh' <<EOF\n${b}\nEOF`]
+  expect(body('pkill node').filter((c) => (check(c) ?? '') !== '')).toEqual([])
+  expect(["bash <<< $'pkill node'", "'bash' <<'EOF'\npkill node\nEOF"].filter((c) => (check(c) ?? '') === '')).toEqual([])
+})

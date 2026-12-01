@@ -283,10 +283,10 @@ test('a discard in a private tree runs, the same in the shared tree and every no
     'cd /tmp/llwt-rost || exit 1; git checkout --ours -- docs/a.md', 'cd /c/Users/mky/AppData/Local/Temp/claude/essp && git stash', 'pushd .claude/worktrees/w && git clean -fd',
     'Set-Location C:\\x\\.claude\\worktrees\\w; git restore .', 'cd $TMPDIR/c && git reset --hard', 'cd /x/.claude/worktrees/w && bash -c "git reset --hard"',
     'cd /x/.claude/worktrees/w && git rm -f a.ts && git apply -R p.patch && git pull --autostash',
-    'cd /x/.claude/worktrees/w/sub && cd .. && git stash', 'git -C /x/.claude/worktrees/w stash', 'git -C /tmp/a -C ../b reset --hard'].filter((c) => (check(c) ?? '') !== '')).toEqual([])
+    'git -C /tmp/a -C ../b reset --hard'].filter((c) => (check(c) ?? '') !== '')).toEqual([])
   expect(['cd /x/main && git checkout -- a.ts', 'git -C /x/main reset --hard', 'git -C /tmp reset --hard', 'cd /tmp && git stash', 'cd /x/.claude/worktrees/w && cd ../.. && git stash',
     'cd /tmp/c && git -C /x/main reset --hard', 'cd /tmp/c && cd /x/main && git stash', 'cd /tmp/c/../../x/main && git stash', 'cd "$P" && git reset --hard', 'cd - && git stash',
-    'cd /x/.claude/worktrees && git stash', 'GIT_DIR=/x/main/.git git reset --hard', 'git --work-tree=/x/main reset --hard', 'git stash'].filter((c) => (check(c) ?? '') === '')).toEqual([])
+    'cd /x/.claude/worktrees && git stash', 'git -C /x/.claude/worktrees/w stash', 'cd /x/.claude/worktrees/w/sub && cd .. && git stash', 'git -C /x/.claude/worktrees/w stash pop', 'GIT_DIR=/x/main/.git git reset --hard', 'git --work-tree=/x/main reset --hard', 'git stash'].filter((c) => (check(c) ?? '') === '')).toEqual([])
   expect(['cd .claude/worktrees/w && git worktree remove .', 'cd /tmp/c && git commit --no-verify -m x', 'cd /tmp/c && git commit -nm x', 'cd /tmp/c && git push --force',
     'cd /tmp/c && git push origin :main', 'cd /tmp/c && git branch -D x', 'cd /tmp/c && git filter-branch -f x', 'cd /tmp/c && git reflog expire --all', 'cd /tmp/c && git update-ref -d refs/x',
     'cd /tmp/c && git gc --prune=now', 'cd /tmp/c && git -c core.hooksPath=/dev/null commit -m x', 'cd /tmp/c && git config alias.x stash', 'cd /tmp/c && git read-tree --reset HEAD',
@@ -294,7 +294,10 @@ test('a discard in a private tree runs, the same in the shared tree and every no
 })
 
 test('the session directory decides when no cd or -C names the tree', () => {
-  expect(['git stash', 'git reset --hard', 'git checkout -- a.ts', 'git clean -fd', 'git restore .'].filter((c) => (check(c, 'Bash', WT) ?? '') !== '')).toEqual([])
+  expect(['git reset --hard', 'git checkout -- a.ts', 'git clean -fd', 'git restore .'].filter((c) => (check(c, 'Bash', WT) ?? '') !== '')).toEqual([])
+  // refs/stash is one stack for every worktree of the repo, so a stash there is refused (2026-12-01).
+  expect(check('git stash', 'Bash', WT)).toContain('refs/stash')
+  expect(check('git stash pop', 'Bash', { cwd: 'C:/wt1' })).toContain('refs/stash')
   expect(['git stash', 'git reset --hard'].filter((c) => (check(c, 'Bash', TMP) ?? '') !== '')).toEqual([])
   expect(check('cd /c/Users/mky/AppData/Local/Temp/claude/x && git stash', 'Bash', MAIN)).toBeNull()
   expect(check('cd C:/Users/mky/AppData/Local/Temp/claude/x && git stash', 'Bash', { cwd: '/x', tmp: [] })).toBeNull()
@@ -656,4 +659,32 @@ test('a heredoc inside a $( ) in a double-quoted commit message is the message t
 test('winpty, cross-env, dotenv --, call and npm exec run the command after them', () => {
   expect(['winpty git stash', 'cross-env FOO=1 git stash', 'dotenv -e .env -- git reset --hard', 'call git stash', 'npm exec -- git stash', 'npm x git clean -fd', 'npm exec git stash'].filter((c) => (check(c) ?? '') === '')).toEqual([])
   expect(['winpty bash', 'cross-env FOO=1 node app.js', 'dotenv -- node app.js', 'call build.bat', 'npm run build -- git', 'npm exec -- tsc', 'npm test git stash'].filter((c) => (check(c) ?? '') !== '')).toEqual([])
+})
+
+// 2026-12-01: autostash set in the config by any scope; the config is shared by every worktree, so only a temp clone is exempt.
+test('git config rebase.autoStash / merge.autoStash true is refused like --autostash, a falsy value and pull.rebase are not', () => {
+  expect(['git config rebase.autoStash true', 'git config --global rebase.autostash true', 'git config merge.autoStash 1', 'git config --local Merge.AutoStash yes',
+    'git config --system rebase.autoStash true', 'git config set rebase.autoStash true', 'git config --global --add rebase.autostash true'].filter((c) => (check(c) ?? '') === '')).toEqual([])
+  expect(['git config rebase.autoStash false', 'git config --global merge.autostash off', 'git config rebase.autostash 0', 'git config pull.rebase true', 'git config --global pull.rebase false',
+    'git config --get rebase.autostash', 'git config --unset rebase.autostash', 'git config rebase.autostash'].filter((c) => (check(c) ?? '') !== '')).toEqual([])
+  expect(check('cd /x/.claude/worktrees/w && git config rebase.autoStash true')).toContain('autoStash')
+  expect(check('cd /tmp/clone && git config rebase.autoStash true')).toBeNull()
+})
+
+test('a heredoc fed to a shell by path, .exe or a quoted path is code (2026-12-01)', () => {
+  expect(["/bin/bash <<'EOF'\ngit stash\nEOF", '/usr/bin/sh <<EOF\ngit stash\nEOF', 'bash.exe <<EOF\ngit stash\nEOF', "\"C:\\Program Files\\Git\\bin\\bash.exe\" <<'EOF'\ngit stash\nEOF",
+    "cat <<'EOF' | \"C:\\Program Files\\Git\\bin\\bash.exe\"\ngit stash\nEOF"].filter((c) => (check(c) ?? '') === '')).toEqual([])
+  expect(["\"C:\\Program Files\\Git\\bin\\bash.exe\" x.sh <<'EOF'\ngit stash\nEOF"].filter((c) => (check(c) ?? '') !== '')).toEqual([])
+})
+
+// Reviewed 2026-12-01.
+test('the autostash config is refused in every tree when it is written outside the repo (--global, --system, --file)', () => {
+  expect(['cd /tmp/clone && git config --global rebase.autostash true', 'git -C /tmp/clone config --system merge.autostash true', 'cd /tmp/clone && git config --file ~/.gitconfig rebase.autostash true',
+    'git -C /tmp/clone config -f ~/.gitconfig rebase.autostash true', 'cd /tmp/clone && git config --glob rebase.autostash true'].filter((c) => (check(c) ?? '') === '')).toEqual([])
+  expect(['cd /tmp/clone && git config --global rebase.autostash false', 'cd /tmp/clone && git config --global pull.rebase true'].filter((c) => (check(c) ?? '') !== '')).toEqual([])
+})
+test('a quote before a heredoc makes it code only around the whole command word', () => {
+  const body = (b: string): string[] => [`gh issue create --body-file - --title "Guard misses /bin/bash" <<'EOF'\n${b}\nEOF`, `grep -c 'sh' <<EOF\n${b}\nEOF`]
+  expect(body('git stash').filter((c) => (check(c) ?? '') !== '')).toEqual([])
+  expect(["bash <<< $'git stash'"].filter((c) => (check(c) ?? '') === '')).toEqual([])
 })

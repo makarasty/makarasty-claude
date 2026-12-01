@@ -85,8 +85,13 @@ export const register: Register = on => {
     try {
       if ((await $.env.get('MAKARASTY_SNAPSHOT')) !== 'off') {
         const tmp = filled(await $.env.get('TEMP')) ?? filled(await $.env.get('TMPDIR')) ?? filled(await $.env.get('TMP')) ?? '/tmp'
-        const index = `${tmp.replace(/[\\/]$/u, '')}/makarasty-snapshot-${await $.session.id()}.index`
-        await snapshot((a, i) => $.process.run(a, i), (p) => $.fs.stat(p), await $.session.cwd(), index, command)
+        // A name of its own per call: parallel subagents can share a session id, and one call's delete must not hit another's index between its read-tree and write-tree.
+        const index = `${tmp.replace(/[\\/]$/u, '')}/makarasty-snapshot-${await $.session.id()}-${Math.random().toString(36).slice(2, 10)}.index`
+        try { await snapshot((a, i) => $.process.run(a, i), (p) => $.fs.stat(p), await $.session.cwd(), index, command) } finally {
+          // Every save rebuilds the index from `git read-tree HEAD`, so it is only scratch: left behind it was 102 files and 140 MB in %TEMP% (2026-12-01).
+          // The engine has no fs delete event, so node removes it, as gates.ts does for its marker.
+          if (await $.fs.exists(index)) await $.process.run(['node', '-e', 'require("fs").rmSync(process.argv[1],{force:true})', index], { timeoutMs: 3000 })
+        }
       }
     } catch {
       // A failed save must not stop the call: the guards before this one already judged it.

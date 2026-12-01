@@ -70,12 +70,13 @@ export function failClosed(guard: string, run: () => string | null): string | nu
   }
 }
 
-// Whether the end of `s` is inside an open quote: a ' inside "..." or a " inside '...' does not count.
+// Whether the end of `s` is inside an open quote: a ' inside "..." or a " inside '...' does not count, and a backslash escapes the next
+// character outside quotes too (`echo it\'s; python3 <<EOF` opens no quote, reviewed 2026-12-01).
 function inQuote(s: string): boolean {
   let q = ''
   for (let i = 0; i < s.length; i++) {
     const c = must(s[i])
-    if (q === '"' && c === '\\') i++
+    if (c === '\\' && q !== "'") i++
     else if (q) { if (c === q) q = '' }
     else if (c === '"' || c === "'") q = c
   }
@@ -86,4 +87,82 @@ function inQuote(s: string): boolean {
 export function inQuoteAt(before: string): boolean {
   const sub = before.lastIndexOf('$(')
   return inQuote(sub >= 0 && sub > before.lastIndexOf(')') ? before.slice(sub + 2) : before)
+}
+
+// Windows PowerShell runs the first word past its own options as the command (`powershell git stash`); -c/-Command, any prefix, takes the
+// rest. Returns where the command starts in `w`, or -1 (-File, -EncodedCommand: nothing readable). One copy for every guard: the copies had drifted.
+export const psStart = (w: string[], from = 0): number[] => {
+  const out: number[] = []
+  for (let k = from; k < w.length; k++) {
+    if (/^-c(o(m(m(a(nd?)?)?)?)?)?$/iu.test(must(w[k]))) return [...out, k + 1] // the options end here; a later -c is the command's own
+    if (/^-(f(ile)?|e(c|nc\w*)?)$/iu.test(must(w[k]))) return out
+    if (!must(w[k]).startsWith('-')) return [...out, k]
+    if (/^-(no\w*|sta|mta|l(ogin)?)$/iu.test(must(w[k]))) continue
+    if (/^-(ex\w*|ep|w\w*|i(f|nputformat)|o(f|utputformat)|v(e\w*)?|conf\w*|settingsfile|psconsolefile|custompipename)$/iu.test(must(w[k]))) k++
+    // An unknown option: its next word is its value or the command. Both are read; a guard that checks more is safe.
+    else if (w[k + 1] !== undefined && !must(w[k + 1]).startsWith('-')) { out.push(k + 1); k++ }
+  }
+  return out
+}
+
+// What stands before a heredoc or here-string that makes it code: a command word that is a shell (or an interpreter) by name or by path
+// (`/bin/bash`, `bash.exe`), or the same in quotes in command position (`"C:\Program Files\Git\bin\bash.exe"`), flags only. A quote counts only
+// around the whole command word: `--title "misses /bin/bash" <<EOF` and `grep 'sh' <<EOF` run no shell (reviewed 2026-12-01). Before that day
+// each guard had its own copy, and the `.exe`, the path or the quote defeated one or another.
+const SH = String.raw`(?:ba|z|da|k)?sh(?:\.exe)?`
+const INTERP = String.raw`(?:python[\d.]*|py|pypy[\d.]*|node|nodejs|bun|deno(?:[ \t]+run)?|perl|ruby)(?:\.exe)?`
+const precedes = (names: string): RegExp => new RegExp(String.raw`(?:(?:^|[\s;&|(/\\])${names}|(?:^|[;&|(])\s*["'](?:[^"']*[\\/])?${names}["'])(?:[ \t]+-[\w-]*)*[ \t]*$`, 'iu')
+const SHELL_BEFORE = precedes(SH)
+const INTERP_BEFORE = precedes(INTERP)
+// `cat <<EOF | bash`: the shell is on the other side of a pipe.
+const SHELL_AFTER = new RegExp(String.raw`^[^;&|]*\|\s*(?:"[^"]*[\\/]|\S*[\\/])?${SH}['"]?(?:\s+-[\w-]+)*\s*(?:$|[;&|])`, 'iu')
+// A bash ANSI-C string ($'...') is one word, spaces and all.
+const HERE_STRING = /<<<[ \t]*(\$'(?:[^'\\]|\\.)*'|'[^']*'|"(?:[^"\\]|\\.)*"|[^\s;&|()<>]+)/gu
+
+// Heredoc bodies and here-strings, cut from `cmd`. One fed to a shell's own stdin (`bash <<EOF`, flags only, or `cat <<EOF | bash`) is code and goes to
+// `nested`; one fed to an interpreter (`python <<EOF`) goes to `scripts` when the caller wants them; one fed to a script (`sh x.sh <<EOF`) or any
+// other command (commit messages) is that command's text and is dropped. Only the body goes: the rest of the opening line (`<<EOF && git push`)
+// is still a command line. A `<<` inside quotes or `$(( ))` is no heredoc, and one with no terminator line leaves its lines as commands. Linear:
+// each line is read once, at most 20 openers per line and a scan budget in total (a regex over 160 KB of `a<<b` took 17 s, past the hook's time
+// limit, and the guard was skipped). A here-string stays in the text (a caller that lexes it itself passes `strings = false`).
+// A pipe into a wrapper (`| sudo bash`, `| xargs`) is not read as a shell; upgrade if that bites.
+// `opener` is what stays in place of each real heredoc's `<<TAG` (a caller that must know the command has its own stdin passes a redirect).
+export function heredocs(cmd: string, nested: string[], opener = ' ', scripts?: string[], strings = true): string {
+  const lines = cmd.split('\n'), out: string[] = []
+  let budget = 100000
+  for (let i = 0; i < lines.length; i++) {
+    const line = must(lines[i])
+    let n = 0, p = i + 1, from = 0, text = ''
+    if (strings) for (const m of line.matchAll(HERE_STRING)) {
+      if (++n > 20) break
+      const lead = line.slice(0, m.index)
+      if (inQuoteAt(lead) || lead.lastIndexOf('((') > lead.lastIndexOf('))')) continue
+      const w = must(m[1])
+      if (SHELL_BEFORE.test(lead.slice(-80)) || SHELL_AFTER.test(line.slice(m.index + m[0].length, m.index + m[0].length + 200))) nested.push(w.startsWith("$'") ? w.slice(2, -1) : w[0] === "'" ? w.slice(1, -1) : w[0] === '"' ? w.slice(1, -1).replace(/\\(["\\$`])/gu, '$1') : w)
+    }
+    for (const m of line.matchAll(/(?<!<)<<-?[ \t]*['"]?(\w+)['"]?/gu)) {
+      if (++n > 20) break
+      const lead = line.slice(0, m.index)
+      // A heredoc this reader takes for quoted text (an unclosed `((` fools it) is not cut, but an interpreter's script is still read: the old
+      // delete-guard copy did, and `grep -c '((' a; python3 <<EOF` hid a delete from it (2026-12-01).
+      const skip = inQuoteAt(lead) || lead.lastIndexOf('((') > lead.lastIndexOf('))')
+      const tag = (m[1] ?? '')
+      let j = p
+      while (j < lines.length && budget-- > 0) {
+        const t = must(lines[j]).trim()
+        if (t.startsWith(tag) && !/\w/u.test(t[tag.length] ?? '')) break
+        j++
+      }
+      if (j >= lines.length || budget <= 0) continue
+      const before = line.slice(Math.max(0, m.index - 80), m.index), rest = line.slice(m.index + m[0].length, m.index + m[0].length + 200)
+      if (skip) { if (scripts && INTERP_BEFORE.test(before)) scripts.push(lines.slice(p, j).join('\n')); continue }
+      if (SHELL_BEFORE.test(before) || SHELL_AFTER.test(rest)) nested.push(lines.slice(p, j).join('\n'))
+      else if (scripts && INTERP_BEFORE.test(before)) scripts.push(lines.slice(p, j).join('\n'))
+      text += line.slice(from, m.index) + opener; from = m.index + m[0].length // only a real heredoc's opener goes
+      p = j + 1
+    }
+    out.push(text + line.slice(from))
+    i = p - 1
+  }
+  return out.join('\n')
 }

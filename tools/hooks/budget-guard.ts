@@ -1,5 +1,6 @@
 import type { Register } from 'claude-code'
 import { must } from './narrow.mts'
+import { psStart } from './shell-words.ts'
 
 // Enforces the "Verify budget" rule: a whole-repo typecheck or whole-suite test run costs gigabytes, and several agent
 // sessions share one machine's RAM. On a Bash, PowerShell or Monitor call that is a HEAVY verify run it refuses when
@@ -190,22 +191,6 @@ function heavyTool(t: string, args: string[], live: boolean): boolean {
     case 'fleet-selftest': return true
     default: return false
   }
-}
-
-// Windows PowerShell runs the first word past its own options as the command; -c/-Command, any prefix, takes the rest.
-// Returns where the command starts in `w` (searching from `from`), or -1 (-File, -EncodedCommand: nothing readable).
-const psStart = (w: string[], from = 0): number[] => {
-  const out: number[] = []
-  for (let k = from; k < w.length; k++) {
-    if (/^-c(o(m(m(a(nd?)?)?)?)?)?$/iu.test(must(w[k]))) return [...out, k + 1] // the options end here; a later -c is the command's own
-    if (/^-(f(ile)?|e(c|nc\w*)?)$/iu.test(must(w[k]))) return out
-    if (!must(w[k]).startsWith('-')) return [...out, k]
-    if (/^-(no\w*|sta|mta|l(ogin)?)$/iu.test(must(w[k]))) continue
-    if (/^-(ex\w*|ep|w\w*|i(f|nputformat)|o(f|utputformat)|v(e\w*)?|conf\w*|settingsfile|psconsolefile|custompipename)$/iu.test(must(w[k]))) k++
-    // An unknown option: its next word is its value or the command. Both are read; a guard that checks more is safe.
-    else if (w[k + 1] !== undefined && !must(w[k + 1]).startsWith('-')) { out.push(k + 1); k++ }
-  }
-  return out
 }
 
 // One command's words: is it a heavy verify run, and does a kill-after limit (`timeout N`) stand in front of it?

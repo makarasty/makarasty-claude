@@ -620,3 +620,18 @@ test('PowerShell and cmd read *.* as every file; the drive and parent variables 
   expect(['rm -rf ${PWD%/*}', 'rm -rf "${PWD%/*}"', 'rm -rf ${PWD%/*}/*'].filter((c) => (check(c, 'Bash', WIN) ?? '') === '')).toEqual([])
   expect(['Remove-Item dist\\*.* -Recurse', 'del /s /q dist\\*.*', 'Remove-Item -Recurse -Force $env:SystemDrive\\scratch-x', 'rd /s /q %CD%\\dist', 'rm -rf *.*'].filter((c) => (check(c, c.startsWith('rm -rf') ? 'Bash' : 'PowerShell', WIN) ?? '') !== '')).toEqual([])
 })
+
+// 2026-12-01: one shared heredoc reader. A shell named by path, with .exe or a closing quote, or fed a here-string, still runs its body.
+test('a heredoc or here-string fed to a shell by path, .exe or a quoted path is code; fed to a non-shell it is text', () => {
+  expect(["/bin/bash <<'EOF'\nrm -rf ..\nEOF", '/usr/bin/sh <<EOF\nrm -rf ..\nEOF', 'bash.exe <<EOF\nrm -rf ..\nEOF', 'bash <<< "rm -rf ."', "sh <<<'rm -rf ..'",
+    "\"C:\\Program Files\\Git\\bin\\bash.exe\" <<'EOF'\nrm -rf ..\nEOF", "cat <<< 'rm -rf ..' | bash",
+    "python3 <<'EOF'\nimport shutil\nshutil.rmtree('..')\nEOF"].filter((c) => (check(c, 'Bash', NIX) ?? '') === '')).toEqual([])
+  expect(['cat <<< "rm -rf .."', "cat <<'EOF'\nrm -rf ..\nEOF", 'bash x.sh <<< "rm -rf .."', 'rm -rf dist <<< x'].filter((c) => (check(c, 'Bash', NIX) ?? '') !== '')).toEqual([])
+})
+
+// Reviewed 2026-12-01.
+test('a quote or a title that merely ends in a shell name makes no shell; a heredoc the reader takes for quoted text still gives its script to the scanner', () => {
+  const body = (b: string): string[] => [`gh issue create --body-file - --title "Guard misses /bin/bash" <<'EOF'\n${b}\nEOF`, `grep -c 'sh' <<EOF\n${b}\nEOF`]
+  expect(body('rm -rf ..').filter((c) => (check(c, 'Bash', NIX) ?? '') !== '')).toEqual([])
+  expect(["bash <<< $'rm -rf ..'", "echo it\\'s; python3 <<'EOF'\nimport shutil\nshutil.rmtree('..')\nEOF", "grep -c '((' a.txt; python3 <<'EOF'\nimport shutil\nshutil.rmtree('..')\nEOF"].filter((c) => (check(c, 'Bash', NIX) ?? '') === '')).toEqual([])
+})

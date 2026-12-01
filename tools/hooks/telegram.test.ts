@@ -27,7 +27,7 @@ const buttons = (markup: unknown): { text: string; callback_data: string }[][] =
 // o.config: notify.json text (null: none). o.steal: another session overwrites the poll claim at once. o.getUpdates: the
 // n-th getUpdates answer (status and body); by default the same `updates` list every time, as Telegram does until the offset moves.
 // o.model: the small model's reply to a prompt (default: the explanation text).
-function world(o: { config?: string | null; profile?: string | null; steal?: boolean; failWrite?: (p: string) => boolean; env?: Record<string, string>; getUpdates?: (n: number) => [number, object]; model?: (prompt: string) => string } = {}) {
+function world(o: { config?: string | null; profile?: string | null; steal?: boolean; failWrite?: (p: string) => boolean; env?: Record<string, string>; getUpdates?: (n: number) => [number, object]; model?: (prompt: string) => string; young?: boolean } = {}) {
   const NOW = 1_000_000_000 + ++worlds * 100_000_000 // a module that keeps state between tests never sees a time it has paused until
   let t = NOW
   const disk = new Map<string, string>()
@@ -55,6 +55,7 @@ function world(o: { config?: string | null; profile?: string | null; steal?: boo
         return done(undefined)
       },
       exists: (p: string) => done(disk.has(p)),
+      stat: (p: string) => (disk.has(p) ? done({ kind: 'file', size: 0, mtimeMs: o.young === true ? t : 0, isLink: false }) : Promise.reject(new Error('ENOENT'))),
       list: (p: string) => {
         const names = [...disk.keys()].filter((k) => k.startsWith(`${p}/`) && !k.slice(p.length + 1).includes('/')).map((k) => k.slice(p.length + 1))
         if (!names.length) return Promise.reject(new Error('ENOENT'))
@@ -772,5 +773,21 @@ test('retry-at: before it nothing runs, past it the turn starts again, never bes
   await w.wait()
   expect(w.runs).toEqual([{ argv: ['telegram'], stdin: undefined }])
   expect(w.disk.get(`${TG}/retry-at`)).toBe('0')
+})
+
+// 2026-12-01: an empty lock is a live run only while it is young; a 0-byte one left by a kill must not stop the poller for good.
+test('retry-at: an empty lock younger than 10 s holds the retry, an older one does not', async () => {
+  const w = world({ young: true })
+  w.put(`${TG}/retry-at`, String(w.NOW - 1000))
+  w.put(`${TG}/headless.lock`, '')
+  await w.tick()
+  await w.wait()
+  expect(w.runs).toEqual([])
+  const old = world()
+  old.put(`${TG}/retry-at`, String(old.NOW - 1000))
+  old.put(`${TG}/headless.lock`, '')
+  await old.tick()
+  await old.wait()
+  expect(old.runs).toEqual([{ argv: ['telegram'], stdin: undefined }])
 })
 

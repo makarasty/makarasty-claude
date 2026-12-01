@@ -68,6 +68,7 @@ test('hook: a risky line is saved for before it runs, a safe one is not, and a f
   on('session.id', () => ({ value: 's1' }))
   on('session.cwd', () => ({ value: '/hookrepo' }))
   on('fs.stat', () => ({ value: { kind: 'file', size: 3, mtimeMs: 7, isLink: false } }))
+  on('fs.exists', () => ({ value: true }))
   let broken = false
   on('process.run', (_$, e) => {
     const argv = e.argv
@@ -79,9 +80,32 @@ test('hook: a risky line is saved for before it runs, a safe one is not, and a f
   expect(order).toEqual(['ran'])
   order.length = 0
   expect(await $.tool.call({ tool: 'Bash', command: 'echo x > a.ts' })).toEqual({ result: 'ok' })
-  expect(order).toEqual(['rev-parse', 'status', 'read-tree', 'add', 'write-tree', 'commit-tree', 'update-ref', 'ran'])
+  // The scratch index is removed after the save (it was 102 files in %TEMP%), then the call runs.
+  expect(order).toEqual(['rev-parse', 'status', 'read-tree', 'add', 'write-tree', 'commit-tree', 'update-ref', '-e', 'ran'])
   broken = true
   order.length = 0
   expect(await $.tool.call({ tool: 'PowerShell', command: 'Set-Content b.ts x' })).toEqual({ result: 'ok' })
   expect(order.at(-1)).toBe('ran')
+})
+
+test('hook: each call has an index of its own, so one call never deletes the index another is building (2026-12-01)', async ($, on) => {
+  mock.env(on, { TEMP: '/tmp' })
+  on('session.id', () => ({ value: 's1' }))
+  on('session.cwd', () => ({ value: '/idxrepo' }))
+  let mtime = 1
+  on('fs.stat', () => ({ value: { kind: 'file', size: 3, mtimeMs: mtime, isLink: false } }))
+  on('fs.exists', () => ({ value: true }))
+  const indexes: string[] = []
+  on('tool.call', () => ({ result: 'ok' }))
+  on('process.run', (_$, e) => {
+    const argv = e.argv
+    if (argv[1] === 'read-tree') indexes.push(must(e.init?.env?.['GIT_INDEX_FILE']))
+    return { value: { exitCode: 0, stdout: argv[1] === 'status' ? ' M a.ts\0' : argv[1] === 'rev-parse' ? '/idxrepo\n' : 'h\n', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
+  })
+  await $.tool.call({ tool: 'Bash', command: 'echo x > a.ts' })
+  mtime = 2
+  await $.tool.call({ tool: 'Bash', command: 'echo y > a.ts' })
+  expect(indexes).toHaveLength(2)
+  expect(new Set(indexes).size).toBe(2)
+  expect(indexes.every((i) => /^\/tmp\/makarasty-snapshot-s1-\w+\.index$/u.test(i))).toBe(true)
 })

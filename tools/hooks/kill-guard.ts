@@ -1,6 +1,6 @@
 import type { Register } from 'claude-code'
 import { must, asText, field } from './narrow.mts'
-import { failClosed, flat, head as joined, inQuoteAt, isWrapper, splitIfs, stripMarks, wrapperName } from './shell-words.ts'
+import { failClosed, flat, head as joined, heredocs, isWrapper, psStart, splitIfs, stripMarks, wrapperName } from './shell-words.ts'
 
 // Refuses killing a process BY NAME: `taskkill /IM`, `Stop-Process -Name`, `Get-Process x | Stop-Process`, `pkill`,
 // `killall`, `kill $(pgrep x)`. A name matches every process of that name, and on a shared box that includes other
@@ -35,38 +35,6 @@ const GET_PROC = /^(get-process|gps)$/u
 // A word as the tool name: no quote marks, path or extension, lower case.
 const base = (w: string): string => w.replace(/^\$?[({]+/u, '').replace(/^.*[\\/]/u, '').replace(/\.(exe|cmd|bat)$/iu, '').toLowerCase()
 
-// Heredoc bodies. One fed to a shell (`bash <<EOF`, `bash -s <<EOF`, `cat <<EOF | sh`) is code and goes to `nested`; any
-// other (a commit message) is text and is dropped. A `<<` inside quotes or `$(( ))` is no heredoc, and one with no
-// terminator line leaves its lines as commands. Each line is read once, with a window around each `<<` and a scan budget.
-function heredocs(cmd: string, nested: [string, string][]): string {
-  const lines = cmd.split('\n'), out: string[] = []
-  let budget = 100000
-  for (let i = 0; i < lines.length; i++) {
-    const line = must(lines[i])
-    let n = 0, p = i + 1
-    for (const m of line.matchAll(/(?<!<)<<-?[ \t]*['"]?(\w+)['"]?/gu)) {
-      if (++n > 20) break
-      const head = line.slice(0, m.index)
-      if (inQuoteAt(head) || head.lastIndexOf('((') > head.lastIndexOf('))')) continue
-      const tag = (m[1] ?? '')
-      let j = p
-      while (j < lines.length && budget-- > 0) {
-        const t = must(lines[j]).trim()
-        if (t.startsWith(tag) && !/\w/u.test(t[tag.length] ?? '')) break
-        j++
-      }
-      if (j >= lines.length || budget <= 0) continue
-      const before = line.slice(Math.max(0, m.index - 80), m.index), rest = line.slice(m.index + m[0].length, m.index + m[0].length + 200)
-      const code = /(?:^|[\s;&|(])(?:ba|z|da|k)?sh(?:[ \t]+-[\w-]+)*[ \t]*$/u.test(before) || /^[^;&|]*\|\s*(?:\S*[/])?(?:ba|z|da|k)?sh(?:\s+-[\w-]+)*\s*(?:$|[;&|])/u.test(rest)
-      if (code) nested.push([lines.slice(p, j).join('\n'), 'Bash'])
-      p = j + 1
-    }
-    out.push(line.replace(/(?<!<)<<-?[ \t]*['"]?\w+['"]?/gu, ' '))
-    i = p - 1
-  }
-  return out.join('\n')
-}
-
 // The text where a substitution can still run: the body of a single-quoted string is inert in Bash and in PowerShell
 // (a backtick there is text, or PowerShell's escape). An unclosed quote hides nothing.
 function live(s: string, ps: boolean): string {
@@ -82,23 +50,6 @@ function live(s: string, ps: boolean): string {
   return out
 }
 
-// Where the command of a `powershell`/`pwsh` line starts in its arguments: after -c/-Command (any prefix) or, Windows PowerShell's
-// positional form, at the first word past its own options. -File and -EncodedCommand run no readable text.
-function psStart(args: string[]): number[] {
-  const out: number[] = []
-  for (let k = 0; k < args.length; k++) {
-    const a = must(args[k])
-    if (/^-c(o(m(m(a(nd?)?)?)?)?)?$/iu.test(a)) return [...out, k + 1] // the options end here; a later -c is the command's own
-    if (/^-(f(ile)?|e(c|nc\w*)?)$/iu.test(a)) return out
-    if (!a.startsWith('-')) return [...out, k]
-    if (/^-(no\w*|sta|mta|l(ogin)?)$/iu.test(a)) continue
-    if (/^-(ex\w*|ep|w\w*|i(f|nputformat)|o(f|utputformat)|v(e\w*)?|conf\w*|settingsfile|psconsolefile|custompipename)$/iu.test(a)) k++
-    // An unknown option: its next word is its value or the command. Both are read; a guard that checks more is safe.
-    else if (args[k + 1] !== undefined && !must(args[k + 1]).startsWith('-')) { out.push(k + 1); k++ }
-  }
-  return out
-}
-
 export function check(cmd: string, tool = 'Bash', depth = 0): string | null {
   // Too deep to read: a line that still names a kill command is refused rather than guessed.
   if (depth > 4) return /taskkill|pkill|killall|stop-process|spps|\bkill\b/iu.test(cmd) ? 'the command nests too deeply to be read and still names a kill command: write it out on its own' : null
@@ -108,7 +59,9 @@ export function check(cmd: string, tool = 'Bash', depth = 0): string | null {
   const lits: string[] = [], nested: [string, string][] = []
   const ps = tool === 'PowerShell'
   // A PowerShell single-quoted here-string (`@'..'@`) is text; `@".."@` still runs its `$(..)`, and in Bash `@'` is a quote after @.
-  let text = heredocs(cmd, nested)
+  const bodies: string[] = []
+  let text = heredocs(cmd, bodies)
+  for (const b of bodies) nested.push([b, 'Bash'])
   if (ps) text = text.replace(/@'[\s\S]*?'@/gu, ' ')
   for (const m of live(text, ps).matchAll(ps ? /\$\(([^()]*)\)|[<>]\(([^()]*)\)/gu : /\$\(([^()]*)\)|[<>]\(([^()]*)\)|`([^`]*)`/gu)) nested.push([m[1] ?? m[2] ?? (m[3] ?? ''), tool])
   text = text.replace(/'([^']*)'|"((?:[^"\\]|\\.)*)"/gu, (_, a?: string, b?: string) => `${LIT}${lits.push(a ?? b ?? '') - 1}${LIT}`)

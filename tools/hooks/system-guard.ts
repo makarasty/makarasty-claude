@@ -1,7 +1,6 @@
 import type { Register } from 'claude-code'
 import { must, asText, field } from './narrow.mts'
-import { commandIndex, failClosed, flat, head as joined, isWrapper, splitIfs, stripMarks, wrapperName } from './shell-words.ts'
-import { heredocs } from './git-guard.ts'
+import { commandIndex, failClosed, flat, head as joined, heredocs, isWrapper, splitIfs, stripMarks, wrapperName } from './shell-words.ts'
 
 // Refuses two kinds of command whose effect is far larger than the line shows, and which no file in the project can undo:
 //   - downloaded code run unread: `curl url | bash`, `curl url | python3`, `wget -qO- url | node -`, `irm url | iex`, `iex (irm url)`, `bash <(curl url)`, `sh -c "$(curl url)"`.

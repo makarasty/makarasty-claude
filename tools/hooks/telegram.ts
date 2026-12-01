@@ -208,12 +208,20 @@ async function pollOnce($: D, now: number): Promise<void> {
   await sweep($, dir, b, await $.clock.now()).catch(() => undefined)
 }
 
+// When the headless run last held its lock: the heartbeat the file holds. An empty file (a run between truncate and write, or one killed there) counts as held
+// only while it is under 10 s old, as lockFresh in skills/inbox/tg-turn.mts reads it (2026-12-01); older, it would keep the poller from retrying for good.
+async function lockedAt($: D, file: string, now: number): Promise<number> {
+  const text = await $.fs.read(file).catch(() => '0')
+  if (text !== '') return Number(text) || 0
+  return now - (await $.fs.stat(file).then((s) => s.mtimeMs, () => 0)) < 10e3 ? now : 0
+}
+
 // The headless turn left messages pending (a limit, a failed send) and wrote when to come back: run it again then.
 async function retry($: D, dir: string, _b: { token: string; me: string }, now: number): Promise<void> {
   const tg = `${dir}/makarasty/telegram`
   const at = Number(await $.fs.read(`${tg}/retry-at`).catch(() => '0')) || 0
   if (at === 0 || now < at) return
-  const busy = Number(await $.fs.read(`${tg}/headless.lock`).catch(() => '0')) || 0
+  const busy = await lockedAt($, `${tg}/headless.lock`, now)
   if (now - busy < 10 * 60000) return
   await $.fs.write(`${tg}/retry-at`, '0')
   void $.process.run(['node', `${$.plugin.root}/skills/inbox/inbox.mts`, 'telegram'], { timeoutMs: 400000, env: nodeEnv($.plugin.root, { CLAUDE_CONFIG_DIR: dir }) }).catch(() => undefined)
@@ -313,7 +321,7 @@ async function handle($: D, dir: string, b: { token: string; me: string }, u: Up
   // Always the headless inbox (a small Sonnet session), never a chat: a working Opus chat paid a whole turn per message and
   // was interrupted by it (2026-11-18: messages landed in five different working chats in two days).
   // A run still busy with an earlier message answers this one after it: say so now rather than leave him guessing.
-  const busy = Number(await $.fs.read(`${tg}/headless.lock`).catch(() => '0')) || 0
+  const busy = await lockedAt($, `${tg}/headless.lock`, now)
   if (now - busy < 10 * 60000) await send($, b, note(t(L, 'queued')), { ...replyTo(m.message_id), disable_notification: true }).catch(() => undefined)
   void $.process.run(['node', `${$.plugin.root}/skills/inbox/inbox.mts`, 'telegram'], { timeoutMs: 400000, env: nodeEnv($.plugin.root, { CLAUDE_CONFIG_DIR: dir }) }).catch(() => undefined)
   return 'inbound'
