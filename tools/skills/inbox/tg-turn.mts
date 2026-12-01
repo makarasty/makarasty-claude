@@ -10,7 +10,7 @@
 // One run at a time (headless.lock); what arrives during a run is taken by the next round (3 at most), or by a new run.
 import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { appendFileSync, closeSync, linkSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync, writeSync } from 'node:fs'
+import { appendFileSync, closeSync, linkSync, mkdirSync, openSync, readdirSync, renameSync, rmSync, statSync, writeFileSync, writeSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -23,7 +23,7 @@ import type { Ran } from './tg-media.mts'
 import { mergeAlbum, normalize } from './tg-normalize.mts'
 import { SUMMARY_ASK, clock, contextLines, pathsOf, systemPrompt, turnPrompt, wordsOf } from './tg-prompt.mts'
 import type { PromptRec } from './tg-prompt.mts'
-import { baseDir, isObj, logAppend, logRead, logTrim, num, readJson, readText, retryClear, retrySet, stateRead, stateWrite, str, tgDir } from './tg-store.mts'
+import { baseDir, isObj, logAppend, logRead, logTrim, num, readJson, readText, retryClear, retrySet, stateRead, stateWrite, str, tgDir, writeJson } from './tg-store.mts'
 import type { State } from './tg-store.mts'
 import type { Inbound, InboundFile, TgMessage } from './tg-types.mts'
 import { mainCli } from './cli.mts'
@@ -99,12 +99,8 @@ function readPending(now: number): Pending[] {
   }
   return out.sort((a, b) => a.rec.id - b.rec.id)
 }
-// Written through a temp file: the poller may read it at the same time.
-function save(p: Pending): void {
-  const tmp = `${p.file}.${process.pid}.tmp`
-  writeFileSync(tmp, JSON.stringify(p.rec))
-  try { writeFileSync(p.file, readFileSync(tmp)) } finally { rmSync(tmp, { force: true }) }
-}
+// Temp file and rename: the poller may read it at the same time, and a kill mid-write must not leave a torn record.
+const save = (p: Pending): void => { writeJson(p.file, p.rec) }
 function release(p: Pending, patch: Partial<InboundFile>): void {
   delete p.rec.taken
   Object.assign(p.rec, patch)
@@ -114,8 +110,9 @@ function release(p: Pending, patch: Partial<InboundFile>): void {
 /** The lock holds the time of its last heartbeat; the poller (telegram.ts) judges it by the same content and the same ten minutes. */
 const lockFresh = (lockFile: string, now: number): boolean => {
   const text = readText(lockFile)
-  // Empty: a run is writing it this very moment.
-  return text === '' || now - Number(text) < LOCK_STALE_MS
+  if (text !== '') return now - Number(text) < LOCK_STALE_MS
+  // Empty: a run is writing it this very moment, or was killed between the truncate and the write (2026-12-01): only a young file is a live one.
+  try { return now - statSync(lockFile).mtimeMs < 10e3 } catch { return false }
 }
 function takeLock(lockFile: string): boolean {
   for (let i = 0; i < 2; i++) {
@@ -185,11 +182,13 @@ export function classify(ran: Ran, sid: string, now: number): Call {
   let failed = ran.code !== 0
   let used = 0
   let session = sid
+  let status429 = false
   try {
     const parsed: unknown = JSON.parse(ran.stdout)
     if (isObj(parsed)) {
       text = str(parsed['result']) ?? ''
-      failed = failed || parsed['is_error'] === true || num(parsed['api_error_status']) === 429
+      status429 = num(parsed['api_error_status']) === 429
+      failed = failed || parsed['is_error'] === true || status429
       used = usageOf(parsed['usage'])
       session = str(parsed['session_id']) ?? sid
     }
@@ -197,7 +196,7 @@ export function classify(ran: Ran, sid: string, now: number): Call {
     // Not JSON: the plain text stands.
   }
   const said = `${text}\n${ran.stderr}`
-  if (isLimit(said, failed)) return { kind: 'limit', until: parseReset(said, now) }
+  if (status429 || isLimit(said, failed)) return { kind: 'limit', until: parseReset(said, now) }
   if (isAuthFailure(said, failed)) return { kind: 'auth' }
   if (failed) return { kind: 'crash', why: (text === '' ? ran.stderr : text).replace(/\s+/gu, ' ').slice(0, 160) }
   if (text.trim() === '') return { kind: 'crash', why: 'an empty answer' }
@@ -238,7 +237,8 @@ async function turnOn(account: Account, turn: Turn): Promise<Call> {
   if (sess !== undefined && !idle && sess.ctx < ctxMax()) { resume = true; sid = sess.sid }
   else if (sess !== undefined && !idle) {
     const memory = await summarize(account, sess.sid, turn.deadline)
-    if (memory !== undefined) { state.summary = { text: memory, at: now }; stateWrite(state) }
+    // The summary takes minutes: state is read again so an `account reset` made meanwhile is not written back over (2026-12-01).
+    if (memory !== undefined) { state = stateRead(); state.summary = { text: memory, at: now }; stateWrite(state) }
   }
   const context = contextLines(logRead(), { since: resume && sess !== undefined ? sess.lastAt : 0, skip: turn.ids, now, budget: 6500 })
   const prompt = turnPrompt(turn.recs, { now, context, retry: turn.retry, ...(resume || state.summary === undefined ? {} : { seed: state.summary.text }) })

@@ -171,6 +171,10 @@ export function takeLock(tg: string): boolean {
   }
   return false
 }
+/** Whether watcher.lock still names this process: after a long sleep a newer watcher may have taken it over (2026-12-01). Only a missing file or another pid is lost; a read that fails otherwise (EBUSY from a scanner) keeps the watcher running. */
+export const holdsLock = (tg: string): boolean => {
+  try { return Number(readFileSync(join(tg, 'watcher.lock'), 'utf8').split(' ')[0]) === process.pid } catch (e) { return codeOf(e) !== 'ENOENT' }
+}
 export const lockOwner = (tg: string): number => {
   try {
     const f = join(tg, 'watcher.lock')
@@ -214,6 +218,7 @@ export async function runWatcher(o: { root: string; pluginRoot?: () => string | 
   log(`start pid ${process.pid}, node ${process.version}, plugin ${o.root}`)
   let fails = 0
   let inflight = 0
+  let lost = false
   let stop: (code: number) => void = () => undefined
   const done = new Promise<number>((resolve) => { stop = resolve })
   const timer = setInterval(() => {
@@ -227,8 +232,10 @@ export async function runWatcher(o: { root: string; pluginRoot?: () => string | 
     }).finally(() => { inflight = 0 })
   }, 1000)
   const beat = setInterval(() => {
+    // A lock now held by another watcher (or gone) means this one is the stray: touching it would keep the new owner's file alive and both would poll.
+    if (!holdsLock(tg)) { log('watcher.lock is not mine: exit'); lost = true; stop(0); return }
     try { const now = new Date(); utimesSync(join(tg, 'watcher.lock'), now, now) } catch {
-      // Recreated below if lost.
+      // Gone between the check and the touch: the next beat finds it not mine.
     }
     const v = verdict({ fails, inflightMs: inflight === 0 ? 0 : Date.now() - inflight })
     if (v !== 'ok') { log(v === 'exit-hung' ? 'a tick has run 3 min: exit for a fresh start' : `${fails} failed ticks in a row: exit for a fresh start`); stop(1); return }
@@ -240,7 +247,8 @@ export async function runWatcher(o: { root: string; pluginRoot?: () => string | 
   const code = await done
   clearInterval(timer)
   clearInterval(beat)
-  // Hand the lease to the chats now rather than in 30 s.
+  // Hand the lease to the chats now rather than in 30 s; a stray that lost the lock leaves the new owner's lease and lock alone.
+  if (lost) { log(`stop, code ${code}`); return code }
   try { if (readFileSync(join(tg, 'polled'), 'utf8').split(' ')[1] === SESSION) writeFileSync(join(tg, 'polled'), `0 ${SESSION}`) } catch {
     // No lease.
   }

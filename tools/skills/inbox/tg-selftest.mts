@@ -6,7 +6,7 @@
 // token (the one used here is made up), no real Telegram message.
 //   node tools/skills/inbox/tg-selftest.mts      exit 0 = every check passed
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -17,7 +17,7 @@ import { telegramWords } from './core.mts';
 import { isLimit, parseReset } from './tg-accounts.mts';
 import { normalize } from './tg-normalize.mts';
 import { contextLines } from './tg-prompt.mts';
-import { forcedOf } from './tg-turn.mts';
+import { classify, forcedOf } from './tg-turn.mts';
 
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -174,6 +174,9 @@ try {
   check('"resets Dec 3 at 2am (UTC)" names the day', parseReset('resets Dec 3 at 2am (UTC)', T) === Date.parse('2026-12-03T02:00:00Z'))
   check('a limit is told from the CLI\'s own words, not from talk about limits', isLimit("You've hit your session limit · resets 2am", true) && !isLimit("You've hit your session limit · resets 2am", false) && !isLimit('A usage limit is a quota that resets daily; here is how to handle it', false) && isLimit('API Error: 429 rate_limit', true))
   check('"на dev2: ..." names an account, an unknown name is no prefix', forcedOf('на dev2: проверь', ['main', 'dev2'])?.rest === 'проверь' && forcedOf('на работе: x', ['main', 'dev2']) === undefined && forcedOf('on main, hi', ['main'])?.name === 'main')
+  const crashed = { code: 1, stdout: '', stderr: 'Error: boom\n    at run (file:///x/claude:401:17)\n    at main (file:///x/claude:429:5)', timedOut: false, failed: false }
+  check('a crash stack with 401 or 429 in a line number marks no account limited or bad', classify(crashed, 's', T).kind === 'crash', JSON.stringify(classify(crashed, 's', T)))
+  check('the API\'s own "API Error: 401" is a bad login, a 429 status is a limit', classify({ ...crashed, stderr: 'API Error: 401 {"type":"error"}' }, 's', T).kind === 'auth' && classify({ ...crashed, code: 0, stdout: JSON.stringify({ is_error: true, api_error_status: 429, result: 'slow down' }), stderr: '' }, 's', T).kind === 'limit')
   const stickerMsg = { message_id: 9, chat: { id: 42 }, date: 1, sticker: { file_id: 's1', file_unique_id: 'u1', is_animated: true, emoji: '😀', set_name: 'Cats', thumbnail: { file_id: 't1', file_unique_id: 'ut1', width: 8, height: 8 } }, mystery: { a: 1 } }
   const ni = normalize(stickerMsg, 1, false)
   check('an animated sticker is its thumbnail plus emoji and set; an unknown part is named, never dropped', ni.media[0]?.kind === 'thumbnail' && ni.facts.some((f) => f.includes('😀') && f.includes('Cats')) && ni.facts.includes('unknown part: mystery'), JSON.stringify(ni))
@@ -281,6 +284,18 @@ try {
   check('account add stores the token, prints no part of it; list shows names and state', add.code === 0 && add2.code === 0 && existsSync(file) && !(add.stdout + add.stderr + list.stdout).includes('fake-DEV') && /main \(the CLI login\)/u.test(list.stdout) && list.stdout.includes('dev:') && list.stdout.includes('dev2:'), add.stderr + list.stdout)
   check('the token file is readable by the user only', process.platform === 'win32' ? spawnSync('icacls', [file], { encoding: 'utf8', windowsHide: true }).stdout.split('\n').filter((l) => /:\(/u.test(l)).length <= 3 : (statSync(file).mode & 0o077) === 0)
 
+  const marked = existsSync(join(tg, 'state.json')) ? stateRec() : {}
+  writeFileSync(join(tg, 'state.json'), JSON.stringify({ ...marked, accounts: { ...asRec(marked['accounts']), dev: { badUntil: Date.now() + 6 * 3600e3 }, main: { limitedUntil: Date.now() + 3600e3 } } }))
+  const again = await run(['account', 'add', 'dev', '--token-stdin'], 'sk-ant-oat01-fake-DEV-aaaaaaaaaaaaaaaaaaaa\n')
+  check('account add on a marked account clears its badUntil', again.code === 0 && accountOf('dev')['badUntil'] === undefined && accountOf('main')['limitedUntil'] !== undefined, again.stderr)
+  const rs = await run(['account', 'reset', 'main'])
+  check('account reset clears main\'s limit', rs.code === 0 && accountOf('main')['limitedUntil'] === undefined, rs.stderr)
+  const parked = put({ message_id: 270, text: 'ждёт сброса' }, { until: Date.now() + 5 * 3600e3 })
+  rmSync(join(tg, 'retry-at'), { force: true })
+  const rs2 = await run(['account', 'reset', 'main'])
+  check('account reset frees a message parked until the old reset time and calls the poller now', rs2.code === 0 && rec(parked)['until'] === undefined && Number(readFileSync(join(tg, 'retry-at'), 'utf8')) <= Date.now(), rs2.stderr + JSON.stringify(rec(parked)))
+  rmSync(join(tg, 'inbound', `${parked}.json`), { force: true })
+
   reset()
   setCtl({ text: "You've reached your card spending limit of 500 USD. That is a usage limit on the card, not on this account." })
   const lt = put({ message_id: 199, text: 'про лимит карты' })
@@ -373,6 +388,13 @@ try {
   writeFileSync(join(tg, 'headless.lock'), String(Date.now() - 11 * 60e3))
   const both = await Promise.all([run(['telegram']), run(['telegram'])])
   check('two runs that find a stale lock at once: one takes it, one turn, one answer', claudeCalls().length === 1 && sent.length === 1 && done(lk) && both.every((b) => b.code === 0), JSON.stringify(claudeCalls().map((c) => c.name)) + both.map((b) => b.stderr).join())
+  reset()
+  const lk3 = put({ message_id: 263, text: 'пустой замок' })
+  writeFileSync(join(tg, 'headless.lock'), '')
+  const oldAt = new Date(Date.now() - 60e3)
+  utimesSync(join(tg, 'headless.lock'), oldAt, oldAt)
+  await run(['telegram'])
+  check('an empty lock left by a killed run (old file) is taken: the message is answered', done(lk3) && claudeCalls().length === 1, JSON.stringify(claudeCalls().map((c) => c.name)))
   reset()
   const lk2 = put({ message_id: 262, text: 'занято' })
   writeFileSync(join(tg, 'headless.lock'), String(Date.now()))

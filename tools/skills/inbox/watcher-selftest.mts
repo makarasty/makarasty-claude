@@ -126,6 +126,17 @@ try {
     other.kill();
     rmSync(f, { force: true });
   });
+  await check('holdsLock: another pid or no file is lost; a read that fails otherwise is not', () => {
+    const f = join(tg, 'watcher.lock');
+    rmSync(f, { force: true });
+    assert.equal(W.holdsLock(tg), false);
+    writeFileSync(f, `${process.pid + 1} 1`);
+    assert.equal(W.holdsLock(tg), false);
+    rmSync(f, { force: true });
+    mkdirSync(f);
+    assert.equal(W.holdsLock(tg), true);
+    rmSync(f, { recursive: true });
+  });
   await check('verdict: exits only when hung 3 min or 120 failed ticks', () => {
     assert.equal(W.verdict({ fails: 119, inflightMs: 179000 }), 'ok');
     assert.equal(W.verdict({ fails: 120, inflightMs: 0 }), 'exit-failing');
@@ -193,6 +204,22 @@ try {
     assert.ok(!existsSync(join(tg, 'watcher.lock')));
     assert.match(readFileSync(join(tg, 'watcher.log'), 'utf8'), /plugin moved/u);
     assert.ok(!readFileSync(join(tg, 'watcher.log'), 'utf8').includes(TOKEN));
+  });
+  await check('runWatcher: a lock taken over by another pid stops the old one at its next beat, leaving the new owner\'s lock alone', async () => {
+    writeFileSync(polled, '0 nobody');
+    const script = `const W = await import(${JSON.stringify(pathToFileURL(join(here, 'watcher.mts')).href)}); process.exitCode = await W.runWatcher({ root: ${JSON.stringify(fakeRoot)}, api: ${JSON.stringify(api)} })`;
+    const c = spawn(process.execPath, ['--input-type=module', '-e', script], { env: process.env, stdio: 'ignore' });
+    const exited = new Promise((r) => { c.on('exit', r); });
+    const f = join(tg, 'watcher.lock');
+    for (let i = 0; i < 40 && !existsSync(f); i++) await sleep(250);
+    assert.ok(existsSync(f), 'the watcher took the lock');
+    writeFileSync(f, `${process.pid} ${Date.now()}`);
+    const code = await Promise.race([exited, sleep(15000).then(() => 'still running')]);
+    if (code === 'still running') c.kill();
+    assert.equal(code, 0);
+    assert.equal(readFileSync(f, 'utf8').split(' ')[0], String(process.pid));
+    assert.match(readFileSync(join(tg, 'watcher.log'), 'utf8'), /watcher\.lock is not mine/u);
+    rmSync(f, { force: true });
   });
   process.stdout.write(`${passed} passed, 0 failed\n`);
 } finally {

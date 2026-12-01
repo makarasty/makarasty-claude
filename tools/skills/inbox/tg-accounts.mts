@@ -2,12 +2,12 @@
 // here); every other account is one file under <config>/makarasty/accounts/<name>.json holding the long-lived token that
 // `claude setup-token` prints, used as CLAUDE_CODE_OAUTH_TOKEN for that one process. The token is never printed or logged.
 //   node inbox.mts account add <name> [--token-stdin]   login in the browser once (or the token on stdin), stored for the user only
-//   node inbox.mts account list | remove <name>
+//   node inbox.mts account list | remove <name> | reset <name>   reset: forget a limit or a failed login (also for main)
 import { spawn } from 'node:child_process'
 import { existsSync, mkdirSync, readdirSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { mainCli } from './cli.mts'
-import { accountsDir, isObj, lockDown, num, readJson, stateRead, str, writeJson } from './tg-store.mts'
+import { accountsDir, isObj, lockDown, num, readJson, retrySet, stateRead, stateWrite, str, tgDir, writeJson } from './tg-store.mts'
 import type { AccountState } from './tg-store.mts'
 
 export type Account = { name: string; token?: string; addedAt: number }
@@ -45,8 +45,9 @@ export const isAvailable = (state: AccountState | undefined, now: number): boole
 
 // ---- reading a limit out of a result ----
 
-const LIMIT_ANY = /(?:hit|reached|exceeded) your .{0,50}limit|usage limit|rate[_ ]limit|limit reached|"type"\s*:\s*"rate_limit_error"|\b429\b/iu
-const AUTH_BAD = /invalid (?:api key|x-api-key|bearer token|token)|authentication_error|please run \/login|not logged in|oauth token .{0,40}(?:expired|revoked|invalid)|invalid_grant|\b401\b/iu
+const LIMIT_ANY = /(?:hit|reached|exceeded) your .{0,50}limit|usage limit|rate[_ ]limit|limit reached|"type"\s*:\s*"rate_limit_error"|API Error: 429/iu
+// A bare 401 or 429 also sits in crash stacks (`claude:401:17`); only the API's own wording counts (2026-12-01).
+const AUTH_BAD = /invalid (?:api key|x-api-key|bearer token|token)|authentication_error|please run \/login|not logged in|oauth token .{0,40}(?:expired|revoked|invalid)|invalid_grant|API Error: 401/iu
 
 /** Whether a finished headless run says the account ran out of usage: the CLI's own words, never the model's talk about limits. */
 export function isLimit(text: string, failed: boolean): boolean {
@@ -168,6 +169,32 @@ function captureToken(): Promise<string | undefined> {
   })
 }
 
+/** Messages the turn parked until a limit lifts (`until` = reset + 20 s) would wait hours after a reset: they are freed and the poller told to come now (2026-12-01). */
+function freeParked(): void {
+  const dir = join(tgDir(), 'inbound')
+  let files: string[] = []
+  try { files = readdirSync(dir).filter((f) => f.endsWith('.json')) } catch { return }
+  let freed = false
+  for (const f of files) {
+    const rec = readJson(join(dir, f))
+    if (!isObj(rec) || rec['done'] !== undefined || rec['until'] === undefined) continue
+    delete rec['until']
+    writeJson(join(dir, f), rec)
+    freed = true
+  }
+  if (freed) retrySet(Date.now())
+}
+
+function clearMarks(name: string): void {
+  const state = stateRead()
+  const s = state.accounts[name]
+  if (s === undefined) return
+  delete s.badUntil
+  delete s.limitedUntil
+  stateWrite(state)
+  freeParked()
+}
+
 async function addAccount(name: string | undefined, flags: readonly string[]): Promise<number> {
   if (name === undefined || !NAME.test(name) || name === MAIN) return fail(`account add <name>: a name of lowercase letters, digits, - or _ (not "${MAIN}", that is the CLI's own login)`)
   let token: string | undefined = undefined
@@ -183,6 +210,8 @@ async function addAccount(name: string | undefined, flags: readonly string[]): P
   const was = accountsRead().find((a) => a.name === name)
   writeJson(file, { name, token, addedAt: was?.addedAt ?? Date.now() }, true)
   lockDown(file)
+  // A fresh token must not stay skipped for the hours the old one was marked bad or limited (2026-12-01).
+  clearMarks(name)
   say(`inbox: account "${name}" stored (${file}, readable by you only). The Telegram turn tries main first, then the accounts in the order they were added.`)
   return 0
 }
@@ -199,7 +228,7 @@ export function accountList(now = Date.now()): string[] {
   })
 }
 
-/** `inbox.mts account add|list|remove`. */
+/** `inbox.mts account add|list|remove|reset`. */
 function accountSync(sub: string | undefined, rest: readonly string[]): number {
   if (sub === 'list' || sub === undefined) { for (const line of accountList()) say(line); return 0 }
   if (sub === 'remove') {
@@ -211,7 +240,14 @@ function accountSync(sub: string | undefined, rest: readonly string[]): number {
     say(`inbox: account "${name}" removed`)
     return 0
   }
-  return fail('account add <name> | list | remove <name>')
+  if (sub === 'reset') {
+    const name = rest[0]
+    if (name === undefined || !accountsRead().some((a) => a.name === name)) return fail('account reset <name>')
+    clearMarks(name)
+    say(`inbox: account "${name}": limit and failed-login marks cleared`)
+    return 0
+  }
+  return fail('account add <name> | list | remove <name> | reset <name>')
 }
 
 export function accountCmd(sub: string | undefined, rest: readonly string[]): Promise<number> {
