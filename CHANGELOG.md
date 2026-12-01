@@ -1,5 +1,12 @@
 # Changelog
 
+## makarasty-tools 1.20.64 — 2026-12-01
+
+- **Dev tools updated:** oxlint 1.80.0 → 1.96.0, oxlint-tsgolint 7.0.2001 → 7.0.2009, @types/node 26.6.4 → 26.6.11
+  (`src/package.json`, exact pins as before). `npm run check --prefix src`: every tree 0 type errors, lint 0 errors
+  and 0 warnings on the new versions. Both work branches (walk speed, ts-no-build) are merged into master; the
+  owner's CLAUDE.md now describes the no-build layout.
+
 ## makarasty-tools 1.20.63, makarasty 1.18.26 — 2026-12-01
 
 - **TypeScript runs as it is; no generated .mjs.** Every script source moved to the place of its compiled output

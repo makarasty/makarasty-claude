@@ -8,9 +8,9 @@
     "check": "node ../scripts/fleet-check.mts"
   },
   "devDependencies": {
-    "@types/node": "26.6.4",
-    "oxlint": "1.80.0",
-    "oxlint-tsgolint": "7.0.2001",
+    "@types/node": "26.6.11",
+    "oxlint": "1.96.0",
+    "oxlint-tsgolint": "7.0.2009",
     "typescript": "7.0.2"
   }
 }
