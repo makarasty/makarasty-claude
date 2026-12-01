@@ -1,7 +1,7 @@
 import { expect, mock, test } from 'claude-code/testing'
 import type { Engine } from 'claude-code/testing'
 import type { On } from 'claude-code'
-import { must } from './narrow.mjs'
+import { must } from './narrow.mts'
 
 const plain = (p: string): string => p.replace(/^[A-Za-z]:/u, '').replaceAll('\\', '/')
 const UNSLOP = 'UNSLOP MODE ON, in every reply until /unslop off.\nAnswer first.\n'

@@ -101,7 +101,7 @@ looked at, and the worker files an `unreached` line for any it could not reach r
 loaded screen and calling the screen clean.
 
 impeccable's detector is a third instrument, pinned by the tools plugin
-(`tools/skills/antislop/impeccable.mjs scan <url>`, or `walk.mjs run --impeccable` for a signed-in page). Its flagged
+(`tools/skills/antislop/impeccable.mts scan <url>`, or `walk.mts run --impeccable` for a signed-in page). Its flagged
 rules (contrast incl. placeholders and text on gradients, line length, tiny text) had real hits on the owner's screens;
 every other rule is advice and often names a brand choice [M96]. File a flagged finding through the same gate with the
 rule id as evidence; never stop because the binary is not installed, and never read `NOT scanned` as clean.

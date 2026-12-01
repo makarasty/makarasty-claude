@@ -22,17 +22,17 @@ if (-not $SkipVoice) {
   if ($LASTEXITCODE) { throw 'tts failed' } }
 ffmpeg -hide_banner -loglevel error -y -i "$p.wav" -af "atempo=$Tempo,highpass=f=70,adelay=400:all=1,loudnorm=I=-14:TP=-1.5:LRA=9,aresample=48000" -ac 1 "$p-fast.wav"
 if ($LASTEXITCODE) { throw 'ffmpeg failed' }
-& $py "$eng\asr.py" "$p-fast" $Lang; node "$eng\build.mjs" "$p-fast.words.json" $Lang; if ($LASTEXITCODE) { throw 'build failed' }
+& $py "$eng\asr.py" "$p-fast" $Lang; node "$eng\build.mts" "$p-fast.words.json" $Lang; if ($LASTEXITCODE) { throw 'build failed' }
 & $py "$eng\pad.py" "$p-fast.wav" "$p-fast.words.json" segments.json "$p-pad.wav"; if ($LASTEXITCODE) { throw 'pad failed' }
 & $py "$eng\asr.py" "$p-pad" $Lang; Copy-Item "$p-pad.wav" "$Proj\voice.wav" -Force
-node "$eng\build.mjs" "$p-pad.words.json" $Lang; if ($LASTEXITCODE) { throw 'build failed' }
+node "$eng\build.mts" "$p-pad.words.json" $Lang; if ($LASTEXITCODE) { throw 'build failed' }
 Copy-Item "$Proj\data.js" "$Proj\data.$Lang.js" -Force; Copy-Item "$p-pad.wav" "$Proj\voice.$Lang.wav" -Force
 if ($PrepOnly) { return }
 Set-Location $Proj
 node $hf check; if ($LASTEXITCODE) { throw 'check failed' }
 node $hf render --gpu -w 6 -o "$Work\render-$Lang.mp4"; if ($LASTEXITCODE) { throw 'render failed' }
 Set-Location $Work
-node "$eng\sfx.mjs" "$Work\render-$Lang.mp4" $Out; if ($LASTEXITCODE) { throw 'sfx mix failed' }
+node "$eng\sfx.mts" "$Work\render-$Lang.mp4" $Out; if ($LASTEXITCODE) { throw 'sfx mix failed' }
 & $py "$eng\dropcheck.py" $Out "$Work\$p-pad.wav"; if ($LASTEXITCODE) { throw 'the finished video lost parts of the voice' }
 # the .srt goes to its own folder: a same-name file next to the MP4 makes players draw it over the burned-in captions
 $srtDir = Join-Path (Split-Path $Out) "$Name-srt"; New-Item -ItemType Directory -Force $srtDir | Out-Null

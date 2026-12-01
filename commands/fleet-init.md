@@ -96,7 +96,7 @@ the negation below it never applies and the file stays ignored with nothing repo
 ## 4b. Generate the contract surface
 
 ```bash
-node "${CLAUDE_PLUGIN_ROOT}/scripts/fleet-gate.mjs" surface .
+node "${CLAUDE_PLUGIN_ROOT}/scripts/fleet-gate.mts" surface .
 ```
 
 It writes `.fleet/contract-surface.txt`: the routes, exported names, configuration keys and event names

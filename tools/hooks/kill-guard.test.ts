@@ -1,6 +1,6 @@
 import { expect, mock, test } from 'claude-code/testing'
 import { check, denial, TOOLS } from './kill-guard.ts'
-import { must } from './narrow.mjs'
+import { must } from './narrow.mts'
 
 const BLOCK = ['taskkill /IM node.exe', 'taskkill /F /IM node.exe', 'taskkill /f /im node.exe /t', 'taskkill //F //IM node.exe', 'taskkill.exe /IM chrome.exe',
   'taskkill /FI "IMAGENAME eq node.exe"', 'taskkill /F /FI "WINDOWTITLE eq x"', 'pkill node', 'pkill -f vite', 'killall node', 'sudo killall -9 node',

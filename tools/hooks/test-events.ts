@@ -1,5 +1,5 @@
-import { field, fieldsOf, isList, isRecord } from './narrow.mjs'
-import type { Item, Option, Question, Report } from '../skills/inbox/core.mjs'
+import { field, fieldsOf, isList, isRecord } from './narrow.mts'
+import type { Item, Option, Question, Report } from '../skills/inbox/core.mts'
 import type { PromptOrigin, PromptSubmitInput, TurnCompleteInput } from 'claude-code'
 
 // The inputs a test raises on the engine, built in the engine's own types so that a test cannot pass a shape the engine

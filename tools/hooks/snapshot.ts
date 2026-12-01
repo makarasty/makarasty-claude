@@ -1,5 +1,5 @@
 import type { Register } from 'claude-code'
-import { filled, asText, field } from './narrow.mjs'
+import { filled, asText, field } from './narrow.mts'
 
 // Saves the project's uncommitted files before a shell line that may overwrite or delete what no guard can read: `> file`,
 // `mv`, `cp`, `sed -i`, `Set-Content`, an interpreter's code, a delete delete-guard let through. Several chats share one

@@ -104,30 +104,37 @@
 # The run directory carries a RUN_FORMAT file naming the layout's major version. A newer format is
 # refused rather than misread.
 #
-# The commands run in fleet.mjs beside this file, compiled from src/scripts/fleet.mts (edit that, then
-# `npm run build --prefix src`). This was 3,000 lines of POSIX sh until 2026-10-09, and on Git Bash a fork
+# The commands run in fleet.mts beside this file, TypeScript that node runs as it is (type stripping, Node
+# 22.18 or newer). This was 3,000 lines of POSIX sh until 2026-10-09, and on Git Bash a fork
 # costs about 25 ms: `next` on a 62-task queue took 3-8 s and `status` 5-12 s, against 0.1-0.6 s and 0.13 s
 # in node [M37]. This file stays the one stable entry every command, skill and worker calls, in plain sh.
 
 case $0 in */*|*\\*) _here=${0%[/\\]*} ;; *) _here=. ;; esac
 command -v node >/dev/null 2>&1 || {
-  echo "fleet.sh needs Node.js 20.11 or newer (https://nodejs.org): its commands run in $_here/fleet.mjs." >&2
+  echo "fleet.sh needs Node.js 22.18 or newer (https://nodejs.org): its commands run in $_here/fleet.mts." >&2
   exit 2
 }
+# A node that cannot strip types would fail on fleet.mts with "Unknown file extension"; this preload says why
+# instead, for 1-6 ms a call [M97].
+_need='data:text/javascript,if(!process.features.typescript){process.stderr.write(`fleet.sh needs Node.js 22.18 or newer, with type stripping on (this is ${process.version}): https://nodejs.org\n`);process.exit(2)}'
 # node.exe under a Git Bash terminal sees a pipe where the shell sees a terminal; `file` asks which it is.
 FLEET_STDIN_TTY=; if [ -t 0 ]; then FLEET_STDIN_TTY=1; fi; export FLEET_STDIN_TTY
 # Git Bash rewrites any argument that looks like a POSIX path for a native program, so a pause reason or a
-# note that starts with `/` reached node as `C:/Program Files/Git/...`. Off for this one exec; fleet.mjs
+# note that starts with `/` reached node as `C:/Program Files/Git/...`. Off for this one exec; fleet.mts
 # converts the arguments that are paths itself and puts the old setting back for what it runs.
 FLEET_ARG_CONV_PREV=${MSYS2_ARG_CONV_EXCL-__unset__}; MSYS2_ARG_CONV_EXCL='*'; export FLEET_ARG_CONV_PREV MSYS2_ARG_CONV_EXCL
 # The one path node itself has to open, in its own spelling: `pwd -W` where the shell is MSYS (whatever
 # started it), plain `pwd` elsewhere, where a POSIX path is already node's.
 case $_here in /*) _here=$(cd "$_here" && { pwd -W 2>/dev/null || pwd; }) ;; esac
-# A copy away from scripts/ has no fleet.mjs to run: say so, rather than with a node stack trace.
-[ -f "$_here/fleet.mjs" ] || { echo "fleet.sh: no fleet.mjs beside it in $_here: run the fleet.sh in the plugin's scripts/ folder" >&2; exit 2; }
+# Stripping the types again on every start cost `status` 39 -> 97 ms (230 on a loaded box); node's compile cache keeps it at 44 [M97].
+# Absolute, as fleet.mts starts children in other folders; Git Bash hands node a /c/... $PWD as C:/... .
+case $_here in /*|[A-Za-z]:*) _cache=$_here ;; *) _cache=$PWD/$_here ;; esac
+NODE_COMPILE_CACHE=${NODE_COMPILE_CACHE:-$_cache/../.cache/node-compile}; export NODE_COMPILE_CACHE
+# A copy away from scripts/ has no fleet.mts to run: say so, rather than with a node stack trace.
+[ -f "$_here/fleet.mts" ] || { echo "fleet.sh: no fleet.mts beside it in $_here: run the fleet.sh in the plugin's scripts/ folder" >&2; exit 2; }
 # `file <run> <id> /dev/stdin` or `<(...)`: the shell can open those, node.exe cannot, so the shell does.
 case "${1:-}:${4:-}" in file:/dev/*)
   _src=$4; set -- "$1" "$2" "$3" -; FLEET_STDIN_TTY=; export FLEET_STDIN_TTY
-  exec node "$_here/fleet.mjs" "$0" "$@" < "$_src" ;;
+  exec node --import "$_need" "$_here/fleet.mts" "$0" "$@" < "$_src" ;;
 esac
-exec node "$_here/fleet.mjs" "$0" "$@"
+exec node --import "$_need" "$_here/fleet.mts" "$0" "$@"

@@ -1,6 +1,6 @@
 import { expect, mock, test } from 'claude-code/testing'
 import { check, denial, type Env, TOOLS, worth } from './delete-guard.ts'
-import { asText, field } from './narrow.mjs'
+import { asText, field } from './narrow.mts'
 
 const WIN: Env = { cwd: 'C:\\Users\\dev\\proj', home: 'C:\\Users\\dev', tmp: 'C:\\Users\\dev\\AppData\\Local\\Temp' }
 const NIX: Env = { cwd: '/home/dev/proj', home: '/home/dev', tmp: '/tmp' }

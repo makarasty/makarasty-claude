@@ -2061,6 +2061,25 @@ shared-dev-server cause in the Pulse project is that project's setup, recorded t
   several rules; judged by one agent, not blind; the rules change about weekly, so the pin is re-checked before an
   upgrade.
 
+## M97 — Running the .mts as they are: start-up with and without node's compile cache (2026-11-30)
+
+- **Method:** six entry points, each started 15 times after one warm-up run, wall time per start from a TypeScript
+  bench (`spawnSync` of `node <script>` with `{}` on stdin): `fleet.mts status` on a missing run (loads every fleet
+  module), the notify and context hooks, `inbox status`, `history` and `hold` with no verb. Compiled `.mjs` from master
+  against the `.mts` of the ts-no-build branch, the `.mts` once without and once with `NODE_COMPILE_CACHE` (a warm cache
+  folder). Node 26.13.0, 16 threads, 13.8-14.1 GB free, the two runs back to back on an otherwise quiet box.
+- **Median ms (.mjs / .mts no cache / .mts cache):** fleet status 39 / 97 / 44; notify 46 / 63 / 47; context
+  28 / 51 / 28; inbox status 110 / 172 / 109; history 40 / 88 / 46; hold 32 / 61 / 31. A first run of the same bench
+  while other chats ran a test suite gave 35 / 230 / 45 for fleet status and 31 / 177 / 47 for notify: without the cache
+  the strip cost grows with load, with it the start stays near the compiled one.
+- **The fleet.sh version check** (`--import` of a one-line `data:` module reading `process.features.typescript`):
+  fleet status 38-45 ms without it, 44-46 ms with it, two runs of 21 starts each, cache on: 1-6 ms.
+- **Rule:** every place the plugins start node themselves sets `NODE_COMPILE_CACHE` to `<plugin root>/.cache/node-compile`
+  (fleet.sh, the root gate, the tools hooks that run notify, context and inbox, the Telegram launcher, the fleet
+  selftest). A model typing `node x.mts` pays the strip unless the environment sets the variable.
+- **Limits:** one machine, one Node version; the cache folder was warm (the first start after a change of a file pays
+  the strip once); the hooks were timed as plain node starts, not inside the host.
+
 ## M98 — Walk waits on the page instead of the clock; what is cheaper per route; agent scenario replay (2026-11-30)
 - **Where a route's time went (two earlier walks of one Vue app, 346 and 333 routes, 8 windows):** opening 38 % and
   67 % of route time (the second with `--film` and a slow sandbox API), light shot plus probes plus hovers 42 % and 15 %,

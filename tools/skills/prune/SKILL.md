@@ -19,7 +19,7 @@ bin's own Restore too (then `restore <id>` re-attaches it to git).
 
 ## Flow
 
-1. `node "${CLAUDE_SKILL_DIR}/prune.mjs" scan`. Each candidate gets a verdict and a reason:
+1. `node "${CLAUDE_SKILL_DIR}/prune.mts" scan`. Each candidate gets a verdict and a reason:
    - `trash`: a branch merged into the default branch (origin/HEAD, else main, else master) and checked out
      nowhere; a clean worktree on a merged commit; a worktree whose folder is already gone and whose commit
      is merged or on some branch, remote branch or tag.
@@ -42,14 +42,14 @@ bin's own Restore too (then `restore <id>` re-attaches it to git).
    the whole consent: one `AskUserQuestion`, options "Все" and "Ничего", numbers through Other (say in the
    question that "Все" includes the `ask` items, with their reasons); a list of one item: options "Да" and
    "Нет". Plain words in the options, no command or path: ask-guard refuses an option that holds a command.
-3. `node "${CLAUDE_SKILL_DIR}/../lib/confirm.mjs" select prune-trash`. Exit 2: ask again with its reason.
+3. `node "${CLAUDE_SKILL_DIR}/../lib/confirm.mts" select prune-trash`. Exit 2: ask again with its reason.
    Show its block as printed; do not ask again for the same choice (no "подтверди", no second question).
-4. `node "${CLAUDE_SKILL_DIR}/prune.mjs" trash <id> <id> ...` with only the ids after `GRANTED:`; it refuses
+4. `node "${CLAUDE_SKILL_DIR}/prune.mts" trash <id> <id> ...` with only the ids after `GRANTED:`; it refuses
    any other. Nothing granted: nothing more.
 5. Report in a few lines: what went where (worktree path to the Recycle Bin or the trash folder, branch name;
    each with its trash id), each
    `left in place` line with its reason, and the exact restore command with the real script path,
-   `node "<path>/prune.mjs" restore <id>`. Say that nothing on the remote was touched, that worktrees in the
+   `node "<path>/prune.mts" restore <id>`. Say that nothing on the remote was touched, that worktrees in the
    Recycle Bin are the person's to empty there, and that the trash folder stays until they empty it with `empty`.
 
 A `left in place` worktree whose rename failed (`EBUSY`/`EPERM` on Windows) is held open by a process, a

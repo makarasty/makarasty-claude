@@ -1,5 +1,5 @@
 import type { Register } from 'claude-code'
-import { must, asText, field } from './narrow.mjs'
+import { must, asText, field } from './narrow.mts'
 import { commandIndex, failClosed, flat, head as joined, inQuoteAt, isWrapper, splitIfs, stripMarks, wrapperName } from './shell-words.ts'
 
 // Refuses git commands that throw away uncommitted work. Several sessions often share one working tree, so

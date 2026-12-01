@@ -71,7 +71,7 @@ a file somebody else owns, so exclusive ownership - the thing that stops two wor
 what stops the cause being fixed once. Measured on one project: a duplicated guard was named for
 consolidation in three separate run documents across three runs and deferred every time as "out of scope
 per the brief", while three modules got the same handle-discarding timer patched three times. So
-`fleet-gate.mjs cluster` writes a `kind: root` task for each candidate shared cause and gates its members
+`fleet-gate.mts cluster` writes a `kind: root` task for each candidate shared cause and gates its members
 behind it on `after:`, which the queue already enforces. The root owns the seam while every task that
 reaches it is held. `docs/GATE.md` has the ceilings, and why refuting a candidate is a complete result.
 
@@ -97,7 +97,7 @@ Demand: a fix arrives with a reproduction that failed before it and passes after
 is a change, not a fix.
 
 That was prose here from the day this kind existed, and a fix run landed 164 changes without anything
-checking it. It is checkable, so `fleet.sh finish` now checks it: `fleet-gate.mjs prove` runs the
+checking it. It is checkable, so `fleet.sh finish` now checks it: `fleet-gate.mts prove` runs the
 reproduction rather than recording a claim about it, before the change and after, and `finish` refuses the
 task unless the first failed, the second passed, and the tree moved between them. That last condition
 matters: a build daemon that died mid-run returned `BUILD SUCCESSFUL, 0 failures` over a tree whose
@@ -217,7 +217,7 @@ Isolation: none. A facts task writes one new file; the script task writes two; n
 
 **The gate is the fact.** Every number in the script traces to a fact with `evidence`, `when` and one of
 four words for how it is known - measured, read, told, guess - and a guess is never spoken; it goes to
-the traps. `fleet-call.mjs check` refuses a page citing a fact no file defines, a fact with nothing
+the traps. `fleet-call.mts check` refuses a page citing a fact no file defines, a fact with nothing
 behind it, and a digit in a line meant to be read aloud, because numbers are the words a person under
 load drops first. A number said aloud to a vendor that nobody measured is a blind pane.
 

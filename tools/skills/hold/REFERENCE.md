@@ -1,6 +1,6 @@
 # hold: formats and verbs
 
-`node "${CLAUDE_SKILL_DIR}/hold.mjs" <verb> ...`. The folder is `$CLAUDE_CONFIG_DIR/makarasty/hold/<id>/`; the
+`node "${CLAUDE_SKILL_DIR}/hold.mts" <verb> ...`. The folder is `$CLAUDE_CONFIG_DIR/makarasty/hold/<id>/`; the
 id is `--sid`, else `$CLAUDE_CODE_SESSION_ID`, else `$CLAUDE_SESSION_ID`. An empty or unsubstituted id and the
 hold root itself are refused. `--dir <path>` names a folder outright (tests). The script header has the same list.
 

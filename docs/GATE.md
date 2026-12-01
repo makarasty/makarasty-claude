@@ -3,7 +3,7 @@
 A run finds well. Across seventeen runs on one application, 7 findings of 2,851 carried neither a
 `file:line` nor a single number, so the evidence contract holds where it was put. Those runs also show that
 nothing between the backlog and the product exercises judgement, and three failures follow. This page is
-the stage that answers them, and `scripts/fleet-gate.mjs` is its tool (`dispatch` and `finish` call its `prove` and `check` for you).
+the stage that answers them, and `scripts/fleet-gate.mts` is its tool (`dispatch` and `finish` call its `prove` and `check` for you).
 
 Everything here is a refusal wired to an executed command or a string match, deliberately. A published
 campaign over 31 days had ten dedicated reviewers unanimously endorse a padding oracle that did not exist,
@@ -16,13 +16,13 @@ The three failures, and what refuses each:
 |---|---|
 | A fix landed on the strength of its own argument | `prove` / `check` — a reproduction that failed before and passes after, over a tree that moved |
 | One cause was patched once per surface, three times | `cluster` — the shared seam becomes one task and the rest wait behind it |
-| A change broke a consumer nobody in the run could see | `fleet-contract.mjs` — the first edit that drops a promised name is refused once per name and session, and the refusal asks for a question or a recorded decision before the edit is made again |
+| A change broke a consumer nobody in the run could see | `fleet-contract.mts` — the first edit that drops a promised name is refused once per name and session, and the refusal asks for a question or a recorded decision before the edit is made again |
 
 ## Where it sits
 
 ```bash
 p="<plugin>"   # the plugin root: the command that sent you here named it
-f=$p/scripts/fleet.sh; g=$p/scripts/fleet-gate.mjs
+f=$p/scripts/fleet.sh; g=$p/scripts/fleet-gate.mts
 
 sh  "$f" merge    .fleet/<run-id>                 # findings -> backlog.jsonl
 sh  "$f" fixqueue .fleet/<run-id>                 # backlog -> one task per blocker and major finding
@@ -53,14 +53,14 @@ whole file, so keep a copy of your hand edits and put them back.
 
 ## The hook
 
-`hooks/fleet-contract.mjs` runs before `Edit`, `Write` and `MultiEdit` in a fleet chat (a `NotebookEdit` is held by a pause but never checked against the surface)
+`hooks/fleet-contract.mts` runs before `Edit`, `Write` and `MultiEdit` in a fleet chat (a `NotebookEdit` is held by a pause but never checked against the surface)
 (`hooks/gate.ts` calls it, so a chat outside a fleet runs no process for it [M40]). It compares the two
 sides of the edit and fires when a surface token occurs **fewer times** in the text coming in than in the
 text going out. Matching respects the token's end, so `/api/server/status` renamed to
 `/api/server/statistics` counts as a loss. The same count on both sides is a line being worked around; a
 token on neither side is an edit that never touched it.
 
-It is timid on the same principle as `fleet-guard.mjs`: no fleet under the working directory, no chip
+It is timid on the same principle as `fleet-guard.mts`: no fleet under the working directory, no chip
 registered for this session, or no `contract-surface.txt` and it exits 0 without a word. It raises a given
 name once per chat session, and once per subagent, and records that it did, because workers learn to route around a hook that
 repeats itself. So the refusal is a prompt, not a lock: the repeated edit goes through, and the question or decision
@@ -71,7 +71,7 @@ When it fires there are two ways past, both one command, and the edit goes throu
 - **Ask**, when a person's answer would change what you do. `ask/<chip>-<n>.md`, naming the token, what
   breaks, and your recommendation. Then take another task; blocking on an answer turns a question into a
   stall.
-- **Decide**, when it would not. `fleet-gate.mjs decide`, with the token and your rationale as JSON on
+- **Decide**, when it would not. `fleet-gate.mts decide`, with the token and your rationale as JSON on
   stdin. The token goes on stdin rather than in an argument because Git Bash rewrites any argument
   beginning with a slash into a Windows path, and a route is the commonest token there is.
 

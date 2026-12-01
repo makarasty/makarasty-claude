@@ -1,0 +1,2 @@
+// Found by the typed lint, which takes the nearest tsconfig.json of each file; the settings live in src/tsconfig.tools.json.
+{ "extends": "../../src/tsconfig.tools.json", "include": ["*.mts"], "exclude": [] }

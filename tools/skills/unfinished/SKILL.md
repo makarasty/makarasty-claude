@@ -11,14 +11,14 @@ reading the text.
 ## 1. Run the script
 
 ```bash
-node "${CLAUDE_SKILL_DIR}/chats.mjs" --cwd "<project path>" --self ${CLAUDE_SESSION_ID} [--days N] [--limit N] [--all]
+node "${CLAUDE_SKILL_DIR}/chats.mts" --cwd "<project path>" --self ${CLAUDE_SESSION_ID} [--days N] [--limit N] [--all]
 ```
 
 `<project path>` is this chat's working directory unless the person named another project. Days come
 from `$ARGUMENTS` or the person's words; 7 otherwise. `--self` leaves this chat out. Worktree chats of
 the project are included. `--json` gives the same data for a script of your own. Chats of the same project in
 other agents (Codex) follow the Claude cards as short lines from the history index; read one with
-`node "${CLAUDE_SKILL_DIR}/../history/history.mjs" session <id>`.
+`node "${CLAUDE_SKILL_DIR}/../history/history.mts" session <id>`.
 
 A card holds: title (and the Desktop account), age of the last message, first and last asks, the last
 assistant reply and whether it ends with a question, files edited inside the project and which of them

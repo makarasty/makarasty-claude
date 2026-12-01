@@ -1,8 +1,8 @@
 import { expect, mock, test } from 'claude-code/testing'
 import type { On, ToolCallResult } from 'claude-code'
-import { namesSource, renderReports, sourceTag, undeliverable } from '../skills/inbox/core.mjs'
+import { namesSource, renderReports, sourceTag, undeliverable } from '../skills/inbox/core.mts'
 import { STARTED_BRIEF } from './inbox.ts'
-import { must } from './narrow.mjs'
+import { must } from './narrow.mts'
 import { promptInput, turnInput, itemOf, reportOf } from './test-events.ts'
 declare const setTimeout: (f: (v?: unknown) => void, ms: number) => unknown // the test runtime has it
 

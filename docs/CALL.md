@@ -157,8 +157,8 @@ a fleet's script is held to it.
 ## The gate
 
 ```bash
-node scripts/fleet-call.mjs check .fleet/<run-id>              # exit 0 clean, 1 refused
-node scripts/fleet-call.mjs check .fleet/<run-id> --stale 14   # also list measured facts older than 14 days
+node scripts/fleet-call.mts check .fleet/<run-id>              # exit 0 clean, 1 refused
+node scripts/fleet-call.mts check .fleet/<run-id> --stale 14   # also list measured facts older than 14 days
 ```
 
 Refuses: a fact with no `evidence`, no `when`, or a `how known` outside the four; a fact id defined

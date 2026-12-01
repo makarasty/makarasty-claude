@@ -1,8 +1,8 @@
 import type { Register } from 'claude-code'
-import { field } from './narrow.mjs'
+import { field } from './narrow.mts'
 
 // The owner's 14 days of chats (to 2026-11-25): the harness refused an Edit 89 times with "File has not been read yet" and 49 times
-// with "File has been modified since read"; the file was almost always read in a shell (cat, sed -n, Get-Content) or rewritten by the
+// with "File has been modified since read" [M93]; the file was almost always read in a shell (cat, sed -n, Get-Content) or rewritten by the
 // chat's own shell command. Each refusal cost a round trip of 12-21 s. The harness's read state is filled by a Read, so on that exact
 // refusal the hook reads the file itself and runs the Edit once more. A Write is never touched: overwriting an unread file stays refused.
 

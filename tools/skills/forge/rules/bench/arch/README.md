@@ -2,7 +2,7 @@
 
 Owner's items 1 and 4 (ledger-2026-11-25.md). Runner: `claude -p` on the subscription, nothing is installed.
 
-Results before 2026-11-30 were measured on the JavaScript version of this project and are not directly comparable. Test files are named `*-test.ts`, not `*.test.ts`, so `claude plugin test` (which runs every `*.test.ts` under the plugin) does not collect them. `results/` diffs from the JavaScript runs do not apply to the TypeScript fixture, so `ext.mjs` needs a fresh `run` first.
+Results before 2026-11-30 were measured on the JavaScript version of this project and are not directly comparable. Test files are named `*-test.ts`, not `*.test.ts`, so `claude plugin test` (which runs every `*.test.ts` under the plugin) does not collect them. `results/` diffs from the JavaScript runs do not apply to the TypeScript fixture, so `ext.mts` needs a fresh `run` first.
 Needs Node 22.18 or newer (23.6+ also works): type stripping is on by default from those versions; older Node cannot run the `.ts` files and the `engines` field of each task's package.json says so. The own-tests run is `node --test` with no path, so it also counts `test/helpers.ts` as one passing file (10 instead of 9 in the tap output); only "own tests ok" uses it.
 
 ## Files
@@ -11,7 +11,7 @@ Needs Node 22.18 or newer (23.6+ also works): type stripping is on by default fr
   specification of the feature (recurrence, per-user reminders), so every arm can pass the hidden tests.
 - `hidden/accept-test.ts`: 24 hidden acceptance tests (module API + HTTP routes). Not visible to the agents.
 - `reference/`: a hand-written solution; `hidden/accept-test.ts` passes 24/24 against it (proves the tests are passable).
-- `bench.mjs`: the harness. `results/`: the real run. `results-smoke/`: the one-run-per-arm smoke test.
+- `bench.mts`: the harness. `results/`: the real run. `results-smoke/`: the one-run-per-arm smoke test.
 
 ## Arms
 
@@ -29,9 +29,9 @@ The request ends with "The interface is specified in README.md." in every arm.
 
 ## Rerun
 
-    node bench.mjs run   --runs 5 --jobs 5          # all arms into results/ (skips finished runs; --force to redo; --arms a,b)
-    node bench.mjs judge --runs 5 --jobs 5          # blind pairwise opus judge on the diffs (DESIGN.md is removed from the diff)
-    node bench.mjs report                           # tables -> results/REPORT.md
+    node bench.mts run   --runs 5 --jobs 5          # all arms into results/ (skips finished runs; --force to redo; --arms a,b)
+    node bench.mts judge --runs 5 --jobs 5          # blind pairwise opus judge on the diffs (DESIGN.md is removed from the diff)
+    node bench.mts report                           # tables -> results/REPORT.md
 
 Per run in `results/<arm>-<i>/`: `result.json` (metrics), `diff.patch`, `DESIGN.md` (if any), `hidden.tap`, `orig.tap`,
 `stream-N.jsonl` (raw agent stream). "orig tests ok" = the 9 original fixture tests, run from a pristine copy against the
@@ -39,8 +39,8 @@ agent's tree. "own tests ok" = the agent's `test/` folder passes. Cost is `total
 
 Two additions beyond the first design, both after the main run showed 24/24 everywhere:
 
-    node bench.mjs judge --runs 5 --srconly         # same judge, but it sees only the diff of src/ (test volume sways it) -> results/judge-src.json, REPORT-src.md
-    node ext.mjs run --runs 5 --jobs 5              # extension probe: rebuild each tree (fixture + results/<arm>-<i>/diff.patch), ask Sonnet for a
+    node bench.mts judge --runs 5 --srconly         # same judge, but it sees only the diff of src/ (test volume sways it) -> results/judge-src.json, REPORT-src.md
+    node ext.mts run --runs 5 --jobs 5              # extension probe: rebuild each tree (fixture + results/<arm>-<i>/diff.patch), ask Sonnet for a
                                                     # follow-up (yearly + interval recurrence), run hidden/ext-test.ts (9 tests) and the 24 again -> results-ext/
 
 `reference/` is the fixture plus a hand-written solution including the yearly/interval follow-up; both hidden suites pass on it.

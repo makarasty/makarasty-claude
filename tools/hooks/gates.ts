@@ -3,20 +3,20 @@ import { register as routes, stopBlock } from './routes.ts'
 import { researchStop } from './verify-guard.ts'
 import { askStop, askStopSeen } from './ask-guard.ts'
 import { holding, skillStop } from './skill-router.ts'
-import { must, filled } from './narrow.mjs'
+import { must, filled, nodeEnv } from './narrow.mts'
 
 // Two features that are usually off, asked inside the engine instead of by a shell or node started on every prompt:
 //
-// 1. The phone notification (notify.mjs). It is armed per chat by a marker file, and almost never is. The command hooks
+// 1. The phone notification (notify.mts). It is armed per chat by a marker file, and almost never is. The command hooks
 //    asked with `sh -c 'for f in .../notify/*.json'`: a shell per prompt, turn end and notification to learn "nothing".
 //    Here `$.fs` asks, and node starts only when a marker exists, with the same stdin payload the command hook got.
-//    UserPromptSubmit, SessionStart resume and SessionEnd clear wait for notify.mjs. Stop, StopFailure and Notification
+//    UserPromptSubmit, SessionStart resume and SessionEnd clear wait for notify.mts. Stop, StopFailure and Notification
 //    do not: the old hooks were `async: true`, and a turn must not wait on a phone message that sleeps 1.5 s before it
 //    sends. A fire that fails is dropped, as a failed async command hook was.
 //
-// 2. The handoff reminder (context.mjs). The engine already knows the context size (`$.session.usage().context.tokens`:
-//    the last response's input + cache read + cache write, the figure context.mjs summed from the transcript tail), so a
-//    prompt under the threshold costs one call. Same rules as context.mjs: the first reminder at MAKARASTY_HANDOFF_AT
+// 2. The handoff reminder (context.mts). The engine already knows the context size (`$.session.usage().context.tokens`:
+//    the last response's input + cache read + cache write, the figure context.mts summed from the transcript tail), so a
+//    prompt under the threshold costs one call. Same rules as context.mts: the first reminder at MAKARASTY_HANDOFF_AT
 //    (700000; 0 = off), again every MAKARASTY_HANDOFF_STEP (150000), once per level; a /compact that drops the size
 //    re-arms it; a prompt that already asks for the handoff gets none; a live fleet session or a collecting hold gets
 //    none. State is the same
@@ -26,17 +26,17 @@ import { must, filled } from './narrow.mjs'
 // the notify call and the reminder share that one hook.
 //
 // What the engine cannot say is the size before the window's first response (a fresh, resumed or just-compacted chat):
-// `tokens` is absent, and the prompt goes to context.mjs, which reads the transcript. That is one node start per such
-// session instead of one per prompt. Differences from context.mjs: a stale fleet record stays on disk (the file API cannot
+// `tokens` is absent, and the prompt goes to context.mts, which reads the transcript. That is one node start per such
+// session instead of one per prompt. Differences from context.mts: a stale fleet record stays on disk (the file API cannot
 // delete; it is ignored the same), and "back under the threshold" writes level 0, which reads as no file.
 
 type Dollar = Pick<EngineInterface, 'env' | 'fs' | 'process' | 'plugin' | 'session' | 'clock'>
 
 const PING = /^(permission_prompt|agent_needs_input|elicitation_dialog|elicitation_url_dialog)$/u
 
-// Armed means THIS chat has a marker, notify/<session>.json. notify.mjs does nothing without its own marker (the resume flush of
+// Armed means THIS chat has a marker, notify/<session>.json. notify.mts does nothing without its own marker (the resume flush of
 // other chats' unsent messages runs only from the resumed chat's own marker), so another chat's marker is no reason to start
-// node here. The id is checked as notify.mjs checks it: a path must not reach the folder.
+// node here. The id is checked as notify.mts checks it: a path must not reach the folder.
 // `$.env.get` takes a literal name, so the lookups are spelled out. On Windows node's homedir() is USERPROFILE, and Git
 // Bash's HOME is a /c/... path the file API cannot open, so USERPROFILE goes first and a bad one just misses.
 async function armed($: Dollar, sid: unknown): Promise<boolean> {
@@ -53,12 +53,12 @@ async function armed($: Dollar, sid: unknown): Promise<boolean> {
   return false
 }
 
-// notify.mjs on the hook's own payload plus the chat's account uuid (its messages name the account; the hook's payload
+// notify.mts on the hook's own payload plus the chat's account uuid (its messages name the account; the hook's payload
 // has none); it prints a note for the chat only on a resume.
 const notify = async ($: Dollar, e: unknown, timeoutMs: number) => {
   const account = filled(await $.env.get('CLAUDE_CODE_ACCOUNT_UUID'))
   const payload = account !== undefined && typeof e === 'object' && e !== null ? { ...e, account_uuid: account } : e
-  return $.process.run(['node', `${$.plugin.root}/hooks/notify.mjs`], { stdin: JSON.stringify(payload), timeoutMs })
+  return $.process.run(['node', `${$.plugin.root}/hooks/notify.mts`], { stdin: JSON.stringify(payload), timeoutMs, env: nodeEnv($.plugin.root) })
 }
 
 const word = '(hand-?\\s?of{1,2}|х[еэ]нд-?\\s?оф{1,2})'
@@ -96,7 +96,7 @@ export const reminder = (tokens: number, standing?: string): string => {
   const k = Math.round(tokens / 1000)
   if (standing != null && standing !== '') return `This chat's context is at ${k}k tokens. The person's standing answer (answers.md) covers this: "${standing.slice(0, 200)}". ` +
     `Answer the person's message as usual; then, at the end of this turn and without asking, relaunch: write the handoff (/makarasty-tools:handoff), ` +
-    `start the new chat in the same account and folder on this chat's model and effort (start_session on a turn the person typed, with no \`model\` or \`effort\`: it inherits both; otherwise the inbox skill's \`inbox.mjs start ... --standing ... --relaunch-of <this chat's id>\`, which copies them, then the \`next: set_session_effort\` line it prints), ` +
+    `start the new chat in the same account and folder on this chat's model and effort (start_session on a turn the person typed, with no \`model\` or \`effort\`: it inherits both; otherwise the inbox skill's \`inbox.mts start ... --standing ... --relaunch-of <this chat's id>\`, which copies them, then the \`next: set_session_effort\` line it prints), ` +
     `and name the new chat with its link in your last message. Not while a commit, push or question of yours is open, a background task runs, or a fleet run you coordinate is live (its relaunch is fleet-plan 8b).`
   return `This chat's context is at ${k}k tokens. Answer the person's message as usual; then say the context size once, save the state and notes (progress, open items, decisions) where a new chat could pick them up, and keep working. ` +
     `Offer a handoff with /makarasty-tools:handoff only if the person asked for one: a handoff costs answer quality in the next chat's first prompts [M49]. ` +
@@ -237,7 +237,7 @@ export const asking =
   'already does it); an unchecked one is marked a guess. A turn that ends waiting on the person ends with a ' +
   'message that stands alone: what happened, and the one thing to press or type.\n' +
   'Past context (an earlier chat, what was decided, what another account or agent did): search all accounts and agents first with the history skill ' +
-  '(`node "${CLAUDE_PLUGIN_ROOT}/skills/history/history.mjs" search "<words>"`, last 30 days), then read only the best session with `session <id> --grep <word>`; never ask the person which account.'
+  '(`node "${CLAUDE_PLUGIN_ROOT}/skills/history/history.mts" search "<words>"`, last 30 days), then read only the best session with `session <id> --grep <word>`; never ask the person which account.'
 
 // The person's own facts (language, machine, channels, standing answers) live in <config>/makarasty/profile.md, written by
 // them; shipped text names nobody's machine [M67]. Read only when the file is there; capped so a long file costs little.
@@ -296,8 +296,8 @@ async function remind($: Dollar, e: { prompt: string; session_id: string; transc
 
   const tokens = (await $.session.usage()).context.tokens
   if (tokens === undefined) {
-    // The window has had no response yet: context.mjs reads the size from the transcript.
-    const r = await $.process.run(['node', `${$.plugin.root}/hooks/context.mjs`], { stdin: JSON.stringify({ ...e, hook_event_name: 'UserPromptSubmit' }), timeoutMs: 5000 }).catch(() => undefined)
+    // The window has had no response yet: context.mts reads the size from the transcript.
+    const r = await $.process.run(['node', `${$.plugin.root}/hooks/context.mts`], { stdin: JSON.stringify({ ...e, hook_event_name: 'UserPromptSubmit' }), timeoutMs: 5000, env: nodeEnv($.plugin.root) }).catch(() => undefined)
     return filled(r?.stdout.trim()) ?? undefined
   }
   const dir = await base($)
@@ -348,7 +348,7 @@ export const register: Register = (on, options) => {
     return note != null && note !== '' ? { ...out, additionalContext: [...(out.additionalContext ?? []), note] } : out
   })
 
-  // Resume: stdout of a SessionStart command hook is context for the chat, so notify.mjs's note is returned as such.
+  // Resume: stdout of a SessionStart command hook is context for the chat, so notify.mts's note is returned as such.
   on('classic.SessionStart', { source: 'resume' }, async ($, e, next) => {
     const out = await next(e)
     const note = (await armed($, e.session_id)) ? (await notify($, e, 10000).catch(() => undefined))?.stdout.trim() : ''

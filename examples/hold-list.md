@@ -1,4 +1,4 @@
-A hold's list on disk. Real output of `tools/skills/hold/hold.mjs` run on 2026-11-11 with
+A hold's list on disk. Real output of `tools/skills/hold/hold.mts` run on 2026-11-11 with
 CLAUDE_CONFIG_DIR pointed at a scratch folder (`--sid demo-sid`). The skill makes these calls itself; you
 only dictate and then say the codeword.
 
@@ -27,7 +27,7 @@ where: /settings
 
 ## The check before release
 
-$ node hold.mjs --sid demo-sid check
+$ node hold.mts --sid demo-sid check
 01 open: кнопка Сохранить не реагирует на второй клик
 02 open: the date picker opens off screen on 1366x768
 index.md still reads "collecting абрикос": run release
@@ -40,5 +40,5 @@ released абрикос
 01 | done | кнопка Сохранить не реагирует на второй клик |
 02 | not-done | the date picker opens off screen on 1366x768 |
 
-$ node hold.mjs --sid demo-sid check
+$ node hold.mts --sid demo-sid check
 ok, 2 items final

@@ -14,10 +14,10 @@ f="<plugin>/scripts/fleet.sh"   # <plugin>: installPath for makarasty in ~/.clau
 ```
 
 ```bash
-node "$(dirname "$f")/fleet-selftest.mjs"
+node "$(dirname "$f")/fleet-selftest.mts"
 ```
 
-From a checkout rather than an install, both lines are simply `node scripts/fleet-selftest.mjs` and
+From a checkout rather than an install, both lines are simply `node scripts/fleet-selftest.mts` and
 `f=scripts/fleet.sh`. `$f` is used by every later step on this page.
 
 Expect the last line to read `N passed, 0 failed`. This runs the whole protocol — claims, lanes, the
@@ -27,7 +27,7 @@ mechanical half of this plugin works there. It is checked under `bash` and under
 `sh` is a supported shell rather than a hope.
 
 `--jobs N` (or `FLEET_SELFTEST_JOBS`) sets how many parts run at once, 3 by default; the run prints the free RAM
-and the live `node.exe` count first. To run one part: `node --test scripts/selftest/<part>.test.mjs`.
+and the live `node.exe` count first. To run one part: `node --test scripts/selftest/<part>.test.mts`.
 
 A failure here is a bug in the plugin or an unsupported shell, and it is worth reporting with the failing
 line. Nothing below will work until it passes.

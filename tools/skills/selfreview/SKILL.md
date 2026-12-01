@@ -13,7 +13,7 @@ turn what their chats show into plugin changes), follow `developer.md` beside th
 
 ## Flow
 
-1. Run `node "${CLAUDE_SKILL_DIR}/selfreview.mjs" --save` (add `--since` and `--until` from the arguments; the
+1. Run `node "${CLAUDE_SKILL_DIR}/selfreview.mts" --save` (add `--since` and `--until` from the arguments; the
    default window is the last 30 days). `--save` stores the result so the next run also shows the change
    since this one. The last stderr line is the run time and peak memory.
 2. Report in the person's language, short, plain words:
@@ -38,7 +38,7 @@ turn what their chats show into plugin changes), follow `developer.md` beside th
   longer prompt text from the transcripts into the report.
 - Self-tooling share counts the projects named one per line in `<config>/makarasty/selfreview/self-projects.txt`
   (the person's own tool repos; no file: 0).
-- `node "${CLAUDE_SKILL_DIR}/selfreview.mjs" --selftest` checks the script on fake transcripts.
+- `node "${CLAUDE_SKILL_DIR}/selfreview.mts" --selftest` checks the script on fake transcripts.
 
 ## Done when
 

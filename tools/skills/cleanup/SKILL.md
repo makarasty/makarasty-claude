@@ -7,13 +7,13 @@ allowed-tools: Bash, PowerShell, Read, Grep, Glob, Agent, Skill, ToolSearch, Sen
 Find what this machine holds that nobody uses any more. The output is a short list with sizes, and the
 operator decides what goes.
 
-The disk part is a script with a catalog of places: `node "${CLAUDE_SKILL_DIR}/machine.mjs"` (that path is
+The disk part is a script with a catalog of places: `node "${CLAUDE_SKILL_DIR}/machine.mts"` (that path is
 filled in when this skill loads; type it as shown in each call, since a shell variable set in one call is
 gone in the next), rules in
 `rules.json` beside it, this machine's own rules in `~/.claude/makarasty/cleanup-rules.json` on top. The
 script measures, checks live chats and running programs, and acts only on the ids picked; the chat explains,
 asks and reports. The catalog only knows places it was taught (a 227 GB build folder outside any repo went unseen), so a
-disk question starts with the size map, `machine.mjs map`: one read-only walk of every folder, with sizes on disk.
+disk question starts with the size map, `machine.mts map`: one read-only walk of every folder, with sizes on disk.
 Reasoning each run from scratch was tried: a judge overruled cheap scouts on 13 of the 14
 places they disagreed on, so a place enters the catalog only with its evidence (step 5).
 
@@ -48,7 +48,7 @@ parents of the live sessions' `cwd`s and the git repos one level below them.
 
 **Call 1**: the census in Bash, then the top ten memory users and the junctions in PowerShell.
 
-- Census (Bash): `node "$(ls -d ~/.claude/plugins/cache/makarasty/makarasty/*/ | sort -V | tail -1)scripts/fleet-load.mjs" --leftovers`
+- Census (Bash): `node "$(ls -d ~/.claude/plugins/cache/makarasty/makarasty/*/ | sort -V | tail -1)scripts/fleet-load.mts" --leftovers`
   (never `--kill` here). Without it, or with a census older than 1.5.14 (its file has no `--pid`, and it does
   not know chat shells), also list by hand: only bash, sh, cmd, powershell, node or python processes at least ten
   minutes old, whose parent is gone or younger than them, whose command line carries `.claude/shell-snapshots`
@@ -62,7 +62,7 @@ parents of the live sessions' `cwd`s and the git repos one level below them.
   (Cursor, VS Code) is its owner's, not a leak. A parent counts only if it was created before the child
   (PIDs get reused). No `PPID=1` orphan test: Git Bash breaks parent links on Windows.
 - Residents with a live parent (Windows only: do not run it elsewhere; the census lists only orphans, and the desktop app keeps a finished chat's
-  processes alive): `node "${CLAUDE_SKILL_DIR}/residents.mjs"` (6 s, read only; `--all` adds KEEP rows). It finds
+  processes alive): `node "${CLAUDE_SKILL_DIR}/residents.mts"` (6 s, read only; `--all` adds KEEP rows). It finds
   `tsc --watch`, `tsc --lsp`, vite and other dev servers, headless automation browsers and `heavy.mjs` wrappers, names
   the owner chat by the parent chain, and sorts: CANDIDATE (owner chat ended or idle 120 min, tree used no CPU in a 3 s
   sample, nobody connected to its port, at least 10 min old), ASK (started from a terminal or IDE, or owner not found:
@@ -71,7 +71,7 @@ parents of the live sessions' `cwd`s and the git repos one level below them.
   lists CANDIDATE and ASK too, as `idle-residents` items (owner tier, no method: `apply` skips them). Memory is
   private working set and commit: Windows trims an idle process's working set, so read both. Ending one is a yes
   from the operator, then step 4's `taskkill /PID <n> /F` per pid, leaves first. Right before any `taskkill`, re-run
-  `residents.mjs --json` and kill only pids still in the same row with the same `created` (the row's) and `pidCreated[pid]` (each pid's creation time in ms; pids are reused).
+  `residents.mts --json` and kill only pids still in the same row with the same `created` (the row's) and `pidCreated[pid]` (each pid's creation time in ms; pids are reused).
 - Top ten: `Get-CimInstance Win32_Process | Sort WorkingSetSize -Desc | Select -First 10
   ProcessId,ParentProcessId,Name,WorkingSetSize,CommandLine`, each with its parent chain, so a server the
   operator started from their terminal reads as theirs.
@@ -82,9 +82,9 @@ merged into `origin/HEAD` (not into whatever the main checkout is on), with unpu
 files named; folders under `<repo>/.claude/worktrees/` that git does not list; a worktree living inside a
 session's scratch folder.
 
-**Call 3, Bash, two commands in the background at once** (disk questions): `node "${CLAUDE_SKILL_DIR}/machine.mjs" map --json <scratch>/map.json`
+**Call 3, Bash, two commands in the background at once** (disk questions): `node "${CLAUDE_SKILL_DIR}/machine.mts" map --json <scratch>/map.json`
 (15-45 s a drive, read only, every local drive; `--drives C,D`, `--depth 4`, `--min 1GB`; a drive that passes 180 s (`--timeout`) is
-reported as TIMED OUT, not retried) and `node "${CLAUDE_SKILL_DIR}/machine.mjs" scan --map <scratch>/map.json`
+reported as TIMED OUT, not retried) and `node "${CLAUDE_SKILL_DIR}/machine.mts" scan --map <scratch>/map.json`
 (about 2 minutes, up to 3 with `--json`; read only; a 10-minute timeout; wait for it before the report). The map prints the
 folders of 1 GB and more that have no big folder inside (their sizes add up to the walked total; a `rest` row is a
 folder's own files and small folders), the top 30 files, the folders it could not read, and a line reconciling the walked
@@ -180,7 +180,7 @@ Yours to decide: <n>. <game, program or file> - <GB> - <last used, or "unknown">
 Held now: <what> - <the chat or program holding it>
 Ask: <item> - <question>
 Kept until the fleet ends: <item> - <why>
-Undo: what went to the Recycle Bin comes back from it; what went to the local trash comes back with `node machine.mjs restore <stamp|id>`; a cache that was deleted does not. Log: ~/.claude/makarasty/cleanup-log.jsonl
+Undo: what went to the Recycle Bin comes back from it; what went to the local trash comes back with `node machine.mts restore <stamp|id>`; a cache that was deleted does not. Log: ~/.claude/makarasty/cleanup-log.jsonl
 ```
 
 The labels and every line are in the operator's language, the rule titles turned into plain words (no
@@ -195,7 +195,7 @@ trees, children first - when that census file contains `--pid` (makarasty 1.5.14
 ignores the filter and ends every eligible line, so then go pid by pid as below). Every other chosen process - a `CLOSED CHAT SERVING` line the operator named, a line
 the census left alone, a pid found by hand - is ended pid by pid with `taskkill /PID <n> /F` (`taskkill //PID <n> //F` from Git Bash), children first,
 never `/T`, which follows reused pids. Then list again.
-Files found by hand are the operator's to remove, and they stay recoverable. They need the same consent as a scan item: `node "${CLAUDE_SKILL_DIR}/machine.mjs" offer <path ...>` prints the numbered list (its plan is `cleanup-hand`), the operator answers once by number, `node "${CLAUDE_SKILL_DIR}/../lib/confirm.mjs" select cleanup-hand` reads it, and only then `node "${CLAUDE_SKILL_DIR}/machine.mjs" trash <path ...>` runs for the granted paths (it refuses with exit 2 without that grant)
+Files found by hand are the operator's to remove, and they stay recoverable. They need the same consent as a scan item: `node "${CLAUDE_SKILL_DIR}/machine.mts" offer <path ...>` prints the numbered list (its plan is `cleanup-hand`), the operator answers once by number, `node "${CLAUDE_SKILL_DIR}/../lib/confirm.mts" select cleanup-hand` reads it, and only then `node "${CLAUDE_SKILL_DIR}/machine.mts" trash <path ...>` runs for the granted paths (it refuses with exit 2 without that grant)
 (the local trash on the `~/.claude` drive, else the Recycle Bin when it surely fits, else kept; it refuses a top folder, a held path and a folder that holds a `.git`: that is `/makarasty-tools:prune`; a path is judged by its real long form, junctions and 8.3 names resolved), never `rm` for personal files. Only a regenerable cache found by hand
 may get a delete command. Map items go through `apply <map:id>` with the `cleanup` grant, like any scan item.
 
@@ -210,7 +210,7 @@ whole consent.
    many of them are deleted for good. Plain words in the options, no command or path (ask-guard refuses those).
    It goes alone in its call: `select` reads every answer of that call as one and refuses the mix. "Все" covers the
    `safe` and `close-app` items only; an `owner` item (game, program, personal file) is chosen by its own number.
-3. `node "${CLAUDE_SKILL_DIR}/../lib/confirm.mjs" select cleanup`. Exit 2: ask again with its reason. Show its block as
+3. `node "${CLAUDE_SKILL_DIR}/../lib/confirm.mts" select cleanup`. Exit 2: ask again with its reason. Show its block as
    printed and act only on the ids after `GRANTED:`; do not ask again for the same choice (no "последнее
    подтверждение"). Nothing chosen, nothing deleted.
 
@@ -220,7 +220,7 @@ A grant lasts 30 minutes and one `apply` per id. A group item (scratch, temp, cr
 when `apply` runs, so when more than an hour has passed since the scan, scan again (the steps start over) and
 show what changed before acting.
 
-- `node "${CLAUDE_SKILL_DIR}/machine.mjs" apply <id> ...`: looks again first, then per method: `delete` for
+- `node "${CLAUDE_SKILL_DIR}/machine.mts" apply <id> ...`: looks again first, then per method: `delete` for
   good (caches, old versions, scratch), `vendor` through the tool's own command (`npm cache clean --force`),
   `recycle` (and every `owner` item not marked `regenerable` or loose-file item, even with method `delete`) renamed into the local trash with a manifest line
   (real original path, size, time) when on the same drive as `~/.claude`; on another drive to the Recycle Bin only when its size was measured whole (no unreadable
@@ -233,14 +233,14 @@ show what changed before acting.
   it exits 1 when any id was skipped, unchanged or `error` (its note says why). Report those numbers, not the
   scan's, and each skipped id with its reason; do not retry it in the same turn. What went to the Recycle Bin
   frees the disk only when the bin is emptied: say that beside its size; the local trash likewise, and say
-  its restore line from the apply output (`node "${CLAUDE_SKILL_DIR}/machine.mjs" restore <stamp>` puts back a
+  its restore line from the apply output (`node "${CLAUDE_SKILL_DIR}/machine.mts" restore <stamp>` puts back a
   whole apply, `restore <id>` one item (hand-trashed items each get their own `hand-<stamp>-<pid>-<n>` id), `restore <original path>` one file; `restore` alone lists the trash;
   it refuses to overwrite a file already at the original path, a manifest line that does not point inside its stamp folder or back to a drive path, and an original path under a junction or symlink). A crash midway still leaves the log
   of every id done.
 - The trash is never emptied by this skill on its own. Folders older than 30 days appear in the next scan as
   one ordinary `safe` item (`cleanup-trash-old`, deleted for good on the operator's yes like any cache), with
   its own `lose:` line saying they can no longer be restored.
-- `admin` items: `node "${CLAUDE_SKILL_DIR}/machine.mjs" admin <id> ...` writes
+- `admin` items: `node "${CLAUDE_SKILL_DIR}/machine.mts" admin <id> ...` writes
   `~/.claude/makarasty/cleanup-admin.bat` (a HELD item is left out and named; ids under `not admin items or
   not found` go back to the operator by name). Admin ids never go to `apply`. The operator right-clicks it,
   Run as administrator. Before they do, say in their language what Windows will show: the UAC prompt (yes =

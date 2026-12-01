@@ -1,12 +1,12 @@
 import { expect, mock, test } from 'claude-code/testing'
 import { risky, snapshot } from './snapshot.ts'
-import { must } from './narrow.mjs'
+import { must } from './narrow.mts'
 
 test('risky: lines that may overwrite or delete a file, and not reads, appends or /dev/null', () => {
   const yes = ['echo x > README.md', 'cat a 2> err.log', ': > src/a.ts', 'mv a b', 'cp x src/a.ts', 'sed -i s/a/b/ f', 'sed -E -i.bak s/a/b/ f',
     'perl -pi -e s/a/b/ f', 'tar -xf a.tar', 'rm -f a.txt', 'git checkout main', 'git -C x restore a', 'git stash', 'Set-Content a.txt x',
     "'' | Out-File a.txt", 'Move-Item a b', 'New-Item -ItemType File a.txt -Force', "[IO.File]::WriteAllText('a', 'b')", 'python -c "open(1)"',
-    'node -e "x"', 'node scripts/build.mjs', 'bash tools/x.sh', './deploy.sh', 'python - <<EOF\nx\nEOF', 'pwsh -File a.ps1']
+    'node -e "x"', 'node scripts/build.mts', 'bash tools/x.sh', './deploy.sh', 'python - <<EOF\nx\nEOF', 'pwsh -File a.ps1']
   const no = ['git status', 'ls -la', 'cat a.txt', 'echo x >> log.txt', 'npm test 2>&1', 'grep x f > /dev/null', 'x 2>/dev/null',
     'Get-ChildItem > $null', 'cmd /c dir >nul', 'node --version', 'git log --oneline -5', 'a => b', 'echo "->"', 'git commit -m x']
   expect(yes.filter((c) => !risky(c))).toEqual([])

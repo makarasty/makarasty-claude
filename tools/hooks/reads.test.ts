@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 import { READS, readsFor, withReads } from './reads.ts'
-import { field } from './narrow.mjs'
+import { field } from './narrow.mts'
 
 const core = [{ id: 'engine:core', text: 'core', scope: 'shared' as const }]
 

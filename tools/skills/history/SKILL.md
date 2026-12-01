@@ -11,8 +11,8 @@ any transcript, and do it in whatever account you run in: the index covers all o
 ## Search, then read the few best hits
 
 ```
-node "${CLAUDE_SKILL_DIR}/history.mjs" search "<words>" [--since 30d|all] [--agent claude,codex] [--account main] [--project <text>] [--limit 8] [--json]
-node "${CLAUDE_SKILL_DIR}/history.mjs" session <id> [--grep <word>] [--tail 40] [--chars 400] [--sub]
+node "${CLAUDE_SKILL_DIR}/history.mts" search "<words>" [--since 30d|all] [--agent claude,codex] [--account main] [--project <text>] [--limit 8] [--json]
+node "${CLAUDE_SKILL_DIR}/history.mts" session <id> [--grep <word>] [--tail 40] [--chars 400] [--sub]
 ```
 
 - `search` prints one line per chat: agent/account, project, title and id, time, a snippet around the match. Ranked
@@ -30,7 +30,7 @@ node "${CLAUDE_SKILL_DIR}/history.mjs" session <id> [--grep <word>] [--tail 40] 
   found. A phrase in quotes matches as a phrase. Two or three words beat a sentence.
 - The index updates itself: a search first reads what is new for about 3 seconds, newest files first. When it
   stops early it says how much is not read yet and finishes in the background; repeat the search after a minute
-  if the first answer looks thin. `node "${CLAUDE_SKILL_DIR}/history.mjs" update --since all` indexes everything
+  if the first answer looks thin. `node "${CLAUDE_SKILL_DIR}/history.mts" update --since all` indexes everything
   old once (about 15 seconds on top of the 30 days); `stats` shows what is in the index. The index file is
   `makarasty/history/index-v<N>.db`: a new format gets a new file, built in the background (the first search after an
   upgrade says it is incomplete), and an older `index.db` or `index-v<N-1>.db` beside it is no longer used and can be deleted.

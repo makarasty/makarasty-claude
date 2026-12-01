@@ -1,5 +1,5 @@
 import type { Register } from 'claude-code'
-import { must, asText, field, isList } from './narrow.mjs'
+import { must, asText, field, isList } from './narrow.mts'
 
 // The owner, 2026-11-24: a coordinator held the push and the report of three finished items behind a fourth item's
 // 16:00 shots, scheduled three wakeups in that time, and started both only after «Предлагаю параллельно что-то

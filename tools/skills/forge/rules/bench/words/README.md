@@ -12,7 +12,7 @@ Claim tested: negative wording ("do not write buggy code") makes the model write
 - `hidden/*-test.ts`: 16, 18, 16 and 17 edge-case tests, never shown to the agent; run after it finishes, against its `src/`.
 - `ref/`: my own reference implementations, used only to check that the hidden tests are fair (both pass 16/16 and 18/18 with visible tests).
 - `arms/*.txt`: the text appended to the system prompt (`neutral` appends nothing).
-- `run.mjs`: runner, judge and report. `runs/<name>/`: one JSON per run (source code, reply, tools, cost), `judge.json`, `report.md`.
+- `run.mts`: runner, judge and report. `runs/<name>/`: one JSON per run (source code, reply, tools, cost), `judge.json`, `report.md`.
 
 ## How a run works
 
@@ -22,9 +22,9 @@ After the run the original visible test is restored, the hidden test is copied i
 ## Rerun
 
 ```
-node run.mjs run    --out full --n 5 --conc 5                 # 4 tasks x sonnet,haiku x 4 arms x 5 = 160 runs; use --tasks to pick; resumes (skips existing files)
-node run.mjs judge  --out full                                # blind pairwise judge (opus, no tools), pairs = run i of arm A vs run i of arm B
-node run.mjs report --out full                                # writes runs/full/report.md
+node run.mts run    --out full --n 5 --conc 5                 # 4 tasks x sonnet,haiku x 4 arms x 5 = 160 runs; use --tasks to pick; resumes (skips existing files)
+node run.mts judge  --out full                                # blind pairwise judge (opus, no tools), pairs = run i of arm A vs run i of arm B
+node run.mts report --out full                                # writes runs/full/report.md
 ```
 
 Options: `--models sonnet,haiku,opus`, `--tasks csv`, `--arms neutral,negative`, `--judge opus`. Do not run two copies on the same `--out`.

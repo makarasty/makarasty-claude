@@ -1,10 +1,10 @@
 import type { EngineInterface } from 'claude-code'
-import { explainPrompt, isTelegramPrompt, STALE_MS, TG_PROMPT, telegramWords, type Item } from '../skills/inbox/core.mjs'
-import { collapsed, esc, explainHtml, helpHtml, note, phoneKeyboard, statusHtml } from '../skills/notify/render.mjs'
-import { STRINGS, langOf, t } from '../skills/notify/strings.mjs'
-import type { InboundFile, TgUpdate } from '../skills/inbox/tg-types.mjs'
+import { explainPrompt, isTelegramPrompt, STALE_MS, TG_PROMPT, telegramWords, type Item } from '../skills/inbox/core.mts'
+import { collapsed, esc, explainHtml, helpHtml, note, phoneKeyboard, statusHtml } from '../skills/notify/render.mts'
+import { STRINGS, langOf, t } from '../skills/notify/strings.mts'
+import type { InboundFile, TgUpdate } from '../skills/inbox/tg-types.mts'
 import { writeHeard, type Pair } from './consent.ts'
-import { filled, has } from './narrow.mjs'
+import { filled, has, nodeEnv } from './narrow.mts'
 
 // The Telegram side of notify, read inside the hook engine: `$.http.fetch`, so polling starts no process. Every chat with
 // the inbox on runs a 1 s timer here (startTelegram, from inbox.ts), its own: the inbox timer can be busy for a minute
@@ -13,19 +13,19 @@ import { filled, has } from './narrow.mjs'
 // over once the lease is 30 s old (the leader closed or crashed). Where the engine cannot hold a long request, short
 // polls every 2 s. The person's taps answer inbox items, "❔ Подробнее" writes the explanation on demand. A text he writes
 // as a Reply to an open question answers it; a plain message while questions wait goes to a small model that says which
-// question it answers (routePlain), and what no question takes goes to the headless inbox turn (`inbox.mjs telegram`),
+// question it answers (routePlain), and what no question takes goes to the headless inbox turn (`inbox.mts telegram`),
 // never into a chat. /start and the debug /status are answered here with no model. Layout under <config>/makarasty/telegram/:
 //   polled          "<ms> <session>": the lease; the writer reads it back and polls only if it is still his
 //   offset, lastok  getUpdates offset; when a poll last worked (a gap over 23 h is told: Telegram keeps updates 24 h)
 //   seen.json       the last 300 update ids, written before an update's effects, so a second poller skips them
 //   log.json        the last 100 handled updates: when the poll returned, how long handling took (the latency record)
-//   asks/<msg>.json an open ask on the phone (notify.mjs ask writes it): item, html, short, options, reply, at; q + of (one of
+//   asks/<msg>.json an open ask on the phone (notify.mts ask writes it): item, html, short, options, reply, at; q + of (one of
 //                   several questions, one message each), multi + sel (ticks), later (a "Later" button), more, closed (ms)
 //   partial/<item>.json  the picks made so far on a dialog of several questions; <item>.json.told: those already told to the chat
 //   inbound/<update>.json  a message for the headless inbox, saved as Telegram sent it (`raw`: every kind, edits and
 //                   reactions included; the turn downloads the files and tells the model), taken, done (ms), until (retry after)
 //   retry-at        ms: the headless turn left messages pending (a usage limit, a failed send); run it again once past
-//   log.jsonl       everything said in the chat, inbound and outbound (the turn writes his, notify.mjs the bot's)
+//   log.jsonl       everything said in the chat, inbound and outbound (the turn writes his, notify.mts the bot's)
 // A message is saved before anything else is done with it, and the offset moves past it only after that: an update is
 // never discarded. Design and edge cases: docs/TELEGRAM.md.
 
@@ -216,7 +216,7 @@ async function retry($: D, dir: string, _b: { token: string; me: string }, now: 
   const busy = Number(await $.fs.read(`${tg}/headless.lock`).catch(() => '0')) || 0
   if (now - busy < 10 * 60000) return
   await $.fs.write(`${tg}/retry-at`, '0')
-  void $.process.run(['node', `${$.plugin.root}/skills/inbox/inbox.mjs`, 'telegram'], { timeoutMs: 400000, env: { CLAUDE_CONFIG_DIR: dir } }).catch(() => undefined)
+  void $.process.run(['node', `${$.plugin.root}/skills/inbox/inbox.mts`, 'telegram'], { timeoutMs: 400000, env: nodeEnv($.plugin.root, { CLAUDE_CONFIG_DIR: dir }) }).catch(() => undefined)
 }
 
 // Function declarations, not arrows, wherever `$` is passed: the engine follows `$` only into a declaration.
@@ -315,7 +315,7 @@ async function handle($: D, dir: string, b: { token: string; me: string }, u: Up
   // A run still busy with an earlier message answers this one after it: say so now rather than leave him guessing.
   const busy = Number(await $.fs.read(`${tg}/headless.lock`).catch(() => '0')) || 0
   if (now - busy < 10 * 60000) await send($, b, note(t(L, 'queued')), { ...replyTo(m.message_id), disable_notification: true }).catch(() => undefined)
-  void $.process.run(['node', `${$.plugin.root}/skills/inbox/inbox.mjs`, 'telegram'], { timeoutMs: 400000, env: { CLAUDE_CONFIG_DIR: dir } }).catch(() => undefined)
+  void $.process.run(['node', `${$.plugin.root}/skills/inbox/inbox.mts`, 'telegram'], { timeoutMs: 400000, env: nodeEnv($.plugin.root, { CLAUDE_CONFIG_DIR: dir }) }).catch(() => undefined)
   return 'inbound'
 }
 
@@ -330,7 +330,7 @@ async function status($: D, dir: string, now: number, L: string): Promise<string
   const beat = Number(await $.fs.read(`${root}/beat`).catch(() => "0")) || 0
   const q = (it: Item) => (it.kind === 'ask' ? it.questions?.[0]?.question : it.kind === 'choice' ? it.ask : t(L, 'statusCard', { title: it.title ?? '' })) ?? ''
   const proj = (cwd: string) => cwd.replace(/[\\/]+$/u, '').split(/[\\/]/u).pop() ?? cwd
-  // The account's name is on the item's phone ask (notify.mjs ask stored it; the hooks module cannot read the profiles folder).
+  // The account's name is on the item's phone ask (notify.mts ask stored it; the hooks module cannot read the profiles folder).
   const accounts = new Map<string, string>()
   for (const f of await $.fs.list(`${dir}/makarasty/telegram/asks`).catch(() => [])) {
     const a = /^\d+\.json$/u.test(f.name) ? await readJSON($, `${dir}/makarasty/telegram/asks/${f.name}`) : undefined
@@ -380,7 +380,7 @@ async function routePlain($: D, tg: string, root: string, text: string, now: num
 // The keyboard of an open ask as it stands: ticks of a multi-select, "Later" of one question of several.
 function keyboardOf(a: Ask, more: boolean, L: string) { return phoneKeyboard(a.options, more, L, { multi: a.multi, sel: a.sel, later: a.later }) }
 
-// The tap or reply answers the item through `inbox.mjs answer`, as the inbox chat would; the message then collapses.
+// The tap or reply answers the item through `inbox.mts answer`, as the inbox chat would; the message then collapses.
 // `label`: what the collapsed line shows when it is not the pick itself ("later" for the long "Later" answer).
 // `via`: 'routed' for a plain message a model tied to the question; only a tap or a Reply to the question's own message is 'phone'.
 async function answer($: D, dir: string, b: { token: string; me: string }, msg: number, a: Ask, pick: string, replyId?: number, label = pick, via: 'phone' | 'routed' = 'phone'): Promise<void> {
@@ -414,7 +414,7 @@ async function answer($: D, dir: string, b: { token: string; me: string }, msg: 
     if (pairs.some((x) => x.via === 'routed')) weakest = 'routed'
   }
   await writeHeard($, `${dir}/makarasty/inbox`, a.item, { at: await $.clock.now(), via: weakest, pairs }).catch(() => undefined)
-  const r = await $.process.run(['node', `${$.plugin.root}/skills/inbox/inbox.mjs`, 'answer', a.item], { stdin, timeoutMs: 20000, env: { CLAUDE_CONFIG_DIR: dir } }).catch(() => undefined)
+  const r = await $.process.run(['node', `${$.plugin.root}/skills/inbox/inbox.mts`, 'answer', a.item], { stdin, timeoutMs: 20000, env: nodeEnv($.plugin.root, { CLAUDE_CONFIG_DIR: dir }) }).catch(() => undefined)
   const line = `${r?.stdout ?? ''}\n${r?.stderr ?? ''}`.trim().split('\n').filter(Boolean).pop()?.replace(/^inbox: /u, '') ?? t(L, 'outFailed')
   const sent = r?.exitCode === 0 && !line.includes('NOT SENT')
   const outcome = sent ? label : line.includes('already answered') ? t(L, 'outAlready', { pick: label }) : t(L, 'outNotSent', { pick: label, why: line.replace(/^answered \S+, NOT SENT to the chat: /u, '') })
@@ -454,13 +454,13 @@ async function sweep($: D, dir: string, b: { token: string; me: string }, now: n
   }
 }
 
-// $.fs has no delete: a closed ask keeps its file with `closed`, and notify.mjs ask prunes closed files after two days.
+// $.fs has no delete: a closed ask keeps its file with `closed`, and notify.mts ask prunes closed files after two days.
 async function openAsk($: D, p: string): Promise<Ask | undefined> { const a = await readJSON($, p); return isAsk(a) && (a.closed ?? 0) === 0 ? a : undefined }
 async function close($: D, p: string, a: Ask): Promise<void> { await $.fs.write(p, JSON.stringify({ ...a, closed: await $.clock.now() })).catch(() => undefined) }
 
 export { TG_PROMPT, isTelegramPrompt, telegramWords }
 
-// The secret shapes notify.mjs blanks in an excerpt, for what the engine sends (an explanation, an inbox answer).
+// The secret shapes notify.mts blanks in an excerpt, for what the engine sends (an explanation, an inbox answer).
 const SECRETS = [
   /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/gu,
   /\b\d{5,}:[\w-]{20,}/gu, /(?<![A-Za-z0-9])sk-(?:ant-)?[\w-]{20,}/gu, /sk_(?:live|test)_[A-Za-z0-9]{16,}/gu,

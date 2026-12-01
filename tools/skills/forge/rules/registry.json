@@ -1,5 +1,5 @@
 {
- "about": "The owner's rules for AI agents: where each is written, how it is enforced, the complaint it answers, and how rules.mjs checks it. Universal rules only; project rules live in the project.",
+ "about": "The owner's rules for AI agents: where each is written, how it is enforced, the complaint it answers, and how rules.mts checks it. Universal rules only; project rules live in the project.",
  "updated": "2026-11-20",
  "rules": [
   {
@@ -249,7 +249,7 @@
    "ru": "Не спрашивай «продолжать?» про работу, которую я уже заказал: делай до конца.",
    "layer": "plugin",
    "enforced": "hook+text",
-   "enforcer": "tools/hooks/ask-guard.ts onlyContinue; inbox.ts + core.mjs",
+   "enforcer": "tools/hooks/ask-guard.ts onlyContinue; inbox.ts + core.mts",
    "complaints": [
     "C06",
     "cl1"
@@ -728,7 +728,7 @@
    "ru": "В вопросе про чат: ссылка на чат и аккаунт; вопрос начинается с «проект · чат». «Выше» без ссылки нельзя.",
    "layer": "plugin",
    "enforced": "hook",
-   "enforcer": "tools/hooks/ask-guard.ts ELSEWHERE/OTHER_CHAT; inbox.ts sourceDeny; core.mjs sourceTag",
+   "enforcer": "tools/hooks/ask-guard.ts ELSEWHERE/OTHER_CHAT; inbox.ts sourceDeny; core.mts sourceTag",
    "complaints": [
     "C09",
     "C21",
@@ -968,7 +968,7 @@
    "ru": "На ~700K контекста чат сам перезапускается с handoff, без вопросов (моё «да, все чаты» от 12.11).",
    "layer": "plugin",
    "enforced": "hook+text",
-   "enforcer": "tools/hooks/gates.ts remind, standingRelaunch; inbox.mjs start --standing",
+   "enforcer": "tools/hooks/gates.ts remind, standingRelaunch; inbox.mts start --standing",
    "complaints": [
     "C12"
    ],
@@ -1059,7 +1059,7 @@
    "ru": "О каждом завершении и зависании чата отчёт в инбокс и один пуш на телефон.",
    "layer": "plugin",
    "enforced": "hook",
-   "enforcer": "tools/hooks/inbox.ts reports; notify.mjs",
+   "enforcer": "tools/hooks/inbox.ts reports; notify.mts",
    "complaints": [
     "C11",
     "cl5"
@@ -2188,7 +2188,7 @@
    "ru": "Подходящие вопросы отвечай из answers.md и profile.md (мои слова), но не про коммит, пуш, мерж, деплой, удаление, деньги, права. Мои факты только в моих файлах.",
    "layer": "plugin",
    "enforced": "hook",
-   "enforcer": "tools/hooks/gates.ts profile(); inbox.ts / core.mjs",
+   "enforcer": "tools/hooks/gates.ts profile(); inbox.ts / core.mts",
    "complaints": [
     "C16",
     "C06"
@@ -2404,8 +2404,8 @@
   },
   {
    "id": "R064",
-   "rule": "Never edit a compiled output (.mjs/.js listed in src/build.sha256); edit the .mts/.ts source and run the build.",
-   "ru": "Не правь собранные .mjs/.js; правь исходник .mts/.ts и запусти сборку.",
+   "rule": "Never edit a compiled browser script (a .js listed in src/build.sha256); edit the .ts beside it and run the build.",
+   "ru": "Не правь собранные браузерные .js; правь .ts рядом и запусти сборку.",
    "layer": "plugin",
    "enforced": "hook",
    "enforcer": "tools/hooks/generated-guard.ts",
@@ -2470,7 +2470,7 @@
    "ru": "Один инбокс на все чаты: вопросы объяснены, отвечены один раз, повторы склеены.",
    "layer": "plugin",
    "enforced": "hook",
-   "enforcer": "tools/hooks/inbox.ts, inbox.mjs",
+   "enforcer": "tools/hooks/inbox.ts, inbox.mts",
    "complaints": [
     "C10",
     "cl1"
@@ -2551,7 +2551,7 @@
    "ru": "Инбокс сам следит за чатами, активными за 30 минут, и не спрашивает, за какими следить.",
    "layer": "plugin",
    "enforced": "hook",
-   "enforcer": "inbox.mjs autoFollow",
+   "enforcer": "inbox.mts autoFollow",
    "complaints": [
     "C20"
    ],
@@ -2916,7 +2916,7 @@
    "ru": "Файл для чтения: HTML на моём рабочем столе, не .md.",
    "layer": "plugin",
    "enforced": "test",
-   "enforcer": "tools/skills/report (SKILL.md section 1 picks chat or file; report.mjs refuses to write the page on an ERROR)",
+   "enforcer": "tools/skills/report (SKILL.md section 1 picks chat or file; report.mts refuses to write the page on an ERROR)",
    "complaints": [],
    "complaintChats": null,
    "conflicts": [],
@@ -2927,7 +2927,7 @@
      "anchor": "files to owner are html on desktop"
     },
     {
-     "file": "tools/skills/report/report.mjs",
+     "file": "tools/skills/report/report.mts",
      "anchor": "build checks (7ef586d, M78)",
      "date": "2026-11-17"
     },
@@ -2939,7 +2939,7 @@
    ],
    "inForce": [
     {
-     "text": "tools:skills/report/report.mjs",
+     "text": "tools:skills/report/report.mts",
      "has": "errors.push("
     }
    ]
@@ -3326,7 +3326,7 @@
      "date": "2026-11-17"
     },
     {
-     "file": "tools/skills/report/report.mjs",
+     "file": "tools/skills/report/report.mts",
      "anchor": "build checks (7ef586d, M78)",
      "date": "2026-11-17"
     },
@@ -3360,7 +3360,7 @@
    "status": "active",
    "sources": [
     {
-     "file": "tools/skills/report/report.mjs",
+     "file": "tools/skills/report/report.mts",
      "anchor": "build checks (7ef586d, M78)",
      "date": "2026-11-17"
     },
@@ -3437,11 +3437,11 @@
   },
   {
    "id": "R144",
-   "rule": "Plugin delivery never waits: each task bumps its version, writes its CHANGELOG entry and releases at once (release.mjs), as often as needed; running chats move to the new copy on /reload-plugins or restart.",
+   "rule": "Plugin delivery never waits: each task bumps its version, writes its CHANGELOG entry and releases at once (release.mts), as often as needed; running chats move to the new copy on /reload-plugins or restart.",
    "ru": "Доставка плагина не ждёт: задача поднимает версию, пишет CHANGELOG и сразу выпускает, сколько угодно раз в день.",
    "layer": "plugin",
    "enforced": "text",
-   "enforcer": "tools/skills/forge/release.mjs (one command for both plugins, checks the install)",
+   "enforcer": "tools/skills/forge/release.mts (one command for both plugins, checks the install)",
    "complaints": [
     "owner 2026-11-18, relayed"
    ],
@@ -3461,7 +3461,7 @@
      "date": "2026-11-18"
     },
     {
-     "file": "tools/skills/forge/release.mjs",
+     "file": "tools/skills/forge/release.mts",
      "anchor": "--urgent",
      "date": "2026-11-18"
     }

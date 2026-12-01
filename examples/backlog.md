@@ -1,6 +1,6 @@
 # Backlog - run `2026-11-11-logging-sweep`
 
-Rendered from `backlog.jsonl` by `fleet-merge.mjs render`. Counts come from the files, not from prose.
+Rendered from `backlog.jsonl` by `fleet-merge.mts render`. Counts come from the files, not from prose.
 
 - **Entries:** 1 after dedupe
 - **By severity:** 0 blocker / 1 major / 0 minor / 0 polish

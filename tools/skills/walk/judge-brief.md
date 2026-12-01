@@ -1,4 +1,4 @@
-<!-- Brief for one judge of a walk.mjs run. Fill BATCH_FILE, OUT_FILE, BATCH, KNOWN, KINDS_FILE and PROJECT before sending. -->
+<!-- Brief for one judge of a walk.mts run. Fill BATCH_FILE, OUT_FILE, BATCH, KNOWN, KINDS_FILE and PROJECT before sending. -->
 
 Goal: find every VISUAL defect on the screens in your batch, so the person gets a complete list of UI bugs. You judge
 screenshots that are already taken; you open no browser and write no file except OUT_FILE.
@@ -44,7 +44,7 @@ card) is ONE finding listing every route. A route whose `landed` differs from `r
 elsewhere, has no shots: report the redirect only if it looks wrong.
 
 KNOWN (already owned elsewhere; do not report again): <KNOWN, or "none">
-KINDS_FILE: <path of the file written by `catalogue.mjs judge-lines`>
+KINDS_FILE: <path of the file written by `catalogue.mts judge-lines`>
 PROJECT (naming source, design rules, words for the kit): <PROJECT, or "none">
 
 Output: OUT_FILE as JSON Lines, one object per finding, appended as you finish each route (a judge cut short still

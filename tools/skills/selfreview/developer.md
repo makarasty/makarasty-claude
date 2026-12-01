@@ -17,7 +17,7 @@ answer is evidence from their own chats, counted in distinct chats, never a gues
 
 ## 1. Numbers and the prompt files
 
-`CLAUDE_CONFIG_DIR="<dir>" node "${CLAUDE_SKILL_DIR}/selfreview.mjs" --since <date> --json --prompts <scratch>/prompts`
+`CLAUDE_CONFIG_DIR="<dir>" node "${CLAUDE_SKILL_DIR}/selfreview.mts" --since <date> --json --prompts <scratch>/prompts`
 into `<scratch>/numbers.json` (`${CLAUDE_SKILL_DIR}` is this skill's folder: the one holding this file). It takes
 about a minute per thousand transcripts. `--prompts` writes the window's typed prompts, one JSONL per project
 (`{chat, at, strict, broad, text}`), clones already merged, secrets masked, each cut to 400 characters, and

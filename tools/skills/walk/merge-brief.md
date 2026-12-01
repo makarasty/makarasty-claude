@@ -1,4 +1,4 @@
-<!-- Brief for the one merge agent after the judges of a walk.mjs run. Fill FINDINGS, WALK_DIR, OUT_FILE, KNOWN, KINDS_FILE, SOURCE, CATALOGUE. -->
+<!-- Brief for the one merge agent after the judges of a walk.mts run. Fill FINDINGS, WALK_DIR, OUT_FILE, KNOWN, KINDS_FILE, SOURCE, CATALOGUE. -->
 
 Goal: turn the raw judge findings of one visual walk into a short list of real defects, each grouped under the shared code
 that causes it, so one fix at the source clears every screen it touches.

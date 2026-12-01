@@ -1,5 +1,5 @@
 import type { Register } from 'claude-code'
-import { must, filled, fieldsOf } from './narrow.mjs'
+import { must, filled, fieldsOf } from './narrow.mts'
 
 // Refuses a Glob or Grep rooted at a drive root, the home folder or its Desktop (the path, or the working folder when the
 // path is left out): ripgrep walks every project's node_modules and times out after 20 s, whatever the pattern. In 14 days

@@ -1,5 +1,5 @@
 import type { Register } from 'claude-code'
-import { must } from './narrow.mjs'
+import { must } from './narrow.mts'
 
 // Enforces the "Verify budget" rule: a whole-repo typecheck or whole-suite test run costs gigabytes, and several agent
 // sessions share one machine's RAM. On a Bash, PowerShell or Monitor call that is a HEAVY verify run it refuses when
@@ -11,7 +11,7 @@ import { must } from './narrow.mjs'
 //
 // Heavy: vitest/jest/mocha/ava/playwright test with no file filter, tsc/vue-tsc on a project, `npm|pnpm|yarn|bun test`
 // `typecheck` `check` scripts, `nx run-many`, `turbo run test`, `gradlew test|check|build`, `cargo test`, `pytest` with no
-// path, `node --test` with no file, `node scripts/fleet-selftest.mjs`, and any of them with `--changed`. Scoped runs pass: a file or directory operand,
+// path, `node --test` with no file, `node scripts/fleet-selftest.mts`, and any of them with `--changed`. Scoped runs pass: a file or directory operand,
 // `-t`/`--grep`/`-k`, `--related`, `--project <one>`, `--filter`, `-p <tsconfig of one package>`, a qualified
 // gradle task (`:app:test`), `cargo test -p x`; so do `--version`/`--help`/`--listTests`. A single package's tsconfig is
 // scoped; `-p .` and `-p tsconfig.json` are the repo's own and heavy.
@@ -113,7 +113,7 @@ const ALIAS: Record<string, string> = { 'npm-cli': 'npm', 'npx-cli': 'npx' }
 function tok(w: string): string {
   if (w.startsWith('-')) return w
   if (/playwright/iu.test(w) && /[\\/]/u.test(w)) return 'playwright'
-  const t = must(w.replace(/\\/gu, '/').split('/').pop()).toLowerCase().replace(/(?<=\w)@[^@]*$/u, '').replace(/\.(exe|cmd|bat|ps1|mjs|cjs|js)$/u, '') // `vitest@latest` is vitest
+  const t = must(w.replace(/\\/gu, '/').split('/').pop()).toLowerCase().replace(/(?<=\w)@[^@]*$/u, '').replace(/\.(exe|cmd|bat|ps1|mjs|cjs|js|mts|cts|ts)$/u, '') // `vitest@latest` is vitest; fleet-selftest.mts is fleet-selftest
   return t.endsWith('gradlewrappermain') ? 'gradlew' : (ALIAS[t] ?? t)
 }
 

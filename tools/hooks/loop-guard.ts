@@ -1,5 +1,5 @@
 import type { Register } from 'claude-code'
-import { must } from './narrow.mjs'
+import { must } from './narrow.mts'
 
 // Catches an agent stuck in a loop in seconds: the same call failing the same way three times, or two failing
 // calls taking turns three times. The engine lets a tool.call hook add a

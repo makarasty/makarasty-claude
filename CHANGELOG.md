@@ -1,5 +1,33 @@
 # Changelog
 
+## makarasty-tools 1.20.63, makarasty 1.18.26 — 2026-12-01
+
+- **TypeScript runs as it is; no generated .mjs.** Every script source moved to the place of its compiled output
+  (`src/scripts/x.mts` -> `scripts/x.mts`, `src/hooks/` -> `hooks/`, `tools/src/hooks/` -> `tools/hooks/`,
+  `tools/src/skills/` -> `tools/skills/`), and node runs it with type stripping. Deleted: 126 compiled `.mjs`, 80
+  `.d.mts`, `tools/src/` and `src/probes/`. Imports, spawned paths, commands, SKILL texts, docs and tests name the `.mts`.
+  Only the five scripts a browser page runs are still built, each `.ts` beside its `.js` (`scripts/design-probe`,
+  `scripts/visual-probe`, `tools/skills/report/ask`, `tools/skills/video/example/{layout-audit,strings}`);
+  `src/build.sha256` lists only those ten files. `src/` keeps the compiler, the linter and every tsconfig
+  (`tsconfig.tools.json`, `tsconfig.walk.json`, `tsconfig.page.json`, `tsconfig.probes.json` moved in). A two-line
+  `tsconfig.json` in `scripts/`, `hooks/`, `tools/hooks/`, `tools/skills/` and `tools/skills/walk/` points at them: the
+  typed lint takes the nearest tsconfig.json of each file, and without one it typed every node API as `error`.
+- **Node 22.18 or newer.** fleet.sh preloads a one-line check that says so on an older node (1-6 ms a call) instead of
+  "Unknown file extension".
+- **Compile cache.** Stripping types on every start cost `fleet.sh status` 39 -> 97 ms and notify 46 -> 63 ms (230 and
+  177 on a loaded box); with `NODE_COMPILE_CACHE` they are 44 and 47 ms [M97]. fleet.sh, the root gate, the tools hooks that start node
+  (notify, context, inbox, telegram), the Telegram launcher and the fleet selftest set it to
+  `<plugin root>/.cache/node-compile` (git-ignored). A `node x.mts` typed by a model pays the strip unless the
+  settings `env` sets the variable.
+- **Telegram watcher:** `inbox.mts scheduler on` installs the `.mts` launcher and removes the old `tg-watch.mjs`; an
+  installed task must be re-created once after this update (the old launcher looks for `watcher.mjs` and exits).
+- Fixed on the way: scripts that ran a `.mjs` through node and anything else directly now do so for `.mts` too
+  (Telegram turn notify, the fake CLIs in tests); budget-guard knows `fleet-selftest.mts` as a whole-suite run; the walk
+  sitemap and notify EPERM tests strip types from the source they cut out.
+- **Selftest red before this change, now green:** the document link check skips code (a `![caption](file.png)`
+  example) and `tools/skills/forge/rules/texts/` (prompt pieces the rule evals paste, linking an imitated project's
+  memory); M74, M78, M82, M84, M91 and M93 are cited as `[Mnn]` where their rules live.
+
 ## makarasty-tools 1.20.62 — 2026-12-01
 
 - **walk waits for the page, not the clock.** The fixed sleeps on a route (the between-route sign-in re-read, the

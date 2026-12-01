@@ -1,5 +1,5 @@
 import type { EngineInterface, Register } from 'claude-code'
-import { filled } from './narrow.mjs'
+import { filled } from './narrow.mts'
 
 // The unslop and antislop modes inject their text at every session start while their flag file exists. They were two
 // command hooks in plugin.json: a shell per chat start (about 0.149 s each against about 0.05 s in the engine [M40]) to
@@ -29,7 +29,7 @@ export const register: Register = (on) => {
       const out = await next(e)
       const more = [
         await mode($, 'unslop.on', 'unslop.txt'),
-        // antislop.mjs prints the same root line: the pointer names files relative to it.
+        // antislop.mts prints the same root line: the pointer names files relative to it.
         await mode($, 'antislop.on', 'antislop.txt', `antislop root: ${$.plugin.root.split('\\').join('/')}\n`),
       ].filter((s): s is string => s !== undefined)
       return more.length ? { ...out, additionalContext: [...(out.additionalContext ?? []), ...more] } : out

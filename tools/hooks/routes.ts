@@ -1,5 +1,5 @@
 import type { Register } from 'claude-code'
-import { must, asText, field, fieldsOf } from './narrow.mjs'
+import { must, asText, field, fieldsOf } from './narrow.mts'
 
 // Where a finding goes, and where a brief item goes. A line that names a defect or a skipped check and stops there
 // ("я её не трогал", "не проверял") under a "всё закрыто" recap is the drop the person found most: the TaskNotesStream
@@ -66,7 +66,8 @@ const notTask = (line: string): boolean => {
   return tokens.length > 0 && tokens.every((t) => PATHY.test(t))
 }
 // The brief says where it ends: "done when" or a success line anywhere, or a "Return/Report/Output ..." sentence outside the
-// list items (inside an item it is a clause of the task: "1. Make parse() tolerant. Return null on bad input.").
+// list items (inside an item it is a clause of the task: "1. Make parse() tolerant. Return null on bad input."). The finish
+// lines real briefs use came from 85 refused briefs, 84 of which pass now [M91].
 const FINISH_ANY = /(?:done|finished|completed?|ready) when|definition of done|success(?: criteria)?\s*:|acceptance|(?:готово|сделано|закончено),? когда|критери[йи] готовности|успех:/iu
 const FINISH_LINE = /return (?:at most|up to|no more than)|(?:^|[.!?:]\s+)[*_`>]*\s*(?:return|report|deliver|output|contract|send back|write (?:up )?(?:the |your |full )?(?:findings|results?|report|answer|verdict)|your final message|верни|вернуть|сообщи|отчитайся|выдай|результат:)(?![a-zа-яё])/imu
 // "Answer ..." opening the brief is the task; further down it is the output instruction.

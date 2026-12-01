@@ -1,13 +1,13 @@
 import type { Register } from 'claude-code'
-import { fieldsOf } from './narrow.mjs'
+import { fieldsOf } from './narrow.mts'
 
 // Refuses a Write/Edit/MultiEdit/NotebookEdit of a compiled file. `<cwd>/src/build.sha256` (this plugin's build
-// manifest, lines `<64 hex>  <relpath>`) lists every source AND every output; an edit of an output (.mjs, .js) is
-// lost at the next build and leaves the manifest check STALE. Sources (.mts, .ts) are listed too and stay editable.
+// manifest, lines `<64 hex>  <relpath>`) lists the browser scripts the build compiles, each .ts and its .js; an edit of
+// a .js is lost at the next build and leaves the manifest check STALE. The .ts sources are listed too and stay editable.
 // No manifest in the folder (any other repo) = allow. A function hook: one small file read, only for these tools.
 // The path match is case-insensitive on every OS (over-refuses a case alias on Linux, never lets one by).
 
-export const MESSAGE = 'compiled output (listed in src/build.sha256): edit the .mts/.ts source, then npm run build --prefix src'
+export const MESSAGE = 'compiled browser script (listed in src/build.sha256): edit the .ts beside it, then npm run build --prefix src'
 
 // Forward slashes, a long-path prefix and the Git Bash (/c/...) or WSL (/mnt/c/...) drive spelling read as c:/..., lower-cased.
 const norm = (p: string): string => p.replace(/^\\\\\?\\/u, '').replace(/\\/gu, '/').replace(/^\/(?:mnt\/)?([A-Za-z])(?=\/|$)/u, '$1:').toLowerCase()

@@ -56,7 +56,7 @@ is named by a different id, `CLAUDE_CODE_SESSION_ID`: record both. Resolve the t
 now and check that it exists:
 `ls "${CLAUDE_CONFIG_DIR:-$HOME/.claude}"/projects/*/"$CLAUDE_CODE_SESSION_ID".jsonl`.
 Without the session tools, the uuid is the only id. Any chat of any account can be read back with
-`node "${CLAUDE_SKILL_DIR}/../history/history.mjs" session "$CLAUDE_CODE_SESSION_ID" --tail 60`.
+`node "${CLAUDE_SKILL_DIR}/../history/history.mts" session "$CLAUDE_CODE_SESSION_ID" --tail 60`.
 
 ### 3. Snapshot the checkout
 
@@ -156,7 +156,7 @@ turn a watch event or another session started):
 - `background`: at least 80 characters, in the person's language: that it continues the chat "<title>", why
   now, what the new chat will do.
 - `prompt`: the receiver prompt below, filled in, plus the focus from the arguments, if any. `<compact
-  script>` is the absolute path of `${CLAUDE_SKILL_DIR}/compact-old.mjs`.
+  script>` is the absolute path of `${CLAUDE_SKILL_DIR}/compact-old.mts`.
 
 > Continue work handed off from the chat '<title>' (<id>). Read <handoff file> in full before anything
 > else. Your first message after that read, before any other tool call, is a readback in at most five lines in the
@@ -194,7 +194,7 @@ transcript, or ask the person."
 ### 7. Reply and stop
 
 Two lines in the person's language: the chip is up on this chat's model and effort, and that from now on the task is discussed in the new chat, not here. Then stop working on the task, so two chats never edit the same files. Do not archive this
-chat yourself: after its readback the next chat archives it, compacts it with `compact-old.mjs` and
+chat yourself: after its readback the next chat archives it, compacts it with `compact-old.mts` and
 unarchives it (a running process keeps its history in memory, so only a stopped chat can be compacted).
 Answer questions from the next chat briefly, from what this chat knows (after the compaction, from its
 summary and transcript).
@@ -206,7 +206,7 @@ summary and transcript).
 Load the session tools as in Sending, step 2. No chat named ("продолжи то, что не закрыто"): run `/makarasty-tools:unfinished` first and let the person pick from its list. A session id is used as given. A title: match it in
 `mcp__ccd_session_mgmt__list_sessions` with `limit: 50` (`include_archived` when nothing matches), and
 also run `mcp__ccd_session_mgmt__search_session_transcripts` with a distinctive phrase from it, and
-`node "${CLAUDE_SKILL_DIR}/../history/history.mjs" search "<phrase>"` (it covers the other accounts and agents). More than
+`node "${CLAUDE_SKILL_DIR}/../history/history.mts" search "<phrase>"` (it covers the other accounts and agents). More than
 one candidate: ask, listing them. `get_session` on the match gives its working directory and branch; every
 git check below runs with `git -C <that path>`, not in this session's cwd.
 
@@ -224,7 +224,7 @@ to one `Agent` with `model: "sonnet"`, `effort: "high"`: it pages `mcp__ccd_sess
 `before_uuid` until the original request appears or a compaction summary does (in a compacted chat that
 summary is the request: treat it as the goal), at most eight pages. It reads user turns and final answers
 and returns only the three answers with the files and commits named. Without the session tools, the same
-agent reads the chat with `node "${CLAUDE_SKILL_DIR}/../history/history.mjs" session <id> --tail 80` (and `--grep <word>`
+agent reads the chat with `node "${CLAUDE_SKILL_DIR}/../history/history.mts" session <id> --tail 80` (and `--grep <word>`
 for one topic): user and assistant texts only, each cut short, newest last; a compaction summary shows as a user
 message.
 

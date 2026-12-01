@@ -118,7 +118,7 @@ session list, not among the messageable peers, archived rows included. The files
 recovery path is a disk one: `fleet.sh recover` reads the chip register, the standing claims and the
 host's session transcripts, and prints which workers can be reopened.
 
-That last input is host specific, in the same way `fleet-retro.mjs` is. `recover` assumes transcripts live
+That last input is host specific, in the same way `fleet-retro.mts` is. `recover` assumes transcripts live
 one JSONL per session under `~/.claude/projects/<slug>/<session-id>.jsonl` and that the host can reopen one
 by id (`claude -r <session-id>`). A host with neither loses only the RESUME list: the chip register, the
 claims and the release path are plain files and keep working, so recovery degrades to respawning workers
@@ -147,8 +147,8 @@ The slices, measured on this release, with what dangles when each goes:
 
 | Slice | Cut it by | What dangles |
 |---|---|---|
-| **call** | Deleting `docs/CALL.md`, `commands/fleet-call.md`, `scripts/fleet-call.mjs`, `templates/call-script.html`, and the `call` section of `MISSIONS.md` | Nothing else references them. The cleanest seam in the plugin. |
-| **design** | Deleting `docs/DESIGN.md`, `scripts/design-probe.js` with its source `src/probes/design-probe.ts`, `agents/fleet-design-eye.md`, then `npm run build --prefix src` to rewrite the manifest | Two edits in core: `fleet-merge.mjs` derives `kind: design` from a finding's `rects` or `probe`, and `fleet.sh find` carries the rectangle geometry gate. Both are conditional and harmless if left. |
+| **call** | Deleting `docs/CALL.md`, `commands/fleet-call.md`, `scripts/fleet-call.mts`, `templates/call-script.html`, and the `call` section of `MISSIONS.md` | Nothing else references them. The cleanest seam in the plugin. |
+| **design** | Deleting `docs/DESIGN.md`, `scripts/design-probe.js` with its source `scripts/design-probe.ts`, `agents/fleet-design-eye.md`, then `npm run build --prefix src` to rewrite the manifest | Two edits in core: `fleet-merge.mts` derives `kind: design` from a finding's `rects` or `probe`, and `fleet.sh find` carries the rectangle geometry gate. Both are conditional and harmless if left. |
 | **worktrees** | Deleting `docs/WORKTREES.md` and `docs/SAFETY.md` | 274 of `fleet.sh`'s lines go with them, the path gate included - and that gate is the only thing in this plugin that guards a deletion. Cut the feature and you cut the guard; leave both. |
 | **browser and panes** | Not by deleting files | The deepest coupling. The lane split exists for it, `LANES.md` is half a pane document, and the broker is 106 lines of `fleet.sh`. A paneless project already pays almost nothing for it at run time - every pane document is behind a branch pointer - so the cost of keeping it is prose on a shelf rather than turns in a run. |
 

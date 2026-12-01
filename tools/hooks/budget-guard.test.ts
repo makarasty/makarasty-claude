@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 import { check, heavy, isWindows, parse, STALE_SECONDS, WIN_LIST, type Proc, TOOLS } from './budget-guard.ts'
-import { must } from './narrow.mjs'
+import { must } from './narrow.mts'
 
 const NONE: Proc[] = []
 const LIVE_VITEST: Proc[] = [{ pid: 4321, cmd: '"C:\\Program Files\\nodejs\\node.exe" C:\\work\\app\\node_modules\\vitest\\vitest.mjs run' }]
@@ -12,7 +12,7 @@ const HEAVY = ['vitest run', 'vitest', 'npx vitest run', 'npx --yes vitest run -
   'pnpm -r test', 'pnpm run typecheck', 'yarn test', 'yarn typecheck', 'bun test', 'bun run test', 'npm run test:all', 'npm run test:ci', 'pnpm run type-check', 'npm run test -- --run', 'npm test --silent', 'echo don\'t; npx vitest run',
   'npm test -- --coverage', 'nx run-many -t test', 'nx run-many --target=test', 'turbo run test', 'turbo test', './gradlew test', 'gradlew.bat build', './gradlew clean check',
   'cargo test', 'cargo +nightly test --release', 'cargo test -- --nocapture', 'pytest', 'python -m pytest', 'pytest -v', 'python3.14 -m pytest -x', 'node --test',
-  'node scripts/fleet-selftest.mjs', 'node scripts/fleet-selftest.mjs --jobs 2', 'cd app && npm test', 'git status; npm test', 'env CI=1 npm test',
+  'node scripts/fleet-selftest.mts', 'node scripts/fleet-selftest.mts --jobs 2', 'cd app && npm test', 'git status; npm test', 'env CI=1 npm test',
   'vitest --changed', 'vitest run --changed', 'vitest --changed HEAD~1', 'vitest run --changed main', 'npx vitest run --changed origin/main', 'npm test -- --changed origin/main', 'npm test -- --changed HEAD~1', 'npx vitest --changed', 'npx vitest run --changed=HEAD~1', 'npm test -- --changed', 'npm run test -- --changed', 'pnpm test --changed',
   'timeout 900 npm test', 'FOO=1 vitest run', 'bash -c "npm test"', 'sh -lc "cd x && vitest run"', 'cmd /c "npm test"', 'echo $(npm test)', '(npm test)', 'time npm run typecheck',
   'if true; then npm test; fi', 'tsc --noEmit 2>&1 | tail -5', 'npm test | tee out.log']
@@ -26,7 +26,7 @@ const SCOPED = ['vitest run src/x.test.ts', 'vitest run auth', 'vitest related s
   'npm test -- --watch', 'yarn test src/a.test.ts', 'bun test src/a.test.ts', 'bun test --watch', 'npm run typecheck -- -p packages/a', 'npm --version',
   'turbo run test --filter=web', 'turbo run build', 'nx run-many -t test --projects=a', 'nx run web:test', 'nx affected -t test', './gradlew :app:test', './gradlew test --tests FooTest', './gradlew tasks',
   'cargo test -p core', 'cargo test my_test', 'cargo test --lib', 'cargo build', 'cargo --version', 'pytest tests/test_a.py', 'pytest -k login', 'pytest tests/', 'pytest --co', 'python -m pytest tests/a.py',
-  'node --test src/a.test.js', 'node --test --test-name-pattern=login', 'node x.js', 'node scripts/fleet-selftest.mjs --help', 'node -e "console.log(1)"',
+  'node --test src/a.test.js', 'node --test --test-name-pattern=login', 'node x.js', 'node scripts/fleet-selftest.mts --help', 'node -e "console.log(1)"',
   'git status', 'git commit -m "fix: test the check"', 'echo "npm test"', 'ls -la', 'npm install', 'npm ci', 'pnpm install', 'npm run dev', 'npm run build', 'npm run lint', 'npm run start',
   'yarn build', 'bun install', 'bun run dev', 'cat tsconfig.json', 'grep -r tsc src', 'python script.py', 'cargo run', 'gradlew assemble', 'timeout 60 node server.js']
 
@@ -39,7 +39,7 @@ test('heavy: finds no run in a scoped, informational or unrelated command', () =
 })
 
 test('PowerShell lines read the same way, with its own escape and no timeout prefix', () => {
-  expect(['npm test', 'npx vitest run', 'tsc --noEmit', '& npm run typecheck', 'cd app; npm test', 'node scripts/fleet-selftest.mjs', 'timeout 900 npm test', 'npm test > out/log.txt 2>&1'].filter((c) => !heavy(c, 'PowerShell').length)).toEqual([])
+  expect(['npm test', 'npx vitest run', 'tsc --noEmit', '& npm run typecheck', 'cd app; npm test', 'node scripts/fleet-selftest.mts', 'timeout 900 npm test', 'npm test > out/log.txt 2>&1'].filter((c) => !heavy(c, 'PowerShell').length)).toEqual([])
   expect(['npx vitest run src\\a.test.ts', 'Get-ChildItem', 'git status', 'Write-Host "npm test"', 'tsc -p packages\\a'].filter((c) => heavy(c, 'PowerShell').length)).toEqual([])
   expect(heavy('timeout 900 npm test', 'PowerShell')[0]?.timeout).toBe(false)
 })
@@ -62,7 +62,7 @@ test('live runs of every kind count, and show shortened', () => {
   for (const cmd of [
     'node C:\\p\\node_modules\\typescript\\lib\\tsc.js --noEmit', '"C:\\Program Files\\nodejs\\node.exe" C:\\p\\node_modules\\vue-tsc\\bin\\vue-tsc.js --noEmit -p tsconfig.app.json',
     'node /usr/lib/node_modules/npm/bin/npm-cli.js test', 'node C:\\p\\node_modules\\jest\\bin\\jest.js --ci', 'node C:\\p\\node_modules\\@playwright\\test\\cli.js test',
-    'node C:\\p\\scripts\\fleet-selftest.mjs', 'bun.exe test', 'python.exe C:\\p\\.venv\\Scripts\\pytest.exe', 'python -m pytest', 'cargo.exe test',
+    'node C:\\p\\scripts\\fleet-selftest.mts', 'bun.exe test', 'python.exe C:\\p\\.venv\\Scripts\\pytest.exe', 'python -m pytest', 'cargo.exe test',
     'java -Xmx64m -classpath C:\\p\\gradle\\wrapper\\gradle-wrapper.jar org.gradle.wrapper.GradleWrapperMain test', 'node C:\\p\\node_modules\\vitest\\vitest.mjs --run',
   ]) expect([cmd, live(cmd) !== null]).toEqual([cmd, true])
   expect(live('"C:\\Program Files\\nodejs\\node.exe" C:\\work\\app\\node_modules\\vitest\\vitest.mjs run --coverage')).toContain('node.exe vitest.mjs run --coverage')
@@ -104,7 +104,7 @@ test('a heavy run in the background with no kill-after limit is refused; with on
   expect(why).toContain('MAKARASTY_BUDGET_GUARD=off')
   expect(check('npm test', 'Bash', { run_in_background: true }, undefined)).toContain('no kill-after limit')
   expect(check('npx vitest run', 'Bash', { run_in_background: true })).toContain('`npx vitest run`')
-  for (const c of ['timeout 900 npm test', 'timeout -k 10 900 npx vitest run', 'timeout 1200 tsc --noEmit', 'FOO=1 timeout 900 npm test', 'cd app && timeout 900 npm test', 'gtimeout 60 vitest run', 'timeout 300 bash -c "npm test"', 'timeout 900 node scripts/fleet-selftest.mjs'])
+  for (const c of ['timeout 900 npm test', 'timeout -k 10 900 npx vitest run', 'timeout 1200 tsc --noEmit', 'FOO=1 timeout 900 npm test', 'cd app && timeout 900 npm test', 'gtimeout 60 vitest run', 'timeout 300 bash -c "npm test"', 'timeout 900 node scripts/fleet-selftest.mts'])
     expect([c, check(c, 'Bash', { run_in_background: true }, NONE)]).toEqual([c, null])
   // each heavy command of a chain needs its own limit
   expect(check('timeout 900 npm test && npm run typecheck', 'Bash', { run_in_background: true }, NONE)).toContain('`npm run typecheck`')

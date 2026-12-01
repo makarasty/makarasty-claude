@@ -1,0 +1,5 @@
+{
+  "extends": "./tsconfig.json",
+  "include": ["../tools/hooks/*.mts", "../tools/skills/**/*.mts"],
+  "exclude": ["node_modules", "../tools/skills/walk"]
+}

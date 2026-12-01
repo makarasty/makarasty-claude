@@ -354,7 +354,7 @@ empty and not waiting; the worker acknowledges and waits (`fleet-run` section 1c
 coordinator seat only with `--take-over`, which is the last call of the new coordinator's chip prompt; a
 plain `resume` never does.
 
-Enforcement is the hooks' (`fleet-memory.mjs`, `fleet-contract.mjs`, through one check in `run-dir.mjs`),
+Enforcement is the hooks' (`fleet-memory.mts`, `fleet-contract.mts`, through one check in `run-dir.mts`),
 and it is a short grace, not an instant wall. The grace, `pause_grace_seconds` (30 in `calibration.json`),
 starts at a registered worker's first tool call after `PAUSED`, which is refused once with a notice that
 gives the seconds left, says the call did not run (repeat it if it is part of finishing) and carries the
@@ -478,7 +478,7 @@ repro: npm test -- egress-timeout   # fix and root tasks. One shell command that
 depends-on-ask: q1     # optional: the id of an `ask-operator` question whose default this task is built on; `answer-operator`
                        # names these tasks when the answer comes late. No script holds the task for it
 hold: 03, 07           # optional: the items of a hold list (makarasty/hold/<id>/NN.md) this task serves, as the person numbered them.
-                       # `hold.mjs cover <run>` (makarasty-tools) exits 1 while a live item is named by no task; `fleet.sh` ignores the key
+                       # `hold.mts cover <run>` (makarasty-tools) exits 1 while a live item is named by no task; `fleet.sh` ignores the key
 after: task-02-primitives   # optional, one id or several: `after: t01, t02` or `after: [t01, t02]`. `next` holds
                        # this task until those are done. Done is the done marker, not the coordinator's merge: see `base` below
 base: integration      # optional, code tasks, opt-in worktrees only (one chat edits the shared checkout: use `owns:`
@@ -518,7 +518,7 @@ Windows takes): a line with a backslash, where bash would read `sub\x` as `subx`
 `rects` or a probe and `fix` otherwise, and `needs` is `pane` when the reproduction names a click, a
 keystroke, a hover, a scroll, a drag, a screenshot, an overlap or a zoom, and `repo` otherwise.
 
-`fleet-gate.mjs cluster` then writes one more shape into the same queue, `kind: root`, and adds `after:` to
+`fleet-gate.mts cluster` then writes one more shape into the same queue, `kind: root`, and adds `after:` to
 the tasks it gates. A root task carries `shared`, the file or identifier its members all reach, and
 `gates`, the task ids held behind it, and `repro:` set to the members' commands, each in parentheses, joined
 with ` || `, or empty when any member's `repro:` is. A root's proof is of the seam fix, not of each member:
@@ -528,7 +528,7 @@ names, which is the point of it: everything that reaches its seam is held while 
 [`GATE.md`](GATE.md) is the whole stage.
 
 `fleet.sh finish` refuses a `fix` or `root` task whose reproduction has not been run through
-`fleet-gate.mjs prove` before the change and after it, over a tree that moved between the two.
+`fleet-gate.mts prove` before the change and after it, over a tree that moved between the two.
 
 `fleet.sh finish <run> <chip> <task-id> [branch]` takes, with opt-in worktrees, the task's branch for a code task and records it as
 a line `branch <name>` (and `tip <sha>`, which `stranded` reads) in `tasks/done/<task-id>`; the coordinator reads that line to find what to review and

@@ -1,5 +1,5 @@
-// Type-aware lint (oxlint + tsgolint) for every TypeScript tree of the plugin: src/, tools/src/, tools/hooks/,
-// hooks/. Run it with `npm run lint --prefix src`. The fleet selftest runs it too.
+// Type-aware lint (oxlint + tsgolint) for every TypeScript tree of the plugin: hooks/, scripts/, tools/hooks/,
+// tools/skills/. Run it with `npm run lint --prefix src`. The fleet selftest runs it too.
 // The categories and the rules named after them are those of the owner's strictest project (correctness,
 // suspicious and pedantic as errors; no-explicit-any, no-non-null-assertion, consistent-type-imports,
 // switch-exhaustiveness-check, no-floating-promises). What is off, and why, is written beside it.
@@ -25,7 +25,7 @@
     "eslint/require-await": "off",
     // Style or structure counters whose fix would rewrite hundreds of lines (1600 regexes would gain the `u`
     // flag, which changes what `-` or `[^]` mean), or that the codebase uses on purpose (long strings split over
-    // lines, `_` names). Off for the code written so far, ON for tools/src/skills/** (the ported
+    // lines, `_` names). Off for the code written so far, ON for tools/skills/** (the ported
     // skills): the first override.
     "eslint/require-unicode-regexp": "off",
     "eslint/no-inline-comments": "off",
@@ -79,8 +79,8 @@
   "overrides": [
     {
       "files": [
-        "tools/src/skills/**/*.mts",
-        "tools/src/skills/**/*.ts"
+        "tools/skills/**/*.mts",
+        "tools/skills/**/*.ts"
       ],
       "rules": {
         "eslint/require-unicode-regexp": "error",
@@ -100,9 +100,9 @@
     // the end of the line), sort-vars (`let a, b` lists, order that initialisers can depend on) and max-depth.
     {
       "files": [
-        "src/hooks/**/*.mts",
-        "src/scripts/**/*.mts",
-        "src/probes/**/*.ts"
+        "hooks/**/*.mts",
+        "scripts/**/*.mts",
+        "scripts/*.ts"
       ],
       "rules": {
         "eslint/require-unicode-regexp": "error",
@@ -114,14 +114,14 @@
         "typescript/prefer-nullish-coalescing": "error"
       }
     },
-    // The function hooks (tools/hooks, hooks/gate.ts) and the tools/src/hooks scripts: every safety and typing rule is an
+    // The function hooks (tools/hooks, hooks/gate.ts) and the tools/hooks/*.mts scripts: every safety and typing rule is an
     // error. Four style counters are off, as for src/: no-inline-comments (trailing why-comments are the house style),
     // no-useless-concat (secret-shaped test strings are split on purpose so no file holds one), sort-vars, max-depth.
     {
       "files": [
         "hooks/*.ts",
         "tools/hooks/*.ts",
-        "tools/src/hooks/*.mts"
+        "tools/hooks/*.mts"
       ],
       "rules": {
         "eslint/require-unicode-regexp": "error",

@@ -1,27 +1,27 @@
 import type { EngineInterface, Next, Register, ToolCallInput, ToolCallResult } from 'claude-code'
-import { PUSH_AFTER_MS, STALE_MS, body, clean, contextOf, continueAnswer, deliveryText, dueReports, excerptOf, explainPrompt, isAnswer, isItem, isRec, isReport, itemId, namesSource, overlaps, ownedBy, safe, sourceTag, toResult, undeliverable, type Answer, type Item, type Report } from '../skills/inbox/core.mjs'
+import { PUSH_AFTER_MS, STALE_MS, body, clean, contextOf, continueAnswer, deliveryText, dueReports, excerptOf, explainPrompt, isAnswer, isItem, isRec, isReport, itemId, namesSource, overlaps, ownedBy, safe, sourceTag, toResult, undeliverable, type Answer, type Item, type Report } from '../skills/inbox/core.mts'
 import { find as secretIn } from './secret-guard.ts'
 import { deliveredYes, heardYes, notePrompt, noteTurnStart } from './push-guard.ts'
 import { configDir as claudeDir, deliveredPairs, readHeard, unframe, writeHeard, type Pair } from './consent.ts'
 import { PLUGIN_FRAME, ownWords } from './own-words.ts'
 import { LATER, bot, isTelegramPrompt, startTelegram, stopTelegram, telegramTick, telegramWords } from './telegram.ts'
 import { noteSkillPrompt } from './skill-router.ts'
-import { filled, has } from './narrow.mjs'
+import { filled, has, nodeEnv } from './narrow.mts'
 
-// The cross-chat inbox (skill /makarasty-tools:inbox, layout in skills/inbox/core.mjs). Off unless
+// The cross-chat inbox (skill /makarasty-tools:inbox, layout in skills/inbox/core.mts). Off unless
 // <config>/makarasty/inbox.on exists. In every watched chat (one the inbox started or he named: `marked`) it:
 //   1. AskUserQuestion: writes the item, shows the dialog as before, and races it against the inbox; whichever answers
 //      first wins. An inbox answer is returned as the tool's own result, so the model reads it as the dialog's [M63].
 //   2. wrap_up with an `ask`, and an own_initiative session card: writes the item after the call; an inbox answer comes
 //      back as a prompt this chat's timer submits once the chat is idle [M63].
 //   3. Every 15 s (own items only): after 2 min unanswered, a plain explanation by a small model and, only if Telegram is
-//      connected (notify.mjs), one phone message with a button per option. Every chat's timer also polls Telegram
+//      connected (notify.mts), one phone message with a button per option. Every chat's timer also polls Telegram
 //      (telegram.ts, one poll per interval across chats); his messages go to the headless inbox, never into a chat.
 //   4. A prompt the person types here closes this chat's open boxes; a started card closes its card item.
-//   5. A chat switched on for finish reports (reports/on/<id>: every session the inbox chat starts, or `inbox.mjs report
+//   5. A chat switched on for finish reports (reports/on/<id>: every session the inbox chat starts, or `inbox.mts report
 //      on`) writes one report per working turn it ends: wrap_up called, or the turn died on an error. Not when the turn
 //      left a question (its item carries the recap), not for a /loop tick. The inbox chat is woken about reports in
-//      batches (core.mjs QUIET_MS / MAX_MS), with the next item wake, or when the person types there.
+//      batches (core.mts QUIET_MS / MAX_MS), with the next item wake, or when the person types there.
 // Measured need: 608 asks a month, p90 wait 23 min, 24.5% answered in free text, 32 "unclear" complaints [M63].
 
 type D = Pick<EngineInterface, 'env' | 'fs' | 'http' | 'process' | 'plugin' | 'session' | 'clock' | 'model' | 'prompt'>
@@ -61,7 +61,7 @@ async function phoneOnly($: D): Promise<{ dir: string; root: string; session: st
   return a
 }
 
-// The same folder when the inbox is on and this chat IS the inbox (the last chat that ran `inbox.mjs list`).
+// The same folder when the inbox is on and this chat IS the inbox (the last chat that ran `inbox.mts list`).
 async function inboxSelf($: D): Promise<{ dir: string; root: string; session: string } | undefined> {
   const dir = await claudeDir($)
   if (!has(dir) || !(await $.fs.exists(`${dir}/makarasty/inbox.on`))) return undefined
@@ -73,7 +73,7 @@ async function inboxSelf($: D): Promise<{ dir: string; root: string; session: st
 // Function declarations, not arrows: router.ts imports this file, and the engine follows `$` past an import only into
 // a function declaration.
 function cli($: D, dir: string, args: string[], timeoutMs = 20000) {
-  return $.process.run(['node', `${$.plugin.root}/skills/inbox/inbox.mjs`, ...args], { timeoutMs, env: { CLAUDE_CONFIG_DIR: dir } })
+  return $.process.run(['node', `${$.plugin.root}/skills/inbox/inbox.mts`, ...args], { timeoutMs, env: nodeEnv($.plugin.root, { CLAUDE_CONFIG_DIR: dir }) })
 }
 
 // The person's standing rule that "continue?" questions are answered yes: the line of profile.md or answers.md that says so, or
@@ -221,7 +221,7 @@ async function phoneUndelivered($: D, a: { root: string; session: string }): Pro
   }
   return false
 }
-// pushed/<id> is empty once pushed, or {fails, at} after a failed try (inbox.mjs push: 3 tries, 5 min apart).
+// pushed/<id> is empty once pushed, or {fails, at} after a failed try (inbox.mts push: 3 tries, 5 min apart).
 async function pushDue($: D, root: string, id: string, now: number): Promise<boolean> {
   if (!(await $.fs.exists(`${root}/pushed/${id}`))) return true
   const m = await readRec($, `${root}/pushed/${id}`)
@@ -433,7 +433,7 @@ export const register: Register = (on) => {
       const waiting = me ? await waitingReports($, me).catch(() => []) : []
       if (me && waiting.length) {
         for (const w of waiting) await $.fs.write(`${me.root}/reports/announced/${w.id}`, '').catch(() => undefined)
-        return next({ ...e, context: [...(e.context ?? []), `Inbox: ${finishedLine(waiting)} Show them with the makarasty-tools inbox skill (inbox.mjs list) along with what the person asks.`] })
+        return next({ ...e, context: [...(e.context ?? []), `Inbox: ${finishedLine(waiting)} Show them with the makarasty-tools inbox skill (inbox.mts list) along with what the person asks.`] })
       }
     }
     const his = typed && hisWords(e.text) // a plugin message typed as composer text answers nothing
@@ -475,18 +475,18 @@ export const register: Register = (on) => {
       // Not a chat: this chat's own subagents and its main loop. Agent ids are a + 15-17 hex; a teammate by another name is gated.
       if (to === 'main' || /^a[0-9a-f]{15,17}$/u.test(to)) return next(e)
       if (to && (await mutedTarget($, me.root, to))) return { deny: `The person muted ${to}: the inbox writes nothing into it. Say so in one line.` }
-      // The brief of a chat `inbox.mjs start` made (a relaunch, a start drained later): that start had his word or his standing answer.
+      // The brief of a chat `inbox.mts start` made (a relaunch, a start drained later): that start had his word or his standing answer.
       if (await startedName($, me.root, to)) return next(e)
       if (!(await heardNow($, me.root))) return { deny: 'This chat is the inbox: it writes into another chat only on the person\'s own command, and he has not given one in this turn (a report, a wake or a session event is not his command). Show him what that chat said and stop; if a send would help, ask him in one AskUserQuestion with the exact text, and send only on his yes.' }
       return next(e)
     }).catch((_$, e, next) => next(e))
   }
 
-  // The inbox chat answers an item with `inbox.mjs answer <id>` in a turn the person typed: what he typed is the answer on
+  // The inbox chat answers an item with `inbox.mts answer <id>` in a turn the person typed: what he typed is the answer on
   // record (consent.ts Heard), written before the answer file. The model's own answer text is never the record.
   on('tool.call', { tool: /^(Bash|PowerShell)$/u }, async ($, e, next) => {
     const said = typedHere
-    const ids = has(said) ? [...(textOf(fieldOf(e, 'command')) ?? '').matchAll(/inbox\.mjs["']?\s+answer\s+["']?([\w~-]+)/gu)].flatMap((m) => (m[1] === undefined ? [] : [m[1]])) : []
+    const ids = has(said) ? [...(textOf(fieldOf(e, 'command')) ?? '').matchAll(/inbox\.mts["']?\s+answer\s+["']?([\w~-]+)/gu)].flatMap((m) => (m[1] === undefined ? [] : [m[1]])) : []
     const me = ids.length ? await inboxSelf($).catch(() => undefined) : undefined
     if (me && has(said)) {
       const now = await $.clock.now()
@@ -555,7 +555,7 @@ export function sameQuestion(a: string, b: string, min = 0.5): boolean {
   return overlaps(a, b, min)
 }
 
-// Muted by the person (`inbox.mjs mute`): by its session id or its app id. A muted chat is silent: no item, no report, no
+// Muted by the person (`inbox.mts mute`): by its session id or its app id. A muted chat is silent: no item, no report, no
 // answer delivered into it. Only his explicit mute: never guessed from his typing there (owner, 2026-11-13).
 // By the app id when there is one: a session cloned to another account is a second chat, muted on its own.
 async function muted($: D, a: { root: string; session: string }): Promise<boolean> {
@@ -572,7 +572,7 @@ async function supersede($: D, a: { dir: string; root: string; session: string }
   }
 }
 
-// The inbox chat asks an item: every question starts with its source (core.mjs sourceTag), and every item it names is asked.
+// The inbox chat asks an item: every question starts with its source (core.mts sourceTag), and every item it names is asked.
 async function sourceDeny($: D, me: { root: string }, questions: readonly { question: string }[], ids: string[]): Promise<string | undefined> {
   const items = (await Promise.all(ids.map((id) => readItem($, `${me.root}/items/${id.split('~').map(safe).join('~')}.json`)))).filter((x): x is Item => !!x)
   if (!items.length) return undefined
@@ -601,7 +601,7 @@ async function mutedTarget($: D, root: string, to: string): Promise<boolean> {
   }
   return false
 }
-// A name `inbox.mjs start` gave a new chat in the last 30 min (its journal in starts/): its one brief goes then, once.
+// A name `inbox.mts start` gave a new chat in the last 30 min (its journal in starts/): its one brief goes then, once.
 async function startedName($: D, root: string, to: string): Promise<boolean> {
   if (!to) return false
   const now = await $.clock.now()
@@ -893,10 +893,10 @@ async function wake($: D, me: { dir: string; root: string; session: string }): P
     for (const it of fresh) await $.fs.write(`${me.root}/announced/${it.id}`, '')
      openDialog.refresh(); return;
   }
-  // Finish reports never wake one by one: they go with an item's wake, or as one batch once due (core.mjs dueReports).
+  // Finish reports never wake one by one: they go with an item's wake, or as one batch once due (core.mts dueReports).
   const reports = await waitingReports($, me)
   if (!fresh.length && !dueReports(reports, now)) return
-  // Each chat by its app title (`inbox.mjs names` renames the item files as `list` does): the first prompt of a started chat is its brief.
+  // Each chat by its app title (`inbox.mts names` renames the item files as `list` does): the first prompt of a started chat is its brief.
   if (fresh.length) {
     const r = await cli($, me.dir, ['names', ...fresh.map((it) => it.id)]).catch(() => undefined)
     for (const l of r?.exitCode === 0 ? r.stdout.split('\n') : []) { const [id, chat] = l.split('\t'); const it = fresh.find((x) => x.id === id); if (it && chat !== undefined && chat.trim() !== '') it.chat = chat.trim() }
@@ -904,7 +904,7 @@ async function wake($: D, me: { dir: string; root: string; session: string }): P
   const lines = fresh.map((it) => `- ${sourceTag(it)}: ${it.kind === 'ask' ? it.questions?.[0]?.question : it.kind === 'choice' ? it.ask : `card "${it.title}"`}`)
   await $.prompt.submit({ text: fresh.length
     ? `Inbox: ${fresh.length} new item${fresh.length > 1 ? 's' : ''} waiting for the person:\n${lines.join('\n')}${reports.length ? `\nAlso: ${finishedLine(reports)}` : ''}\nReview them now with the makarasty-tools inbox skill.`
-    : `Inbox: ${finishedLine(reports)} Show them now with the makarasty-tools inbox skill (inbox.mjs list).` })
+    : `Inbox: ${finishedLine(reports)} Show them now with the makarasty-tools inbox skill (inbox.mts list).` })
   // Marked only once the wake went: a failed submit is tried again at the next tick, not lost.
   for (const it of fresh) await $.fs.write(`${me.root}/announced/${it.id}`, '')
   for (const r of reports) await $.fs.write(`${me.root}/reports/announced/${r.id}`, '')

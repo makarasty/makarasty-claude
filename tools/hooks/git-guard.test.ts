@@ -1,6 +1,6 @@
 import { expect, mock, test } from 'claude-code/testing'
 import { check, denial, TOOLS } from './git-guard.ts'
-import { must } from './narrow.mjs'
+import { must } from './narrow.mts'
 
 const BLOCK = ['git stash', 'git stash -u', 'git stash pop', 'cd x && git stash', 'git -C ../r stash', 'git reset --hard HEAD~1',
   'git clean -fd', 'git clean --force', 'git checkout -- a.ts', 'git checkout .', 'git checkout HEAD -- a.ts', 'git checkout -f main',

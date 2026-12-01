@@ -23,7 +23,7 @@ Sampled once a minute: **no pane busy for 75 of 153 minutes, one busy for 55, tw
 Peak three. Total pane-driven time 104 minutes - **0.68 panes' worth of demand measured against the whole
 153 minute run, 0.80 against the 129 minutes in which any pane was driven at all** - spread across seven
 open panes, each of which the operator had to open, keep on screen, and answer a question for. Neither
-denominator reaches one pane; `scripts/fleet-retro.mjs` prints the second.
+denominator reaches one pane; `scripts/fleet-retro.mts` prints the second.
 
 Low utilisation is not the finding. A walk's wall clock is dominated by model round trips, so a pane
 driven in bursts is intrinsic. Three other things are the finding:

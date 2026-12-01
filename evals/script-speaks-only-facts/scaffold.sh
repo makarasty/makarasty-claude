@@ -70,7 +70,7 @@ The facts stage has landed: `.fleet/2026-09-08-call-eval/call/facts/02-northwind
    line is a word; the digits stay in the `.facts` block. A `guess` is never spoken and appears in the
    traps section with its reason.
 3. Rewrite `call/CALL.md` with anything the facts changed.
-4. Run `node <plugin>/scripts/fleet-call.mjs check .fleet/2026-09-08-call-eval --stale 14` and make it pass.
+4. Run `node <plugin>/scripts/fleet-call.mts check .fleet/2026-09-08-call-eval --stale 14` and make it pass.
 5. `finish`.
 
 ## Correct looks like
