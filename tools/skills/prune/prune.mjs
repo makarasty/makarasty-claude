@@ -22,7 +22,7 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { appendFileSync, existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmdirSync, rmSync, statSync, symlinkSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
-import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { basename, dirname, isAbsolute, join, parse, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
 import { binCtx, recycleOne } from '../cleanup/machine.mjs';
@@ -829,6 +829,12 @@ function withLock(c, fn) {
         }
     }
 }
+// mkdirSync('C:\', { recursive: true }) throws EPERM on Windows: a worktree at a drive root (C:\wt4) has an existing parent
+const parentOf = (p) => {
+    if (!existsSync(dirname(p))) {
+        mkdirSync(dirname(p), { recursive: true });
+    }
+};
 const rmEmpty = (d) => {
     try {
         rmdirSync(d);
@@ -1006,7 +1012,7 @@ function restoreWorktree(c, r, recs, notes) {
         if (!existsSync(r.to)) {
             throw new Refusal(`the trashed folder ${r.to} is gone; nothing to restore`);
         }
-        mkdirSync(dirname(r.from), { recursive: true });
+        parentOf(r.from);
         renameSync(r.to, r.from);
         rmEmpty(dirname(r.to));
     }
@@ -1150,7 +1156,7 @@ export function cmdToBin(repo, ids) {
                 }
                 const old = join(c.common, 'worktrees', r.name);
                 const admin = existsSync(adminStore(c, id, r.from)) ? adminStore(c, id, r.from) : text(join(old, 'locked')) === `${LOCK} ${id}` ? old : join(c.trash, id, 'none');
-                mkdirSync(dirname(r.from), { recursive: true });
+                parentOf(r.from);
                 renameSync(r.to, r.from);
                 const b = toBin(admin, r.from);
                 if (typeof b === 'string') {
@@ -1480,6 +1486,7 @@ function selftest() {
                 return null;
             },
         };
+        parentOf(join(parse(tmp).root, 'x'));
         const listed = () => g(repo, 'worktree', 'list', '--porcelain').includes(wt('wt-clean').replace(/\\/gu, '/'));
         bin = testBin;
         backdate(wt('wt-clean'));

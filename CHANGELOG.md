@@ -13,6 +13,9 @@
   binned tree. Cleanup gains `binCtx()` (the bin's volumes and SID without the process scan). Selftest: a test bin
   takes and returns the tree with git's record and junction, a refusing bin falls back, `tobin` moves a fallback
   entry. Live on this machine: a junctioned worktree went to the real bin and came back clean on its junction.
+- **prune: a worktree at a drive root (C:\wt4) restores and goes to the bin.** `mkdirSync('C:\', {recursive: true})`
+  throws EPERM on Windows, so `restore` and `tobin` failed for every worktree whose parent is a drive root; the parent
+  is now made only when missing. Found when `tobin` refused 7 of 18 entries; the selftest calls it on its drive root.
 
 ## makarasty-tools 1.20.60 — 2026-12-01
 
