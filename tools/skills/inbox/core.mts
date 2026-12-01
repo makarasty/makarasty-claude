@@ -109,10 +109,13 @@ export function link(item: { id: string; host?: string | undefined; chat: string
 /** Where a question comes from, as every inbox question must start: "<project> · <chat title, short>". The hook refuses an
  *  inbox dialog whose question does not start with it (the owner could not tell which chat asked, 2026-11-13). */
 export function sourceTag(item: { cwd: string; chat: string }): string {
-  // The "(1a2b3c4d)" session suffix goes out of the title.
-  const title = item.chat.replace(/\s*\([^()]{1,12}\)\s*$/u, '').replace(/[[\]]/gu, '').trim()
-  const short = title.length > 40 ? `${title.slice(0, 40).replace(/\s+\S*$/u, '')}…` : title
+  const short = chatName(item)
   return short === '' ? project(item.cwd) : `${project(item.cwd)} · ${short}`
+}
+/** The chat's title, short, without the "(1a2b3c4d)" session suffix; empty when the item has none. */
+export function chatName(item: { chat: string }): string {
+  const title = item.chat.replace(/\s*\([^()]{1,12}\)\s*$/u, '').replace(/[[\]]/gu, '').trim()
+  return title.length > 40 ? `${title.slice(0, 40).replace(/\s+\S*$/u, '')}…` : title
 }
 const squash = (s: string): string => s.toLowerCase().replace(/[\s…]+/gu, ' ').trim()
 /** Whether a question the inbox chat asks names its source: it starts with the tag (case and spaces aside). */
@@ -164,8 +167,9 @@ const age = (lang: string, ms: number): string => (ms < 3600e3 ? t(lang, 'ageMin
 // "project · account" for the meta line: the account is its profile name (profiles.mts accountName), left out when unknown.
 const where = (item: Item, account?: string): string => (account === undefined || account === '' ? project(item.cwd) : `${project(item.cwd)} · ${account}`)
 const acct = (account?: string): { account?: string } => (account === undefined || account === '' ? {} : { account })
+const from = (item: Item, lang?: string): string => (chatName(item) === '' ? '' : t(lang, 'fromChat', { name: chatName(item) }))
 
-export type PhoneAsk = { item: string; html: string; message: { question: string; meta: string; note: string }; short: string; options: string[]; reply: boolean; account?: string; q?: string; of?: number; later?: boolean; multi?: boolean }
+export type PhoneAsk = { item: string; html: string; message: { from: string; question: string; meta: string; note: string }; short: string; options: string[]; reply: boolean; account?: string; q?: string; of?: number; later?: boolean; multi?: boolean }
 
 /**
  * The phone message (notify.mts ask): which question, which options, whether a tap or a reply is a whole answer. Buttons
@@ -182,7 +186,7 @@ export function phoneAsk(item: Item, now = Date.now(), lang?: string, account?: 
   const options = only === undefined ? (item.kind === 'choice' ? (item.actions ?? []) : []) : (only.options ?? []).map((o) => o.label)
   const noteText = item.kind === 'ask' && qs.length > 1 ? t(lang, 'moreQuestions', { n: qs.length - 1 }) : item.kind === 'card' ? t(lang, 'cardNote') : ''
   const kind = t(lang, { ask: 'kindAsk', choice: 'kindChoice', card: 'kindCard' }[item.kind])
-  const message = { question: first, meta: `${where(item, account)} · ${kind} · ${age(lang ?? 'en', now - item.at)}`, note: noteText }
+  const message = { from: from(item, lang), question: first, meta: `${where(item, account)} · ${kind} · ${age(lang ?? 'en', now - item.at)}`, note: noteText }
   return { item: item.id, html: phoneHtml(message), message, short: cut(first, 90), options, reply: only !== undefined || item.kind === 'choice', ...acct(account), ...(only?.multiSelect === true ? { multi: true } : {}) }
 }
 
@@ -194,7 +198,7 @@ export function phoneAsks(item: Item, now = Date.now(), lang?: string, account?:
   const qs = item.questions ?? []
   if (item.kind !== 'ask' || qs.length < 2) return [phoneAsk(item, now, lang, account)]
   return qs.map((q, i) => {
-    const message = { question: q.question, meta: `${where(item, account)} · ${i + 1}/${qs.length} · ${age(lang ?? 'en', now - item.at)}`, note: '' }
+    const message = { from: from(item, lang), question: q.question, meta: `${where(item, account)} · ${i + 1}/${qs.length} · ${age(lang ?? 'en', now - item.at)}`, note: '' }
     return { item: item.id, html: phoneHtml(message), message, short: cut(q.question, 90), options: (q.options ?? []).map((o) => o.label), reply: true, ...acct(account), q: q.question, of: qs.length, later: true, ...(q.multiSelect === true ? { multi: true } : {}) }
   })
 }

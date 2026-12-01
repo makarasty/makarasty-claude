@@ -1,5 +1,14 @@
 # Changelog
 
+## makarasty-tools 1.20.70 — 2026-12-01
+
+- **telegram, who speaks:** the chats' questions and the Telegram assistant's replies come through one bot, and both
+  said «я», so he could not tell whose «мои коммиты» it was. Each phone question now opens with a small
+  «спрашивает чат «<sidebar title>»» line (the item is renamed to the app's sidebar title before the push, not its first
+  prompt). The assistant's prompt names it Claude and forbids I/me/my; the session's `asking` text tells every chat
+  to write «этот чат» instead of «мой» in a question. Issues, PRs and other texts that leave the machine stay in his
+  own voice, as before (his answer, 2026-12-01). COMPLAINTS C34, C35.
+
 ## makarasty-tools 1.20.69 — 2026-12-01
 
 - **telegram:** an answer to a phone question given by a tap, a Reply or a plain message the router tied to it now

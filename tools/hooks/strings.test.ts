@@ -32,7 +32,18 @@ test('both languages carry the same keys', () => {
   expect(Object.keys(STRINGS.ru).sort()).toEqual(Object.keys(STRINGS.en).sort())
 })
 
-const item = (extra: Partial<Item> = {}): Item => ({ id: 'c~1', kind: 'choice', at: 1_000_000, session: 'c', cwd: 'C:\\work\\proj', chat: 'x', ask: 'Push the branch?', actions: ['Yes', 'No'], ...extra })
+const item = (extra: Partial<Item> = {}): Item => ({ id: 'c~1', kind: 'choice', at: 1_000_000, session: 'c', cwd: 'C:\\work\\proj', chat: '', ask: 'Push the branch?', actions: ['Yes', 'No'], ...extra })
+
+// 2026-12-01: a chat's «мои коммиты» and the Telegram assistant's «я» read as one speaker; the folder name said nothing.
+test('a phone question opens with the chat that asks, by its title without the session suffix; no title, no line', () => {
+  const at = 1_000_000 + 3 * 60000
+  const named = item({ chat: 'Max: замена ESLint (1a2b3c4d)' })
+  expect(phoneAsk(named, at, 'ru').html).toBe('<i>спрашивает чат «Max: замена ESLint»</i>\n<b>Push the branch?</b>\n<i>proj · да/нет · 3 мин</i>')
+  expect(phoneAsk(named, at, 'en').message.from).toBe('chat "Max: замена ESLint" asks')
+  const two = phoneAsks(item({ kind: 'ask', chat: 'Max: x', questions: [{ question: 'Q1' }, { question: 'Q2' }] }), at, 'ru')
+  expect(two.every((a) => a.html.startsWith('<i>спрашивает чат «Max: x»</i>\n<b>Q'))).toBe(true)
+  expect(phoneAsk(item(), at, 'ru').message.from).toBe('')
+})
 
 test('phoneAsk: English with no language, Russian with ru, the same decisions in both', () => {
   const en = phoneAsk(item(), 1_000_000 + 3 * 60000)
@@ -40,7 +51,7 @@ test('phoneAsk: English with no language, Russian with ru, the same decisions in
   expect(en.html).toBe('<b>Push the branch?</b>\n<i>proj · yes/no · 3 min</i>')
   expect(ru.html).toBe('<b>Push the branch?</b>\n<i>proj · да/нет · 3 мин</i>')
   expect({ ...en, html: '', message: null }).toEqual({ ...ru, html: '', message: null })
-  expect(en.message).toEqual({ question: 'Push the branch?', meta: 'proj · yes/no · 3 min', note: '' })
+  expect(en.message).toEqual({ from: '', question: 'Push the branch?', meta: 'proj · yes/no · 3 min', note: '' })
   expect(en.options).toEqual(['Yes', 'No'])
   const card = (lang?: string) => phoneAsk(item({ kind: 'card', title: 'Log cleanup' }), 1_000_000 + 2 * 3600e3, lang)
   expect(card().html).toBe('<b>Start "Log cleanup"?</b>\n<i>proj · card · 2 h\nstart it from the inbox on the computer</i>')

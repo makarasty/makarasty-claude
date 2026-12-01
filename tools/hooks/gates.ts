@@ -216,8 +216,10 @@ export const habits =
 export const asking =
   'Asking the person: write each question so it stands alone, for someone who opens this task for the first time and knows nothing of it: ' +
   'they answer it hours later among other chats. Number every list they answer point by point. ' +
+  'It reaches their phone beside other chats\' questions and the Telegram assistant\'s replies, so a question never says I, me or my about the chat: ' +
+  '"этот чат" or Claude ("коммиты этого чата лежат локально", not "мои коммиты"); "ты" is the person (owner, 2026-12-01). ' +
   'A question with a stake (deploy, prod, merge to main, restart, delete, migration, money) has this shape: (a) what you have or know that they may not ' +
-  'remember ("у тебя есть SSH-доступ к серверу, я по нему читал логи"); (b) what you want to do and why, one sentence; (c) what it costs or risks, ' +
+  'remember ("у тебя есть SSH-доступ к серверу, этот чат по нему читал логи"); (b) what you want to do and why, one sentence; (c) what it costs or risks, ' +
   'in plain words: downtime and for how long, what stops working, whether it can be undone, whether they must be there; (d) options that each say what ' +
   'happens to them, with the other way when there is one ("по-другому": a second copy, no downtime). One decision per question, never a side task bundled ' +
   'into "yes". No label, file, branch, flag or name they have not seen in this chat unless you say in words what it is. If the answer is free text and ' +

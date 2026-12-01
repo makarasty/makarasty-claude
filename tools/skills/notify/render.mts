@@ -42,8 +42,9 @@ export function rich(s: string, md = false): string {
  * The phone message of an inbox item, the owner's pick B3 (2026-11-17): the question first and bold, so a lock screen shows
  * it; "project · kind · age" small under it, and a note under that when the phone cannot answer it whole.
  */
-export function phoneHtml(m: { question: string; meta: string; note?: string | undefined }): string {
-  return `<b>${rich(cut(m.question, 600))}</b>\n<i>${esc(m.meta)}${m.note === undefined || m.note === '' ? '' : esc(`\n${m.note}`)}</i>`
+export function phoneHtml(m: { from?: string | undefined; question: string; meta: string; note?: string | undefined }): string {
+  // Who asks, above the question (owner, 2026-12-01: a chat's "мои коммиты" and the assistant's "я" read as one speaker).
+  return `${m.from === undefined || m.from === '' ? '' : `<i>${esc(m.from)}</i>\n`}<b>${rich(cut(m.question, 600))}</b>\n<i>${esc(m.meta)}${m.note === undefined || m.note === '' ? '' : esc(`\n${m.note}`)}</i>`
 }
 
 /**

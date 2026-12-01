@@ -1648,7 +1648,8 @@ function cmdPush(id: string): number {
   // a card (it starts only from the inbox chat, so the phone can do nothing with it), an answered item, or one an
   // answer could no longer reach (he wrote in that chat since, it is archived or muted, a box over 12 h old).
   if (item === undefined || item.kind === 'card' || answered(item.id)) return 0
-  if (stale(item, hosts()) !== undefined) {
+  const byHost = hosts()
+  if (stale(item, byHost) !== undefined) {
     writeFileSync(join(sub('pushed'), item.id), '')
     say('inbox: no push, the item no longer waits')
     return 0
@@ -1670,7 +1671,8 @@ function cmdPush(id: string): number {
   } else writeFileSync(mark, attempt)
   const L = lang()
   try {
-    for (const phone of phoneAsks(item, Date.now(), L, accountName(item.account))) execFileSync(process.execPath, [notifyJs, 'ask'], { input: JSON.stringify({ ...phone, keyboard: phoneKeyboard(phone.options, true, L, { multi: phone.multi, later: phone.later }) }), stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, timeout: 20000 })
+    // The sidebar title, not the first prompt: the phone message names the chat that asks.
+    for (const phone of phoneAsks(rename(item, byHost), Date.now(), L, accountName(item.account))) execFileSync(process.execPath, [notifyJs, 'ask'], { input: JSON.stringify({ ...phone, keyboard: phoneKeyboard(phone.options, true, L, { multi: phone.multi, later: phone.later }) }), stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, timeout: 20000 })
   } catch (e) {
     // the attempt record stays: a later tick retries
     console.error(`inbox: push failed: ${errMsg(e).split('\n')[0] ?? ''}`)

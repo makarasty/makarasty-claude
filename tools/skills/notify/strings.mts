@@ -15,6 +15,7 @@ export const STRINGS: Record<'en' | 'ru', Record<string, string>> = {
     cardQuestion: 'Start "{title}"?',
     moreQuestions: '{n} more in the same window: answer in the inbox on the computer',
     cardNote: 'start it from the inbox on the computer',
+    fromChat: 'chat "{name}" asks',
     // notify.mts: the finish line and its kin
     setupHint: 'Telegram is not connected yet: ask any chat "set up notifications" (it runs "notify.mts setup")',
     late: 'not delivered in time, finished at {time} UTC',
@@ -81,6 +82,7 @@ export const STRINGS: Record<'en' | 'ru', Record<string, string>> = {
     cardQuestion: 'Запустить «{title}»?',
     moreQuestions: 'ещё {n} в том же окне: ответ в инбоксе на компьютере',
     cardNote: 'запуск из инбокса на компьютере',
+    fromChat: 'спрашивает чат «{name}»',
     setupHint: 'Telegram is not connected yet: ask any chat "настрой уведомления" (it runs "notify.mts setup")',
     late: 'не дошло вовремя, готово было {time} UTC',
     elapsedHM: '{h} ч {m} мин', elapsedM: '{m} мин',
