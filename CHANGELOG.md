@@ -1,5 +1,33 @@
 # Changelog
 
+## makarasty-tools 1.20.68, makarasty 1.18.27 — 2026-12-01
+
+The 20 findings of a whole-repo audit (five auditors, each finding checked against the code), fixed by area, each
+with a test, each area's diff reviewed once and its findings fixed.
+
+- **guards:** `git stash` is refused in every linked worktree (`refs/stash` is shared by all of them; a worker's stash
+  popped into another worker's tree), only a temp clone is exempt. `git config (rebase|merge).autostash` on is refused,
+  and with `--global`/`--system`/`--file` even from a temp clone. One heredoc and here-string reader in `shell-words.ts`
+  for git-, kill-, delete- and system-guard instead of four drifting copies: `/bin/bash`, `bash.exe` and a quoted
+  `"C:\Program Files\Git\bin\bash.exe"` before a heredoc, `<<< "..."` and `<<< $'...'` are read as code; an escaped
+  quote or `((` earlier on the line no longer hides an interpreter body. The snapshot hook deletes its per-call index
+  (102 files, 140 MB had piled up in %TEMP%).
+- **walk:** one write guard on the browser context for walk and replay: a popup's POST is blocked, tabs opened during
+  a click are closed after it; a GraphQL read is a POST that looks like GraphQL with no `mutation` anywhere (a
+  fragment-first mutation and `PUT` with `[]` passed before). replay keeps the guard until the browser closes, writes
+  `blockedTotal`, maps click modifiers. `login.json` (the signed-in state) is deleted when a walk ends.
+- **prune, cleanup:** a failed rename while a worktree goes to the bin puts the tree, git's admin dir and its junctions
+  back; a fallback record keeps both. "Too long" is a flag, not "260" in the text. The Recycle Bin is walked once per
+  process (72 s per walk here, twice per move before) and arrival is proved by a new `$I` record naming exactly this
+  path (checked on real records). Consent outside Claude needs a terminal and a typed `y`.
+- **inbox (Telegram):** an empty `headless.lock` is stale after 10 s (poller and turn agree); `account add` and the new
+  `account reset <name>` clear the login-failed and limit marks and free parked messages; 401/429 only from the API's
+  own error, not a stack line; inbound records saved by rename; a watcher that lost its lock exits without touching the
+  new owner's.
+- **fleet:** `surface` never rewrites an existing `.fleet/contract-surface.txt`; the gate parses `owns:` with the
+  planner's parser (paths with blanks, comments and apostrophes in a list; an existing path with `[` `{` `?` is exact);
+  retro reads a transcript whole only when its head shows it belongs to the run.
+
 ## makarasty-tools 1.20.67 — 2026-12-01
 
 - **inbox: `scheduler on` no longer deletes the launcher it just installed.** The .mjs -> .mts rename turned the line that removed
