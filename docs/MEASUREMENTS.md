@@ -2057,9 +2057,15 @@ shared-dev-server cause in the Pulse project is that project's setup, recorded t
 - **Rule:** antislop (on a URL) and walk (`--impeccable`, through its own signed-in window) run the pinned detector;
   low-contrast, line-length, tiny-text, undersized-ui-text and gray-on-color are flagged, every other rule is advice
   (owner's answer, decision page question 4). `detect --json` printing `[]` with exit 1 is "not scanned" (#1713).
-- **Limits:** the app behind the sign-in was not in the comparison (its dev server was down); samples of 1-4 for
-  several rules; judged by one agent, not blind; the rules change about weekly, so the pin is re-checked before an
-  upgrade.
+- **Signed-in app (2026-12-01):** `walk.mts run --quick --impeccable --workers 8` over 8 LifeLines routes: all 8
+  scanned with 8 scans at once, 2.6-5.5 s each, 47 s for the run, no process left behind. Four routes judged on the
+  page (billing issues queue, payers, patient analytics, team schedule): impeccable flagged only small text
+  (undersized-ui-text 25, tiny-text 2), 8 real (10.4 px address lines and an error hint), 18 taste (upper-case section
+  labels); its 48 advice findings 0 real. The probes there: 0 real of 64 looked at (empty-box and layer-overlap noise,
+  "1:1 contrast" on gradient icons). Dark theme only; several screens showed a load error, so mostly the app shell
+  was judged.
+- **Limits:** samples of 1-4 for several rules; judged by one agent, not blind; the rules change about weekly, so the
+  pin is re-checked before an upgrade.
 
 ## M97 — Running the .mts as they are: start-up with and without node's compile cache (2026-11-30)
 
