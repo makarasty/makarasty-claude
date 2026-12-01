@@ -10,7 +10,8 @@ and `--json`.
 
 What it promises, so the reply can say it plainly: it is local only. Nothing is pushed, fetched or deleted
 on any remote, because other developers may still use those branches. A trashed branch keeps its commits
-under `refs/makarasty-trash/`; a trashed worktree is moved, not deleted, into `<git dir>/makarasty-trash/`.
+under `refs/makarasty-trash/`; a trashed worktree is moved, not deleted, into `<git dir>/makarasty-trash/`, with git's record of it, so it leaves
+`git worktree list` and the app's worktree picker.
 Each entry comes back with `restore <id>`, a week or a month later.
 
 ## Flow

@@ -1,5 +1,15 @@
 # Changelog
 
+## makarasty-tools 1.20.60 — 2026-12-01
+
+- **prune: a trashed worktree leaves the worktree picker.** `trash` used to keep git's admin dir of a trashed worktree
+  in `<git dir>/worktrees/` (locked, so a restore found it), which kept every trashed tree in `git worktree list` and in
+  the desktop app's worktree picker (11 such rows across 6 repos on 2026-12-01). The admin dir, lock inside, now moves
+  beside the tree as `<trash>/<id>/git-admin`; `restore` moves it back before `worktree repair`, `empty` deletes it with
+  the tree. Entries trashed before keep the old shape and restore and empty as before. Selftest: the trashed tree is
+  gone from `git worktree list`, restore brings it back clean on its branch, a lost record is re-attached, empty leaves
+  the trash folder empty.
+
 ## makarasty-tools 1.20.59 — 2026-11-30
 
 - **antislop and walk run impeccable's detector, pinned and narrow.** New `tools/skills/antislop/impeccable.mjs`

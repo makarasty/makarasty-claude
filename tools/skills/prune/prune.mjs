@@ -14,8 +14,8 @@
 // is never copied. index.jsonl there holds one record per entry; a pointer line goes to a global index
 // (%LOCALAPPDATA%\makarasty\trash-index.jsonl, else ${XDG_DATA_HOME:-~/.local/share}/makarasty/trash-index.jsonl).
 // - branch: a ref refs/makarasty-trash/<id>/<name> keeps the tip, then the branch ref goes.
-// - worktree: locked (`git worktree prune` and gc skip a locked one, so git's metadata waits for a restore),
-//   then its directory is renamed into the trash; a trash ref keeps its HEAD.
+// - worktree: locked, its directory renamed into the trash, then git's admin dir (lock inside) moved beside it;
+//   a trash ref keeps its HEAD. Older entries left the locked admin dir in place; restore and empty take both.
 // - worktree-meta (a worktree whose directory is gone): git's admin dir is moved into the trash.
 // `empty` deletes only what has a record, and unlinks every symlink and junction before a recursive delete:
 // `git worktree remove` and recursive deletes follow a junction and empty its target [docs/MEASUREMENTS.md M32, M45].
@@ -31,6 +31,9 @@ const HOUR = 3600e3;
 const DAY = 24 * HOUR;
 // the lock reason on a trashed worktree: `makarasty-trash <id>`
 const LOCK = 'makarasty-trash';
+// A trashed worktree's admin dir waits beside its tree, so `git worktree list` and the app's worktree picker stop showing
+// it (owner, 2026-12-01: trashed trees still filled the picker); the name differs from the tree's own folder name.
+const adminStore = (c, id, from) => join(c.trash, id, basename(from) === 'git-admin' ? 'git-admin-1' : 'git-admin');
 class Refusal extends Error {
 }
 const isRec = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -837,6 +840,12 @@ function trashWorktree(c, it) {
         const why = code === 'EXDEV' ? 'it is on another volume than the repo' : /^(EBUSY|EPERM|EACCES)$/u.test(code) ? 'a process holds a file or the folder open' : messageOf(e);
         throw new Error(`could not move it (${String(codeOf(e))}: ${why}); left in place, nothing deleted`, { cause: e });
     }
+    try {
+        renameSync(admin, adminStore(c, id, it.path));
+    }
+    catch {
+        // stays locked in <common>/worktrees, the older shape restore and empty still handle; git keeps listing it
+    }
     return record(c, { id, kind: 'worktree', name, sha, from: it.path, to, ref, branch: it.branch, ignored: it.ignored });
 }
 export function cmdTrash(repo, ids, safe, gate, bases = []) {
@@ -940,6 +949,16 @@ function restoreWorktree(c, r, recs, notes) {
         }
     }
     const admin = join(c.common, 'worktrees', r.name);
+    const kept = adminStore(c, r.id, r.from);
+    if (existsSync(kept)) {
+        if (existsSync(admin)) {
+            notes.push(`git has a worktree named ${r.name} again; the old record stays in ${kept}`);
+        }
+        else {
+            renameSync(kept, admin);
+            rmEmpty(dirname(kept));
+        }
+    }
     const gd = text(join(admin, 'gitdir'));
     if (has(gd) && key(dirname(isAbsolute(gd) ? gd : resolve(admin, gd))) === key(r.from)) {
         git(['worktree', 'repair', r.from], c.cwd);
@@ -1043,6 +1062,7 @@ function emptyOne(c, raw, notes) {
         else if (has(gd)) {
             notes.push(`${r.id}: git's record ${admin} no longer matches ${r.from}; left`);
         }
+        rmSync(adminStore(c, r.id, r.from), { recursive: true, force: true });
     }
     rmEmpty(join(c.trash, r.id));
     if (r.ref !== null && r.sha !== null) {
@@ -1240,6 +1260,7 @@ function selftest() {
         assert.deepEqual(kinds(t1), ['branch:merged', 'branch:wtclean', 'worktree-meta:wt-gone', 'worktree:wt-clean']);
         assert.ok(existsSync(join(outside, 'keep.txt')), 'outside file after trash');
         assert.ok(!existsSync(wt('wt-clean')) && existsSync(wt('wt-dirty')), 'clean tree moved, dirty tree stays');
+        assert.ok(!g(repo, 'worktree', 'list', '--porcelain').includes(wt('wt-clean').replace(/\\/gu, '/')), 'git no longer lists the trashed tree');
         assert.notEqual(g(wt('wt-dirty'), 'status', '--porcelain'), '', 'dirty tree still dirty');
         g(repo, 'rev-parse', '--verify', 'refs/heads/unmerged');
         assert.deepEqual(cmdScan(repo).items.filter((i) => i.verdict === 'trash'), [], 'nothing left to trash');
@@ -1292,7 +1313,7 @@ function selftest() {
         backdate(wt('wt-clean'));
         const t2 = cmdTrash(repo, [], true);
         assert.deepEqual(kinds(t2), ['branch:merged-old', 'branch:wtclean', 'worktree-meta:wt-gone', 'worktree:wt-clean']);
-        rmSync(join(repo, '.git', 'worktrees', 'wt-clean'), { recursive: true, force: true });
+        rmSync(join(repo, '.git', 'makarasty-trash', strField(rec('worktree', 'wt-clean'), 'id'), 'git-admin'), { recursive: true, force: true });
         const r2 = cmdRestore(repo, strField(rec('worktree', 'wt-clean'), 'id'));
         assert.match(r2.notes.join(' '), /re-attached/u);
         assert.equal(g(wt('wt-clean'), 'status', '--porcelain'), '', 're-attached tree is clean');
