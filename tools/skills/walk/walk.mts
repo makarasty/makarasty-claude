@@ -14,11 +14,12 @@ import { createServer } from 'node:net';
 import { scan as impeccableScan, unusable as impeccableUnusable } from '../antislop/impeccable.mts';
 import type { Scan } from '../antislop/impeccable.mts';
 import { ACTION_SEGMENT, CONFIG_HOME, VIEW_SKIP, findPlaywright, installedChromium, isLocalOrigin, landedElsewhere, loadConfig, routeKey, runtimeRegex, shapeOf, unsafeRegex } from './config.mts';
+import { installGuard } from './guard.mts';
 import { filmRecorder, filmVerdict, motionRecorder, motionVerdict } from './film.mts';
 import type { Film, FilmResult } from './film.mts';
 import { autoBatch, probeDialog, probeFloating, probePage, readRows, slugOf, writeBatches } from './probes.mts';
 import type { ProbeOptions } from './probes.mts';
-import type { PwBrowser, PwContext, PwContextOptions, PwHandle, PwPage, PwRequest, PwRoute, PwScreenshotOptions, PwWebSocket } from './pw.mts';
+import type { PwBrowser, PwContext, PwContextOptions, PwHandle, PwPage, PwRequest, PwScreenshotOptions } from './pw.mts';
 import type { ClickKind, ClickRow, DialogResult, FloatingHit, HoverRow, MovedResult, Opening, TileMove, WalkRow } from './rows.mts';
 
 // What the page-side callbacks below keep on `window` between two evaluate calls.
@@ -399,6 +400,7 @@ writeFileSync(JSONL, '', { flag: 'wx' });
 const started = Date.now();
 // A wedged call has no timeout of its own: the walk stops loudly, with batches of what it finished.
 setTimeout(() => {
+    rmSync(STATE, { force: true });
     finish(outDir, { partial: true, wallMs: Date.now() - started });
     console.error(`walk: hit --max-minutes ${maxMinutes}; batches and summary.json hold the routes finished so far.`);
     process.exit(3);
@@ -721,42 +723,19 @@ const links = (page: PwPage): Promise<string[]> =>
 
 /**
  * Blocks every request that could write (anything but GET/HEAD/OPTIONS, unless guard.allow names it) while a click or
- * a row open is in flight: a label list can miss a "Create backup"; the network cannot.
+ * a row open is in flight: a label list can miss a "Create backup"; the network cannot. The guard is on the context, so a
+ * tab the click opens is covered for the same window.
  */
 async function guarded(page: PwPage, act: () => Promise<void>): Promise<string[]> {
     const blocked: string[] = [];
-    // A GraphQL read travels by POST too; its body starts with a query, a write with "mutation".
-    const graphRead = (req: PwRequest): boolean => {
-        try {
-            const post = req.postData();
-            const body: unknown = JSON.parse(post === null || post === '' ? 'null' : post);
-            return [body].flat().every((b) => {
-                const query = get(b, 'query');
-                return typeof query === 'string' && !/^\s*mutation\b/u.test(query);
-            });
-        } catch {
-            return false;
-        }
-    };
-    const handler = (r: PwRoute): Promise<void> => {
-        const req = r.request();
-        if (/^(GET|HEAD|OPTIONS)$/u.test(req.method()) || GUARD_ALLOW?.test(req.url()) === true || graphRead(req)) return r.fallback();
-        blocked.push(`${req.method()} ${req.url().slice(0, 160)}`);
-        return r.abort('blockedbyclient');
-    };
-    // A socket frame cannot be stopped by a route: it is counted so a judge sees that a click spoke to a live channel.
-    const onSocket = (ws: PwWebSocket): void => {
-        ws.on('framesent', () => {
-            blocked.push(`websocket frame sent on ${ws.url().slice(0, 120)} (not blocked)`);
-        });
-    };
-    page.on('websocket', onSocket);
-    await page.route('**/*', handler);
+    const remove = await installGuard(page.context(), { allow: GUARD_ALLOW, onBlock: (line) => {
+            blocked.push(line);
+        },
+    });
     try {
         await act();
     } finally {
-        page.off('websocket', onSocket);
-        await page.unroute('**/*', handler).catch(() => {});
+        await remove();
     }
     return blocked;
 }
@@ -1476,5 +1455,7 @@ try {
     if (workerErrors.length > 0) console.error(`walk: ${workerErrors.length} window(s) failed: ${workerErrors[0]}`);
     process.exitCode = aborted !== '' || workerErrors.length > 0 || s.shot === 0 ? 1 : 0;
 } finally {
+    // The saved session (cookies, tokens) of the owner's app is read only while the windows open: no run keeps it (2026-12-01).
+    rmSync(STATE, { force: true });
     await browser.close();
 }

@@ -10,7 +10,8 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFi
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { findPlaywright, installedChromium, isLocalOrigin, loadConfig, runtimeRegex } from './config.mts';
-import type { PwBrowser, PwPage, PwRequest, PwRoute } from './pw.mts';
+import { installGuard } from './guard.mts';
+import type { PwBrowser, PwPage, PwRequest } from './pw.mts';
 
 type Rec = Record<string, unknown>;
 const isRec = (v: unknown): v is Rec => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -190,22 +191,36 @@ function scaled(p: [number, number], st: State): { x: number; y: number; note: s
     return { x: Math.round(p[0] * k), y: Math.round(p[1] * k), note: k === 1 ? '' : `// recorded (${p[0]}, ${p[1]}) in a ${f?.width}x${f?.height} frame, ${st.viewport.width}x${st.viewport.height} viewport` };
 }
 
+const MODIFIERS = new Set(['Control', 'Shift', 'Alt', 'Meta']);
+
+/** The keys the pane held for a click ("ctrl+shift"), as Playwright key names; a name that is no modifier is refused. */
+function heldKeys(input: Rec): string[] {
+    const raw = input['modifiers'];
+    if (raw === undefined || raw === '') return [];
+    const keys = (typeof raw === 'string' ? keyName(raw) : '').split('+').filter(Boolean);
+    if (keys.length === 0 || !keys.every((k) => MODIFIERS.has(k))) return refuse(`modifiers ${JSON.stringify(raw)} is not a combination of ctrl, shift, alt and cmd`);
+    return keys;
+}
+
 function click(action: string, input: Rec, st: State): string[] {
+    const held = heldKeys(input);
+    // A held key reaches the mouse events of the click: Playwright's mouse has no modifiers option, its keyboard state is what the click reads.
+    const around = (lines: string[]): string[] => (held.length === 0 ? lines : [...held.map((k) => `await page.keyboard.down(${lit(k)});`), ...lines, ...[...held].reverse().map((k) => `await page.keyboard.up(${lit(k)});`)]);
     const ref = str(input['ref']);
     const kind = action.replace('left_click', 'click');
     const opts = kind === 'right_click' ? '{ button: \'right\' }' : kind === 'triple_click' ? '{ clickCount: 3 }' : '';
     if (ref !== undefined) {
         const { code } = locatorOf(ref, st);
-        if (kind === 'hover') return [`await ${code}.hover();`];
-        if (kind === 'double_click') return [`await ${code}.dblclick();`];
-        return [`await ${code}.click(${opts});`];
+        if (kind === 'hover') return around([`await ${code}.hover();`]);
+        if (kind === 'double_click') return around([`await ${code}.dblclick();`]);
+        return around([`await ${code}.click(${opts});`]);
     }
     const p = point(input['coordinate']);
     if (p === null) return refuse(`${action} has neither a ref nor a coordinate`);
     const { x, y, note } = scaled(p, st);
     const call =
         kind === 'hover' ? `await page.mouse.move(${x}, ${y});` : kind === 'double_click' ? `await page.mouse.dblclick(${x}, ${y});` : `await page.mouse.click(${x}, ${y}${opts === '' ? '' : `, ${opts}`});`;
-    return note === '' ? [call] : [note, call];
+    return note === '' ? around([call]) : [note, ...around([call])];
 }
 
 function computer(input: Rec, st: State): string[] {
@@ -584,26 +599,6 @@ async function replaySteps(browser: PwBrowser, steps: ReplayStep[], o: RunOption
             if (!signed) signInError = `signIn.check was not true within ${SIGN_IN_CAP_MS / 1000} s`;
         }
         const allow = o.cfg.guard.allow === '' ? null : runtimeRegex(o.cfg.guard.allow, 'i');
-        // Reads that travel by POST and keep a signed-in app alive: a hosted database's live-read channel, the sign-in
-        // token refresh and account lookup. Blocking them for a whole replay left a real app on "couldn't confirm your
-        // role" (2026-11-30, M98); its write channel and every other POST stay blocked.
-        const READ_POSTS = /^https:\/\/(firestore\.googleapis\.com\/google\.firestore\.v1\.Firestore\/Listen\/|securetoken\.googleapis\.com\/v1\/token|identitytoolkit\.googleapis\.com\/v1\/accounts:lookup)/u;
-        const guard = (r: PwRoute): Promise<void> => {
-            const req = r.request();
-            // A click can lead off the local app: a page load on another host is stopped unless --allow-remote.
-            const to = /^https?:/u.test(req.url()) ? new URL(req.url()).origin : '';
-            if (!o.allowRemote && req.isNavigationRequest() && to !== '' && !isLocalOrigin(to)) {
-                const key = `navigation to ${to} (not a local dev host; --allow-remote lets it)`;
-                blocked.push(key);
-                everBlocked.add(key);
-                return r.abort('blockedbyclient');
-            }
-            if (o.allowWrites || /^(GET|HEAD|OPTIONS)$/u.test(req.method()) || allow?.test(req.url()) === true || READ_POSTS.test(req.url())) return r.fallback();
-            const key = `${req.method()} ${req.url().slice(0, 160)}`;
-            blocked.push(key);
-            everBlocked.add(key);
-            return r.abort('blockedbyclient');
-        };
         page.on('console', (m) => {
             if (m.type() === 'error' && consoleErrors.length < 50) consoleErrors.push(oneLine(m.text(), 200));
         });
@@ -614,8 +609,16 @@ async function replaySteps(browser: PwBrowser, steps: ReplayStep[], o: RunOption
             const key = `${r.method()} ${r.url().slice(0, 160)}`;
             if (!everBlocked.has(key) && failedRequests.length < 50) failedRequests.push(key);
         });
-        // On the context, not the page: a tab the scenario opens (target=_blank, window.open) is guarded too.
-        await context.route('**/*', guard);
+        // The guard stays up until the browser closes: a debounced save or a pagehide beacon after the last step is stopped too.
+        await installGuard(context, {
+            allow,
+            allowWrites: o.allowWrites,
+            localOnly: !o.allowRemote,
+            onBlock: (line) => {
+                blocked.push(line);
+                everBlocked.add(line);
+            },
+        });
         if (signInError === '') {
             const began = Date.now();
             for (const [n, step] of steps.entries()) {
@@ -659,13 +662,12 @@ async function replaySteps(browser: PwBrowser, steps: ReplayStep[], o: RunOption
             }
             wallMs = Date.now() - began;
         }
-        await context.unroute('**/*', guard).catch(() => {});
     } finally {
         await browser.close();
     }
     const ok = signInError === '' && results.length === steps.length && results.every((r) => r.ok);
     const totals = { steps: steps.length, ran: results.length, ok: results.filter((r) => r.ok).length, wallMs, sumStepMs: results.reduce((a, r) => a + r.ms, 0), recordedMs: steps.reduce((a, s) => a + s.recordedMs, 0) };
-    const report = { scenario: resolve(o.file), meta: o.meta, writesAllowed: o.allowWrites, ok, ...(signInError === '' ? {} : { signInError }), totals, steps: results, consoleErrors, failedRequests };
+    const report = { scenario: resolve(o.file), meta: o.meta, writesAllowed: o.allowWrites, ok, ...(signInError === '' ? {} : { signInError }), totals, steps: results, consoleErrors, failedRequests, blockedTotal: [...everBlocked] };
     writeFileSync(join(o.outDir, 'result.json'), JSON.stringify(report, null, 2));
     console.log(`replay: ${ok ? 'ok' : 'FAILED'}: ${totals.ok}/${totals.steps} steps, ${totals.wallMs} ms replayed vs ${totals.recordedMs} ms recorded (${o.outDir}/result.json)`);
     return ok ? 0 : 1;

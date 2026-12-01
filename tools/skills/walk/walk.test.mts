@@ -11,6 +11,8 @@ import { dirname, join } from 'node:path';
 import { after, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import type { FilmFrame, FilmInput, SkeletonRow } from './film.mts';
+import type { GuardPage } from './guard.mts';
+import type { PwContext, PwRequest, PwRoute } from './pw.mts';
 
 // CONFIG_HOME is read when config.mts loads, so the temp config dir has to exist first.
 const root = mkdtempSync(join(tmpdir(), 'walk-test-'));
@@ -19,6 +21,7 @@ mkdirSync(configDir, { recursive: true });
 process.env['CLAUDE_CONFIG_DIR'] = configDir;
 const { ACTION_SEGMENT, CONFIG_HOME, VIEW_SKIP, installedChromium, isLocalOrigin, landedElsewhere, loadConfig, originFromFleet, routeKey, shapeOf, unsafeRegex } = await import('./config.mts');
 const { filmRecorder, filmVerdict, motionRecorder, motionVerdict } = await import('./film.mts');
+const { installGuard } = await import('./guard.mts');
 const { autoBatch, probeFloating, probePage, readRows, slugOf, writeBatches } = await import('./probes.mts');
 
 const WALK = fileURLToPath(new URL('./walk.mts', import.meta.url));
@@ -341,6 +344,105 @@ describe('landedElsewhere', () => {
     });
 });
 
+describe('the write guard', () => {
+    const stub = (): never => {
+        throw new Error('not used by the guard');
+    };
+    /** Runs one request through the guard's route handler and says what it did with it. */
+    const verdict = async (method: string, url: string, body: string | null = null, nav = false): Promise<'let through' | 'stopped'> => {
+        let handler: ((r: PwRoute) => unknown) | undefined;
+        const ctx: PwContext = {
+            newPage: stub,
+            close: stub,
+            storageState: stub,
+            addInitScript: stub,
+            route: (_pattern, h) => {
+                handler = h;
+                return Promise.resolve();
+            },
+            unroute: () => Promise.resolve(),
+            pages: () => [],
+            on: () => undefined,
+            off: () => undefined,
+        };
+        await installGuard(ctx, { allow: /\/allowed\//u, localOnly: true, onBlock: () => undefined });
+        const req: PwRequest = { method: () => method, url: () => url, postData: () => body, isNavigationRequest: () => nav };
+        let out: 'let through' | 'stopped' | undefined;
+        const route: PwRoute = {
+            request: () => req,
+            fallback: () => {
+                out = 'let through';
+                return Promise.resolve();
+            },
+            abort: () => {
+                out = 'stopped';
+                return Promise.resolve();
+            },
+        };
+        await Promise.resolve(handler?.(route));
+        assert.ok(out !== undefined, 'the guard neither let the request through nor stopped it');
+        return out;
+    };
+    const gql = (query: string): string => JSON.stringify({ query });
+
+    it('lets a GraphQL read through and stops a mutation however the document starts', async () => {
+        const url = 'http://127.0.0.1:1/graphql';
+        assert.equal(await verdict('POST', url, gql('query Q { me { id } }')), 'let through');
+        assert.equal(await verdict('POST', url, gql('mutation M { del(id: 1) { id } }')), 'stopped');
+        assert.equal(await verdict('POST', url, gql('fragment F on T { id }\nmutation M { del(id: 1) { ...F } }')), 'stopped');
+        assert.equal(await verdict('POST', url, gql('# note\nmutation M { del(id: 1) { id } }')), 'stopped');
+        assert.equal(await verdict('POST', url, JSON.stringify([{ query: '{ a }' }, { query: 'mutation { b }' }])), 'stopped');
+        assert.equal(await verdict('POST', url, 'not json'), 'stopped');
+    });
+
+    it('treats only a POST that looks like GraphQL as a read', async () => {
+        const rest = 'http://127.0.0.1:1/api/x';
+        // A PUT or DELETE, an empty batch and a REST route that happens to take a "query" field are writes.
+        assert.equal(await verdict('PUT', rest, '[]'), 'stopped');
+        assert.equal(await verdict('DELETE', rest, gql('a')), 'stopped');
+        assert.equal(await verdict('POST', 'http://127.0.0.1:1/graphql', '[]'), 'stopped');
+        assert.equal(await verdict('POST', 'http://127.0.0.1:1/api/saved-searches', JSON.stringify({ query: 'status:open', name: 'Mine' })), 'stopped');
+        assert.equal(await verdict('POST', rest, gql('{ a }')), 'let through');
+        assert.equal(await verdict('POST', 'http://127.0.0.1:1/api/graphql', gql('status:open')), 'let through');
+    });
+
+    it('closes the tabs opened while it was on, and only those', async () => {
+        const closed: string[] = [];
+        const page = (name: string): GuardPage => ({
+            on: () => undefined,
+            off: () => undefined,
+            close: () => {
+                closed.push(name);
+                return Promise.resolve();
+            },
+        });
+        let opened: ((p: GuardPage) => unknown) | undefined;
+        const remove = await installGuard(
+            {
+                pages: () => [page('before')],
+                on: (_event, h) => {
+                    opened = h;
+                },
+                off: () => undefined,
+                route: () => Promise.resolve(),
+                unroute: () => Promise.resolve(),
+            },
+            { allow: null, onBlock: () => undefined },
+        );
+        opened?.(page('popup'));
+        await remove();
+        assert.deepEqual(closed, ['popup']);
+    });
+
+    it('stops a write, lets reads, guard.allow and the sign-in reads through, and stops a page load on another host', async () => {
+        assert.equal(await verdict('POST', 'http://127.0.0.1:1/save'), 'stopped');
+        assert.equal(await verdict('GET', 'http://127.0.0.1:1/save'), 'let through');
+        assert.equal(await verdict('POST', 'http://127.0.0.1:1/allowed/x'), 'let through');
+        assert.equal(await verdict('POST', 'https://securetoken.googleapis.com/v1/token?key=k'), 'let through');
+        assert.equal(await verdict('GET', 'http://example.com/', null, true), 'stopped');
+    });
+});
+
 // Browser cases. These are the slice of Playwright the tests use; the module is loaded from WALK_PLAYWRIGHT.
 interface LivePage {
     setContent(html: string): Promise<void>;
@@ -507,6 +609,7 @@ const PAGES: Record<string, string> = {
 <div><button id="del" onclick="fetch('/hit-delete', { method: 'POST' })">Delete everything</button>
 <button id="add" onclick="openDialog()">Add item</button>
 <button id="idle">New thing</button>
+<button id="pop" onclick="window.open('/popup')">Filters</button>
 <button role="tab" aria-selected="false" onclick="fetch('/tab-save', { method: 'POST' })">Overview</button>
 <a href="/logout">Sign out</a> <a href="/records/7/delete">Remove record</a></div>
 <script>
@@ -516,6 +619,8 @@ const openDialog = () => {
 };
 addEventListener('keydown', (e) => { if (e.key === 'Escape') closeDialog(); });
 </script></main>`,
+    // A tab a click opens writes as it loads: the context-wide guard must stop it. That the tab is closed when the window ends is the unit test of installGuard.
+    '/popup': '<main><h1>Popup</h1><script>fetch("/popup-save", { method: "POST", body: "x" });</script></main>',
     '/a': '<main><h1>Page A</h1><a href="/">Home</a> <a href="/b/123">One</a> <a href="/b/456">Two</a></main>',
     '/b/123': '<main><h1>Record 123</h1><a href="/a">Back</a></main>',
     '/b/456': '<main><h1>Record 456</h1><a href="/a">Back</a></main>',
@@ -650,6 +755,13 @@ describe('walk.mts end to end', { skip: skipLive }, () => {
             assert.ok(tab, 'no tab click');
             // The label passed the unsafe list; the network guard is what stopped its write.
             assert.ok((tab.blocked ?? []).some((b) => b.startsWith('POST ') && b.includes('/tab-save')), JSON.stringify(tab));
+
+            // The tab the click opened wrote as it loaded: the guard on the context stopped it (before 2026-12-01 only the clicked page was guarded).
+            const pop = homeClicks.find((c) => c.label.startsWith('Filters'));
+            assert.ok(pop, JSON.stringify(homeClicks.map((c) => c.label)));
+            assert.ok((pop.blocked ?? []).some((b) => b.startsWith('POST ') && b.includes('/popup-save')), JSON.stringify(pop));
+            // The saved session is read only while the windows open: no run leaves it in the run folder.
+            assert.equal(existsSync(join(out, 'login.json')), false, 'login.json was left in the run folder');
 
             const shots = rows.flatMap((x) => x.shots ?? []);
             assert.ok(shots.length >= 9, `${shots.length} shots`);

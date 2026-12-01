@@ -79,12 +79,16 @@ export interface PwContext {
     addInitScript<A>(script: (arg: A) => unknown, arg?: A): Promise<void>;
     route(pattern: string, handler: (route: PwRoute) => unknown): Promise<void>;
     unroute(pattern: string, handler: (route: PwRoute) => unknown): Promise<void>;
+    pages(): PwPage[];
+    on(event: 'page', handler: (page: PwPage) => unknown): unknown;
+    off(event: 'page', handler: (page: PwPage) => unknown): unknown;
 }
 
 export interface PwPage {
     evaluate<R, A = undefined>(fn: (arg: A) => R, arg?: A): Promise<Awaited<R>>;
     evaluate(expression: string): Promise<unknown>;
     isClosed(): boolean;
+    close(): Promise<void>;
     url(): string;
     goto(url: string, options?: { waitUntil?: 'domcontentloaded' | 'commit' | 'load' }): Promise<unknown>;
     waitForTimeout(ms: number): Promise<void>;

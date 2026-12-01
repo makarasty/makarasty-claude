@@ -200,6 +200,24 @@ describe('record: transcript to scenario', () => {
         assert.equal(buildSteps(t).steps[1]?.body.join('\n'), 'await page.getByRole("button", { name: "Delete", exact: true }).nth(1).click();');
     });
 
+    it('a click that held modifiers presses them around the click, and a modifier it does not know is refused', () => {
+        const els = '- button "Open" [ref_1]';
+        const t = (extra: Record<string, unknown>): string =>
+            [prompt, ...call('m1', 'find', { query: 'Open' }, 2000, els), ...call('m2', 'computer', { action: 'left_click', ref: 'ref_1', ...extra }, 4000, 'clicked')].join('\n');
+        const body = (extra: Record<string, unknown>): string[] => buildSteps(t(extra)).steps[1]?.body ?? [];
+        assert.deepEqual(body({ modifiers: 'ctrl+shift' }), [
+            'await page.keyboard.down("Control");',
+            'await page.keyboard.down("Shift");',
+            'await page.getByRole("button", { name: "Open", exact: true }).nth(0).click();',
+            'await page.keyboard.up("Shift");',
+            'await page.keyboard.up("Control");',
+        ]);
+        assert.equal(body({ modifiers: 'cmd' })[0], 'await page.keyboard.down("Meta");');
+        assert.equal(body({ modifiers: 'x' }).join('\n').includes('not replayable: computer:left_click: modifiers'), true);
+        assert.equal(buildSteps(t({ modifiers: 'x' })).steps[1]?.kind, 'refused');
+        assert.equal(body({}).length, 1);
+    });
+
     it('a line separator in transcript text cannot end a comment and run as code', async () => {
         const t = [prompt, ...call('z1', 'computer', { action: 'zoom', region: ['x\u2028globalThis.walkReplayPwned = 7;//'] }, 2000, 'zoomed')].join('\n');
         const text = toScenario(t, 'transcript.jsonl');
@@ -268,7 +286,8 @@ const PAGE = `<!doctype html><title>Demo</title><body>
 <button onclick="document.getElementById('o').textContent='clicked'">Add</button>
 <input aria-label="Name">
 <button onclick="fetch('/save',{method:'POST',body:'x'}).then(()=>{document.getElementById('o').textContent='saved'},()=>{document.getElementById('o').textContent='blocked'})">Save</button>
-<p id="o"></p><a href="/popup" target="_blank">Popup</a> <a href="https://example.invalid/">Away</a></body>`;
+<p id="o"></p><a href="/popup" target="_blank">Popup</a> <a href="https://example.invalid/">Away</a>
+<button onclick="document.getElementById('m').textContent = ['shift', 'ctrl'].filter((k) => event[k + 'Key']).join('+') || 'none'">Mod</button><p id="m"></p></body>`;
 // A tab the scenario opens writes as it loads: the context-wide guard must stop it.
 const POPUP = '<!doctype html><title>Pop</title><body><script>fetch("/popup-save", { method: "POST", body: "x" });</script></body>';
 // The sign-in page flips a flag a moment after it loads, as a real one does once its session answers.
@@ -277,13 +296,14 @@ const LOGIN = '<!doctype html><title>In</title><body><script>setTimeout(() => { 
 describe('replay in a real page', { skip: skipLive }, () => {
     let server: Server | undefined;
     let base = '';
-    const hits = { post: 0, login: 0, popup: 0 };
+    const hits = { post: 0, login: 0, popup: 0, late: 0 };
     const readJson = (file: string): unknown => JSON.parse(readFileSync(file, 'utf8'));
 
     it('serves the page', async () => {
         const srv = createServer((req, res) => {
             if (req.method === 'POST') {
                 if (req.url === '/popup-save') hits.popup++;
+                else if (req.url === '/late-save') hits.late++;
                 else hits.post++;
                 res.end('ok');
                 return;
@@ -387,6 +407,44 @@ describe('replay in a real page', { skip: skipLive }, () => {
         const blocked = arr(prop(readJson(join(out, 'result.json')), 'steps')).flatMap((s) => arr(prop(s, 'blocked')));
         assert.ok(blocked.some((b) => String(b) === `POST ${base}/popup-save`), JSON.stringify(blocked));
         assert.ok(blocked.some((b) => String(b).startsWith('navigation to https://example.invalid')), JSON.stringify(blocked));
+    });
+
+    it('presses the modifiers of a recorded click', { timeout: 120000 }, async () => {
+        const t = [
+            prompt,
+            ...call('k01', 'navigate', { url: `${base}/` }, 3000, `navigated to ${base}/`),
+            ...call('k02', 'find', { query: 'Mod' }, 5000, '- button "Mod" [ref_1]'),
+            ...call('k03', 'computer', { action: 'left_click', ref: 'ref_1', modifiers: 'shift+ctrl' }, 7000, 'clicked'),
+            ...call('k04', 'get_page_text', {}, 9000, 'x'),
+        ].join('\n');
+        const out = join(fresh('run'), 'out');
+        const r = await exec(['run', await record('live-mod', t), out, '--project', fresh('proj')]);
+        assert.equal(r.code, 0, r.out);
+        const textFile = arr(prop(readJson(join(out, 'result.json')), 'steps')).map((s) => prop(s, 'text')).find((x) => typeof x === 'string');
+        assert.ok(typeof textFile === 'string');
+        assert.match(readFileSync(join(out, textFile), 'utf8'), /shift\+ctrl/u);
+    });
+
+    it('stops a write made after the last step and lists it in blockedTotal', { timeout: 120000 }, async () => {
+        const dir = fresh('late');
+        const scenario = join(dir, 'scenario.ts');
+        writeFileSync(
+            scenario,
+            [
+                `export const meta = { viewport: { width: 800, height: 600 }, origin: ${JSON.stringify(base)}, origins: [${JSON.stringify(base)}] };`,
+                'export const steps = [',
+                `    { tool: 'go', recordedMs: 0, run: async (page) => { await page.goto(${JSON.stringify(base + '/')}); } },`,
+                // The step ends as the request is made, before the guard has judged it: a debounced save fires after the last step's snapshot.
+                "    { tool: 'late', recordedMs: 0, run: async (page) => { const made = page.waitForRequest('**/late-save'); await page.evaluate(\"setTimeout(() => fetch('/late-save', { method: 'POST', body: 'x' }), 0); 1\"); await made; } },",
+                '];',
+                '',
+            ].join('\n'),
+        );
+        const out = join(fresh('run'), 'out');
+        const r = await exec(['run', scenario, out, '--project', fresh('proj')]);
+        assert.equal(r.code, 0, r.out);
+        assert.equal(hits.late, 0, 'the late write reached the server');
+        assert.deepEqual(arr(prop(readJson(join(out, 'result.json')), 'blockedTotal')), [`POST ${base}/late-save`]);
     });
 
     it('--allow-writes lets the write through', { timeout: 120000 }, async () => {

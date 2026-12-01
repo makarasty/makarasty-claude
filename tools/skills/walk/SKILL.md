@@ -12,7 +12,7 @@ shared source, not the one page.
 
 A full walk runs only when the person asks for one. A complaint is itself the ask for a `--quick` sweep of its
 pattern. Every command spells the full path: `node "${CLAUDE_SKILL_DIR}/walk.mts" ...`; run it from the project
-root (or pass `--project <dir>`). Give each run a new, empty folder under the system temp dir: the walker refuses a
+root (or pass `--project <dir>`). Give each run a new, empty folder under the project's git-ignored temp folder: the walker refuses a
 folder with anything in it, so an earlier run stays intact for a before/after diff.
 
 ## 1. Point it at the project (once)
@@ -139,7 +139,7 @@ loading, a running demo) is read at another moment: add a `page.waitForTimeout` 
 - The walk uses one account: it never switches roles. Another role is a separate run, one at a time.
 - A walk cannot reach forms after input, popups behind an unsafe label, row menus, live calls or sends: those stay a pane
   scenario (`makarasty:fleet-scenario`), one at a time, after the walk.
-- The run folder holds the signed-in session (`login.json`): keep it out of reports and repositories.
+- While it runs, the run folder holds the signed-in session (`login.json`); the run deletes it when it ends. A run killed from outside can leave it: delete it, and keep it out of reports and repositories.
 - Playwright comes from the project (root or one folder down), `WALK_PLAYWRIGHT`, or `<config dir>/makarasty/walk-deps`;
   a missing browser build falls back to the newest installed one (`WALK_CHROMIUM` overrides).
 
