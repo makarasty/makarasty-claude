@@ -70,11 +70,12 @@ function badTaskId(id: string): boolean {
 
 // The paths of a task's `owns:` as written: inline (`a, b` or `[a, b]`) or a YAML list under the key. Only an
 // unindented `owns:` counts: an indented one sits inside some other key's block (`notes: |`). A quoted path
-// may hold blanks (`["q1/a b.ts", q2/x]`); an unquoted one ends at a blank or comma.
+// may hold blanks (`["q1/a b.ts", q2/x]`); an unquoted one ends at a blank or comma and may hold a quote
+// after its first character (`owner's-guide.md`).
 export function ownsOf(text: string): string[] {
   const ps: string[] = [];
   const words = (v: string): void => {
-    for (const m of v.trim().replace(/^\[(.*)\]$/u, '$1').matchAll(/"([^"]*)"|'([^']*)'|([^\s,"']+)/gu)) {
+    for (const m of v.trim().replace(/^\[(.*)\]$/u, '$1').matchAll(/"([^"]*)"|'([^']*)'|([^\s,"'][^\s,]*)/gu)) {
       if (m[3]?.startsWith('#') === true) return;   // a trailing comment
       ps.push(m[1] ?? m[2] ?? m[3] ?? '');
     }
@@ -83,7 +84,7 @@ export function ownsOf(text: string): string[] {
   for (const l of frontmatter(text) ?? []) {
     const k = /^([A-Za-z_-]+)[ \t]*:[ \t]*(.*?)[ \t\r]*$/u.exec(l);
     const item = /^[ \t]*-[ \t]+(.*?)[ \t\r]*$/u.exec(l);
-    if (k) { inList = (k[1] ?? '').toLowerCase() === 'owns'; if (inList) words(k[2] ?? ''); } else if (item) { if (inList) words(item[1] ?? ''); } else if (l.trim()) inList = false;
+    if (k) { inList = (k[1] ?? '').toLowerCase() === 'owns'; if (inList) words(k[2] ?? ''); } else if (item) { if (inList) words(item[1] ?? ''); } else if (l.trim() && !l.trim().startsWith('#')) inList = false;   // a comment line inside a block list does not end it
   }
   return ps.filter(Boolean);
 }
@@ -96,7 +97,8 @@ function ownsDir(p: string, root: string): string {
   const win = process.platform === 'win32', lc = (s: string): string => (win ? s.toLowerCase() : s);
   if (root && lc(q).startsWith(`${lc(root)}/`)) q = q.slice(root.length + 1);
   const g = q.search(/[*?[{]/u);
-  if (g >= 0) q = q.slice(0, q.slice(0, g).lastIndexOf('/') + 1);
+  // `?[{` are real characters in a path that is there (Next.js `app/[id]/page.tsx`, 2026-12-01): they cut it only when it is not.
+  if (g >= 0 && (q.includes('*') || !existsSync(root ? `${root}/${q}` : q))) q =q.slice(0, q.slice(0, g).lastIndexOf('/') + 1);
   q = posix.normalize(q || '.').replace(/\/$/u, '');
   return lc(q === '.' ? '' : q);
 }

@@ -108,6 +108,10 @@ not scratch, which is what the ignore rule above is shaped around. It errs wide 
 that nothing depends on costs a worker one question, and a token missing from it costs the outage the gate
 exists to prevent. Tell the operator how many tokens it holds and that trimming it is theirs to do.
 
+A run on a file that already exists never rewrites it: it prints `exists and was not touched; N generated token(s) are
+not in it`. Then tell the operator the file was kept and N generated tokens are not in it; deleting the file and running
+this again regenerates it.
+
 ## 5. Size the machine
 
 Read total and free memory, core count, and whether the toolchain the project needs is present. Use the

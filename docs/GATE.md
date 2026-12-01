@@ -48,8 +48,9 @@ re-exports half of `api.ts`. Cut those lines and commit the file.
 It will miss a route built by concatenation and a key read through a variable (the script's source says so; the
 generated file does not), and the fix is the same: add the line by hand.
 
-Regenerate after a release, or whenever a run starts asking about names that no longer exist. It rewrites the
-whole file, so keep a copy of your hand edits and put them back.
+`surface` never rewrites an existing file, so a hand edit is never lost: on a second run it only prints the generated
+tokens the file lacks. To regenerate after a release, or when a run asks about names that no longer exist, delete the
+file and run it again, then put your hand edits back.
 
 ## The hook
 

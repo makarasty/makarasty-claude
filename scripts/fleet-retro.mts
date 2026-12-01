@@ -91,15 +91,40 @@ const BROWSER = /^mcp__(.*[Bb]rowser|claude-in-chrome)__/u;
 const rows: Row[] = [];
 let unattributed = 0;
 
-for (const name of fs.readdirSync(dir).filter((f) => f.endsWith('.jsonl'))) {
-  const p = path.join(dir, name);
+// The parsed rows of a transcript's text; a torn line is skipped.
+const parseRows = (text: string): Obj[] => {
   const objs: Obj[] = [];
-  for (const line of fs.readFileSync(p, 'utf8').split('\n')) { if (line !== '') try { const v = parseJson(line); if (isObj(v)) objs.push(v); } catch { /* torn line */ } }
+  for (const line of text.split('\n')) { if (line !== '') try { const v = parseJson(line); if (isObj(v)) objs.push(v); } catch { /* torn line */ } }
+  return objs;
+};
+// What the session was told first: its first user or queue row.
+const seedOf = (objs: Obj[]): string => {
   const first = objs.find((o) => o['type'] === 'queue-operation' || o['type'] === 'user');
   const firstContent = first?.['content'];
-  const seed = first === undefined ? '' : typeof firstContent === 'string' && firstContent !== '' ? firstContent : JSON.stringify(truthy(first['message']) ? first['message'] : '');
+  return first === undefined ? '' : typeof firstContent === 'string' && firstContent !== '' ? firstContent : JSON.stringify(truthy(first['message']) ? first['message'] : '');
+};
+// A main project folder holds thousands of transcripts, one of them over 100 MB (2026-12-01: 1726 files,
+// 5.7 GB) and only the run's own are wanted, so whose a file is gets read from its first 256 KiB.
+const HEAD = 256 * 1024;
+const headOf = (p: string): { text: string; whole: boolean } => {
+  const fd = fs.openSync(p, 'r');
+  try {
+    const b = Buffer.alloc(HEAD), n = fs.readSync(fd, b, 0, HEAD, 0);
+    const text = b.toString('utf8', 0, n);
+    // The line the read cut is torn; the ones before it are whole.
+    return n < HEAD ? { text, whole: true } : { text: text.slice(0, text.lastIndexOf('\n') + 1), whole: false };
+  } finally { fs.closeSync(fd); }
+};
+
+for (const name of fs.readdirSync(dir).filter((f) => f.endsWith('.jsonl'))) {
+  const p = path.join(dir, name);
+  const head = headOf(p);
+  let seed = seedOf(parseRows(head.text));
+  // No first row inside the head (a giant first prompt): the whole file decides, as it always did.
+  if (seed === '' && !head.whole) seed = seedOf(parseRows(fs.readFileSync(p, 'utf8')));
   const enrolled = registered.get(name.replace(/\.jsonl$/u, ''));
   if (!nonEmpty(enrolled) && !WHOLE_RUN.test(seed)) continue;
+  const objs = parseRows(head.whole ? head.text : fs.readFileSync(p, 'utf8'));
 
   const planner = /fleet-plan|Interview the operator/u.test(seed);
   // A chip id is whatever the prompt said it was, and since 2026-09-03 that includes `cid-03`. The

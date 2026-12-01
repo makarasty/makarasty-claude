@@ -2,7 +2,8 @@
 // asks, surface), the fleet-contract.mts PreToolUse gate, then the merge and the retro.
 
 import { setup, SCRIPTS, HOOKS, node, git, hp, nativePath, check, absent, code, starts, truthy, skip, write, read, exists, mk, rm } from './lib.mts';
-import { readFileSync, utimesSync } from 'node:fs';
+import { readFileSync, truncateSync, utimesSync } from 'node:fs';
+import { constants } from 'node:buffer';
 
 const t = setup('c-gate-contract-merge');
 
@@ -200,6 +201,39 @@ out = gcheck('task-012-area');
 check('an edit inside owns: proves', 'PROVEN task-012-area', out);
 absent('and only the owned path is named', 'theirs.txt', out);
 rm(`${gate}/own`, `${gate}/theirs.txt`, `${gate}/run.log`);
+// A quoted owns: path with a blank in it is one path: the gate used to split it in two and refuse the fix.
+mk(`${gate}/.fleet/r1/tasks/claimed/task-014-area`); rm(marker);
+write(`${gate}/.fleet/r1/tasks/ready/task-014-area.md`, '---\ntask-id: task-014-area\nkind: fix\nowns: "docs/My Notes.md"\n---\n\n# a fix\n');
+prove('task-014-area', 'before', 'node', rep, marker);
+write(`${gate}/docs/My Notes.md`, 'fixed\n'); write(marker, '');
+prove('task-014-area', 'after', 'node', rep, marker);
+starts('an owns: path with a blank in it is one path', 'PROVEN task-014-area', gcheck('task-014-area'));
+rm(`${gate}/docs`, `${gate}/run.log`);
+// Three more spellings the gate and the dispatcher must read alike (2026-12-01).
+const owned = (id: string, owns: string, edit: string, want: string, why: string): void => {
+  mk(`${gate}/.fleet/r1/tasks/claimed/${id}`); rm(marker);
+  write(`${gate}/.fleet/r1/tasks/ready/${id}.md`, `---
+task-id: ${id}
+kind: fix
+owns:${owns}
+---
+
+# a fix
+`);
+  prove(id, 'before', 'node', rep, marker);
+  write(`${gate}/${edit}`, 'changed\n'); write(marker, '');
+  prove(id, 'after', 'node', rep, marker);
+  starts(why, want, gcheck(id));
+  rm(`${gate}/${edit}`, `${gate}/run.log`);
+};
+// A comment line inside a block list ended the list: owns was empty, and any change was the task's fix.
+owned('task-015-area', '\n  # the api\n  - src/a.ts', 'theirs.txt', 'NOT PROVEN task-015-area', 'a comment line inside an owns: list does not end it');
+// A quote in the middle of an unquoted path split it in two.
+owned('task-016-area', " docs/owner's-guide.md", "docs/owner's-guide.md", 'PROVEN task-016-area', 'an apostrophe inside an unquoted owns: path is part of it');
+// A path that is there is not a glob: app/[id]/page.tsx owned the whole of app/.
+write(`${gate}/app/[id]/page.tsx`, 'a route\n');
+owned('task-017-area', ' app/[id]/page.tsx', 'app/other.ts', 'NOT PROVEN task-017-area', 'an owns: path with [ in it that exists is a path, not a glob');
+rm(`${gate}/app`);
 // A green run on a commit that does not grow from the red one's is no fix: an older checkout never had the defect.
 const an = `${tmp}/anc`; mk(`${an}/.fleet/r/tasks/claimed/t`); rm(marker);
 git(an, 'init', '-q', '.');
@@ -277,6 +311,12 @@ check('a decision with no rationale is refused', 'a silent one', out);
 // surface: the names this project promised something outside it.
 out = gn(['surface', '.']).out;
 check('the contract surface is generated from the checkout', 'surface tokens to', out);
+// The owner edits the file by hand and commits it: a second run must not drop that line or bring back a cut one.
+const surf = `${gate}/.fleet/contract-surface.txt`;
+write(surf, read(surf) + 'route\t/api/hand-added\t\n');
+out = gn(['surface', '.']).out;
+check('a second surface run leaves the hand-edited file alone', 'was not touched', out);
+check('so a hand-added line survives it', '/api/hand-added', read(surf));
 
 // --- fleet-contract.mts: the PreToolUse gate -------------------------------------------------------
 // The hook is handed a payload on stdin and answers with an exit code: 0 lets the edit through, 2 refuses
@@ -497,6 +537,12 @@ if (exists(rt)) {
   let parsed = 1;
   try { const j: unknown = JSON.parse(out); parsed = Array.isArray(j) && j.length === 1 ? 0 : 1; } catch { parsed = 1; }
   code('the warnings stay off stdout, so --json still parses', 0, parsed);
+  // A transcript of another session is judged from its head and never read whole: one longer than node can
+  // hold as a string would make the old whole-file read throw. Sparse, so it costs no real bytes where the disk allows.
+  write(`${rdir}/tx2/sess-other.jsonl`, sess('an unrelated chat about something else', 0, 10));
+  truncateSync(`${rdir}/tx2/sess-other.jsonl`, constants.MAX_STRING_LENGTH + 4096);
+  check('a transcript of another session is not read whole', 'no session transcripts for run', node([rt, '2026-09-08-full-audit', '--dir', `${rdir}/tx2`], { cwd: rdir }).out);
+  rm(`${rdir}/tx2`);
 } else {
   skip('fleet-retro cases', 'no fleet-retro.mts');
 }
