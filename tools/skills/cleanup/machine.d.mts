@@ -6,6 +6,7 @@ export declare const prep: (procs: readonly RawProc[]) => PProc[];
 export declare function markSelf<T extends RawProc>(procs: readonly T[], self?: number): T[];
 export declare function namesPath(c: string, k: string): boolean;
 export declare function parsePs(out: string): RawProc[];
+export declare function binCtx(): Pick<Ctx, 'volumes' | 'sid'>;
 export declare function gather(): Ctx;
 export declare function sessions(ctx: Pick<Ctx, 'procs'>): Session[];
 export declare function holdOf(p: string, ctx: Pick<Ctx, 'sessions' | 'procs'>): string | null;

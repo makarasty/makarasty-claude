@@ -1,4 +1,8 @@
 #!/usr/bin/env node
+interface LinkRec {
+    path: string;
+    target: string;
+}
 type Raw = Record<string, unknown>;
 type Verdict = 'trash' | 'ask' | 'keep';
 interface WtItem {
@@ -46,6 +50,9 @@ interface NewRec {
         HEAD: string | null;
     } | undefined;
     ignored?: string[] | undefined;
+    bin?: boolean | undefined;
+    links?: LinkRec[] | undefined;
+    warn?: string | undefined;
 }
 type Stored = NewRec & {
     at: string;
@@ -65,6 +72,10 @@ export declare function cmdList(repo: string, all: boolean): Raw[];
 export declare function cmdRestore(repo: string, id: string, as?: string): {
     restored: string[];
     notes: string[];
+};
+export declare function cmdToBin(repo: string, ids: string[]): {
+    moved: string[];
+    failed: Failure[];
 };
 interface Emptied {
     gone: string[];

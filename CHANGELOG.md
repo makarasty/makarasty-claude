@@ -1,5 +1,19 @@
 # Changelog
 
+## makarasty-tools 1.20.61 — 2026-12-01
+
+- **prune: worktrees go to the Windows Recycle Bin.** The owner (2026-12-01) wants removed worktrees in his own
+  Recycle Bin, which he sees and empties himself, not in a folder inside `.git`. `trash` now unlinks a worktree's
+  junctions (recorded), carries git's admin dir inside it as `.makarasty-git-admin` and sends the tree whole through
+  cleanup's `recycleOne` (refuses a tree too big for the bin, a path of 260+, the bin off; reports a tree the bin did
+  not grow by). Refused: the tree, its links and admin dir go back and it moves into `<git dir>/makarasty-trash` as
+  before, the reason on the line. `restore` takes it back from the bin (Shell `undelete`, exactly one matching item)
+  or after the person used the bin's own Restore, re-makes the junctions and re-attaches git. New `tobin [<id>]`
+  sends worktrees already in the trash folder to the bin from their old place. `empty` drops only the record of a
+  binned tree. Cleanup gains `binCtx()` (the bin's volumes and SID without the process scan). Selftest: a test bin
+  takes and returns the tree with git's record and junction, a refusing bin falls back, `tobin` moves a fallback
+  entry. Live on this machine: a junctioned worktree went to the real bin and came back clean on its junction.
+
 ## makarasty-tools 1.20.60 — 2026-12-01
 
 - **prune: a trashed worktree leaves the worktree picker.** `trash` used to keep git's admin dir of a trashed worktree

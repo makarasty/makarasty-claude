@@ -1,5 +1,5 @@
 ---
-description: "Moves leftover local branches and worktrees after merges into an undoable trash, never touches remotes. prune merged branches / почисти ветки, удали лишние ветки и worktree. Not machine junk (cleanup)."
+description: "Moves leftover worktrees after merges to the Windows Recycle Bin and local branches into an undoable trash, never touches remotes. prune merged branches / почисти ветки, удали лишние ветки и worktree. Not machine junk (cleanup)."
 argument-hint: "[scan | list | restore <id> | empty <id> | --older 30d | --all]"
 allowed-tools: Bash(node:*), Bash(git:*), Read
 ---
@@ -10,9 +10,12 @@ and `--json`.
 
 What it promises, so the reply can say it plainly: it is local only. Nothing is pushed, fetched or deleted
 on any remote, because other developers may still use those branches. A trashed branch keeps its commits
-under `refs/makarasty-trash/`; a trashed worktree is moved, not deleted, into `<git dir>/makarasty-trash/`, with git's record of it, so it leaves
-`git worktree list` and the app's worktree picker.
-Each entry comes back with `restore <id>`, a week or a month later.
+under `refs/makarasty-trash/` (a git ref, no files). A trashed worktree goes to the person's own Windows Recycle
+Bin, whole, with git's record of it inside, so it leaves `git worktree list` and the app's worktree picker; its
+junctions are unlinked first and re-made on restore. One the bin cannot take whole (too big for it, a path of 260+
+characters, the bin off, not Windows) moves into `<git dir>/makarasty-trash/` instead, and `trash` says why.
+Each entry comes back with `restore <id>`, a week or a month later; a worktree in the bin comes back through the
+bin's own Restore too (then `restore <id>` re-attaches it to git).
 
 ## Flow
 
@@ -43,10 +46,11 @@ Each entry comes back with `restore <id>`, a week or a month later.
    Show its block as printed; do not ask again for the same choice (no "подтверди", no second question).
 4. `node "${CLAUDE_SKILL_DIR}/prune.mjs" trash <id> <id> ...` with only the ids after `GRANTED:`; it refuses
    any other. Nothing granted: nothing more.
-5. Report in a few lines: what went to the trash (branch name or worktree path, and its trash id), each
+5. Report in a few lines: what went where (worktree path to the Recycle Bin or the trash folder, branch name;
+   each with its trash id), each
    `left in place` line with its reason, and the exact restore command with the real script path,
-   `node "<path>/prune.mjs" restore <id>`. Say that nothing on the remote was touched, and that the trash
-   stays until the person empties it; nothing empties it on its own.
+   `node "<path>/prune.mjs" restore <id>`. Say that nothing on the remote was touched, that worktrees in the
+   Recycle Bin are the person's to empty there, and that the trash folder stays until they empty it with `empty`.
 
 A `left in place` worktree whose rename failed (`EBUSY`/`EPERM` on Windows) is held open by a process, a
 shell, an editor or a dev server: name it; after it is closed, the same `trash` call moves it. Linux and
@@ -61,8 +65,14 @@ directory is inside (`/proc`, else `lsof` when installed) and leaves the worktre
 
 - `list` (this repo) or `list --all` (every repo on this machine that has trash).
 - `restore <id>`: a branch whose name is taken now is refused; `--as <new name>` restores it beside. A
-  worktree goes back to its old path, refused when that path exists, and brings its branch back with it.
-- `empty <id> ... | --older 30d | --all`: deletes for good, only when the person asks, and only what they
+  worktree goes back to its old path, refused when that path exists, and brings its branch back with it; one
+  in the Recycle Bin is taken back from there (the bin holding exactly one such item), or the person restores
+  it from the bin first.
+- `tobin [<id> ...]`: worktrees already in `<git dir>/makarasty-trash/` go to the Recycle Bin from their old
+  place, so the bin's Restore puts them back there. It is a delete to the bin: list the items and get the
+  person's yes first.
+- `empty <id> ... | --older 30d | --all`: deletes for good (a worktree in the Recycle Bin only loses its record
+  and ref; the person empties the bin), only when the person asks, and only what they
   chose. A bare `empty` deletes nothing and names the three choices. A question like "а это почистить?" is
   not the choice. Run `list` (it prints the numbered list and writes the plan), then the same steps as in
   Flow 2-3 with `prune-empty` (say "навсегда" in the one question); `empty` refuses ids that were not granted. A `list --all` plan is for `empty --all` only, and a grant is for

@@ -56,15 +56,16 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 
 // ---- the machine ----------------------------------------------------------------------------------------------
 
+const PS_VOLUMES = String.raw`$norecycle = [int](Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Policies\Explorer', 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Policies\Explorer' | ? { $_.NoRecycleFiles -eq 1 } | Select -First 1 | % { 1 })
+$v = Get-CimInstance Win32_Volume | ? DriveLetter | % { $g = $_.DeviceID -replace '^.*Volume(\{[^}]+\}).*$', '$1'; $k = Get-ItemProperty "HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\BitBucket\Volume\$g"; [pscustomobject]@{ drive = $_.DriveLetter; maxMB = $k.MaxCapacity; nuke = $(if ($norecycle) { 1 } else { $k.NukeOnDelete }); local = $_.DriveType -in 2, 3 } }`;
 const PS = String.raw`
 if ($ExecutionContext.SessionState.LanguageMode -ne 'FullLanguage') { 'CONSTRAINED'; exit }
 $ErrorActionPreference = 'SilentlyContinue'; [Console]::OutputEncoding = [Text.Encoding]::UTF8
-$norecycle = [int](Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Policies\Explorer', 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Policies\Explorer' | ? { $_.NoRecycleFiles -eq 1 } | Select -First 1 | % { 1 })
-$p = Get-CimInstance Win32_Process | % { [pscustomobject]@{ pid = [int]$_.ProcessId; ppid = [int]$_.ParentProcessId; name = $_.Name; exe = $_.ExecutablePath; cmd = $_.CommandLine; start = $(if ($_.CreationDate) { [string]$_.CreationDate.ToFileTimeUtc() } else { '' }) } }
+${PS_VOLUMES}
+$p =Get-CimInstance Win32_Process | % { [pscustomobject]@{ pid = [int]$_.ProcessId; ppid = [int]$_.ParentProcessId; name = $_.Name; exe = $_.ExecutablePath; cmd = $_.CommandLine; start = $(if ($_.CreationDate) { [string]$_.CreationDate.ToFileTimeUtc() } else { '' }) } }
 $u = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*', 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*', 'HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*' |
   ? { $_.DisplayName -and ($_.EstimatedSize -or $_.InstallLocation) -and -not $_.SystemComponent -and $_.UninstallString } |
   % { [pscustomobject]@{ key = ($_.PSPath -replace '^.*::', ''); name = $_.DisplayName; kb = [long]$_.EstimatedSize; loc = $_.InstallLocation; date = $_.InstallDate; un = $_.UninstallString } }
-$v = Get-CimInstance Win32_Volume | ? DriveLetter | % { $g = $_.DeviceID -replace '^.*Volume(\{[^}]+\}).*$', '$1'; $k = Get-ItemProperty "HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\BitBucket\Volume\$g"; [pscustomobject]@{ drive = $_.DriveLetter; maxMB = $k.MaxCapacity; nuke = $(if ($norecycle) { 1 } else { $k.NukeOnDelete }); local = $_.DriveType -in 2, 3 } }
 $kf = (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Shell Folders').PSObject.Properties | ? { $_.Name -notlike 'PS*' -and $_.Value -match '^[A-Za-z]:\\' } | % { $_.Value }
 [pscustomobject]@{ procs = @($p); known = @($kf); uninstall = @($u); volumes = @($v); sid = ([Security.Principal.WindowsIdentity]::GetCurrent()).User.Value; steam = (Get-ItemProperty 'HKCU:\Software\Valve\Steam').SteamPath } | ConvertTo-Json -Depth 4 -Compress`;
 
@@ -131,6 +132,21 @@ const rawProc = (x: unknown): RawProc => {
     return { pid: num(r['pid']), ppid: num(r['ppid']), name: str(r['name']), exe: str(r['exe']), cmd: str(r['cmd']), start: str(r['start']) };
 };
 
+const volumeOf = (x: unknown): Ctx['volumes'][number] => {
+    const v = asRec(x);
+    return { drive: str(v['drive']), maxMB: num(v['maxMB']), nuke: num(v['nuke']), local: v['local'] === true };
+};
+// Only what recycleOne needs, without the process scan gather() makes (prune sends worktrees to the bin with it).
+export function binCtx(): Pick<Ctx, 'volumes' | 'sid'> {
+    if (!WIN) {
+        return { volumes: [], sid: '' };
+    }
+    const ps = `$ErrorActionPreference = 'SilentlyContinue'\n${PS_VOLUMES}\n[pscustomobject]@{ volumes = @($v); sid = ([Security.Principal.WindowsIdentity]::GetCurrent()).User.Value } | ConvertTo-Json -Depth 3 -Compress`;
+    const r = spawnSync('powershell', ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(ps, 'utf16le').toString('base64')], { encoding: 'utf8', timeout: 60e3 });
+    const j = asRec(parse(r.stdout));
+    return { volumes: toList(j['volumes']).map(volumeOf), sid: str(j['sid']) };
+}
+
 export function gather(): Ctx {
     const ctx: Ctx = { now: Date.now(), procs: [], uninstall: [], volumes: [], sid: '', steam: '', sessions: [] };
     let raw: RawProc[] = [];
@@ -150,10 +166,7 @@ export function gather(): Ctx {
             const u = asRec(x);
             return { key: str(u['key']), name: str(u['name']), kb: num(u['kb']), loc: str(u['loc']), date: str(u['date']), un: str(u['un']) };
         });
-        ctx.volumes = toList(j['volumes']).map((x) => {
-            const v = asRec(x);
-            return { drive: str(v['drive']), maxMB: num(v['maxMB']), nuke: num(v['nuke']), local: v['local'] === true };
-        });
+        ctx.volumes = toList(j['volumes']).map(volumeOf);
         ctx.sid = str(j['sid']);
         ctx.steam = str(j['steam']);
         KNOWN.splice(0, KNOWN.length, ...toList(j['known']).map((x) => str(x)).filter((x) => x !== ''));
