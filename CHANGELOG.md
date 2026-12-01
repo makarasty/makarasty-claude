@@ -1,5 +1,15 @@
 # Changelog
 
+## makarasty-tools 1.20.65 — 2026-12-01
+
+- **Typed lint runs in tsrs-lint instead of tsgolint:** `src/package.json` drops oxlint-tsgolint 7.0.2009 for tsrs
+  7.1.0-beta.tsrs7 (oxc-project/tsrs, a Rust port of tsgolint's rules), and `scripts/fleet-check.mts` hands oxlint
+  its `tsrs-lint` launcher. Full `fleet-check.mts lint`, one run at a time under a memory cap: 19.0-19.6 s and
+  8.1-8.5 GB peak before, 3.4-3.6 s and 2.66 GB after; two runs at once 5.3 GB together, 3.1-3.2 s each; full check
+  (types + lint) 5.3 s, every tree clean. Same findings: 11 of 11 identical with tsgolint on a seeded file under 10
+  typed rules. The two function-hook targets run on one thread (`RAYON_NUM_THREADS=1`: tools/hooks 1.4 GB instead of
+  4.7 GB in the same time); tsgolint's `GOMAXPROCS=1` workaround for oxc-project/tsgolint#1545 is gone with it.
+
 ## makarasty-tools 1.20.64 — 2026-12-01
 
 - **Dev tools updated:** oxlint 1.80.0 → 1.96.0, oxlint-tsgolint 7.0.2001 → 7.0.2009, @types/node 26.6.4 → 26.6.11

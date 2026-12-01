@@ -21,17 +21,17 @@ const ROOT = resolve(import.meta.dirname, '..');
 const NM = `${ROOT}/src/node_modules`;
 const TSC = `${NM}/typescript/bin/tsc`;
 const OXLINT = `${NM}/oxlint/bin/oxlint`;
-const TSGOLINT = `${NM}/@oxlint-tsgolint/${process.platform}-${process.arch}/tsgolint${process.platform === 'win32' ? '.exe' : ''}`;
+// The typed rules run in tsrs-lint (oxc-project/tsrs, a Rust port of tsgolint's rules), oxlint's backend from 1.92 on.
+// On the two function-hook trees it gave tsgolint 7.0.2009's findings in about 3 s and 1.3-4.7 GB instead of 13-19 s and
+// 3.3-13.4 GB (2026-12-01; tsgolint expanded the host's generic on(), oxc-project/tsgolint#1545). One thread keeps
+// tools/hooks at 1.4 GB in the same time, so those two targets get one; the lint runs start side by side.
+const TYPED_LINT = `${NM}/.bin/tsrs-lint${process.platform === 'win32' ? '.cmd' : ''}`;
 
 interface Target { name: string; tsconfig: string; paths: string[]; needs?: string; ignore?: string[]; env?: NodeJS.ProcessEnv }
-// tsgolint runs one type checker per Go thread, and in the two function-hook trees each checker spends about 3 GB and 13 s
-// expanding the host's generic on() for no-misused-promises and strict-void-return (16 threads: 13.5 GB for tools/hooks).
-// One checker there keeps a run near 4 GB; the lint runs start side by side, so the whole lint is no slower.
-// no-misused-promises is fixed in tsgolint 7.0.2007 (oxc-project/tsgolint#1291); strict-void-return is not as of 7.0.2009.
-const ONE_CHECKER = { GOMAXPROCS: '1' };
+const ONE_THREAD = { RAYON_NUM_THREADS: '1' };
 // Each tree with the tsconfig that types it (all in src/). Node runs the .mts as they are; only the browser scripts are
 // built to .js, which no lint reads. The forge fixtures (tools/skills/**/*.ts) are test data. The two function-hook trees
-// need the host's declaration files. The typed lint ignores --tsconfig for types: tsgolint takes the nearest tsconfig.json
+// need the host's declaration files. The typed lint ignores --tsconfig for types: it takes the nearest tsconfig.json
 // of each file, so scripts/, hooks/, tools/hooks/, tools/skills/ and tools/skills/walk/ each hold one that extends these.
 const BUILT = ['**/*.js'];
 const TARGETS: Target[] = [
@@ -40,8 +40,8 @@ const TARGETS: Target[] = [
   { name: 'tools hooks and skills', tsconfig: 'src/tsconfig.tools.json', paths: ['tools/hooks', 'tools/skills'], ignore: ['tools/hooks/*.ts', 'tools/skills/walk/**', 'tools/skills/**/*.ts', ...BUILT] },
   { name: 'tools/skills/walk (skill that drives a browser page: DOM types)', tsconfig: 'src/tsconfig.walk.json', paths: ['tools/skills/walk'] },
   { name: 'tools page scripts (report ask.ts, video example: plain browser scripts)', tsconfig: 'src/tsconfig.page.json', paths: ['tools/skills/report/ask.ts', 'tools/skills/video/example'], ignore: BUILT },
-  { name: 'hooks (function hooks of the fleet plugin)', tsconfig: 'src/tsconfig.hooks-root.json', paths: ['hooks'], ignore: ['hooks/*.mts'], needs: '.claude-plugin/types/claude-code', env: ONE_CHECKER },
-  { name: 'tools/hooks (function hooks of the tools plugin)', tsconfig: 'src/tsconfig.hooks-tools.json', paths: ['tools/hooks'], ignore: ['tools/hooks/*.mts'], needs: 'tools/.claude-plugin/types/claude-code', env: ONE_CHECKER },
+  { name: 'hooks (function hooks of the fleet plugin)', tsconfig: 'src/tsconfig.hooks-root.json', paths: ['hooks'], ignore: ['hooks/*.mts'], needs: '.claude-plugin/types/claude-code', env: ONE_THREAD },
+  { name: 'tools/hooks (function hooks of the tools plugin)', tsconfig: 'src/tsconfig.hooks-tools.json', paths: ['tools/hooks'], ignore: ['tools/hooks/*.mts'], needs: 'tools/.claude-plugin/types/claude-code', env: ONE_THREAD },
 ];
 
 function run(args: string[], env: NodeJS.ProcessEnv = process.env): { code: number; out: string } {
@@ -60,7 +60,7 @@ function runAsync(args: string[], env: NodeJS.ProcessEnv): Promise<{ code: numbe
   });
 }
 
-if (!existsSync(TSC) || !existsSync(OXLINT) || !existsSync(TSGOLINT)) {
+if (!existsSync(TSC) || !existsSync(OXLINT) || !existsSync(TYPED_LINT)) {
   process.stderr.write(`fleet-check: no compiler or linter in src/node_modules (run npm install --prefix src)\n`);
   process.exit(2);
 }
@@ -86,7 +86,7 @@ if (mode !== 'lint') {
   }
 }
 if (mode !== 'types') {
-  const runs = await Promise.all(live.map(async (t) => ({ t, r: await runAsync([OXLINT, '-c', '.oxlintrc.json', '--type-aware', '--tsconfig', t.tsconfig, '--format', 'unix', ...(t.ignore ?? []).map((g) => `--ignore-pattern=${g}`), ...t.paths], { ...process.env, OXLINT_TSGOLINT_PATH: TSGOLINT, ...t.env }) })));
+  const runs = await Promise.all(live.map(async (t) => ({ t, r: await runAsync([OXLINT, '-c', '.oxlintrc.json', '--type-aware', '--tsconfig', t.tsconfig, '--format', 'unix', ...(t.ignore ?? []).map((g) => `--ignore-pattern=${g}`), ...t.paths], { ...process.env, OXLINT_TSGOLINT_PATH: TYPED_LINT, ...t.env }) })));
   for (const { t, r } of runs) {
     const lines = r.out.split('\n');
     const count = (level: string): number => lines.filter((l) => l.includes(`[${level}/`)).length;

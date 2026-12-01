@@ -1,4 +1,4 @@
-// Type-aware lint (oxlint + tsgolint) for every TypeScript tree of the plugin: hooks/, scripts/, tools/hooks/,
+// Type-aware lint (oxlint + tsrs-lint) for every TypeScript tree of the plugin: hooks/, scripts/, tools/hooks/,
 // tools/skills/. Run it with `npm run lint --prefix src`. The fleet selftest runs it too.
 // The categories and the rules named after them are those of the owner's strictest project (correctness,
 // suspicious and pedantic as errors; no-explicit-any, no-non-null-assertion, consistent-type-imports,
