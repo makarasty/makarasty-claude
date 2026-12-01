@@ -1,6 +1,6 @@
 # Changelog
 
-## makarasty-tools 1.20.61, makarasty 1.18.26 — 2026-11-30
+## makarasty-tools 1.20.61, makarasty 1.18.26 — 2026-12-01
 
 - **TypeScript runs as it is; no generated .mjs.** Every script source moved to the place of its compiled output
   (`src/scripts/x.mts` -> `scripts/x.mts`, `src/hooks/` -> `hooks/`, `tools/src/hooks/` -> `tools/hooks/`,
