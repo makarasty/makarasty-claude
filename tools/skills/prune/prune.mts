@@ -44,7 +44,8 @@ const adminStore = (c: { trash: string }, id: string, from: string): string => j
 // Owner, 2026-12-01: a worktree goes to his own Recycle Bin, which he sees and empties himself, not to a folder inside
 // .git. It goes whole, git's admin dir (lock inside) carried in it as ADMIN_IN; junctions are unlinked first (the bin's
 // own delete must never reach their targets) and recorded, so restore links them again. What the bin cannot take
-// whole (too big, a path of 260+, the bin off) stays in <git dir>/makarasty-trash as before, with the reason.
+// whole (too big, the bin off) stays in <git dir>/makarasty-trash as before, with the reason. A tree whose inner paths
+// pass 260 characters goes from a short name at its drive's root (binFrom), since the bin deletes such paths for good.
 const ADMIN_IN = '.makarasty-git-admin';
 interface LinkRec { path: string; target: string }
 interface Bin { recycle: (p: string) => { done?: string; why?: string; warn?: string }; undelete: (p: string) => string | null }
@@ -63,6 +64,8 @@ const realBin: Bin = {
     },
 };
 let bin: Bin = realBin;
+// where a long-path tree waits for the bin; the selftest points it into its own folder
+let shortDir = (p: string): string => parse(p).root;
 function relink(dir: string, links: LinkRec[]): void {
     for (const l of links) {
         if (!there(join(dir, l.path))) {
@@ -71,7 +74,7 @@ function relink(dir: string, links: LinkRec[]): void {
     }
 }
 // The tree to the bin with its admin dir; a string is why not, and then the tree, its links and the admin dir are as before.
-function toBin(admin: string, path: string): { links: LinkRec[]; warn: string | undefined } | string {
+function toBin(admin: string, path: string): { links: LinkRec[]; warn: string | undefined; binFrom: string | undefined } | string {
     if (process.platform !== 'win32') {
         return 'the Recycle Bin is Windows-only here';
     }
@@ -97,7 +100,23 @@ function toBin(admin: string, path: string): { links: LinkRec[]; warn: string | 
         return back(`git's admin dir would not move (${String(codeOf(e))})`);
     }
     const r = bin.recycle(path);
-    return existsSync(path) ? back(r.why ?? 'the Recycle Bin did not take it') : { links, warn: r.warn };
+    if (!existsSync(path)) {
+        return { links, warn: r.warn, binFrom: undefined };
+    }
+    if (!/260/u.test(r.why ?? '')) {
+        return back(r.why ?? 'the Recycle Bin did not take it');
+    }
+    let short = join(shortDir(path), basename(path));
+    for (let n = 1; existsSync(short); n++) {
+        short = join(shortDir(path), `${basename(path)}-${n}`);
+    }
+    renameSync(path, short);
+    const r2 = bin.recycle(short);
+    if (existsSync(short)) {
+        renameSync(short, path);
+        return back(r2.why ?? 'the Recycle Bin did not take it');
+    }
+    return { links, warn: r2.warn, binFrom: short };
 }
 class Refusal extends Error { }
 
@@ -683,7 +702,7 @@ function readIdx(f: string): Raw[] {
 type Kind = 'branch' | 'worktree' | 'worktree-meta';
 const isKind = (k: unknown): k is Kind => k === 'branch' || k === 'worktree' || k === 'worktree-meta';
 interface BranchEntry { kind: 'branch'; id: string; name: string; sha: string; ref: string }
-interface TreeEntry { kind: 'worktree' | 'worktree-meta'; id: string; name: string; sha: string | null; ref: string | null; from: string; to: string; branch: string | null; bin: boolean; links: LinkRec[] }
+interface TreeEntry { kind: 'worktree' | 'worktree-meta'; id: string; name: string; sha: string | null; ref: string | null; from: string; to: string; branch: string | null; bin: boolean; links: LinkRec[]; binFrom: string | null }
 type Entry = BranchEntry | TreeEntry;
 const SHA_RE = /^[0-9a-f]{40,64}$/u;
 
@@ -751,7 +770,12 @@ function checked(c: Ctx, r: Raw): Entry {
     if (branch !== null && branch !== undefined && (typeof branch !== 'string' || failed(run(['check-ref-format', 'refs/heads/' + branch], c.cwd)))) {
         return bad(`branch name ${JSON.stringify(branch)} is not valid`);
     }
-    return { kind, id, name, sha, ref: typeof ref === 'string' ? ref : null, from, to, branch: typeof branch === 'string' ? branch : null, bin: inBin, links };
+    // only a short name of this tree at its drive's root: restore renames it back to from
+    const binFrom = r['binFrom'];
+    if (binFrom !== null && binFrom !== undefined && (!inBin || typeof binFrom !== 'string' || key(dirname(binFrom)) !== key(shortDir(from)) || !basename(binFrom).startsWith(basename(from)))) {
+        return bad(`binFrom ${JSON.stringify(binFrom)} is not a short name of ${from}`);
+    }
+    return { kind, id, name, sha, ref: typeof ref === 'string' ? ref : null, from, to, branch: typeof branch === 'string' ? branch : null, bin: inBin, links, binFrom: typeof binFrom === 'string' ? binFrom : null };
 }
 // per-pid: two runs never share the tmp file
 function writeIdx(f: string, recs: Raw[]): void {
@@ -765,10 +789,10 @@ export const globalIndex = (): string => {
     return join(has(base) ? base : fallback, 'makarasty', 'trash-index.jsonl');
 };
 
-interface NewRec { id: string; kind: Kind; name: string; sha: string | null; from: string; to: string; ref: string | null; branch?: string | undefined; meta?: { gitdir: string | null; HEAD: string | null } | undefined; ignored?: string[] | undefined; bin?: boolean | undefined; links?: LinkRec[] | undefined; warn?: string | undefined }
+interface NewRec { id: string; kind: Kind; name: string; sha: string | null; from: string; to: string; ref: string | null; branch?: string | undefined; meta?: { gitdir: string | null; HEAD: string | null } | undefined; ignored?: string[] | undefined; bin?: boolean | undefined; links?: LinkRec[] | undefined; warn?: string | undefined; binFrom?: string | undefined }
 type Stored = NewRec & { at: string };
 function record(c: Ctx, r: NewRec): Stored {
-    const rec: Stored = { id: r.id, at: new Date().toISOString(), kind: r.kind, name: r.name, sha: r.sha, from: r.from, to: r.to, ref: r.ref, branch: r.branch, meta: r.meta, ignored: r.ignored, bin: r.bin, links: r.links, warn: r.warn };
+    const rec: Stored = { id: r.id, at: new Date().toISOString(), kind: r.kind, name: r.name, sha: r.sha, from: r.from, to: r.to, ref: r.ref, branch: r.branch, meta: r.meta, ignored: r.ignored, bin: r.bin, links: r.links, warn: r.warn, binFrom: r.binFrom };
     appendFileSync(c.index, JSON.stringify(rec) + '\n');
     const g = globalIndex();
     mkdirSync(dirname(g), { recursive: true });
@@ -929,7 +953,7 @@ function trashWorktree(c: Ctx, it: WtItem): Stored {
     const binned = toBin(admin, it.path);
     if (typeof binned !== 'string') {
         rmEmpty(join(c.trash, id));
-        return record(c, { id, kind: 'worktree', name, sha, from: it.path, to: '', ref, branch: it.branch, ignored: it.ignored, bin: true, links: binned.links, warn: binned.warn });
+        return record(c, { id, kind: 'worktree', name, sha, from: it.path, to: '', ref, branch: it.branch, ignored: it.ignored, bin: true, links: binned.links, warn: binned.warn, binFrom: binned.binFrom });
     }
     const to = join(c.trash, id, basename(it.path));
     try {
@@ -1029,9 +1053,16 @@ function restoreWorktree(c: Ctx, r: TreeEntry, recs: Raw[], notes: string[]): st
     if (r.bin) {
         // the person may have used the bin's own Restore already: then the tree is back, git's admin dir in it
         if (!existsSync(r.from)) {
-            const why = bin.undelete(r.from);
-            if (why !== null) {
-                throw new Refusal(`${r.from} is in the Recycle Bin and did not come back (${why}); restore it there (Restore puts it back in ${dirname(r.from)}), then run restore ${r.id} again`);
+            const at = r.binFrom ?? r.from;
+            if (!existsSync(join(at, ADMIN_IN))) {
+                const why = bin.undelete(at);
+                if (why !== null) {
+                    throw new Refusal(`${at} is in the Recycle Bin and did not come back (${why}); restore it there (Restore puts it back in ${dirname(at)}), then run restore ${r.id} again`);
+                }
+            }
+            if (at !== r.from) {
+                parentOf(r.from);
+                renameSync(at, r.from);
             }
         } else if (!existsSync(join(r.from, ADMIN_IN))) {
             throw new Refusal(`${r.from} exists now and is not the tree that went to the Recycle Bin; move it away first, nothing restored`);
@@ -1195,6 +1226,7 @@ export function cmdToBin(repo: string, ids: string[]): { moved: string[]; failed
                 raw['to'] = '';
                 raw['links'] = [...r.links, ...b.links];
                 raw['warn'] = b.warn;
+                raw['binFrom'] = b.binFrom;
                 moved.push(id);
             } catch (e) {
                 fails.push({ id, why: messageOf(e) });
@@ -1548,6 +1580,26 @@ function selftest(): void {
         cmdRestore(repo, b2.id);
         assert.equal(g(wt('wt-clean'), 'status', '--porcelain'), '', 'tobin entry restores clean');
         assert.ok(lstatSync(join(wt('wt-clean'), 'node_modules')).isSymbolicLink(), 'and its junction');
+        // inner paths too long where it is: it goes from a short name, and restore brings it back to its place
+        const root = join(tmp, 'root');
+        mkdirSync(root);
+        mkdirSync(join(root, 'wt-clean'));
+        shortDir = () => root;
+        bin = { ...testBin, recycle: (p) => (key(dirname(p)) === key(root) ? testBin.recycle(p) : { why: 'kept: it holds a path of 260 characters or more' }) };
+        backdate(wt('wt-clean'));
+        const b3 = must(cmdTrash(repo, ['w:wt-clean'], false).done[0], 'a short-path bin record');
+        assert.equal(b3.binFrom, join(root, 'wt-clean-1'), 'the taken short name gets a suffix');
+        assert.ok(b3.bin === true && binned.has(key(join(root, 'wt-clean-1'))) && !existsSync(join(root, 'wt-clean-1')), 'in the bin from the short name');
+        cmdRestore(repo, b3.id);
+        assert.equal(g(wt('wt-clean'), 'status', '--porcelain'), '', 'back at its own place, clean');
+        assert.ok(lstatSync(join(wt('wt-clean'), 'node_modules')).isSymbolicLink() && listed(), 'junction re-made, git lists it');
+        // the person used the bin's Restore: the tree sits at the short name, restore moves it home
+        backdate(wt('wt-clean'));
+        const b4 = must(cmdTrash(repo, ['w:wt-clean'], false).done[0], 'another short-path record');
+        assert.equal(testBin.undelete(must(b4.binFrom, 'its short name')), null);
+        cmdRestore(repo, b4.id);
+        assert.ok(existsSync(wt('wt-clean')) && !existsSync(join(root, 'wt-clean-1')), 'moved home from the short name');
+        shortDir = (p: string): string => parse(p).root;
         bin = noBin;
 
         backdate(wt('wt-clean'));
@@ -1830,7 +1882,7 @@ function main(argv: string[]): void {
         process.exitCode = t.failed.length > 0 ? 1 : 0;
         say(t, () => [
             t.done.length > 0 ? 'moved (local only; nothing on any remote was touched):' : 'nothing moved',
-            ...t.done.map((r) => `  ${r.id}  ${r.kind} ${r.kind === 'branch' ? r.name + '  (a git ref, no files)' : r.from}  @${(r.sha ?? '').slice(0, 9)}${r.bin === true ? '  -> your Recycle Bin' : r.kind === 'branch' ? '' : `  -> ${r.to}`}${has(r.warn) ? `  (${r.warn})` : ''}`),
+            ...t.done.map((r) => `  ${r.id}  ${r.kind} ${r.kind === 'branch' ? r.name + '  (a git ref, no files)' : r.from}  @${(r.sha ?? '').slice(0, 9)}${r.bin === true ? `  -> your Recycle Bin${has(r.binFrom) ? ` (as ${r.binFrom}: its paths were too long where it was)` : ''}` : r.kind === 'branch' ? '' : `  -> ${r.to}`}${has(r.warn) ? `  (${r.warn})` : ''}`),
             ...(t.failed.length > 0 ? ['left in place:', ...t.failed.map((f) => `  ${f.id}  ${f.why}`)] : []),
             ...(t.done.length > 0 ? [`undo: ${hint} restore <id>   see: ${hint} list   the trash stays until you empty it: ${hint} empty --all | --older 30d | <id>`] : []),
         ]);
@@ -1844,7 +1896,7 @@ function main(argv: string[]): void {
         say(rows, () => (rows.length > 0 ? rows.map((r, i) => {
             const p = plan[i];
             const ignored = strList(r['ignored']);
-            return `${(p?.n === undefined ? '' : p.n + '.').padStart(4)} ${all ? String(r['repo']) + '  ' : ''}${String(r['id'])}  ${ago(Date.parse(String(r['at']))).padStart(3)}  ${String(r['kind']).padEnd(13)} ${String(r['kind'] === 'branch' ? r['name'] : r['from'])}${r['bin'] === true ? '  (in your Recycle Bin)' : ''}${ignored.length > 0 ? `  (git-ignored: ${ignored.slice(0, 3).join(', ')})` : ''}${p?.held === undefined ? '' : `  held: ${p.held}`}`;
+            return `${(p?.n === undefined ? '' : p.n + '.').padStart(4)} ${all ? String(r['repo']) + '  ' : ''}${String(r['id'])}  ${ago(Date.parse(String(r['at']))).padStart(3)}  ${String(r['kind']).padEnd(13)} ${String(r['kind'] === 'branch' ? r['name'] : r['from'])}${r['bin'] === true ? `  (in your Recycle Bin${typeof r['binFrom'] === 'string' ? ` as ${r['binFrom']}` : ''})` : ''}${ignored.length > 0 ? `  (git-ignored: ${ignored.slice(0, 3).join(', ')})` : ''}${p?.held === undefined ? '' : `  held: ${p.held}`}`;
         }) : ['the trash is empty']));
         return;
     }

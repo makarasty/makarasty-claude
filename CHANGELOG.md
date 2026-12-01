@@ -1,5 +1,16 @@
 # Changelog
 
+## makarasty-tools 1.20.66 — 2026-12-01
+
+- **prune: a worktree with long inner paths goes to the Recycle Bin too.** The bin deletes a path of 260+ characters
+  for good, so `recycleOne` refuses such a tree, and prune left it in `<git dir>/makarasty-trash` (on 2026-12-01 that
+  was 9 of 12 old LifeLines worktrees: `node_modules` under `.claude\worktrees\<name>` or inside `.git`). On that
+  refusal `trash` and `tobin` now rename the tree to a short name at its drive's root (`C:\<name>`, `-1`, `-2` when
+  taken), send it from there and record it as `binFrom`; refused again, it goes back. `restore` takes it from the bin
+  under that name (or finds it there after the bin's own Restore) and moves it home. Selftest: a taken short name gets
+  a suffix, the tree restores home clean with its junction, a bin-side Restore is moved home. Live: a worktree with a
+  264-character path went to the real bin as `C:\wt-longpath-check` and came back home with the deep file.
+
 ## makarasty-tools 1.20.65 — 2026-12-01
 
 - **Typed lint runs in tsrs-lint instead of tsgolint:** `src/package.json` drops oxlint-tsgolint 7.0.2009 for tsrs

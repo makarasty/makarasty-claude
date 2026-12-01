@@ -12,10 +12,12 @@ What it promises, so the reply can say it plainly: it is local only. Nothing is 
 on any remote, because other developers may still use those branches. A trashed branch keeps its commits
 under `refs/makarasty-trash/` (a git ref, no files). A trashed worktree goes to the person's own Windows Recycle
 Bin, whole, with git's record of it inside, so it leaves `git worktree list` and the app's worktree picker; its
-junctions are unlinked first and re-made on restore. One the bin cannot take whole (too big for it, a path of 260+
-characters, the bin off, not Windows) moves into `<git dir>/makarasty-trash/` instead, and `trash` says why.
-Each entry comes back with `restore <id>`, a week or a month later; a worktree in the bin comes back through the
-bin's own Restore too (then `restore <id>` re-attaches it to git).
+junctions are unlinked first and re-made on restore. A tree whose inner paths pass 260 characters (the bin would
+delete those for good) goes from a short name at its drive's root, `C:\<name>`, and `trash` names it. One the bin
+cannot take whole (too big for it, the bin off, not Windows) moves into `<git dir>/makarasty-trash/` instead, and
+`trash` says why. Each entry comes back with `restore <id>`, a week or a month later; a worktree in the bin comes
+back through the bin's own Restore too (it lands at the name the bin shows; then `restore <id>` moves it home and
+re-attaches it to git).
 
 ## Flow
 
