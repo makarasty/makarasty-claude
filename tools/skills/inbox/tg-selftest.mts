@@ -267,6 +267,11 @@ try {
   o = await run(['telegram'])
   const lines = readFileSync(join(tg, 'log.jsonl'), 'utf8')
   check('a reaction is logged as context and done, and starts no model turn', claudeCalls().length === 0 && lines.includes('he reacted 👍 to #5001') && done(rx), o.stderr)
+  reset()
+  const ans = ++uid
+  writeFileSync(join(tg, 'inbound', `${ans}-5002.json`), JSON.stringify({ id: ans, text: 'проверь дубликаты', message_id: 5002, at: Date.now(), kind: 'answer', about: { item: 'c~t', short: 'Отправить issue?' } }))
+  o = await run(['telegram'])
+  check('an answer given by tap or Reply is logged as context and done, and starts no model turn', claudeCalls().length === 0 && readFileSync(join(tg, 'log.jsonl'), 'utf8').includes('he answered your question #5002 \\"Отправить issue?\\": проверь дубликаты') && num(asRec(parse(readFileSync(join(tg, 'inbound', `${ans}-5002.json`), 'utf8')))['done']) > 0, o.stderr)
   check('the chat log holds both sides with message ids', lines.includes('"dir":"in","id":101') && lines.includes('"dir":"out"'), lines.slice(-300))
 
   // ---- context: a reply to the bot's own message ----

@@ -204,7 +204,9 @@ test('a plain message that is one of the options: answered with that option, col
   expect(w.runs).toEqual([{ argv: ['answer', 'chatB~t1'], stdin: 'SQLite' }])
   expect(w.nth('editMessageText')['text']).toBe(`<i>${Q} — SQLite</i>`)
   expect(w.nth('setMessageReaction')['reaction']).toEqual([{ type: 'emoji', emoji: '👍' }])
-  expect(w.inbound()).toEqual([])
+  // Only the answer's record for the headless turn's memory, no message for a turn.
+  expect(w.inbound()).toEqual([`${TG}/inbound/7-101.json`])
+  expect(w.json(`${TG}/inbound/7-101.json`)).toMatchObject({ kind: 'answer', text: 'SQLite' })
   expect(w.list(`${TG}/log.json`)[0]).toMatchObject({ kind: 'plain-answer' })
 })
 
@@ -281,6 +283,18 @@ test('a bare "да" as a Reply to the push question is his yes on record', async
   const h = await heard()
   expect(h?.via).toBe('phone')
   expect(heardYes(PUSH_Q, h)).toBe(true)
+})
+// 2026-12-01: a Reply answered question 3 of 4, and the headless turn a minute later said it was unanswered: it never saw it.
+test('a tap and a Reply that answer a question are kept for the headless turn, with no turn of their own', async () => {
+  const { w } = pushWorld()
+  w.feed([say(7, 'да', { reply_to_message: { message_id: 101 } })])
+  await w.tick()
+  expect(w.json(`${TG}/inbound/7-101.json`)).toMatchObject({ id: 7, kind: 'answer', text: 'да', message_id: 101 })
+  expect(w.runs.map((r) => r.argv[0])).toEqual(['answer'])
+  const t = pushWorld().w
+  t.feed([tap(8, 42, 101, 'a1')])
+  await t.tick()
+  expect(t.json(`${TG}/inbound/8-101.json`)).toMatchObject({ kind: 'answer', text: 'Нет', message_id: 101 })
 })
 test('a plain "да" the model ties to the push question is no consent: it may have been meant for another question', async () => {
   const { w, heard } = pushWorld()
@@ -470,7 +484,7 @@ test('a text reply to an ask that takes a free answer answers the item with thos
   await w.tick()
   expect(w.runs.filter((r) => r.argv[0] === 'answer')).toEqual([{ argv: ['answer', 'chatB~t1'], stdin: 'в пятницу' }])
   expect(w.nth('editMessageText')['text']).toBe(`<i>${Q} — в пятницу</i>`)
-  expect(w.inbound()).toEqual([])
+  expect(w.inbound()).toEqual([`${TG}/inbound/7-101.json`])
   expect(typeof w.json(`${TG}/asks/101.json`)['closed']).toBe('number')
 })
 

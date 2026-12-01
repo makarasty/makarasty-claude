@@ -51,7 +51,7 @@ export type Inbound = {
  *  `message_id` are the older fields (a runner that knows nothing of `raw` still answers). */
 export type About = { item: string; short: string; answered?: boolean }
 export type InboundFile = {
-  id: number; text: string; message_id: number; at: number; about?: About; kind?: 'message' | 'edit' | 'reaction'
+  id: number; text: string; message_id: number; at: number; about?: About; kind?: 'message' | 'edit' | 'reaction' | 'answer'
   raw?: TgMessage; reaction?: TgReactionUpdate; taken?: number; done?: number; fails?: number; until?: number
   // The answer the model produced, kept until it reaches Telegram: a retry sends it again and never runs the turn twice.
   reply?: { html: string; to: number }

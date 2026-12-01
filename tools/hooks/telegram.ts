@@ -266,6 +266,7 @@ async function handle($: D, dir: string, b: { token: string; me: string }, u: Up
     if (pick === undefined) { await ack(t(L, 'ackClosed')); return 'tap-closed' }
     await ack(t(L, later ? 'ackLater' : 'ackTaken'))
     await answer($, dir, b, msg, a, pick, undefined, later ? t(L, 'outLater') : pick)
+    await heardAnswer($, tg, u.update_id, msg, a, pick, now)
     return later ? 'later' : 'tap'
   }
   // His reaction (a 👍 on a message of the bot's): kept for the model as context, no turn of its own.
@@ -293,7 +294,11 @@ async function handle($: D, dir: string, b: { token: string; me: string }, u: Up
     try {
       // A reply to an ask: a question about it goes to the inbox; anything else is the answer, where a free answer fits.
       about = m.reply_to_message ? await openAsk($, `${tg}/asks/${m.reply_to_message.message_id}.json`) : undefined
-      if (about && m.reply_to_message && !/[?？]\s*$/u.test(text) && about.reply) { await answer($, dir, b, m.reply_to_message.message_id, about, text, m.message_id); return 'reply' }
+      if (about && m.reply_to_message && !/[?？]\s*$/u.test(text) && about.reply) {
+        await answer($, dir, b, m.reply_to_message.message_id, about, text, m.message_id)
+        await heardAnswer($, tg, u.update_id, m.reply_to_message.message_id, about, text, now)
+        return 'reply'
+      }
       // Not a reply, while questions wait on the phone: he often just writes the answer as his next message (owner, 2026-11-27:
       // the question stayed up after he had answered it that way). The questions it answers are answered with his words.
       if (!m.reply_to_message && !text.startsWith('/') && !/[?？]\s*$/u.test(text)) {
@@ -302,6 +307,7 @@ async function handle($: D, dir: string, b: { token: string; me: string }, u: Up
         if (new Set(routed.hits.map((h) => h.a.item)).size > 1) { await send($, b, note(t(L, 'whichQuestion')), replyTo(m.message_id)).catch(() => undefined); return 'plain-ambiguous' }
         for (const h of routed.hits) await answer($, dir, b, h.msg, h.a, h.pick, m.message_id, h.pick, 'routed')
         if (routed.hits.length && !routed.more) {
+          for (const h of routed.hits) await heardAnswer($, tg, u.update_id, h.msg, h.a, h.pick, now)
           await call($, b.token, 'setMessageReaction', { chat_id: b.me, message_id: m.message_id, reaction: [{ type: 'emoji', emoji: '👍' }] }).catch(() => undefined)
           return 'plain-answer'
         }
@@ -464,6 +470,13 @@ async function sweep($: D, dir: string, b: { token: string; me: string }, now: n
 
 // $.fs has no delete: a closed ask keeps its file with `closed`, and notify.mts ask prunes closed files after two days.
 async function openAsk($: D, p: string): Promise<Ask | undefined> { const a = await readJSON($, p); return isAsk(a) && (a.closed ?? 0) === 0 ? a : undefined }
+// An answer that went straight to its chat (tap, reply, routed message) is kept for the headless turn's memory, as a reaction is:
+// no turn of its own, the next turn logs it. One file per question, since one message can answer several.
+async function heardAnswer($: D, tg: string, update: number, msg: number, a: Ask, pick: string, now: number): Promise<void> {
+  const rec: Inbound = { id: update, text: pick, message_id: msg, at: now, kind: 'answer', about: { item: a.item, short: a.short } }
+  await $.fs.write(`${tg}/inbound/${update}-${msg}.json`, JSON.stringify(rec)).catch(() => undefined)
+}
+
 async function close($: D, p: string, a: Ask): Promise<void> { await $.fs.write(p, JSON.stringify({ ...a, closed: await $.clock.now() })).catch(() => undefined) }
 
 export { TG_PROMPT, isTelegramPrompt, telegramWords }

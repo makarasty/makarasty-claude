@@ -1,5 +1,13 @@
 # Changelog
 
+## makarasty-tools 1.20.69 — 2026-12-01
+
+- **telegram:** an answer to a phone question given by a tap, a Reply or a plain message the router tied to it now
+  reaches the headless Telegram assistant's memory (`log.jsonl`): the poller saves it as `inbound/<update>-<msg>.json`
+  with `kind: "answer"`, and the next turn logs it as "he answered your question #N" without a model turn of its own,
+  as reactions already were. Before, such an answer went only to its chat (or waited in `partial/` for the other
+  questions of the dialog), and the assistant told him a question he had just answered was still open.
+
 ## makarasty-tools 1.20.68, makarasty 1.18.27 — 2026-12-01
 
 The 20 findings of a whole-repo audit (five auditors, each finding checked against the code), fixed by area, each

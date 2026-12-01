@@ -66,7 +66,7 @@ function asRecord(value: unknown): InboundFile | undefined {
   const rec: InboundFile = { id, text: str(value['text']) ?? '', message_id: num(value['message_id']) ?? 0, at: num(value['at']) ?? 0 }
   if (isTgMessage(raw)) rec.raw = raw
   const kind = value['kind']
-  if (kind === 'message' || kind === 'edit' || kind === 'reaction') rec.kind = kind
+  if (kind === 'message' || kind === 'edit' || kind === 'reaction' || kind === 'answer') rec.kind = kind
   const about = value['about']
   if (isObj(about) && str(about['item']) !== undefined) rec.about = { item: str(about['item']) ?? '', short: str(about['short']) ?? '', ...(about['answered'] === true ? { answered: true } : {}) }
   for (const key of ['taken', 'done', 'fails', 'until'] as const) {
@@ -330,6 +330,14 @@ async function ingest(batch: readonly Pending[], deadline: number): Promise<{ it
       save(p)
       continue
     }
+    // A tap or reply that answered a phone question went straight to its chat: without this line the turn thought it unanswered
+    // and told him so (2026-12-01: "ты на него пока не ответил" a minute after he had replied to question 3 of 4).
+    if (rec.kind === 'answer') {
+      logAppend({ dir: 'in', id: 0, at: now, text: `he answered your question #${rec.message_id}${rec.about === undefined ? '' : ` "${rec.about.short}"`}: ${rec.text}`, kind: 'answer', replyTo: rec.message_id })
+      rec.done = now
+      save(p)
+      continue
+    }
     const inbound: Inbound = rec.raw === undefined
       ? { messageId: rec.message_id, updateId: rec.id, at: rec.at, edited: false, text: rec.text, links: [], media: [], facts: [] }
       : normalize(rec.raw, rec.id, rec.kind === 'edit', bots, owner)
@@ -411,7 +419,7 @@ async function round(t0: number): Promise<boolean> {
   const fresh = batch.filter((p) => p.rec.reply === undefined)
   if (fresh.length === 0) return resent
   const { items, deferred } = await ingest(fresh, Math.min(Date.now() + MEDIA_MS, t0 + MEDIA_MS + 20e3))
-  if (items.length === 0) return !deferred && fresh.some((p) => p.rec.kind === 'reaction')
+  if (items.length === 0) return !deferred && fresh.some((p) => p.rec.kind === 'reaction' || p.rec.kind === 'answer')
   remember(items, now)
   const names = accountsRead().map((a) => a.name)
   const firstWords = wordsOf(items[0]?.inbound ?? { messageId: 0, updateId: 0, at: 0, edited: false, text: '', links: [], media: [], facts: [] })
