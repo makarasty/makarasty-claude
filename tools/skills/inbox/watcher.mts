@@ -301,8 +301,9 @@ export function schedulerCmd(sub: string | undefined, say: (s: string) => void =
     const launcher = join(base, 'bin', 'tg-watch.mts')
     mkdirSync(dirname(launcher), { recursive: true })
     copyFileSync(join(here, 'tg-watch.mts'), launcher)
-    // The compiled launcher before 2026-11-30 (tg-watch.mts), which looked for watcher.mts: the new task no longer runs it.
-    rmSync(join(base, 'bin', 'tg-watch.mts'), { force: true })
+    // The compiled launcher before 2026-11-30 (tg-watch.mjs), which looked for watcher.mjs: the new task no longer runs it.
+    // The .mjs -> .mts rename of 2026-12-01 once turned this into a delete of the launcher just copied above.
+    rmSync(join(base, 'bin', 'tg-watch.mjs'), { force: true })
     const user = `${env('USERDOMAIN')}${env('USERDOMAIN') === '' ? '' : '\\'}${env('USERNAME')}`
     // The task reads the start as local time.
     const local = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 19)
@@ -330,7 +331,7 @@ export function schedulerCmd(sub: string | undefined, say: (s: string) => void =
     }
     rmSync(join(tg, 'watcher.lock'), { force: true })
     rmSync(join(base, 'bin', 'tg-watch.mts'), { force: true })
-    rmSync(join(base, 'bin', 'tg-watch.mts'), { force: true })
+    rmSync(join(base, 'bin', 'tg-watch.mjs'), { force: true })
     say(`inbox: ${had ? `scheduled task "${TASK}" removed` : 'no scheduled task'}${pid === 0 ? '' : `, watcher ${pid} stopped`}; the chats poll Telegram as before`)
     return 0
   }

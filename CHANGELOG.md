@@ -1,5 +1,12 @@
 # Changelog
 
+## makarasty-tools 1.20.67 — 2026-12-01
+
+- **inbox: `scheduler on` no longer deletes the launcher it just installed.** The .mjs -> .mts rename turned the line that removed
+  the old compiled `bin/tg-watch.mjs` into a delete of the new `bin/tg-watch.mts`, so the Task Scheduler watcher pointed at a
+  missing file and the Telegram bot only kept running on an old cached copy. `on` and `off` now remove `tg-watch.mjs`.
+  Found by the whole-repo audit; the task on this machine needs one more `inbox.mts scheduler on`.
+
 ## makarasty-tools 1.20.66 — 2026-12-01
 
 - **prune: a worktree with long inner paths goes to the Recycle Bin too.** The bin deletes a path of 260+ characters
