@@ -347,15 +347,15 @@ describe('what is never offered or moved', () => {
             }
         }
     });
-    it('the trash command from a terminal with no session id (no consent check) still keeps them', () => {
+    it('the trash command with no session id and no terminal on stdin (env -u ...) is refused, and the files stay', () => {
         const c = touch(join(config, 'makarasty', 'confirm', 'T1.cleanup.json'));
         const e: Record<string, string | undefined> = { ...process.env, USERPROFILE: home, HOME: home, CLAUDE_CONFIG_DIR: config };
         delete e['CLAUDE_CODE_SESSION_ID'];
         delete e['CLAUDECODE'];
         delete e['CLAUDE_CODE_ENTRYPOINT'];
         const r = spawnSync(process.execPath, [MACHINE, 'trash', c], { encoding: 'utf8', env: e, timeout: 120e3 });
-        assert.equal(r.status, 1, `${r.stdout}${r.stderr}`);
-        assert.match(r.stdout, /kept .*own data/u);
+        assert.equal(r.status, 2, `${r.stdout}${r.stderr}`);
+        assert.match(`${r.stdout}${r.stderr}`, /no terminal on stdin/u);
         assert.ok(existsSync(c));
     });
 });

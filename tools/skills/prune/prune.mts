@@ -48,7 +48,7 @@ const adminStore = (c: { trash: string }, id: string, from: string): string => j
 // pass 260 characters goes from a short name at its drive's root (binFrom), since the bin deletes such paths for good.
 const ADMIN_IN = '.makarasty-git-admin';
 interface LinkRec { path: string; target: string }
-interface Bin { recycle: (p: string) => { done?: string; why?: string; warn?: string }; undelete: (p: string) => string | null }
+interface Bin { recycle: (p: string) => { done?: string; why?: string; warn?: string; long?: boolean }; undelete: (p: string) => string | null }
 let binCache: Pick<ReturnType<typeof binCtx>, 'volumes' | 'sid'> | undefined;
 const realBin: Bin = {
     recycle: (p) => {
@@ -73,20 +73,36 @@ function relink(dir: string, links: LinkRec[]): void {
         }
     }
 }
-// The tree to the bin with its admin dir; a string is why not, and then the tree, its links and the admin dir are as before.
-function toBin(admin: string, path: string): { links: LinkRec[]; warn: string | undefined; binFrom: string | undefined } | string {
+// How toBin moves a folder; the selftest swaps it for one that fails, since a held handle (EBUSY/EPERM) cannot be staged portably.
+let moveDir: (from: string, to: string) => void = renameSync;
+// The tree to the bin with its admin dir; `why` is why not, and then the tree, its links and the admin dir are as before, except what
+// the reason says stays behind. `links` are the junctions found, for a record whose restore must make them again.
+// It throws only when the tree itself cannot come home from its short name: the message says where it is.
+interface Binned { links: LinkRec[]; warn: string | undefined; binFrom: string | undefined }
+interface NotBinned { why: string; links: LinkRec[] }
+function toBin(admin: string, path: string): Binned | NotBinned {
     if (process.platform !== 'win32') {
-        return 'the Recycle Bin is Windows-only here';
+        return { why: 'the Recycle Bin is Windows-only here', links: [] };
     }
     const links = findLinks(path).map((p) => ({ path: relative(path, p), target: readlinkSync(p) }));
     unlinkLinks(path);
-    const carried = join(path, ADMIN_IN);
-    const back = (why: string): string => {
-        if (existsSync(carried)) {
-            renameSync(carried, admin);
+    // where the tree is now; back() works there, and never throws: what it could not put back is part of the reason
+    let at = path;
+    const back = (why: string): NotBinned => {
+        const left: string[] = [];
+        try {
+            if (existsSync(join(at, ADMIN_IN))) {
+                moveDir(join(at, ADMIN_IN), admin);
+            }
+        } catch (e) {
+            left.push(`git's admin dir stays at ${join(at, ADMIN_IN)} (${codeOf(e) ?? messageOf(e)})`);
         }
-        relink(path, links);
-        return why;
+        try {
+            relink(at, links);
+        } catch (e) {
+            left.push(`its junctions were not re-made (${codeOf(e) ?? messageOf(e)})`);
+        }
+        return { why: left.length === 0 ? why : `${why}; ${left.join('; ')}`, links };
     };
     if (findLinks(path).length > 0) {
         return back('a link inside could not be unlinked');
@@ -94,7 +110,7 @@ function toBin(admin: string, path: string): { links: LinkRec[]; warn: string | 
     try {
         // none: git already forgot it, restore re-attaches the tree
         if (existsSync(admin)) {
-            renameSync(admin, carried);
+            moveDir(admin, join(path, ADMIN_IN));
         }
     } catch (e) {
         return back(`git's admin dir would not move (${String(codeOf(e))})`);
@@ -103,17 +119,28 @@ function toBin(admin: string, path: string): { links: LinkRec[]; warn: string | 
     if (!existsSync(path)) {
         return { links, warn: r.warn, binFrom: undefined };
     }
-    if (!/260/u.test(r.why ?? '')) {
+    if (r.long !== true) {
         return back(r.why ?? 'the Recycle Bin did not take it');
     }
     let short = join(shortDir(path), basename(path));
     for (let n = 1; existsSync(short); n++) {
         short = join(shortDir(path), `${basename(path)}-${n}`);
     }
-    renameSync(path, short);
+    try {
+        moveDir(path, short);
+    } catch (e) {
+        return back(`it would not move to ${short} (${String(codeOf(e))})`);
+    }
+    at = short;
     const r2 = bin.recycle(short);
     if (existsSync(short)) {
-        renameSync(short, path);
+        try {
+            moveDir(short, path);
+        } catch (e) {
+            // the tree stays at its short name: put git's record back inside it, then say where it is
+            throw new Error(back(`the tree could not move home from ${short} (${String(codeOf(e))}) and is still there`).why, { cause: e });
+        }
+        at = path;
         return back(r2.why ?? 'the Recycle Bin did not take it');
     }
     return { links, warn: r2.warn, binFrom: short };
@@ -951,7 +978,7 @@ function trashWorktree(c: Ctx, it: WtItem): Stored {
     }
     git(['worktree', 'lock', '--reason', `${LOCK} ${id}`, it.path], c.cwd);
     const binned = toBin(admin, it.path);
-    if (typeof binned !== 'string') {
+    if (!('why' in binned)) {
         rmEmpty(join(c.trash, id));
         return record(c, { id, kind: 'worktree', name, sha, from: it.path, to: '', ref, branch: it.branch, ignored: it.ignored, bin: true, links: binned.links, warn: binned.warn, binFrom: binned.binFrom });
     }
@@ -970,11 +997,13 @@ function trashWorktree(c: Ctx, it: WtItem): Stored {
         throw new Error(`could not move it (${String(codeOf(e))}: ${why}); left in place, nothing deleted`, { cause: e });
     }
     try {
-        renameSync(admin, adminStore(c, id, it.path));
+        // toBin may have left the admin dir inside the tree (it says so in its reason); it goes to the store either way
+        renameSync(existsSync(admin) ? admin : join(to, ADMIN_IN), adminStore(c, id, it.path));
     } catch {
         // stays locked in <common>/worktrees, the older shape restore and empty still handle; git keeps listing it
     }
-    return record(c, { id, kind: 'worktree', name, sha, from: it.path, to, ref, branch: it.branch, ignored: it.ignored, warn: `not in the Recycle Bin: ${binned}` });
+    // links: the junctions toBin could not re-make are lost from the tree, so the record carries them for restore (2026-12-01 review)
+    return record(c, { id, kind: 'worktree', name, sha, from: it.path, to, ref, branch: it.branch, ignored: it.ignored, links: binned.links, warn: `not in the Recycle Bin: ${binned.why}` });
 }
 
 type TrashGate = (ids: string[]) => boolean;
@@ -1217,9 +1246,20 @@ export function cmdToBin(repo: string, ids: string[]): { moved: string[]; failed
                 parentOf(r.from);
                 renameSync(r.to, r.from);
                 const b = toBin(admin, r.from);
-                if (typeof b === 'string') {
-                    renameSync(r.from, r.to);
-                    throw new Error(b);
+                if ('why' in b) {
+                    try {
+                        renameSync(r.from, r.to);
+                    } catch (e) {
+                        throw new Error(`${b.why}; and it could not go back to ${r.to}, it is at ${r.from} (${String(codeOf(e))})`, { cause: e });
+                    }
+                    // what toBin left behind: the admin dir inside the tree goes to its store, and the junctions it could not re-make are recorded
+                    try {
+                        renameSync(join(r.to, ADMIN_IN), adminStore(c, id, r.from));
+                    } catch {
+                        // none inside: toBin put it back
+                    }
+                    raw['links'] = [...r.links, ...b.links.filter((l) => !r.links.some((x) => x.path === l.path))];
+                    throw new Error(b.why);
                 }
                 rmEmpty(join(c.trash, id));
                 raw['bin'] = true;
@@ -1585,7 +1625,7 @@ function selftest(): void {
         mkdirSync(root);
         mkdirSync(join(root, 'wt-clean'));
         shortDir = () => root;
-        bin = { ...testBin, recycle: (p) => (key(dirname(p)) === key(root) ? testBin.recycle(p) : { why: 'kept: it holds a path of 260 characters or more' }) };
+        bin = { ...testBin, recycle: (p) => (key(dirname(p)) === key(root) ? testBin.recycle(p) : { why: 'kept: it holds a path of 260 characters or more', long: true }) };
         backdate(wt('wt-clean'));
         const b3 = must(cmdTrash(repo, ['w:wt-clean'], false).done[0], 'a short-path bin record');
         assert.equal(b3.binFrom, join(root, 'wt-clean-1'), 'the taken short name gets a suffix');
@@ -1599,6 +1639,63 @@ function selftest(): void {
         assert.equal(testBin.undelete(must(b4.binFrom, 'its short name')), null);
         cmdRestore(repo, b4.id);
         assert.ok(existsSync(wt('wt-clean')) && !existsSync(join(root, 'wt-clean-1')), 'moved home from the short name');
+        // a held handle makes a move throw halfway: the tree ends where it started, with git's admin dir and its links, and the reason says what failed
+        const tree = join(tmp, 'tb-tree');
+        const adm = join(tmp, 'tb-admin');
+        mkdirSync(tree);
+        mkdirSync(adm);
+        writeFileSync(join(adm, 'gitdir'), 'x');
+        writeFileSync(join(tree, 'f.txt'), 'f');
+        symlinkSync(outside, join(tree, 'nm'), 'junction');
+        const whyOf = (b: Binned | NotBinned): string => ('why' in b ? b.why : '');
+        const intact = (at: string): boolean => existsSync(join(adm, 'gitdir')) && !existsSync(join(at, ADMIN_IN)) && lstatSync(join(at, 'nm')).isSymbolicLink() && existsSync(join(at, 'f.txt'));
+        const tooLong = { why: 'kept: it holds a path of 260 characters or more', long: true };
+        bin = { recycle: () => tooLong, undelete: () => null };
+        const failing = (bad: (from: string, to: string) => boolean) => (from: string, to: string): void => {
+            if (bad(from, to)) {
+                throw Object.assign(new Error('busy'), { code: 'EBUSY' });
+            }
+            renameSync(from, to);
+        };
+        moveDir = failing((_from, to) => key(dirname(to)) === key(root));
+        const why1 = toBin(adm, tree);
+        assert.ok(/EBUSY/u.test(whyOf(why1)) && intact(tree), `a held tree does not go to its short name; all back (${JSON.stringify(why1)})`);
+        moveDir = failing((from) => basename(from) === 'tb-admin');
+        const why2 = toBin(adm, tree);
+        assert.ok(/admin dir would not move/u.test(whyOf(why2)) && intact(tree), `git's admin dir held: tree untouched (${JSON.stringify(why2)})`);
+        // a bin that is merely full says "260 MB free": that is not a long path, so the tree never goes to a short name
+        const stepped: string[] = [];
+        moveDir = (from, to) => {
+            stepped.push(to);
+            renameSync(from, to);
+        };
+        const full = 'kept: it does not fit the Recycle Bin (260 MB free there), and Windows would delete it for good';
+        bin = { recycle: () => ({ why: full }), undelete: () => null };
+        assert.equal(whyOf(toBin(adm, tree)), full, 'a full bin is refused with its own reason');
+        assert.ok(!stepped.some((t) => key(dirname(t)) === key(root)) && intact(tree), 'and the tree never tried a short name');
+        // the move home fails: the tree is at its short name with its record and links, and the error says where
+        moveDir = failing((from, to) => key(from) === key(join(root, 'tb-tree')) && to === tree);
+        bin = { recycle: (p) => (key(dirname(p)) === key(root) ? { why: 'refused', long: true } : tooLong), undelete: () => null };
+        assert.throws(() => toBin(adm, tree), (e: unknown) => e instanceof Error && e.message.includes(join(root, 'tb-tree')) && /EBUSY/u.test(e.message), 'a tree stranded at its short name is named');
+        assert.ok(intact(join(root, 'tb-tree')) && !existsSync(tree), 'stranded tree has its admin dir and links back');
+        moveDir = renameSync;
+        renameSync(join(root, 'tb-tree'), tree);
+        // back() itself never throws: the admin dir that will not come back is named
+        moveDir = failing((_from, to) => to === adm);
+        const why3 = toBin(adm, tree);
+        assert.ok(/stays at/u.test(whyOf(why3)) && existsSync(join(tree, ADMIN_IN)), `a stuck admin dir is reported, not thrown (${JSON.stringify(why3)})`);
+        moveDir = renameSync;
+        // git's admin dir cannot come back and the bin refuses: the tree goes to the makarasty trash with the admin dir in its store, and restore works
+        bin = noBin;
+        moveDir = failing((_from, to) => to.includes(`${sep}worktrees${sep}`));
+        backdate(wt('wt-clean'));
+        const b5 = must(cmdTrash(repo, ['w:wt-clean'], false).done[0], 'a fallback record with a stuck admin dir');
+        moveDir = renameSync;
+        assert.ok(b5.bin !== true && /stays at/u.test(b5.warn ?? ''), `the reason says the admin dir stayed (${b5.warn})`);
+        assert.ok(existsSync(join(repo, '.git', 'makarasty-trash', b5.id, 'git-admin')) && !existsSync(join(b5.to, ADMIN_IN)), "git's admin dir is in its store, not left in the trash tree");
+        assert.ok((b5.links ?? []).some((l) => l.path === 'node_modules'), 'the record carries the junction for restore');
+        cmdRestore(repo, b5.id);
+        assert.ok(!existsSync(join(wt('wt-clean'), ADMIN_IN)) && listed() && lstatSync(join(wt('wt-clean'), 'node_modules')).isSymbolicLink(), 'restored: no stray admin folder, git lists it, junction back');
         shortDir = (p: string): string => parse(p).root;
         bin = noBin;
 

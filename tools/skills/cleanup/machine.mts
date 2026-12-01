@@ -30,7 +30,7 @@
 // Caches (safe, close-app) stay permanent. Trash older than 30 days is offered as one ordinary safe item.
 // Every outcome is measured after the act and appended to ~/.claude/makarasty/cleanup-log.jsonl.
 import type { Dirent } from 'node:fs';
-import { appendFileSync, existsSync, mkdirSync, readdirSync, realpathSync, renameSync, rmSync, statfsSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statfsSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
@@ -950,6 +950,44 @@ export interface Moved {
     done?: 'recycled' | 'deleted' | 'trashed';
     to?: string;
     warn?: string;
+    // set with `why` when the part holds a path of 260 characters or more: prune moves such a tree to a short name and retries
+    long?: boolean;
+}
+
+// The bin's used bytes: one walk per bin per process (72 s on a 1.26 M-file bin, 2026-12-01), then what this process moved is added.
+const usedCache = new Map<string, number>();
+export function binUsed(bin: string, walk: (p: string) => number = (p) => measure(p).bytes): number {
+    const k = norm(bin);
+    const known = usedCache.get(k);
+    if (known !== undefined) {
+        return known;
+    }
+    const w = walk(bin);
+    usedCache.set(k, w);
+    return w;
+}
+// The names in the bin's folder now; undefined when it cannot be read. A drive's first recycle has no folder for this user yet:
+// Windows makes it for that move, so an absent folder is an empty one.
+export function binNames(bin: string): Set<string> | undefined {
+    try {
+        return new Set(readdirSync(bin));
+    } catch (e) {
+        return errCode(e) === 'ENOENT' ? new Set() : undefined;
+    }
+}
+// An item that went to the bin leaves a new $I record there that names its path: version 2 has the name at byte 28, version 1 at 24, NUL-ended.
+export function arrived(bin: string, path: string, before: ReadonlySet<string>): boolean {
+    try {
+        return readdirSync(bin).some((n) => {
+            if (before.has(n) || !/^\$I/iu.test(n)) {
+                return false;
+            }
+            const b = readFileSync(join(bin, n));
+            return (b.subarray(b.length >= 4 ? (b.readUInt32LE(0) === 2 ? 28 : 24) : 0).toString('utf16le').split('\0')[0] ?? '').toLowerCase() === path.toLowerCase();
+        });
+    } catch {
+        return false;
+    }
 }
 
 // Moves one measured part to the Recycle Bin, or says why not. The call has no confirmation flag: what the bin cannot
@@ -975,22 +1013,26 @@ export function recycleOne(part: Pick<Part, 'path' | 'bytes' | 'links' | 'denied
         return { why: 'kept: its size was not measured whole (folders it could not read, or too many entries), so the Recycle Bin could not be checked to hold it' };
     }
     if ((part.maxPath ?? 0) >= 260) {
-        return { why: 'kept: it holds a path of 260 characters or more, which the Recycle Bin would delete for good' };
+        return { why: 'kept: it holds a path of 260 characters or more, which the Recycle Bin would delete for good', long: true };
     }
     const bin = join(drive + sep, '$Recycle.Bin', ctx.sid);
-    const used = measure(bin).bytes;
+    const used = binUsed(bin);
+    const before = binNames(bin);
     const room = v.maxMB * MB * 0.9 - used;
     if (part.bytes > room) {
         return { why: `kept: it does not fit the Recycle Bin (${gb(Math.max(0, room))} free there), and Windows would delete it for good` };
     }
     const r = spawnSync('powershell', ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(PS_RECYCLE, 'utf16le').toString('base64')],
         { encoding: 'utf8', timeout: 600e3, env: { ...process.env, CLEANUP_PATH: part.path } });
-    const grew = measure(bin).bytes - used;
     if (lst(part.path) !== null) {
         const first = r.stderr.trim().split('\n')[0] ?? '';
         return { why: `still there: ${first === '' ? 'unknown' : first}` };
     }
-    return grew >= part.bytes * 0.9 ? { done: 'recycled' } : { done: 'deleted', warn: 'gone, but the Recycle Bin did not grow by it: it may not be restorable' };
+    if (before !== undefined && arrived(bin, part.path, before)) {
+        usedCache.set(norm(bin), used + part.bytes);
+        return { done: 'recycled' };
+    }
+    return { done: 'deleted', warn: 'gone, but no record of it appeared in the Recycle Bin: it may not be restorable' };
 }
 
 // ---- the local trash: where a personal item goes when the Recycle Bin cannot take it -----------------------------------

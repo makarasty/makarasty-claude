@@ -2,12 +2,12 @@
 // it backdates creation times through PowerShell). Loaded by machine.mts on demand.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { asRec, parse } from '../lib/json.mts';
 import { HOUR, MB, WIN, canon, expand, forbidden, lst, measure, read, state } from './paths.mts';
-import { SILENT, TRASH, TYPES, admin, apply, evaluate, holdOf, loadRules, outcomeOf, prep, recycleOne, restore, running, sessions, soft, stampNow, markSelf, parsePs, trashPaths } from './machine.mts';
+import { SILENT, TRASH, TYPES, admin, apply, arrived, binNames, binUsed, evaluate, holdOf, loadRules, outcomeOf, prep, recycleOne, restore, running, sessions, soft, stampNow, markSelf, parsePs, trashPaths } from './machine.mts';
 import type { Ctx, Item, PProc, RawProc, Rule } from './types.mts';
 
 const R = (id: string, o: Partial<Rule> = {}): Rule => ({ id, title: id, tier: 'safe', method: 'delete', ...o });
@@ -407,6 +407,30 @@ export function selftest(): void {
         const c2: Ctx = { ...ctx, volumes: [{ drive: tmp.slice(0, 2), maxMB: 1, nuke: 0, local: true }], sid: 'S-1-selftest' };
         assert.match(recycleOne({ path: join(outside, 'keep.txt'), bytes: 5 * MB, links: 0 }, c2).why ?? '', /does not fit/u);
         assert.match(recycleOne({ path: outside, bytes: 1, links: 1 }, c2).why ?? '', /holds a link/u);
+        // the bin is walked once per process, and an item is proved in it by a new $I record naming it, not by a second walk
+        let walks = 0;
+        const fakeBin = join(tmp, 'fake-bin');
+        const walk = (): number => ++walks * 100;
+        assert.ok(binUsed(fakeBin, walk) === 100 && binUsed(fakeBin, walk) === 100 && walks === 1, 'the bin is walked once');
+        assert.match(recycleOne({ path: join(outside, 'keep.txt'), bytes: 1, links: 0, maxPath: 260 }, c2).why ?? '', /260/u);
+        assert.equal(recycleOne({ path: join(outside, 'keep.txt'), bytes: 1, links: 0, maxPath: 260 }, c2).long, true, 'a too-long path is flagged for the caller, not matched by text');
+        assert.equal(recycleOne({ path: join(outside, 'keep.txt'), bytes: 5 * MB, links: 0 }, c2).long, undefined, 'a full bin ("260 MB free") is not a long path');
+        const gone = join(outside, 'moved.txt');
+        mkdirSync(fakeBin, { recursive: true });
+        writeFileSync(join(fakeBin, '$IOLD123.txt'), Buffer.from(`${'\0'.repeat(12)}${gone}`, 'utf16le'));
+        const before = new Set(readdirSync(fakeBin));
+        assert.equal(arrived(fakeBin, gone, before), false, 'a record that was there before proves nothing');
+        writeFileSync(join(fakeBin, '$INEW456.txt'), Buffer.from(`${'\0'.repeat(12)}${gone.toUpperCase()}\0`, 'utf16le'));
+        assert.equal(arrived(fakeBin, gone, before), true, 'a new $I record naming the path proves it is in the bin');
+        assert.equal(arrived(fakeBin, join(outside, 'other.txt'), before), false, 'a new record for another path does not');
+        const v2 = (name: string): Buffer => Buffer.concat([Buffer.from([2, 0, 0, 0, 0, 0, 0, 0]), Buffer.alloc(16), Buffer.from([name.length + 1, 0, 0, 0]), Buffer.from(name + String.fromCharCode(0), 'utf16le')]);
+        const seen = new Set(readdirSync(fakeBin));
+        writeFileSync(join(fakeBin, '$IV2PFX.txt'), v2(`${gone}0`));
+        assert.equal(arrived(fakeBin, gone, seen.add('$INEW456.txt')), false, 'a new record for a longer name (wt40 for wt4) is not this path');
+        writeFileSync(join(fakeBin, '$IV2OK.txt'), v2(gone));
+        assert.equal(arrived(fakeBin, gone, seen.add('$IV2PFX.txt')), true, 'a version 2 record names it');
+        assert.equal(binNames(join(tmp, 'no-such-bin'))?.size, 0, 'a bin folder that does not exist yet is an empty one, not unknown');
+        assert.equal(binNames(join(fakeBin, '$INEW456.txt')), undefined, 'a bin that cannot be read as a folder is unknown');
         process.env['OneDrive'] = outside;
         assert.match(recycleOne({ path: join(outside, 'keep.txt'), bytes: 1, links: 0 }, { ...c2, volumes: [{ drive: tmp.slice(0, 2), maxMB: 1e6, nuke: 0, local: true }] }).why ?? '', /OneDrive/u, 'nothing inside OneDrive goes through the local bin');
         assert.match(recycleOne({ path: outside, bytes: 1, links: 0 }, { ...c2, volumes: [{ drive: tmp.slice(0, 2), maxMB: 1, nuke: 1, local: true }] }).why ?? '', /off or unknown/u);

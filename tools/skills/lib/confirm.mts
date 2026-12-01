@@ -17,7 +17,7 @@
 // item whether it can be restored, and asking again for the same choice only asked twice (11-17 audit: 2-3 asks per batch
 // over 17 prune and cleanup runs, the owner's most repeated delete confirmation).
 // The calling script (machine.mts, prune.mts) runs check(tool, ids, {scope}) before it deletes: only ids granted in the last 30 minutes
-// pass, once each. Without CLAUDE_CODE_SESSION_ID (a person at their own terminal) check passes: that person is the consent.
+// pass, once each. Without CLAUDE_CODE_SESSION_ID (a person at their own terminal) check passes when stdin is a TTY and the person types y to the list.
 // State: ${CLAUDE_CONFIG_DIR || ~/.claude}/makarasty/confirm/<session id>.<tool>.json
 import assert from 'node:assert/strict';
 import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, readSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
@@ -71,6 +71,8 @@ export interface Opts {
     tail?: number;
     scope?: string | readonly string[];
     dup?: string;
+    // the selftest's stand-in for the terminal: whether stdin is a TTY, and the answer to one question
+    terminal?: { isTTY: boolean; ask: (question: string) => string };
 }
 export interface Result {
     code: number;
@@ -457,6 +459,29 @@ export function grant(tool: string, o: Opts = {}): Result {
 
 // ---- check ----------------------------------------------------------------------------------------------------
 
+// One line from the terminal, read synchronously; an end of input or a read error is an empty answer.
+function askTty(question: string): string {
+    process.stderr.write(question);
+    const b = Buffer.alloc(1);
+    let line = '';
+    for (;;) {
+        let n = 0;
+        try {
+            n = readSync(0, b, 0, 1, null);
+        } catch (e) {
+            if (isRec(e) && e['code'] === 'EAGAIN') {
+                continue;
+            }
+            return '';
+        }
+        const c = b.toString('latin1');
+        if (n === 0 || c === '\n') {
+            return line;
+        }
+        line += c;
+    }
+}
+
 // Called by the script that deletes, with the ids it is about to act on. Throws unless the person granted every one.
 // o.scope: the scope this run acts under, a string or a list of them
 export function check(tool: string, ids: readonly string[], o: Opts = {}): void {
@@ -468,7 +493,17 @@ export function check(tool: string, ids: readonly string[], o: Opts = {}): void 
     if (noSid && (sid === '' || (inClaude && sid === undefined))) {
         throw new Error('not confirmed by the person: CLAUDE_CODE_SESSION_ID is missing or empty inside a Claude session. Do not act. Ask the person to run this from their own terminal, or with ! in the prompt');
     }
+    // Unset everywhere is what `env -u CLAUDECODE -u CLAUDE_CODE_ENTRYPOINT -u CLAUDE_CODE_SESSION_ID` gives a model, and a model can
+    // also open a new console window, which has a TTY. So a TTY alone is not consent: the person types y to the list (2026-12-01).
+    // Git Bash's mintty has no TTY: run it from PowerShell or Windows Terminal.
     if (noSid && sid === undefined) {
+        const term = o.terminal ?? { isTTY: process.stdin.isTTY, ask: askTty };
+        if (!term.isTTY) {
+            throw new Error('not confirmed by the person: no session id and no terminal on stdin. Do not act. Ask the person to run this from their own terminal (PowerShell or Windows Terminal), or with ! in the prompt');
+        }
+        if (ids.length > 0 && !/^y(es)?$/iu.test(term.ask(`${tool}: about to act on ${ids.join(' ')}. Type y to go on: `).trim())) {
+            throw new Error('not confirmed by the person: the answer at the terminal was not y. Do not act');
+        }
         return;
     }
     if (ids.length === 0) {
@@ -755,9 +790,19 @@ function selftest(): void {
         }, /not confirmed/u, '31 minutes after the grant');
         t = g;
         check('x', ['c'], { ...o(), now: g + 29 * MIN });
+        const at = (isTTY: boolean, answer: string) => ({ dir: join(tmp, 'c'), terminal: { isTTY, ask: () => answer } });
         assert.doesNotThrow(() => {
-            check('x', ['zzz'], { dir: join(tmp, 'c') });
-        }, 'no session: a person at a terminal');
+            check('x', ['zzz'], at(true, 'Y'));
+        }, 'no session: a person at a terminal who types y');
+        assert.throws(() => {
+            check('x', ['zzz'], at(true, ''));
+        }, /was not y/u, 'a console window a model opened has a TTY and no one to answer: refused');
+        assert.throws(() => {
+            check('x', ['zzz'], at(true, 'no'));
+        }, /was not y/u);
+        assert.throws(() => {
+            check('x', ['zzz'], at(false, 'y'));
+        }, /no terminal on stdin/u, 'no session and no terminal (env -u ...): refused');
         assert.throws(() => {
             check('x', ['zzz'], o());
         }, /not confirmed/u);
