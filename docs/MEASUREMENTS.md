@@ -2060,3 +2060,56 @@ shared-dev-server cause in the Pulse project is that project's setup, recorded t
 - **Limits:** the app behind the sign-in was not in the comparison (its dev server was down); samples of 1-4 for
   several rules; judged by one agent, not blind; the rules change about weekly, so the pin is re-checked before an
   upgrade.
+
+## M98 — Walk waits on the page instead of the clock; what is cheaper per route; agent scenario replay (2026-11-30)
+- **Where a route's time went (two earlier walks of one Vue app, 346 and 333 routes, 8 windows):** opening 38 % and
+  67 % of route time (the second with `--film` and a slow sandbox API), light shot plus probes plus hovers 42 % and 15 %,
+  dark and narrow 19.5 % and 9 %, safe clicks 9.5 % (second run only). Fixed sleeps on every route: 1.5 s in the
+  between-route sign-in re-read, 1.8 s minimum in the open loop (three 600 ms ticks), 0.35 + 1.5 + 0.5 s around dark and
+  narrow, 0.55 s per hovered host, 0.35 s per tile, 0.9 + 1.2 s per safe click, 1.5 s per first-row open.
+- **Change:** each sleep became a wait for the page to be still (no DOM change, no request younger than 4 s, no finite
+  animation under 2 s) with the old sleep as its cap; a hover waits for a new floating layer, a click for any change
+  and then stillness (a click that does nothing still waits 820 ms and is called dead), a tile for its transitions.
+  Kept fixed after review: the narrow 1.5 s (a layout that re-measures on a timer changes no node until it fires) and
+  the first-row open 1.5 s (a record page can write on a timer; the guard must stay up). The click phase keeps one write
+  guard from the first click to 1.2 s after the last close, so no write an old click window blocked gets through.
+- **Before/after, the walker's own end-to-end test (3 pages, 2 windows, clicks on):** 23.1 and 22.7 s before, 15.8 and
+  15.9 s after, the same assertions (dead control flagged, delete never pressed, the write blocked).
+- **Before/after, 40 static mockup pages of a real project (39 distinct routes, 4 windows, default mode, alternated
+  old-new-new-old on a box with about 20 other chats):** wall 114 and 112 s before, 75 and 74 s after (-34 %); route
+  median 6.8 and 6.7 s before, 4.2 and 4.1 s after; open median 1.95 s before, 0.75 s after. Capture: on all 39 routes
+  the shot list, click results, hover and tile counts, probe candidate counts per field, error counts and the settled
+  flag are equal between every pair of runs. Pixels (walk's diff.mjs): one route differs old against new in both rounds
+  and never within one arm, a mockup that plays a timed demo (0.8 % of the light shot, the demo caught at another
+  moment); the other differences repeat between two old runs. A first version that also cut the narrow wait ran 61 s.
+- **Cheaper modes, judged against 332 + 353 raw judge findings and 79 + 135 groups of the two earlier walks:** no finding
+  rests only on dark or narrow probe data (skipping those probes when the light ones are empty saves at most 0.8-2.8 %,
+  the shots stay), tile hover once per class loses none but saves at most 0.4 %; every hover-dedupe policy that saves
+  more than 5 % loses unique tooltip findings (first route per section: 5-7 raw findings per run; per two-segment prefix
+  until a layer opened: 3-5 % saved, 1-2 raw findings lost); a 5-host cap loses none for sure and up to 9 possibly,
+  because the rows do not record host order.
+- **Replay of an agent's scenario (`replay.mjs`):** a Sonnet agent walked 6 steps on those mockup pages in the browser pane
+  (20 browser calls: navigate, ref clicks on a link, a theme switch, two variant tabs and a Replay button, reads), 36.0 s
+  from first call to last result, 43 s in all. Recorded into a script and replayed headless twice: 20 of 20 steps ok,
+  0.71 and 0.70 s of steps, 1.26 s per process with the browser start; the same page and heading at the end. One read
+  differs: the agent read a demo's progress label about 4 s after pressing Replay, the replay 0.1 s after, before the
+  label showed, because a replay has no thinking pauses. The task output file of that background agent was empty; the
+  transcript was under the session's `subagents/` folder.
+- **Before/after, the Vue app with its sandbox API (40 routes the full walk had shot cleanly, 8 windows, dev sign-in,
+  alternated old-new-new-old, the app's dev server reloading on other chats' edits):** wall 150 and 205 s before, 164
+  and 179 s after; open median 13.0 and 6.7 s before, 12.5 and 9.3 s after, so the API sets the pace and the run-to-run
+  spread (two old runs agree on 13 of 40 routes) is larger than any difference between the arms. Capture quality per
+  run, routes shot with every light probe at zero (content not there yet): 6 old / 0 new in round one, 16 old / 17 new
+  in round two; hovers 48 / 131 and 43 / 28, clicks 39 / 69 and 11 / 22. No sign the new waits shoot earlier states;
+  no measurable speed gain on this app either, until its API is faster.
+- **Replay on the Vue app (a real 157-call agent scenario from an earlier chat: report builder, 46 coordinate clicks,
+  44 waits the agent put in):** 157 of 157 steps ran, 154 s against 359 s recorded; 150 s of it are the agent's own
+  waits, the other 113 steps took 4.3 s. The first run ended on the app's "couldn't confirm your role" screen: the
+  guard had blocked the hosted database's live-read channel, the sign-in token refresh and the account lookup (all
+  POST). With those three read paths let through, the second run reached the same card builder with the same card
+  title and its first steps; it diverged where the agent copied a template into a new report: that POST and the draft
+  saves (PUT) were blocked, and the app showed "The template was not copied" right where the agent's copy happened,
+  so the scaled coordinate click hit the same control. A scenario that creates records replays to the end only with
+  `--allow-writes` (not run: it writes to a shared sandbox).
+- **Status:** the speed gain is measured on static pages and the walker's own test site; on the app with a slow API it
+  is inside the noise.
