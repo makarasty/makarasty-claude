@@ -1,5 +1,16 @@
 # Changelog
 
+## makarasty-tools 1.20.71 — 2026-12-02
+
+- **report, page look:** the owner's review of the 2026-12-02 decision pages («всё скачет... UX здесь страдает
+  ужасно») is now a standing list in `skills/report/SKILL.md` § 3 for every page handed to him, built by `report.mts`
+  or another way: nothing changes size on a pick, hover, switch or scroll (a selected state changes colour, never
+  weight or width; one scale per page); today is an option equal to the variants and the pick button sits under what
+  it picks; one theme unless colour is the decision; one slim top bar, the making chat at the bottom; an open comment
+  field on a one-decision page; no horizontal scroll or white scrollbar corner; a centred column below the content;
+  and a look at the built page full screen and in a smaller window, every control clicked and measured, before it is
+  sent.
+
 ## makarasty-tools 1.20.70 — 2026-12-01
 
 - **telegram, who speaks:** the chats' questions and the Telegram assistant's replies come through one bot, and both

@@ -149,6 +149,21 @@ Also: tables (`| a | b |` with a `|---|` line) for side-by-side facts, `> ` for 
 reads in the dark theme),
 `![caption](file.png)` for a real screenshot (embedded into the page). Example: `${CLAUDE_SKILL_DIR}/example.md`.
 
+**Every page handed to the owner, from this script or built another way (a mockup choice page), keeps these** (his
+review of the 2026-12-02 decision pages: «всё скачет... UX здесь страдает ужасно»):
+- Nothing moves by itself. A pick, a hover, a tab switch, scrolling or loading never changes a size or a position: a
+  selected state changes colour, never font weight or width (room for a mark is always reserved), and a scale is set
+  once per page, not per view.
+- Options are equals. What exists today is one option beside the variants, viewable on either side, not a fixed half.
+  The button that picks sits under the thing it picks; never a row of answers for things that are not on screen.
+- One theme (his dark) unless colour is the decision. One slim top bar: title, which page of how many, the answered
+  count and «Скопировать ответы». The chat that made the page goes at the bottom.
+- On a one-decision page the comment field is open under the choice, and there is no second notes box.
+- Page width is the window: no horizontal scroll, no white scrollbar corner (`color-scheme: dark`). Even gaps; what
+  sits below the content (comment, folded proof, the chat line) is one centred column.
+- Before sending: open the built page full screen (1920 wide) and in a smaller window (1440 wide), click every
+  control, measure sizes before and after (`getBoundingClientRect`), look at every shot.
+
 ## 4. Blind reader (acceptance)
 
 A page is done when a reader without your context understands it. Give one fresh agent (Sonnet) the `.md` path and
