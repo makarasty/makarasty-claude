@@ -1,5 +1,30 @@
 # Changelog
 
+## makarasty-tools 1.20.72, makarasty 1.18.28 — 2026-12-02
+
+- **title mark (`hooks/title-status.ts`, new):** a chat the owner started shows its state at the start of its sidebar
+  title: 🟡 while a turn runs or a background agent it launched has not reported back, 🔵 while it waits for him (an
+  end-of-turn question, an open dialog, a page or file sent, a final answer ending in a question, an error), no mark
+  when done. The app's own dot goes out once he opens a chat; the title stays («в названии все время висело»). Built
+  against the faults other status tools hit [M99]: an interrupt clears the mark, one queue applies only the latest
+  state, the title is read anew before each write (the chat's own rename and the app's auto-titler drop the mark),
+  the hook's own app calls skip its tool-call hook, a declined rename leaves the chat alone. Only inside the desktop
+  app; chats another session started are left alone; `MAKARASTY_TITLE_STATUS=off`.
+- **questions read at a glance (`ask-guard.ts`, `gates.ts` `asking`):** the stake-question rule asked for four parts
+  with no layout, and chats wrote them as one 900-1 085 character paragraph («Что есть: … Цена и риск: …») opening on
+  «N3 из проверки безопасности (замечание 07)». Now the first line is the decision in plain words, then at most four
+  short lines; undo goes in the option. A dialog question over 700 characters, or over 350 with no first line of 200 or
+  less, is refused (2.7 % of last fortnight's shown questions, all five walls among them), and so is internal numbering
+  («замечание 41», «пункт 07», «N3», «#12») his last three messages do not hold, in a dialog or an end-of-turn box.
+- **text between tool calls (`gates.ts` `habits`):** one short line only when the phase changes, starting with «›», in
+  the same message as a tool call; what failed on the way goes in the final answer as «По пути: …». It was 62 % of all
+  text chats showed him in 14 days, and a third of the failures it showed never reached a final answer [M99].
+- **agents, chats, research (`gates.ts` `parallel`):** any chat may spawn agents, start or message a chat it started,
+  or research when the work needs it; what spends money or touches another chat's work is asked first.
+- **same defect, other texts:** inbox summaries, the phone "Plainly" text, finish, handoff and hold reports, fleet-plan,
+  fleet-call and fleet-collect templates, unfinished, prune and cleanup lists no longer ask for many labelled parts or
+  internal ids; phone texts say Claude, not «я»/"I"; pace's new-file note goes in the final report, not between steps.
+
 ## makarasty-tools 1.20.71 — 2026-12-02
 
 - **report, page look:** the owner's review of the 2026-12-02 decision pages («всё скачет... UX здесь страдает

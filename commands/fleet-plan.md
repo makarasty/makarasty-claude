@@ -219,9 +219,8 @@ reply), each question with your recommended answer as its first option, so the o
 lose nothing. A round of more than four questions is split into calls of four. The draft of one question:
 
 ```
-Q1 - Axis: I am splitting by screen ownership, six slices. The alternative is by user role, which
-     would cross every screen and make two workers report the same defect.
-     -> Recommend screen ownership.
+Split the work by screen (six parts) or by user role? Recommend by screen: a role split would cross every
+screen and make two workers report the same defect.
 ```
 
 Order the rounds by **invalidation radius**, largest first, since a wrong answer high up throws away
@@ -472,10 +471,9 @@ no person. So an overnight run is either paneless, which the lane split now make
 it needs is open and stays open before the operator leaves. Say which one this run is, out loud, while
 they can still act on it.
 
-Then tell the operator, in this order: the run id, that it runs in this chat with one subagent per task,
-the slots **split by lane**, the `pace:` line in words (models and effort per step, review rounds, commit
-cadence), the wave order and why, and, when there is a pane lane, that this chat's Browser pane must stay
-on screen. Nothing to click.
+Then tell the operator in two plain sentences: what starts now (in this chat, one subagent per task) and how many
+workers, and when he hears back; when there is a pane lane, add that this chat's Browser pane must stay on screen.
+No run id, no lane or wave names, nothing to click. The `pace:` line and the wave order stay in the run files.
 
 With separate chats, instead: how many chips are waiting **split by lane**, the model and effort each lane
 runs on (you switch any chip that starts on another, and say whether approval cards are coming:

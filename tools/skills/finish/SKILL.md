@@ -38,8 +38,9 @@ is asked or reported right there; the steps after it do not run on a half-finish
 ## Report
 
 A change to UI files with a pane at hand gets a `/makarasty-tools:proof` report of before and after, linked here.
-One block, in the person's language: review rounds and what they fixed, red-team findings kept and
-fixed, the test command and its result, the commit hash and where it was pushed, the CI run's result. Then what was not run.
+In the person's language: a verdict line first (done, or what stopped it). Then a small table, step | result:
+review rounds and what they fixed, red-team findings kept and fixed, the test command and its result, the commit hash
+and where it was pushed, the CI run's result. Then one line on what was not run.
 Before it, walk the task's own goal and every item of its plan, not only these steps: each is done, with
 its check, or named open with why and its next step; none is left as a footnote.
 

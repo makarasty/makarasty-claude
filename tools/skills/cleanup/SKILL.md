@@ -205,7 +205,7 @@ A bare "да" after a list of more than one item is never enough, and `#N` is no
 not grant. One question per batch: the list already says per item whether it comes back, so the answer to it is the
 whole consent.
 
-1. Show the numbered list exactly as `scan` printed it.
+1. Show the list one line per item in plain words, each with the number `scan` printed (the numbers stay exact, the raw ids stay out).
 2. Ask which numbers: one `AskUserQuestion`, options "Все" and "Ничего", numbers through Other; the question says how
    many of them are deleted for good. Plain words in the options, no command or path (ask-guard refuses those).
    It goes alone in its call: `select` reads every answer of that call as one and refuses the mix. "Все" covers the

@@ -2138,3 +2138,27 @@ shared-dev-server cause in the Pulse project is that project's setup, recorded t
   `--allow-writes` (not run: it writes to a shared sandbox).
 - **Status:** the speed gain is measured on static pages and the walker's own test site; on the app with a slow API it
   is inside the noise.
+
+## M99 — What chats show the owner: text between tool calls, question walls, dropped questions, a title mark (2026-12-02)
+- **Sample:** main-chat transcripts of every account, 2026-11-18..12-02 by event time (1 128 typed owner turns in 164
+  chats for narration; 750 AskUserQuestion questions; 426 distinct asks of all kinds in 121 chats). Subagent folders out.
+- **Text between tool calls:** 6 596 blocks in 543 turns; median 105 characters (p90 453), 5 per turn where present (p90
+  35). It was 62 % of all visible assistant text (1.70 M of 2.73 M characters). 9.5 % of blocks report a failure or a
+  change of course; in 32 % of turns that had one (75 of 232) the final answer never mentions it. Only one complaint about
+  the blocks themselves (2026-12-02), about 20 about long final answers.
+- **Questions:** 99 % of 750 were one line with no break; total length median 243, p90 455, max 1 085. The two the owner
+  sent as walls (2026-12-02) were 1 085 and 998, the largest and second largest; all five he would call walls were
+  866-1 085. Refusal rates on that corpus: first line over 160 characters 77 % of shown questions, a line over 300 37 %,
+  total over 500 8.9 %, over 700 2.7 %, over 900 0.9 % (one good question of 903 among them). 12.8 % of shown questions
+  carried an internal number (пункт 07, N3, card ids, M51). The check built: over 700 always, over 350 only without a
+  first line of 200 or less; a number pattern the person's last three messages do not hold.
+- **Dropped questions:** of 426 asks 312 were answered (73 %), 68 refused by a guard (about 9 never came back); of 20
+  hand-checked replies about something else, 5 were asked again, 4 silently decided, 11 vanished. About 20 lost or
+  dropped questions in 14 days, 1.5 a day. Turns that ended "waiting for an agent, then I will ..." with the plan open:
+  35 of 61 open-plan endings; the follow-up often never came.
+- **Pages to look at:** 67 delivered in 48 chats; 16 (24 %) got no later owner message in that chat.
+- **Title mark research:** status tools for agent sessions (ccmux, agent-deck, claude-squad, agent-dashboard and others)
+  fixed the same faults: a mark stuck on "working" after an interrupt, a parent shown done while its subagents ran, a
+  late event overwriting a newer state, an auto-titler or the app overwriting a hook's title (a CLI hook's
+  sessionTitle is ignored by the desktop sidebar, claude-code issue 55951). The app's own rename tool renamed this chat
+  twice with no consent dialog.

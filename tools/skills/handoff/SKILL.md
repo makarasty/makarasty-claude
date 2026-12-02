@@ -159,8 +159,8 @@ turn a watch event or another session started):
   script>` is the absolute path of `${CLAUDE_SKILL_DIR}/compact-old.mts`.
 
 > Continue work handed off from the chat '<title>' (<id>). Read <handoff file> in full before anything
-> else. Your first message after that read, before any other tool call, is a readback in at most five lines in the
-> person's language: the goal, what is done and verified, what is unverified, the first step. Then compact
+> else. Your first message after that read, before any other tool call, is a readback in at most four plain lines in the
+> person's language, no labels: the goal, what is done and checked, what is not, the first step. Then compact
 > the chat you came from, so its later wakes read a summary instead of its whole context (the owner's
 > standing answer, 2026-11-20): `node <compact script> check <id>`. On `ok`: if it says pinned,
 > `mcp__ccd_sidebar__set_pinned` <id> false (the app refuses to archive a pinned chat); then
@@ -178,7 +178,7 @@ turn a watch event or another session started):
 > If `git merge-base --is-ancestor <sha> HEAD` fails in the checkout (the branch was switched or
 > rewritten), stop and ask the person. Start with the first Next step. If a fact is missing, look in
 > <handoff dir>/<name>/ and grep the transcript <transcript path>; ask that chat with SendMessage (to:
-> its id) only as a last resort, one precise question.
+> its id) when that saves a guess, one precise question.
 
 A session started this way, or by `hand_off_to_session`, stays linked: every turn it ends wakes this chat [M56]. The tools hook `detach.ts` detaches it at once and says so after the start result [M81]; without that line (hook off or older plugin), call `mcp__ccd_session_mgmt__detach_session` with its id yourself. If detach is refused (it shares this worktree; a chat started from a clicked card detaches fine), say your last line and call `mcp__ccd_session_mgmt__clear_session` with "self" as the last call.
 
@@ -240,7 +240,7 @@ left. Then carry on with what is left, in that chat's checkout by absolute paths
 `mcp__ccd_directory__change_directory`), unless the person asked only to read.
 
 When a fact only that chat holds is missing and it is still open, ask it once with `SendMessage` (`to`:
-its id), one precise question, as a last resort, and carry on with other parts while the answer comes.
+its id), one precise question, when that saves a guess, and carry on with other parts while the answer comes.
 
 ## Done when
 

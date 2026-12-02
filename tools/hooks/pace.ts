@@ -29,7 +29,7 @@ export const PLAN_MIN = 3
 export const NEW_FILE =
   'A new source file: before filling it out, find what this codebase already has for the same job (Grep the ' +
   'neighbours for the helper, component or pattern: formatting, validation, data access, UI controls) and reuse or ' +
-  'extend it; write new code only for what nothing covers, and say in one line which existing pieces you reused.'
+  'extend it; write new code only for what nothing covers, and name the pieces you reused in the final report, not in chat between steps.'
 const SOURCE = /\.(?:[cm]?[jt]sx?|vue|svelte|py|go|rs|java|kt|swift|cs|rb|php)$/iu
 const NOT_SOURCE = /(?:^|[\\/])(?:tests?|__tests__|spec|docs?|scratchpad|node_modules|dist|build|\.claude|fixtures?)(?:[\\/]|$)|\.(?:test|spec)\.[a-z]+$|[\\/](?:Temp|tmp)[\\/]/iu
 export const isNewSourcePath = (p: string): boolean => SOURCE.test(p) && !NOT_SOURCE.test(p)

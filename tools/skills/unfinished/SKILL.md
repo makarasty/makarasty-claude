@@ -62,7 +62,7 @@ Pick one: **closed**, **open**, **waiting on the person**, **abandoned**.
 
 ## 3. Report
 
-In the person's language, short, grouped, each item with the chat title and the first 8 characters of its id:
+In the person's language, short, grouped, each item with the chat title as a link, no id:
 
 1. **Open work**, with the next step for each.
 2. **Done but uncommitted**, with the files.

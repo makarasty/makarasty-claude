@@ -1,9 +1,10 @@
 import { expect, mock, test } from 'claude-code/testing'
 import type { Engine } from 'claude-code/testing'
 import type { On } from 'claude-code'
-import { BEHAVIOUR, BOX, COMMAND, DEFERRED, ELSEWHERE, MESSAGE, NOT_DROPPED, NO_COST, OTHER_CHAT, SELF, UNSEEN, actedAtStop, asksSelf, behaviour, continueBox, continueQuestions, costless, defers, freeAnswers, freshLedger, holdsCommand, investigated, leftAtStop, noCost, noteActed, noteFree, notePassed, noteRefusal, onlyContinue, openReminder, pointsAbove, reminder, sendsToChat, stakedOne, unseenTerms } from './ask-guard.ts'
+import { BEHAVIOUR, BOX, COMMAND, DEFERRED, ELSEWHERE, MESSAGE, NOT_DROPPED, NO_COST, OTHER_CHAT, SELF, UNSEEN, WALL, actedAtStop, answersAsk, elsewhereAtStop, elsewhereReminder, asksSelf, behaviour, continueBox, continueQuestions, costless, defers, freeAnswers, freshLedger, holdsCommand, investigated, leftAtStop, noCost, noteActed, noteFree, notePassed, noteRefusal, onlyContinue, openReminder, pointsAbove, refsOf, reminder, sendsToChat, stakedOne, unseenTerms, walls } from './ask-guard.ts'
 import { asking } from './gates.ts'
 import { must } from './narrow.mts'
+import { promptInput } from './test-events.ts'
 
 const q = (question: string, ...labels: string[]) => ({ question, header: 'h', multiSelect: false, options: labels.map((label) => ({ label, description: '' })) })
 
@@ -282,6 +283,7 @@ test('a plain question passes on its first call, with no metadata, a stake or an
 
 // Three questions that reached the owner on 2026-11-16..17 past the old screen [M76].
 const SCHEDULE = [{ question: 'Пункт 3, «Schedule call». Сейчас три места спорят: меню в списке кейсов прячет пункт для Draft, Aborted и Canceled; меню на странице кейса и сервер запрещают только Draft (сервер даже проверяет тестом, что для Aborted звонок можно назначить — коммит 2026-11-05). При этом Abort и Cancel кейса сами отменяют все назначенные звонки (шаг «Cancel scheduled calls» в алгоритмах, помечен как обязательный). Как сделать одинаково везде?', header: 'Schedule call', options: [{ label: 'Запретить Draft+Aborted+Canceled (Recommended)', description: 'Сервер и страница кейса начнут отказывать так же, как меню списка. Чтобы позвонить — сначала Reactivate.' }, { label: 'Запретить только Draft', description: 'Меню списка снова покажет «Schedule call» для Aborted и Canceled.' }] }]
+const SCHEDULE_LINES = [{ ...must(SCHEDULE[0]), question: 'Как сделать «Schedule call» одинаково везде: разрешать звонок для отменённых кейсов или нет?\nСейчас меню списка кейсов прячет его для Draft, Aborted и Canceled, а страница кейса и сервер запрещают только Draft.\nОтмена кейса сама снимает все назначенные звонки.' }]
 const TWILIO = [{ question: 'Дыра X-001: вебхуки Twilio принимают неподписанные запросы (флаг TWILIO_SIGNATURE_ENFORCE не включён, сейчас только пишется в лог). Через поддельный запрос можно звонить от имени сотрудника (телефонное мошенничество). Что делаем?', header: 'Twilio', options: [{ label: 'Включить проверку (Recommended)', description: 'Сначала я смотрю логи sandbox и prod (только чтение) — есть ли там WOULD-REJECT от настоящего Twilio.' }, { label: 'Оставить только лог', description: 'Как сейчас; дыра остаётся.' }] }]
 const SM14 = [{ question: 'SM-14. Человеку скрыта колонка (например Charged у клейма), но он может фильтровать по ней в отчётах и списках и по счётчикам угадать значение. Запрещать такой фильтр?', header: 'SM-14', options: [{ label: 'Запрещать везде (Recommended)', description: 'Часть сохранённых отчётов у узких ролей перестанет работать.' }, { label: 'Только в отчётах', description: '' }, { label: 'Не запрещать', description: '' }, { label: 'Отправить разработчику', description: 'Решает он.' }] }]
 const INVESTIGATED = { investigated: 'callers: list menu, case page, server, Pulse bookCall; history: git log -S 59d6879dcd 2025-04-01, e16ecd1491; usage: не посчитано, prod proxy not running' }
@@ -295,7 +297,9 @@ test('real questions: evidence words no longer wave them past; behaviour asks ne
   expect(await ask($, SM14)).toEqual({ deny: BEHAVIOUR })
   expect(await ask($, TWILIO, INVESTIGATED)).toEqual({ deny: DEFERRED })
   expect(await ask($, SCHEDULE, { investigated: 'looked at the code, it is a product decision for the owner to make really' })).toEqual({ deny: BEHAVIOUR })
-  await ask($, SCHEDULE, INVESTIGATED)
+  // The investigated ask still reads as one paragraph opening on «Пункт 3» (2026-12-02): it passes once rewritten as short lines.
+  expect(await ask($, SCHEDULE, INVESTIGATED)).toEqual({ deny: `${WALL} (question 1)` })
+  await ask($, SCHEDULE_LINES, INVESTIGATED)
   expect(passed).toEqual(['AskUserQuestion'])
 })
 
@@ -467,6 +471,41 @@ test('hook: a refused dialog the chat never asks again comes back at the Stop; a
   expect((await stopNow($, 'Готово.')).block).toBeUndefined()
 })
 
+test('a button label, a plain yes or no or a number answers the end-of-turn question; other words may not', () => {
+  const labels = ['Выложить', 'Не выкладывать']
+  for (const t of ['Выложить', 'выложить, но после обеда', 'Да', 'нет, не надо', '2']) expect([t, answersAsk(t, labels)]).toEqual([t, true])
+  for (const t of ['А для какой практики надо менять эти настройки?', 'где пункты? Я не могу отвечать без пунктов', 'да, но сначала объясни, что такое sandbox и зачем']) expect([t, answersAsk(t, labels)]).toEqual([t, false])
+})
+
+// 2026-12-01 b7c3fb95, from the dropped-question count [M99]: the file question never came back after his question about a practice.
+const TRASH = 'Отправить в корзину временный файл с именами пациентов?'
+test('ledger: an end-of-turn question his reply skipped comes back once, unless this turn took it up', () => {
+  const st = freshLedger()
+  st.elsewhere = { question: TRASH, answer: 'А для какой практики надо менять эти настройки?', session: 's1' }
+  const msgs = [said(`Готово. ${TRASH}`), user('А для какой практики надо менять эти настройки?'), said('Для Broward: там старый адрес.')]
+  const left = elsewhereAtStop(st, msgs, 'Для Broward.', 's1')
+  expect(left?.question).toBe(TRASH)
+  expect(elsewhereReminder(must(left))).toContain('the question is still open: ask it again now in the end-of-turn box, or say in one line which option you took')
+  expect(st.elsewhere).toBeUndefined()
+  st.elsewhere = { question: TRASH, answer: 'А для какой практики?', session: 's1' }
+  expect(elsewhereAtStop(st, [user('А для какой практики?'), said('Для Broward. Временный файл с именами пациентов оставил: отправлю в корзину после твоего ответа.')], '', 's1')).toBeUndefined()
+  st.elsewhere = { question: TRASH, answer: 'А для какой практики?', session: 's1' }
+  expect(elsewhereAtStop(st, [said('x')], '', 's2')).toBeUndefined()
+})
+
+test('hook: a typed reply that is not a button keeps the question open to the Stop; a button press does not', async ($, on) => {
+  world(on)
+  stops(on)
+  transcript(on)
+  on('prompt.submit', (_$, e) => ({ text: e.text }))
+  await $.tool.call({ tool: 'mcp__ccd_turn__wrap_up', recap: 'Временный файл с именами пациентов лежит в папке отчёта.', ask: TRASH, actions: [{ label: 'В корзину' }, { label: 'Оставить' }] })
+  await $.prompt.submit(promptInput({ text: 'А для какой практики надо менять эти настройки?', origin: { kind: 'composer' } }))
+  expect(String((await stopNow($, 'Для Broward.')).block)).toContain(TRASH)
+  await $.tool.call({ tool: 'mcp__ccd_turn__wrap_up', recap: 'Временный файл с именами пациентов лежит в папке отчёта.', ask: TRASH, actions: [{ label: 'В корзину' }, { label: 'Оставить' }] })
+  await $.prompt.submit(promptInput({ text: 'В корзину', origin: { kind: 'composer' } }))
+  expect((await stopNow($, 'Убрал в корзину.')).block).toBeUndefined()
+})
+
 test('hook: MAKARASTY_ASK_GUARD=off refuses nothing and sends nothing back at the Stop', async ($, on) => {
   const passed = world(on, { MAKARASTY_SCREEN: 'on', MAKARASTY_ASK_GUARD: 'off' })
   stops(on)
@@ -488,7 +527,8 @@ test('a stake question with no word on its cost is refused with the shape; one t
   expect(costless(DEPLOY_OLD)).toEqual([1])
   expect(costless(DEPLOY_NEW)).toEqual([])
   expect(await ask($, DEPLOY_OLD)).toEqual({ deny: `${NO_COST} (question 1)` })
-  expect(NO_COST).toMatch(/downtime and for how long/u)
+  expect(NO_COST).toMatch(/downtime and how long/u)
+  expect(NO_COST).toMatch(/as short lines, not a paragraph/u)
   expect(NO_COST).toContain(NOT_DROPPED)
   await ask($, DEPLOY_NEW)
   await ask($, PLAIN)
@@ -644,6 +684,37 @@ test('ledger: an open answer counts only with a deploy command in the same turn 
   expect(openReminder(left)).toContain('git merge update-2026-11')
 })
 
+// The two dialogs the owner sent on 2026-12-02 («огромные прозы... не читается без форматирования»), word for word, and their rewrites.
+const N3 = 'N3 из проверки безопасности (замечание 07): в старых ссылках на заметки для плательщиков ключ доступа стоит прямо в адресе («.../cases/doc?...key=...»), и такой адрес оседает в журналах и истории браузера. Что есть: сервер принимает ключ и из адреса, и из скрытого заголовка, но не записывает, откуда он пришёл, поэтому база не скажет, открывает ли кто-то старые ссылки; показать это может только журнал запросов прода, а авто-режим этого чата его чтение не пропускает. Что хочет сделать этот чат и зачем: посчитать такие открытия за 30 дней; если их 0, приём ключа из адреса можно убрать. Цена и риск варианта (а): ты один раз запускаешь команду из чата в своём PowerShell (нужен вход в gcloud своим аккаунтом); команда только читает и ничего не меняет, простоя нет, адрес с ключом не печатает, только число открытий, число IP и время последнего; на sandbox та же команда отработала без ошибок. Хеширование ключей в ссылках подписантов и лимиты на загрузку файлов уходят команде, как ты решил 2 декабря.'
+const T41 = 'Замечания 41 и 42: страница Templates в Paperwork открывалась 5,6–9,8 с, создание шаблона занимало около 2,7 с. Что есть: ускорение в Max, но замерено только на твоём компьютере, где база ходит через прокси и всё медленнее; у этого чата есть ключ sandbox-dev с правом выкладывать на sandbox; на sandbox.lifelines.health сейчас сборка от 24.11 без этих правок. Что хочет сделать этот чат и зачем: замерить sandbox как есть («было»), выложить туда чистую копию Max без незаконченных правок других чатов и замерить снова («стало»), по 5 раз, медиана — иначе не узнать, стало ли быстрее для людей. Цена и риск: выкладка идёт около 10–15 минут, простоя нет (Cloud Run переключает на новую версию, когда она готова); на sandbox окажется весь текущий Max, и коллеги, которые там тестируют, увидят новую версию; прод не затрагивается.'
+const T41_SHORT = 'Выложить Max на тестовый сервер, чтобы замерить, стала ли быстрее страница шаблонов?\nСейчас она открывается 6–10 секунд; ускорение замерено только на твоём компьютере, а там всё медленнее из-за прокси.\nВыкладка 10–15 минут без простоя; коллеги на тестовом сервере увидят новую версию, прод не затронут.\nГотова ли база тестового сервера к новой версии — не проверено, чат проверит до выкладки.'
+
+test('a wall of text is refused; the same question as short lines passes', () => {
+  expect(walls([q(N3, 'Запущу команду сам'), q(T41, 'Выложить')])).toEqual([1, 2])
+  expect(walls([q(T41_SHORT, 'Выложить', 'Не выкладывать')])).toEqual([])
+  expect(walls([q('Какую базу взять?', 'Postgres', 'SQLite')])).toEqual([])
+  // A short question may stay one line; a long one needs a short head line; past 700 nothing passes.
+  expect(walls([q(`Удалить папку C:\\wtscreen? ${'Она старая. '.repeat(25)}`.trim(), 'Да')])).toEqual([])
+  expect(walls([q(`Удалить папку C:\\wtscreen? ${'Она старая. '.repeat(32)}`.trim(), 'Да')])).toEqual([1])
+  expect(walls([q(`Удалить папку C:\\wtscreen?\n${'Она старая. '.repeat(32)}`.trim(), 'Да')])).toEqual([])
+  expect(walls([q(`Удалить папку?\n${'Она старая. '.repeat(60)}`.trim(), 'Да')])).toEqual([1])
+  // Twelve branches to delete, each on a short line: a list the question needs, not a wall.
+  const branches = Array.from({ length: 12 }, (_, n) => `${n + 1}. claude/fix-${n}-login-form: влита в Max 3 дня назад, 2 коммита`).join('\n')
+  expect(walls([q(`Какие из 12 влитых веток убрать в корзину?\n${branches}`, 'Все', 'Ни одной')])).toEqual([])
+  expect(WALL).toContain(NOT_DROPPED)
+})
+
+test('internal numbering the person did not write is refused; his own words and plain numbers pass', () => {
+  expect(refsOf(N3, '')).toEqual(['N3', 'замечание 07'])
+  expect(refsOf(T41, '')).toEqual(['Замечания 41'])
+  expect(refsOf(T41_SHORT, '')).toEqual([])
+  expect(refsOf('Закрыть замечание 41?', 'что с замечанием 41?')).toEqual([])
+  expect(refsOf('Смержить PR #123? Закрыть issue #7?', '')).toEqual([])
+  expect(refsOf('Чинить пункт 3 сейчас?', 'Нашёл три места:\n1. ...\nПункт 3 — медленная страница шаблонов.')).toEqual([])
+  expect(refsOf('Удалить 4 папки на 12 ГБ? Сборка 41 минута, версия 1.20.71, задача #, n8n', '')).toEqual([])
+  expect(refsOf('Взять item 3 или task 12? Пункт 2 и #12', '')).toEqual(['item 3', 'task 12', 'Пункт 2', '#12'])
+})
+
 test('asking text: the shape every stake question follows, the history line', () => {
-  for (const w of [/for someone who opens this task for the first time/u, /what you have or know that they may not remember/u, /what you want to do and why, one sentence/u, /downtime and for how long/u, /a second copy, no downtime/u, /One decision per question, never a side task/u, /No label, file, branch, flag or name they have not seen/u, /free text and\s+none of the options/u, /no yes to a deploy, a merge to main, a restart or a delete/u, /history skill/u, /never ask the person which account/u]) expect(asking).toMatch(w)
+  for (const w of [/for someone who opens this task for the first time/u, /Its first line is the decision in plain words/u, /at most four short lines/u, /what the chat has, if it changes the answer/u, /downtime and how\s+long/u, /Undo goes in the option/u, /Never internal numbering\s+they did not write/u,/a second copy, no downtime/u, /One decision per question, never a side task/u, /No label, file, branch, flag or name they have not seen/u, /free text and\s+none of the options/u, /no yes to a deploy, a merge to main, a restart or a delete/u, /history skill/u, /never ask the person which account/u]) expect(asking).toMatch(w)
 })

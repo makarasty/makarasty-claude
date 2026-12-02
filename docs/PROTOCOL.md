@@ -75,7 +75,7 @@ So the class decides how a question is asked.
    front matter (several ids: separated by commas). `fleet.sh answer-operator <run> <id> <text>` records the
    operator's answer, before the deadline (the question never defaults) or after it: then it prints the ids of the
    tasks that carry `<id>` and "these were built on the default <rec>; refile or keep". `fleet-collect` lists every
-   `.defaulted` file in its report under "Assumed for you, undo if wrong".
+   `.defaulted` file in its report under "Assumed for you, undo if wrong" (Russian: «Принято за тебя, отмени, если не так»).
 3. **A real fork with no recommendation**: `AskUserQuestion`.
 
 The relaunch at `DRAINED` is none of these: nothing is in flight, so it is a card and a notification, and the

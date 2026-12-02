@@ -48,23 +48,22 @@ home, the reserved topics, and where the page goes. Then ask one round as `AskUs
 questions, each with your recommended answer as its first option, so "all yours" loses nothing. Drafts:
 
 ```
-Q1 - Counterpart: the carrier API's support desk. They can explain a response and say what we send wrong; they
-     cannot add a field or promise a change. That decides the question shape: we do this, we get this,
-     how should it work. An engineer or an interviewer changes the shape, so correct this first.
-     -> Recommend support desk, from the mission text.
-Q2 - Languages: read Russian, speak English.
-     -> Recommend as read from the mission.
-Q3 - Sources: five, listed above, each with a path or a query. Correct the list; there is no question to
-     answer.
-     -> Recommend all five; the previous call's notes are the cheapest one and the one most often skipped.
-Q4 - Answers to bring home: the four listed. Without them the call did not happen.
-     -> Recommend the four; add or strike.
-Q5 - Reserved: money, customer data, and the two things you said not to raise.
-     -> Recommend those, plus whatever FLEET.md reserves.
-Q6 - Where the page goes: on disk under the run, opened in this chat when it lands; published as a
-     private artifact only if you say so, because it leaves the machine and you may want to read it from
-     a phone during the call.
-     -> Recommend disk.
+Is the other side the carrier API's support desk? They can explain a response and say what we send wrong; they
+cannot add a field or promise a change, so the questions are "we do this, we get this, how should it work". An
+engineer or an interviewer changes that. Recommend support desk, from the mission text.
+
+Read Russian, speak English? Recommend as read from the mission.
+
+Are these five sources right, each with a path or a query? There is no question to answer, only the list to
+correct. Recommend all five; the previous call's notes are the cheapest one and the one most often skipped.
+
+Are these four the answers to bring home? Without them the call did not happen. Recommend the four; add or strike.
+
+Reserved topics: money, customer data, and the two things you said not to raise. Recommend those, plus whatever
+FLEET.md reserves.
+
+Where does the page go: disk under the run, opened in this chat when it lands, or a private artifact? An artifact
+leaves the machine, though you may want it on a phone during the call. Recommend disk.
 ```
 
 `fast` in the arguments means take the draft as answered. A round that changes nothing ends the

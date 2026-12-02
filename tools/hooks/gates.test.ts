@@ -392,7 +392,9 @@ test('token economy: once on startup, clear, resume and compact; MAKARASTY_ECONO
   expect(economy.length).toBeLessThan(700)
   // +150 on 2026-11-17 for the fix-at-the-source line, +210 on 11-18 for chat titles: 6/6 vs 0/6 and 12/12 vs 0/12 [M77];
   // +120 on 11-20 for bare git: 96 guard refusals of a piped commit/push in 14 days.
-  expect(habits.length).toBeLessThan(1980)
+  // +220 on 12-02 for the one-line-per-phase narration rule: text between tool calls was 62% of what chats showed him in 14 days [M99].
+  expect(habits).toMatch(/one short line only when the phase changes, starting with «›», in the same message as the next tool call/u)
+  expect(habits.length).toBeLessThan(2200)
 })
 
 test('habits: names each standing rule, under its budget', () => {
@@ -489,7 +491,9 @@ test('parallel: size from the code, shape picked unasked, long parts keep one ag
     /Workers run on Sonnet/u, /that orders only them: do one while the rest run/u,
     /never waits for the slowest piece/u, /orders each piece's steps, not all pieces/u, /Before any wait/u, /own check server/u, /not turns or time windows/u]) expect(parallel).toMatch(w)
   // 1000 until 2026-11-24; the pipeline and wait lines [M89] cost about 130 tokens a session.
-  expect(parallel.length).toBeLessThan(1500)
+  // +180 on 12-02: the owner wants every chat to know it may spawn agents, start or message a chat, or research («зачем ограничивать?»).
+  expect(parallel).toMatch(/Any chat may spawn agents, start or message a chat it started, or run research/u)
+  expect(parallel.length).toBeLessThan(1700)
 })
 
 // 2026-11-23: answers in chat with links, a file only on ask or when it cannot fit, scope as named [M88].

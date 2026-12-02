@@ -226,9 +226,10 @@ export function continueBox(ask: unknown, actions: unknown, recap = ''): boolean
 // shape, no jargon count (too many false positives). MAKARASTY_ASK_SHAPE=off drops them and the free-text watch below; MAKARASTY_SCREEN=off does too (it is the switch of every pre-ask check).
 export const NO_COST =
   'Not asked: this question puts a real step to the person (deploy, prod, merge to main, restart, delete, migration, a server) and never says what it costs them. ' +
-  'Rewrite it for someone who opens this task for the first time: (a) what you have or know that they may not remember (access, a copy, what you read); ' +
-  '(b) what you want to do and why, one sentence; (c) what it costs or risks in plain words: downtime and for how long, what stops working, whether it can be undone, whether they must be there; ' +
-  '(d) options that each say what happens to them, with the other way when there is one (a second copy, no downtime). One decision per question: a side task is its own question.' + NOT_DROPPED
+  'Rewrite it for someone who opens this task for the first time, as short lines, not a paragraph: the first line is the decision in plain words; ' +
+  'then one line each for why, what the chat has that they may not remember (only if it changes the answer), and what it costs or risks: downtime and how long, ' +
+  'what stops working, whether they must be there. How to undo it goes in the option that takes the step; options say what happens to them, with the other way ' +
+  'when there is one (a second copy, no downtime). One decision per question: a side task is its own question.' + NOT_DROPPED
 export const UNSEEN = 'Not asked: the end-of-turn question names a term the person has not seen in this chat: '
 export const UNSEEN_TAIL = '. Say in words what it is (or drop it), or put it in the recap first; a label, file, branch or flag you made up is not theirs to know. Then call wrap_up again.'
 // The act: deploy, prod, a merge into main or master, a restart, a delete, a migration, a step on a server. "Перезапустил"
@@ -247,6 +248,38 @@ export const noCost = (t: string, more = ''): boolean => stepTaken(t) && !COST.t
 // The 1-based numbers of the questions of a dialog that propose a step and never name its cost.
 export function costless(questions: unknown): number[] {
   return qsOf(questions).flatMap((q, i) => (noCost(proposed(q), described(q)) ? [i + 1] : []))
+}
+// A question read at a glance (owner, 2026-12-02: two dialogs of about 900 characters, one paragraph each, opening «N3 из
+// проверки безопасности (замечание 07)» and «Замечания 41 и 42», «вначале должно быть что-то ценное сразу»). Limits: [M99].
+export const WALL =
+  'Not asked: this question reads as a wall of text. Rewrite it as short lines: the first line is the decision in plain words, answerable from that line alone; ' +
+  'then at most four short lines, one thought each (why, with one number and what it compares; what the chat has, only if it changes the answer; what it costs or risks; ' +
+  'what is not checked). How to undo goes in the option that takes the step; details go in the text above the dialog.' + NOT_DROPPED
+export const REF_TAIL = ' is internal numbering the person did not write: name the thing in plain words instead (not «замечание 41», but «медленная страница шаблонов»), then ask again.' + NOT_DROPPED
+// 99% of 750 questions (11-18..12-02) were one line: a short one may stay so, a long one needs a short head line.
+// Old-corpus refusal: total > 700 is 2.7% of shown questions and holds all five he called walls (866-1085 chars).
+const SHORT_MAX = 350
+const FIRST_MAX = 200
+const TOTAL_MAX = 700
+// «замечание 41», «пункт 07», «находка 5», «item 3», «N3», «№12», «#12». A bare number with a unit («5 секунд») is not one.
+// Case-sensitive N: «n8n» is a product, not a reference. «PR #123» and «issue #12» are outside numbers, not the chat's own.
+const REF = /(?<![\p{L}\p{N}_])(?:(?:[Зз]амечани|[Пп]ункт|[Нн]аходк|[Ii]tem|[Ff]inding|[Tt]ask|[Ii]ssue)\p{L}*\s?(?:№\s?)?\d+|(?:N|№|(?<!(?:PR|pr|[Ii]ssue|[Pp]ull)\s?)#)\s?\d+)(?![\p{N}])/gu
+// A reference is the same when its word stem and number are («замечанием 41» in his message covers «Замечание 41»).
+const refKey = (r: string): string => { const m = /^(\p{L}*)\D*(\d+)$/u.exec(r.trim()); return m ? `${(m[1] ?? '').toLowerCase().slice(0, 5)}${Number(m[2])}` : r.toLowerCase() }
+export function refsOf(text: string, seen: string): string[] {
+  const known = new Set([...seen.matchAll(REF)].map((m) => refKey(m[0])))
+  return [...new Set([...text.matchAll(REF)].map((m) => m[0]))].filter((r) => !known.has(refKey(r)))
+}
+// A short numbered or bulleted line is a list the question needs (12 branches to delete), not prose: it does not count.
+const LIST_LINE = /^\s*(?:\d{1,2}[.)]|[-•*])\s.{0,110}$/u
+// The 1-based numbers of the questions that read as a wall: too much text, or a long one with no short first line.
+export function walls(questions: unknown): number[] {
+  return qsOf(questions).flatMap((q, i) => {
+    const t = str(q.question).trim()
+    const first = t.split(/\n/u)[0] ?? ''
+    const prose = t.split(/\n/u).filter((l) => !LIST_LINE.test(l)).join('\n').length
+    return prose > TOTAL_MAX || (prose > SHORT_MAX && first.length > FIRST_MAX) ? [i + 1] : []
+  })
 }
 // A Latin or ALLCAPS word, a dotted or hyphenated name (update.sh, update-2026-11) or a backticked token in a wrap_up ask.
 // The person has seen a term when the recap, a button or one of his last messages holds it; the rest is the chat's own.
@@ -288,7 +321,10 @@ export function freeAnswers(questions: unknown, answers: unknown): { question: s
 type Msg = { role: string; text: string; toolUses?: readonly { tool_use_id?: string }[] }
 type Refusal = { question: string; why: string; id: string; turn: number; session: string }
 type Open = { question: string; answer: string; turn: number; session: string; acted: string }
-export type Ledger = { refused: Refusal[]; open: Open[]; sentBack: boolean }
+// elsewhere: the last end-of-turn question, when his next typed prompt was not a button or a plain yes/no (2026-12-02:
+// of 20 replies about something else, 11 questions were never asked again nor decided aloud [M99]).
+type Elsewhere = { question: string; answer: string; session: string }
+export type Ledger = { refused: Refusal[]; open: Open[]; sentBack: boolean; elsewhere?: Elsewhere | undefined }
 export const freshLedger = (): Ledger => ({ refused: [], open: [], sentBack: false })
 const ledgerNow = freshLedger()
 // Five-letter stems, so a re-ask in other word forms ("сессий" / "сессии") still matches; numbers stay whole (PR 41 / PR 42).
@@ -332,6 +368,22 @@ export function noteRefusal(st: Ledger, questions: readonly string[], deny: stri
 export function notePassed(st: Ledger, asks: readonly string[], said = ''): void {
   st.refused = st.refused.filter((r) => !asks.some((t) => covers(t, r.question)) && !(said && saidIn(said, r.question)))
   st.open = st.open.filter((o) => !asks.some((t) => covers(t, o.question)) && !(said && saidIn(said, o.question)))
+  if (st.elsewhere && (asks.some((t) => covers(t, st.elsewhere?.question ?? '')) || (said !== '' && covers(said, st.elsewhere.question)))) st.elsewhere = undefined
+}
+// At a Stop: the question his prompt did not answer, unless this turn's text took it up (asked again, or said which way
+// it went: any line sharing its words). Once; the slot empties.
+export function elsewhereAtStop(st: Ledger, msgs: readonly Msg[], last = '', session = ''): Elsewhere | undefined {
+  const e = st.elsewhere
+  st.elsewhere = undefined
+  if (!e || e.session !== session) return undefined
+  // Only what this turn wrote, after his prompt: the earlier turn's own text holds the question's words.
+  const from = msgs.findLastIndex((m) => m.role === 'user' && m.text.includes(e.answer.slice(0, 60)))
+  const said = `${msgs.slice(from + 1).filter((m) => m.role === 'assistant').map((m) => m.text).join('\n')}\n${last}`
+  return said.split(/\n+/u).some((line) => covers(line, e.question)) ? undefined : e
+}
+export function elsewhereReminder(e: Elsewhere): string {
+  return `Not finished: your last turn asked the person «${e.question.slice(0, 300)}», and his next message was not one of its buttons: «${e.answer.slice(0, 200)}». ` +
+    'If that message answered it, say in one line which way it went. If it was about something else, the question is still open: ask it again now in the end-of-turn box, or say in one line which option you took and why.'
 }
 // A free-text answer to a stake question stays open until a later ask covers it or the chat writes the question again.
 export function noteFree(st: Ledger, free: readonly { question: string; answer: string }[], turn = 0, session = ''): void {
@@ -385,15 +437,16 @@ export function askStopSeen(e: { stop_hook_active?: boolean }): void {
   if (e.stop_hook_active !== true) ledgerNow.sentBack = false
 }
 export async function askStop($: { env: { get(k: string): Promise<string | undefined> } } & Session, e: { last_assistant_message?: string }): Promise<string | undefined> {
-  if (!ledgerNow.refused.length && !ledgerNow.open.length) return undefined
-  if (ledgerNow.sentBack || (await $.env.get('MAKARASTY_ASK_GUARD')) === 'off') { ledgerNow.refused = []; ledgerNow.open = []; return undefined }
+  if (!ledgerNow.refused.length && !ledgerNow.open.length && !ledgerNow.elsewhere) return undefined
+  if (ledgerNow.sentBack || (await $.env.get('MAKARASTY_ASK_GUARD')) === 'off') { ledgerNow.refused = []; ledgerNow.open = []; ledgerNow.elsewhere = undefined; return undefined }
   const [turn, session] = await where($)
   const msgs = await $.session.messages().catch(() => [])
   const left = leftAtStop(ledgerNow, msgs, e.last_assistant_message ?? '', turn, session)
   const acted = actedAtStop(ledgerNow, msgs, e.last_assistant_message ?? '', turn, session)
-  if (!left.length && !acted.length) return undefined
+  const dropped = elsewhereAtStop(ledgerNow, msgs, e.last_assistant_message ?? '', session)
+  if (!left.length && !acted.length && !dropped) return undefined
   ledgerNow.sentBack = true
-  return [...(left.length ? [reminder(left)] : []), ...(acted.length ? [openReminder(acted)] : [])].join('\n\n')
+  return [...(left.length ? [reminder(left)] : []), ...(acted.length ? [openReminder(acted)] : []), ...(dropped ? [elsewhereReminder(dropped)] : [])].join('\n\n')
 }
 const askTexts = (qs: readonly Q[]): string[] => [...qs.map((q) => str(q.question)), qs.map((q) => [str(q.question), ...optsOf(q).map((o) => `${str(o.label)} ${str(o.description)}`)].join('\n')).join('\n')]
 // Everything after next(e): a throw there must not run the dialog twice, so nothing here may throw.
@@ -431,8 +484,30 @@ export const ledger: Register = (on) => {
     if (str(i['agentId']) !== '') return r
     const acts = actsOf(i['actions'])
     await record($, r, i['tool_use_id'], () => (continueBox(str(i['ask']), acts, str(i['recap'])) ? [] : [str(i['ask'])]), () => (str(i['ask']).trim() ? [str(i['ask'])] : []), str(i['recap']))
+    if (r.deny === undefined && r.isError !== true) lastAsk = str(i['ask']).trim() ? { ask: str(i['ask']).trim(), labels: acts.map((a) => str(a.label)), session: await where($).then((w) => w[1]).catch(() => '') } : undefined
     return r
   })
+  // His next typed prompt after an end-of-turn question: a button press or a plain yes/no answers it; anything else may be
+  // about another thing, and the question stays open until this turn asks it again or says which way it went.
+  on('prompt.submit', { text: /[\s\S]*/u }, async ($, e, next) => {
+    const asked = lastAsk
+    const typed = e.origin.kind === 'composer' || e.origin.kind === 'bridge'
+    if (asked !== undefined && typed && e.turnId === undefined) {
+      lastAsk = undefined
+      try {
+        const session = (await $.session.id().catch(() => ''))
+        if (asked.session === session && !answersAsk(e.text, asked.labels) && (await $.env.get('MAKARASTY_ASK_GUARD')) !== 'off') ledgerNow.elsewhere = { question: asked.ask, answer: e.text.trim(), session }
+      } catch { /* the ledger is advice */ }
+    }
+    return next(e)
+  }).catch((_$, e, next) => next(e))
+}
+let lastAsk: { ask: string; labels: string[]; session: string } | undefined
+// A button sends its label as the prompt; a short yes, no or a number answers a yes/no or a numbered choice.
+export function answersAsk(text: string, labels: readonly string[]): boolean {
+  const t = norm(text)
+  if (labels.some((l) => norm(l) !== '' && (t === norm(l) || t.startsWith(`${norm(l)} `) || t.startsWith(`${norm(l)},`)))) return true
+  return t.split(/\s+/u).length <= 3 && (YESNO.test(t) || /^\d{1,2}[.)]?$/u.test(t))
 }
 
 export const register: Register = (on) => {
@@ -451,8 +526,17 @@ export const register: Register = (on) => {
     if (n.length && n.length === e.questions.length) return { deny: MESSAGE }
     if (n.length) return { deny: `${MESSAGE} Ask the other questions again without question ${n.join(', ')}.` }
     // A question the inbox relays from another chat already passed this check there.
-    const bare = (await shapeOn($)) && !/^inbox:/u.test(sourceOf(meta)) ? costless(e.questions) : []
-    return bare.length ? { deny: `${NO_COST} (question ${bare.join(', ')})` } : next(e)
+    const shape = (await shapeOn($)) && !/^inbox:/u.test(sourceOf(meta))
+    const bare = shape ? costless(e.questions) : []
+    if (bare.length) return { deny: `${NO_COST} (question ${bare.join(', ')})` }
+    if (!shape) return next(e)
+    const wall = walls(e.questions)
+    if (wall.length) return { deny: `${WALL} (question ${wall.join(', ')})` }
+    // His last three messages and the chat's own last one (a numbered list just above the dialog explains its numbers).
+    const msgs = await $.session.messages().catch(() => [])
+    const said = [...msgs.filter((m) => m.role === 'user').slice(-3), ...msgs.filter((m) => m.role === 'assistant').slice(-1)].map((m) => m.text).join('\n')
+    const refs = refsOf(qsOf(e.questions).map((q) => `${str(q.question)}\n${optsOf(q).map((o) => `${str(o.label)} ${str(o.description)}`).join('\n')}`).join('\n'), said)
+    return refs.length ? { deny: `${refs.slice(0, 5).map((t) => `«${t}»`).join(', ')}${REF_TAIL}` } : next(e)
   }).catch((_$, e, next) => next(e))
 
   on('tool.call', { tool: 'mcp__ccd_turn__wrap_up' }, async ($, e, next) => {
@@ -467,6 +551,8 @@ export const register: Register = (on) => {
     // What the person has seen: the recap, the buttons, his last messages (a failed read leaves the recap and buttons).
     const said = (await $.session.messages().catch(() => [])).filter((m) => m.role === 'user').slice(-3).map((m) => m.text).join('\n')
     const unseen = unseenTerms(ask, `${str(i['recap'])}\n${labels}\n${said}`)
-    return unseen.length ? { deny: `${UNSEEN}${unseen.slice(0, 5).map((t) => `«${t}»`).join(', ')}${UNSEEN_TAIL}` } : next(e)
+    if (unseen.length) return { deny: `${UNSEEN}${unseen.slice(0, 5).map((t) => `«${t}»`).join(', ')}${UNSEEN_TAIL}` }
+    const refs = refsOf(`${ask}\n${labels}`, `${str(i['recap'])}\n${said}`)
+    return refs.length ? { deny: `${refs.slice(0, 5).map((t) => `«${t}»`).join(', ')}${REF_TAIL.replace('then ask again', 'then call wrap_up again')}` } : next(e)
   }).catch((_$, e, next) => next(e))
 }

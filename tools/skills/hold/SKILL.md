@@ -79,8 +79,8 @@ worktree", "без вопросов") decide the route and are not asked again.
    A breadth word ("все", "везде", "глобально", "по всем") or an unclear object ("что это за штука?"): count
    the scope first (a Haiku sweep, `model: "haiku"`), `hold.mts scope NN <n> <N>`, and ask. An item without
    either is not asked: its means line is the plan.
-   **Ask once**, unless the person said to execute at once: one AskUserQuestion with every breadth item as
-   "N of N as listed / ask per item" (the count in the text), every unclear object and `?` word, every proposed
+   **Ask once**, unless the person said to execute at once: AskUserQuestion with every breadth item as
+   "N of N as listed / ask per item" (the count in the text; split so no question passes about 700 characters), every unclear object and `?` word, every proposed
    merge (the merged item stays, marked `merged→NN`) and every item lacking a route, the recommended option
    first. Add the route (fix here, or a fleet for a long list) and, as a multi-select, the improvements the
    groups make cheap. Nothing to ask: skip it. A repeat (`back=<id>/NN` from `add`, shown `came back:` in the
@@ -113,10 +113,11 @@ worktree", "без вопросов") decide the route and are not asked again.
 ## Report
 
 Not given until `hold.mts check` exits 0. Print `hold.mts table` first: his numbers, not the task count;
-unfinished and repeated rows in full, done rows as one line. Then ONE AskUserQuestion that lists every number
-on the `ask:` line (partial, not-done, unseen, plus anything left or deferred) as "fix now / carry to the next
-hold (`hold.mts carry`) / leave", the item's quote in the question text; a long list goes in one question
-with "all fix now / all carry / go one by one". Say what was not looked at and offer
+unfinished and repeated rows in full, done rows as one line. Then AskUserQuestion on every number
+on the `ask:` line (partial, not-done, unseen, plus anything left or deferred): each item quoted in his own words,
+options in plain words ("починить сейчас / оставить на потом (`hold.mts carry`) / не делать", in his language). No
+single question passes about 700 characters: a long list is split into questions of a few items each, and may add
+"all fix now / all carry / go one by one" as the first question. Say what was not looked at and offer
 `/makarasty-tools:finish`. Folders holding only a `collecting` line: `hold.mts clean`.
 
 ## Done when

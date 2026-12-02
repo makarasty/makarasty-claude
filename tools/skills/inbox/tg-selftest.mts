@@ -371,7 +371,7 @@ try {
   writeFileSync(join(tg, 'inbound', `${c0}.json`), JSON.stringify({ ...rec(c0), until: Date.now() - 1 }))
   o = await run(['telegram'])
   check('the second attempt tells the model it is a retry', last().prompt.includes('This is a retry'))
-  check('a second crash tells him (its own text) and only then is it done', sent.length === 1 && str(sentAt(0)['text']).includes('Не смог ответить') && str(sentAt(0)['text']).includes('boom') && done(c0), JSON.stringify(sent))
+  check('a second crash tells him (its own text) and only then is it done', sent.length === 1 && str(sentAt(0)['text']).includes('Claude не смог ответить') && str(sentAt(0)['text']).includes('boom') && done(c0), JSON.stringify(sent))
 
   reset()
   setCtl({})

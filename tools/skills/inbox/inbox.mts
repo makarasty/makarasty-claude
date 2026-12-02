@@ -57,6 +57,9 @@ import { REPORT_TTL_MS, TTL_MS, UNSEEN_REPORT_TTL_MS, clean, contextOf, expired,
 import type { Item, Report } from './core.mts'
 import { mdToTg, note, phoneKeyboard } from '../notify/render.mts'
 import { langOf, t } from '../notify/strings.mts'
+// The 🟡/🔵 a chat's own hook puts before its title (tools/hooks/title-status.ts): the phone label, the "Инбокс" check and
+// card matching read the bare title.
+const STATUS_MARK = /^(?:(?:🟡|🔵)\s*)+/u
 import { accountName } from '../history/profiles.mts'
 import { bundledCli, mainCli, mainProf, profilesDir } from './cli.mts'
 import { accountCmd } from './tg-accounts.mts'
@@ -236,7 +239,7 @@ function chats(): ChatRec[] {
         out.push({
           profile: name, acc, host: f.slice(0, -5), cli: opt(j['cliSessionId']), cwd: some(opt(j['cwd']), opt(j['originCwd'])), last: Number(j['lastActivityAt']) || 0,
           focused: Number(j['lastFocusedAt']) || 0, archived: Boolean(j['isArchived']), parent: opt(from['sessionId']), task: opt(from['taskId']),
-          created: Number(j['createdAt']) || 0, frame: Number(j['latestUserFrameAt']) || 0, title: str(j['title']),
+          created: Number(j['createdAt']) || 0, frame: Number(j['latestUserFrameAt']) || 0, title: str(j['title']).replace(STATUS_MARK, ''),
         })
       }
     }

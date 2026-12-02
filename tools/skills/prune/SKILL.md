@@ -36,8 +36,8 @@ re-attaches it to git).
      submodule's `ignore` says; files marked assume-unchanged or skip-worktree (an edit there does not
      show in `git status`); a worktree that holds another worktree inside it; a locked worktree; a branch
      checked out in a live one.
-   Show the list in the person's language, one line per item, numbers and ids exactly as printed (`b:<branch>`,
-   `w:<worktree>`); `keep` items have no number and cannot be chosen.
+   Show the list in the person's language, one line per item in plain words with its number exactly as printed, no `b:`/`w:` ids (the number is the person's
+   reply, and `confirm.mts` turns it into the id for `trash`); `keep` items have no number and cannot be chosen.
 2. Skip the rest when they only asked to look ("покажи", "что можно удалить"). Nothing moves without the
    person's own answer, read by a script from this chat: not even `trash --safe`, and a bare "да" is no
    selection (except on a list of one item), and `#N` is not read: numbers only. Ask once, and that answer is

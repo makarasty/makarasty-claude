@@ -143,7 +143,7 @@ It writes `FINISHED` into the run directory when it passes. That file, not anybo
 notification, answers "did this run end".
 
 The same call sends the headline to the operator's phone when the `makarasty-tools` plugin is installed and
-`~/.claude/makarasty/notify.json` connects Telegram: run id and counts, once, the first time `FINISHED` is
+`~/.claude/makarasty/notify.json` connects Telegram: what finished and how many problems were found, once, the first time `FINISHED` is
 written, and never findings text. Findings can carry data from the application under test, and Telegram is
 egress. You have nothing to do for it; it is mentioned so
 you do not send a second one by hand.
@@ -253,10 +253,9 @@ follow-up as a task now or list it. Make `hold.mts check` pass, and print `hold.
 its `ask:` line goes into the one closing question as fix now / carry / leave (hold skill, Report). Then:
 
 The banner from `fleet.sh summary`, then the set aside counts and the top three findings by severity under
-it, then **Rulings I made**: the judgement calls made without asking (a refuted claim, a handback, a tier
+it, then the heading "Decisions of this chat" (Russian: «Решения этого чата»): the judgement calls made without asking (a refuted claim, a handback, a tier
 bump, a defect filed as a fix task), each as what and why, so the operator can overturn one. They are the
-`ruling:` lines in `STATE.md` (`docs/ONECHAT.md`, loop step 4); none made, none listed. Then **Assumed for
-you, undo if wrong**: every `ask/operator/*.defaulted` file (`ls <run>/ask/operator/*.defaulted`; the `assumed:`
+`ruling:` lines in `STATE.md` (`docs/ONECHAT.md`, loop step 4); none made, none listed. Then the heading "Assumed for you, undo if wrong" (Russian: «Принято за тебя, отмени, если не так»): every `ask/operator/*.defaulted` file (`ls <run>/ask/operator/*.defaulted`; the `assumed:`
 lines in `STATE.md` say the same), each as the question's first line, the recommendation taken and the time; an
 answer in `answers/operator/` that came after the default is marked "answered late: check it". None, none
 listed [M59]. Nothing else: this

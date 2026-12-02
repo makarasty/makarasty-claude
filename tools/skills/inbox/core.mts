@@ -81,10 +81,8 @@ export function explainPrompt(item: Item): string {
   return [
     'You help a person who runs many agent chats at once. One chat waits for their answer, and they see the question',
     'with no context. Explain it in plain words, in the language the person writes in (their messages below), short',
-    '(up to 6 lines, no headings):',
-    '1) what is happening in this chat and why it asks;',
-    '2) what each option leads to (one line per option);',
-    '3) which option the chat itself recommends, if it said so.',
+    '(no headings, no numbering, no labels): the first line is the decision in plain words, with the option the chat',
+    'itself recommends if it said so; then at most three short lines on what is happening and what each option leads to.',
     'Add nothing the text does not say. Keep paths, commands and numbers exact.',
     '',
     `Project: ${project(item.cwd)}`,

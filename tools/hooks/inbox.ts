@@ -157,7 +157,7 @@ let typedHere: string | undefined
 const CRASH_MS = 30 * 60000
 // A chat the inbox started got its brief on how to report (once per plugin load).
 let briefed = false
-export const STARTED_BRIEF = 'This chat was started from the person\'s inbox, and he reads it there, not here: put every question to him in AskUserQuestion (it reaches his inbox), and end your last turn with one short summary in his language: what you did, what you found, what you propose to do next. Nothing else after it, and do not repeat it.'
+export const STARTED_BRIEF = 'This chat was started from the person\'s inbox, and he reads it there, not here: put every question to him in AskUserQuestion (it reaches his inbox), and end your last turn with one summary in his language of at most 5 short lines, no labels, the decision he must take first. Nothing else after it, and do not repeat it.'
 // Called from router.ts's session.start too (one unmatched hook per event and module): it runs again when the plugin
 // reloads (an update), which drops this timer, so the inbox chat is not left without its wake.
 export async function startInboxTimer($: D): Promise<void> {
