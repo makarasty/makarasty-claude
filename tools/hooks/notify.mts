@@ -136,11 +136,13 @@ const failure = (e: unknown): string => {
 interface Config {
   telegram?: { token: string; chat_id?: string };
   excerpt?: boolean;
+  finishes?: boolean;
 }
 // notify.json as a hand may have written it: every value can be any JSON.
 interface RawConfig {
   telegram?: { token?: unknown; chat_id?: unknown };
   excerpt?: unknown;
+  finishes?: unknown;
 }
 interface Failure { name: string; error: string }
 // unconfirmed: a send whose outcome is unknown (a 5xx, a timeout, a broken connection): it may have arrived, so nothing
@@ -182,12 +184,16 @@ interface HookEvent {
   seconds_since_last_response?: number;
   account_uuid?: string;
   reason?: string;
+  // Set by gates.ts for his own unarmed chat (see finishLine).
+  chat_title?: string;
+  recap?: string;
+  waits?: string;
 }
 const hookEventOf = (v: unknown): HookEvent => {
   const s = (k: string) => { const x = prop(v, k); return typeof x === 'string' ? { [k]: x } : {}; };
   const jobs = (k: string) => { const x = prop(v, k); return Array.isArray(x) ? { [k]: x.map((j: unknown) => ({ id: prop(j, 'id') })) } : {}; };
   const secs = prop(v, 'seconds_since_last_response');
-  return { ...s('session_id'), ...s('hook_event_name'), ...s('cwd'), ...s('source'), ...s('transcript_path'), ...s('last_assistant_message'), ...s('error'), ...s('notification_type'), ...s('message'), ...s('reason'), ...s('account_uuid'), ...jobs('background_tasks'), ...jobs('session_crons'), ...(typeof secs === 'number' ? { seconds_since_last_response: secs } : {}) };
+  return { ...s('session_id'), ...s('hook_event_name'), ...s('cwd'), ...s('source'), ...s('transcript_path'), ...s('last_assistant_message'), ...s('error'), ...s('notification_type'), ...s('message'), ...s('reason'), ...s('account_uuid'), ...s('chat_title'), ...s('recap'), ...s('waits'), ...jobs('background_tasks'), ...jobs('session_crons'), ...(typeof secs === 'number' ? { seconds_since_last_response: secs } : {}) };
 };
 interface TgMessage {
   message_id: number;
@@ -300,11 +306,12 @@ function normalise(o: RawConfig, warn = (m: string) =>{  console.error(`notify: 
   if (token && !TOKEN.test(token)) warn('the telegram token does not look like a bot token (digits:letters), so it is left out');
   else if (token) c.telegram = { token, ...(typeof chat === 'number' || str(chat) ? { chat_id: String(chat).trim() } : {}) };
   if (typeof o.excerpt === 'boolean') c.excerpt = o.excerpt;
+  if (typeof o.finishes === 'boolean') c.finishes = o.finishes;
   return c;
 }
 const rawConfig = (v: unknown): RawConfig => {
   const tg = prop(v, 'telegram');
-  return { ...(isRecord(tg) ? { telegram: { token: tg['token'], chat_id: tg['chat_id'] } } : {}), excerpt: prop(v, 'excerpt') };
+  return { ...(isRecord(tg) ? { telegram: { token: tg['token'], chat_id: tg['chat_id'] } } : {}), excerpt: prop(v, 'excerpt'), finishes: prop(v, 'finishes') };
 };
 const config = () => normalise(rawConfig(readJSON(configFile)));
 // Connected means a token and the chat bound at setup. A token alone answers nobody: whoever wrote to the bot last
@@ -591,6 +598,25 @@ function report(r: Result, quiet?: boolean) {
   return r.sent.length || (r.unconfirmed?.length ?? 0) !== 0 ? 0 : 1;
 }
 
+// His own unarmed chat finished a turn (owner, 2026-12-02: «отчёты о завершённых чатах без уведомления… коротко…
+// название чата, аккаунт… и короткое описание»): one silent line, «<b>title</b> · account · готово», and under it the
+// chat's own end-of-turn recap (already written, so no extra tokens), else the first line of its last message. Nothing
+// while a background job or loop will wake the chat (that later turn is the finish), nothing for a turn another Stop
+// hook sent back, nothing with "finishes": false in notify.json. Not kept on disk: a line Telegram never got is lost.
+async function finishLine(p: HookEvent) {
+  const cfg = config();
+  if (cfg.finishes === false) return;
+  if ((p.background_tasks?.length ?? 0) + (p.session_crons?.length ?? 0) > 0) return;
+  deadline = Date.now() + 15000;
+  const last = (filled(p.last_assistant_message) ?? filled(lastFromTranscript(p.transcript_path)) ?? '').trim();
+  if (blockedBy(p.transcript_path, last)) return;
+  const account = accountName(filled(p.account_uuid) ?? filled(process.env['CLAUDE_CODE_ACCOUNT_UUID']));
+  const what = filled(p.recap) ?? filled(last.split('\n').find((l) => l.trim() !== '')?.trim()) ?? '';
+  const asks = p.waits === '1' || /[?？][^\p{L}\p{N}]*$/u.test(last);
+  const head = `<b>${esc(cut(p.chat_title ?? '', 120))}</b>${account === undefined ? '' : ` · ${esc(account)}`} · ${esc(tr(asks ? 'doneQ' : 'done'))}`;
+  report(await sendWith(cfg, what ? `${head}\n${esc(cut(redactExcerpt(what), 300))}` : head, '', 'done'), true);
+}
+
 async function hook() {
   let p: HookEvent = {};
   try { const raw = readFileSync(0, 'utf8'); p = raw ? hookEventOf(JSON.parse(raw)) : {}; } catch { return; }
@@ -599,8 +625,8 @@ async function hook() {
   prune();
   const file = markerFile(session);
   let m = markerOf(readJSON(file));
-  if (!m) return;
-  deadline = Date.now() + (p.hook_event_name === 'SessionStart' ? 4000 : 15000);
+  if (!m) { if (p.hook_event_name === 'Stop' && filled(p.chat_title) !== undefined) await finishLine(p); return; }
+  deadline = Date.now() + (p.hook_event_name === 'Stop' ? 15000 : p.hook_event_name === 'SessionStart' ? 4000 : 15000);
   // "<b>project</b> · account · label", escaped: every line below is HTML. The account is the profile name of the chat's
   // account (the hook passes its uuid as account_uuid; run by hand it is this process's own env); left out when unknown.
   const account = accountName(filled(p.account_uuid) ?? filled(process.env['CLAUDE_CODE_ACCOUNT_UUID']));

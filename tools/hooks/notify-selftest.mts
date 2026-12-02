@@ -126,6 +126,7 @@ if (exists(marker)) bad('Stop consumes the marker'); else ok('Stop consumes the 
 hook('{"hook_event_name":"Stop","session_id":"s1","last_assistant_message":"once more"}');
 count('the next Stop sends nothing', 2);
 
+
 section('a question still finishes the arming');
 node([n, '--arm']);
 hook('{"hook_event_name":"Stop","session_id":"s1","last_assistant_message":"Should I delete the old branch?"}');
@@ -897,7 +898,34 @@ check('a profile that says Язык: русский gets Russian', '· гото�
 check('and the setup hint keeps the phrase to type', '"настрой уведомления"', (writeFileSync(conf, '{}'), both(node([n, '--status']))));
 rmSync(profile, { force: true });
 
+section('his own unarmed chat: one silent finish line with what it did (owner, 2026-12-02)');
+{
+  writeFileSync(conf, confExcerpt);
+  writeFileSync(profile, 'Язык: русский');
+  const before = lines();
+  const own = (extra: Record<string, unknown>) => hook(JSON.stringify({ hook_event_name: 'Stop', session_id: 's9', last_assistant_message: 'Готово.\nДетали ниже.', chat_title: 'Chats: status icon', recap: 'Значок в названии сделан, тесты зелёные; не закоммичено.', ...extra }));
+  own({});
+  count('a finish of his own chat sends one line', before + 1);
+  check('it names the chat and says done', '<b>Chats: status icon</b> · готово', last());
+  check('and carries the recap as the description', 'Значок в названии сделан, тесты зелёные; не закоммичено.', last());
+  own({ waits: '1' });
+  check('a turn that asked him says so', '· готово, есть вопрос к тебе', last());
+  own({ recap: '' });
+  check('with no recap, the first line of the last message', '· готово | Готово.', last()); // the dry-run sink writes a line break as « | »
+  const sent = lines();
+  own({ background_tasks: [{ id: 'b1' }] });
+  count('a turn that left a background job sends nothing: the later turn is the finish', sent);
+  hook('{"hook_event_name":"Stop","session_id":"s9","last_assistant_message":"done"}');
+  count('a Stop with no chat title (not his chat) sends nothing', sent);
+  writeFileSync(conf, JSON.stringify({ ...jsonOf(confExcerpt), finishes: false }));
+  own({});
+  count('"finishes": false in notify.json turns the lines off', sent);
+  writeFileSync(conf, confExcerpt);
+  rmSync(profile, { force: true });
+}
+
 console.log('');
 rmSync(tmp, { recursive: true, force: true });
+
 console.log(`${pass} passed, ${fail} failed`);
 process.exit(fail === 0 ? 0 : 1);

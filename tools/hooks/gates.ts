@@ -4,6 +4,11 @@ import { researchStop } from './verify-guard.ts'
 import { askStop, askStopSeen } from './ask-guard.ts'
 import { holding, skillStop } from './skill-router.ts'
 import { must, filled, nodeEnv } from './narrow.mts'
+import { chatFacts } from './title-status.ts'
+
+// The owner, 2026-12-02: «отчёты о завершённых чатах без уведомления… коротко… название чата, аккаунт… и короткое описание».
+// Only his own chats, and only once the title hook has read the title (no app, no line).
+const finishLines = (f: ReturnType<typeof chatFacts>): boolean => f.mine && f.title !== ''
 
 // Two features that are usually off, asked inside the engine instead of by a shell or node started on every prompt:
 //
@@ -337,6 +342,11 @@ export const register: Register = (on, options) => {
     const block = (await stopBlock($, e).catch(() => undefined)) ?? (await researchStop($, e).catch(() => undefined)) ?? skill ?? (await askStop($, e).catch(() => undefined))
     if (block != null && block !== '') return { ...(await next(e)), block }
     if (await armed($, e.session_id)) void notify($, e, 20000).catch(() => {})
+    else if (finishLines(chatFacts())) {
+      // His own unarmed chat: one silent line on the phone with what it did (notify.mts finishLine).
+      const f = chatFacts()
+      void notify($, { ...e, chat_title: f.title, recap: f.recap, ...(f.waits ? { waits: '1' } : {}) }, 20000).catch(() => {})
+    }
     return next(e)
   })
   on('classic.StopFailure', async ($, e, next) => {

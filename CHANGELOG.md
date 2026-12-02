@@ -1,5 +1,15 @@
 # Changelog
 
+## makarasty-tools 1.20.73 — 2026-12-02
+
+- **notify, a silent finish line for every chat of his:** the owner asked for short reports of finished chats in
+  Telegram, without a ring, with more than the chat's name («нужно ещё короткое описание, что он там делал»). Each
+  finished turn of his own chat (the title mark's rule: no parent, pinned, or he typed there) sends one silent line,
+  `✅ <chat title> · <account> · готово`, `готово, есть вопрос к тебе` when it asked him, and under it the chat's own
+  end-of-turn recap, so no extra tokens are spent; with no recap, the first line of its last message. Nothing while a
+  background job or loop will wake the chat, nothing for a turn another Stop hook sent back, nothing outside the
+  desktop app; `"finishes": false` in `notify.json` turns it off. An armed chat keeps its labelled message as before.
+
 ## makarasty-tools 1.20.72, makarasty 1.18.28 — 2026-12-02
 
 - **title mark (`hooks/title-status.ts`, new):** a chat the owner started shows its state at the start of its sidebar

@@ -75,6 +75,11 @@ anyone else. One setup serves every account that shares this config dir. `test` 
   the chat's final message go under it only when `MAKARASTY_NOTIFY_EXCERPT=1` is set or `notify.json` holds
   `"excerpt": true`; secrets of known shapes are blanked first, other text goes as written. A last message
   ending in a question says `finished, with a question for you`.
+- **every finish of his own chats, unarmed** - one silent line per finished turn: `✅ <chat title> · <account> ·
+  готово` (or `готово, есть вопрос к тебе`), and under it the chat's own end-of-turn recap, else the first line of its
+  last message. His chats are the ones the title mark covers (no parent, pinned, or he typed there), in the desktop
+  app only. Nothing while a background job will wake the chat, nothing for a turn sent back. `"finishes": false` in
+  `notify.json` turns it off.
 - **needs you** (`⚠️`) - a permission prompt or a question dialog is up. One per five minutes, marker kept.
 - **stopped on an error** (`❌`) - the turn died on the API. One per five minutes, marker kept for the
   reopened chat.

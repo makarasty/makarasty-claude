@@ -53,6 +53,11 @@ let waits = false // this turn asked or showed a page
 const running = new Set<string>() // background agents and commands this chat started that have not reported back
 let queue: Promise<void> = Promise.resolve()
 let wroteAt = 0
+let bareTitle = '' // the title as last read, without the mark
+let recap = '' // this turn's end-of-turn recap: the finish line on his phone says what the chat did with it
+
+// What the phone's finish line needs (gates.ts, at the Stop): whose chat, its name, what it did, whether it waits on him.
+export const chatFacts = (): { mine: boolean; title: string; recap: string; waits: boolean } => ({ mine: mine === true || typed, title: bareTitle, recap, waits })
 
 async function enabled($: Dollar): Promise<boolean> {
   if (off || (await $.env.get('MAKARASTY_TITLE_STATUS')) === 'off') return false
@@ -78,6 +83,7 @@ async function write($: Dollar): Promise<void> {
   let title = ''
   try { title = passed(r) ? asText(field(JSON.parse(textOf(r)), 'title') ?? '') : '' } catch { title = '' }
   if (title.trim() === '') return
+  bareTitle = titled(title, '')
   const next = titled(title, want)
   if (next === title) return
   const w = await $.tool.call({ tool: 'mcp__ccd_session_mgmt__set_session_title', session_id: 'self', title: next }).catch(() => undefined)
@@ -106,6 +112,7 @@ export const register: Register = (on) => {
 
   on('turn.start', { text: ANY }, async ($, e, next) => {
     waits = false
+    recap = ''
     for (const id of endedIn(e.text)) running.delete(id)
     void show($, WORK)
     return next(e)
@@ -128,6 +135,7 @@ export const register: Register = (on) => {
     if (e.tool === 'Agent') for (const id of launchedIn(textOf(r))) running.add(id)
     const i = fieldsOf(e)
     if (e.tool === 'mcp__ccd_session_mgmt__set_session_title' && i['session_id'] === 'self') void show($, wish)
+    if (e.tool === 'mcp__ccd_turn__wrap_up') recap = asText(i['recap'] ?? '').trim()
     if (e.tool === 'mcp__ccd_turn__wrap_up' && asText(i['ask'] ?? '').trim() !== '') waits = true
     if (e.tool === 'SendUserFile' || (e.tool === 'Artifact' && (i['action'] === undefined || i['action'] === 'publish'))) waits = true
     if ((e.tool === 'Bash' || e.tool === 'PowerShell') && PAGE.test(asText(i['command'] ?? ''))) waits = true
