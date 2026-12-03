@@ -300,7 +300,11 @@ else {
 
 // Round 7 (owner, 2026-12-03): charts from data, swipe by default, moving halves on one clock, motion shown as motion.
 const { chartSvg } = await import('./report.mts');
-const { judgeMedia, MEDIA_PROBE, toMedia } = await import('./check.mts');
+const { judgeMedia, MEDIA_PROBE, toMedia, describedPairAnswers } = await import('./check.mts');
+// Owner, 2026-12-03 («Да, правь check.mts»): only a before/after question's copied answer must drop its option's words.
+const mixed = 'Head\n1. Календарь — Оставить так\n2. Письма пачкой — Один вопрос (Перед запуском пачка спрашивает один раз)';
+check('copy check: a text question keeps its words beside a pair that dropped them', describedPairAnswers(mixed, ['1']).length === 0);
+check('copy check: a pair answer that still carries its words is caught', describedPairAnswers('1. Календарь — Оставить так (Остаётся как стало)', ['1']).length === 1);
 const line = chartSvg({ kind: 'line', x: 'мс', y: 'px', invert: true, series: [{ name: 'Было', points: [[0, 120], [600, 120], [610, null], [620, 430]] }, { name: 'Стало', points: [[0, 430], [2000, 430]] }] });
 check('chart: a line chart draws one path per series, a gap splits a path, both names in the legend', 'svg' in line && count(line.svg, /class="rp-s rp-s\d"/gu) === 2 && count(line.svg, /M[\d.]+ [\d.]+/gu) >= 4 && line.svg.includes('>Было<') && line.svg.includes('>Стало<'), JSON.stringify(line).slice(0, 300));
 const grouped = chartSvg({ kind: 'bars', unit: 'мс', series: ['Было', 'Стало'], rows: [{ label: 'Первый кадр', values: [1200, 600] }] });

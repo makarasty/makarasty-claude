@@ -141,6 +141,10 @@ export function judgeMedia(blocks: readonly MediaBlock[]): string[] {
   }
   return out;
 }
+/** Copied answer lines that still carry their option's words, among the questions with a before/after pair (`ask.ts` textFor drops them only there). */
+export function describedPairAnswers(text: string, pairNs: readonly string[]): string[] {
+  return text.split('\n').filter((l) => pairNs.includes(/^(\d+)\. .* — .*\(.+\)\s*$/u.exec(l)?.[1] ?? ''));
+}
 export const toMedia = (v: unknown): MediaBlock[] => list(v).filter(isRec).map((r) => ({ n: num(r['n']), text: str(r['text']), stills: num(r['stills']), moving: num(r['moving']), modes: r['modes'] === true, swiping: r['swiping'] === true }));
 /** Block b's videos on show: [current time, paused] each, and the swipe line's place. */
 const PLAYING = (b: number): string => String.raw`(() => {
@@ -729,9 +733,9 @@ async function checkOne(page: Pg, url: string, shots: string, tag: string): Prom
   if (isRec(took)) {
     if (took['after'] !== true) fails.push('«take recommended» stays active after it filled every answer');
     const text = str(await call(page, 'copied'));
-    const pairs = num(await page.evaluate('document.querySelectorAll(".dv-opt[data-hint]").length')) > 0;
-    const noisy = text.split('\n').filter((l) => /^\d+\. .* — .*\(.+\)\s*$/u.test(l));
-    if (pairs && noisy.length > 0) fails.push(`a before/after answer copies its description too: «${noisy[0] ?? ''}»`);
+    const pairNs = list(await page.evaluate('[...document.querySelectorAll(".ak-q")].filter((q) => q.querySelector(".dv-opt[data-hint]") !== null).map((q) => q.dataset.n ?? "")')).map(str);
+    const noisy = describedPairAnswers(text, pairNs);
+    if (noisy.length > 0) fails.push(`a before/after answer copies its description too: «${noisy[0] ?? ''}»`);
   }
   // Picks: hover and click each; the words stay.
   const picks = num(await call(page, 'count', '.dv-slot > button.dv-pick'));

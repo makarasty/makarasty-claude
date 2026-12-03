@@ -1,5 +1,11 @@
 # Changelog
 
+## makarasty-tools 1.20.78 — 2026-12-03
+
+- **report check, a text question keeps its words** (owner, 2026-12-03: «Да, правь check.mts»): the rule «a before/after
+  answer copies its description too» now looks only at the questions that have a before/after pair, the ones `ask.ts`
+  strips; a page mixing pair questions and text questions passes. `describedPairAnswers` in check.mts, two selftest cases.
+
 ## makarasty-tools 1.20.77 — 2026-12-03
 
 - **report, swipe is where every pair opens** (owner, 2026-12-03: «режим шторки я бы сделал базовым»): a before|after pair
