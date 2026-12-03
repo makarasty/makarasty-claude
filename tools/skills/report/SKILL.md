@@ -30,7 +30,12 @@ Order:
    the essentials.
 3. **The picture**, near the top. Most results have something to show: what calls what and where it broke, a
    timeline, a before/after, numbers side by side, the real screen, the real message or error text. Show the thing
-   instead of describing it. A picture that repeats a sentence, or numbers that compare nothing, is noise. In chat:
+   instead of describing it. **The medium follows the change** (owner, 2026-12-03: «Ты не записываешь видео и гифки...
+   что-то может быть графиком... можно скомбинировать»): motion (loading, a skeleton, a jump, a shift, an animation, a
+   transition, a flicker) is a short video of before and after in the swipe (`proof/record.mts`, section 3); numbers
+   (timings, sizes, a position over time) are a chart from the data (`.chart.json`); a static look is stills; a mix
+   (clips plus the chart of the same jump) when it helps. A block whose words say motion and that shows only stills
+   fails `check.mts`. A picture that repeats a sentence, or numbers that compare nothing, is noise. In chat:
    a table, or a short arrow line in a code block (`LifeLines → Stedi → Medicare: ошибка 41`); when the picture is
    essential and chat cannot hold it, make the page.
 4. **Explanation** in connected prose: why it happened, what each part means, with a concrete example for every
@@ -165,15 +170,31 @@ button that picks it under it; a pair shows a plain label over each screen and �
 what each button does and how sure you are on its hover and in the copied answers; three or more screens add the line
 («what changes») and the confidence under each; a click (or Enter on a focused picture) opens the pair at the pictures'
 own pixels (one image pixel to one screen pixel, never scaled), marks in place, the overlay scrolling to every edge when
-they do not fit, with its own switch «Рядом | Друг под другом | Шторка» (a stacked pair starts one above the other; the
-choice holds for the page); a live frame opens at its own size (zoom 1), its pins at the corners they have in the half; a × top right, Esc or a
+they do not fit, with its own switch «Рядом | Друг под другом | Шторка» (a pair in swipe opens in swipe, a stacked one one above the
+other; the choice holds for the page); a live frame opens at its own size (zoom 1), its pins at the corners they have in the half; a × top right, Esc or a
 click closes either, and the page is where it was. The question's own
 shot is «now/было», kept by the first option without a shot; an option's shot is that option's screen. Three or more
 screens: a segmented control over each half (letter and name per segment, the one on show filled) chooses what that
 half shows; the halves are independent and may show the same screen; options with no screen are buttons under the halves.
-Every pair of same-size pictures offers «Рядом | Шторка» («Друг под другом | Шторка» on a stacked pair, where swipe shows
-one picture in place of two and the switch stays where it was); in swipe a drag moves the line, a click opens the
-pair, the picks stand under the picture's ends. Which screens each half shows, swipe and its line come back on a reload.
+Every pair of same-size pictures or clips offers «Рядом | Шторка» («Друг под другом | Шторка» on a stacked pair, where swipe shows
+one picture in place of two and the switch stays where it was) and **opens in swipe** (owner, 2026-12-03: «режим шторки я
+бы сделал базовым»); side by side is one click, and that choice holds on a reload. In swipe a drag moves the line, a click opens the
+pair, the picks stand under the picture's ends. A half may be a video (`.mp4`, `.webm`) or an animated GIF or WebP: every
+moving screen of a block runs on one clock, so both halves start, loop, pause and seek together, in the halves, the
+swipe and the pair opened large, with one play/pause and one scrubber under the halves; the line drags while they
+play. Prefer a short mp4 or webm (a 4 s clip of a 1280x800 screen is tens to hundreds of KB) over a GIF (megabytes,
+no pause on browsers without ImageDecoder); the page embeds clips, keep it under 15 MB.
+A chart shot in a question, `![Где кнопка «Фильтры»](track.chart.json)`, is no half: it is drawn under the halves of
+the same block, above the picks, so one block holds the clips and the numbers of the same change. On its own line it
+is a figure. Its JSON is `{"kind":"line","x":"мс","y":"px","invert":true,"series":[{"name":"Было","points":[[0,1240],
+[16,null],…]},{"name":"Стало",…}]}` (null is a gap; `invert` puts small values on top, as a screen's y runs) or
+`{"kind":"bars","unit":"мс","series":["Было","Стало"],"rows":[{"label":"Первый кадр","values":[1200,800]}]}`.
+**Recording a motion pair**: `node "${CLAUDE_SKILL_DIR}/../proof/record.mts" --before <url> --after <url> --out <dir>
+[--viewport 1280x800] [--seconds 4] [--setup /?devLogin] [--setup-until '<js>'] [--wait-ms 0] [--track '<css selector>'] [--axis top|left]
+[--gif] [--format mp4|webm]` records the same flow on both apps with Playwright at one viewport, cuts both clips to the
+same window from navigation start, encodes them with ffmpeg (`D:\tools\ffmpeg-*` found by itself) and, with `--track`,
+writes `track.chart.json`: where that element's top (or left) edge was on every frame, before and after. It prints the
+lines for an `ask` block; run it from a project with Playwright, or set `REPORT_PLAYWRIGHT`. Which screens each half shows, swipe and its line come back on a reload.
 A report of done work: the question shot is the
 before, `* Оставить так` carries the after, `- Вернуть как было` has none. No before: one screen and the line
 «Снимка «как было» нет»; say why with `![why](-)` on the question. Two question shots and no option shots read as before
@@ -230,8 +251,10 @@ another way inlines them before `ask.js` instead of drawing its own:
   does not move the divider, pin mode that fails in swipe or leaks to other blocks; and on what the second red team
   found (the list heads check.mts): pins and box edges on words, digit contrast, a squeezed title or chat name, dead
   pointer cursors, answer rows, block and pick widths that differ, swipe keys, chips, picks and clicks, tablist keys,
-  keyboard zoom, fast paging, points, reload, the eye, the zoom. Fix until `all checks passed`, then look at every shot
-  it wrote.
+  keyboard zoom, fast paging, points, reload, the eye, the zoom; and (round 7) a pair that does not open in swipe, a
+  block whose words describe motion (скелетон, загрузк…, скачок, прыгает, анимац…, мига…, skeleton, loading, jump, shift,
+  flicker) with only still pictures, clips of one block that do not play or drift apart over 0.15 s, and a swipe drag
+  that pauses them. Fix until `all checks passed`, then look at every shot it wrote.
 
 ## 4. Blind reader (acceptance)
 

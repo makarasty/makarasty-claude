@@ -163,6 +163,84 @@ const UI_EN: Ui = {
 
 const esc = (s: string): string => s.replace(/&/gu, '&amp;').replace(/</gu, '&lt;').replace(/>/gu, '&gt;').replace(/"/gu, '&quot;');
 
+/* A chart from data the chat passes as a .chart.json shot (owner, 2026-12-03: «что-то может быть графиком»), drawn as an
+   inline SVG in the page's own ink: {"kind":"line","x":"мс","y":"px","invert":true,"series":[{"name":"Было","points":[[0,120],
+   [16,null],…]}]} (null is a gap; invert puts small values on top, as a screen's y runs) or {"kind":"bars","unit":"мс",
+   "series":["Было","Стало"],"rows":[{"label":"Первый кадр","values":[1200,800]}]}. Returns the SVG or what is wrong. */
+export function chartSvg(spec: unknown): { svg: string } | { error: string } {
+  const rec = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+  const fin = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
+  if (!rec(spec)) return { error: 'a chart is a JSON object with "kind": "line" or "bars"' };
+  const n = (v: number): string => (Math.round(v * 10) / 10).toLocaleString('ru-RU').replace(/\s/gu, ' ');
+  const word = (v: unknown): string => (typeof v === 'string' ? esc(v) : '');
+  const nice = (lo: number, hi: number, want: number): number[] => {
+    const raw = (hi - lo || Math.abs(hi) || 1) / want;
+    const p = 10 ** Math.floor(Math.log10(raw));
+    const step = [1, 2, 5, 10].map((m) => m * p).find((s) => s >= raw) ?? raw;
+    const out: number[] = [];
+    for (let v = Math.floor(lo / step) * step; v <= hi + step * 1e-9; v += step) out.push(Math.round(v / step) * step);
+    if ((out.at(-1) ?? hi) < hi) out.push((out.at(-1) ?? hi) + step);
+    return out;
+  };
+  const W = 720;
+  const text = (x: number, y: number, s: string, anchor = 'start', cls = 'rp-ax'): string => `<text x="${x.toFixed(1)}" y="${y.toFixed(1)}" text-anchor="${anchor}" class="${cls}">${s}</text>`;
+  const legend = (names: string[]): string => names.map((nm, i) => `<rect x="${56 + i * 170}" y="6" width="22" height="4" rx="2" class="rp-f${i % 4}"/>${text(84 + i * 170, 12, esc(nm), 'start', 'rp-lg')}`).join('');
+  if (spec['kind'] === 'line') {
+    const series = (Array.isArray(spec['series']) ? spec['series'] : []).filter(rec);
+    const pts = series.map((s) => (Array.isArray(s['points']) ? s['points'] : []).flatMap((p): [number, number | null][] => (Array.isArray(p) && fin(p[0]) && (fin(p[1]) || p[1] === null) ? [[p[0], p[1]]] : [])));
+    if (series.length === 0 || pts.some((p) => p.length === 0)) return { error: 'a line chart needs "series": [{"name": "...", "points": [[x, y], ...]}], every series with points' };
+    const xs = pts.flat().map((p) => p[0]);
+    const ys = pts.flat().flatMap((p) => (p[1] === null ? [] : [p[1]]));
+    if (ys.length === 0) return { error: 'a line chart has no y value that is a number' };
+    const H = 300;
+    const [L, R, T, B] = [56, 24, 34, 34];
+    const yt = nice(Math.min(...ys), Math.max(...ys), 4);
+    const xt = nice(Math.min(...xs), Math.max(...xs), 6);
+    const [y0, y1, x0, x1] = [yt[0] ?? 0, yt.at(-1) ?? 1, xt[0] ?? 0, xt.at(-1) ?? 1];
+    const inv = spec['invert'] === true;
+    const sx = (v: number): number => L + ((v - x0) / (x1 - x0 || 1)) * (W - L - R);
+    const sy = (v: number): number => (inv ? T + ((v - y0) / (y1 - y0 || 1)) * (H - T - B) : H - B - ((v - y0) / (y1 - y0 || 1)) * (H - T - B));
+    const grid = yt.map((v) => `<path d="M${L} ${sy(v).toFixed(1)}H${W - R}" class="rp-gr"/>${text(L - 8, sy(v) + 4, n(v), 'end')}`).join('');
+    const xl = xt.map((v) => text(sx(v), H - B + 18, n(v), 'middle')).join('');
+    const lines = pts.map((p, i) => {
+      let d = '';
+      let pen = false;
+      for (const [x, y] of p) {
+        if (y === null) {
+          pen = false;
+          continue;
+        }
+        d += `${pen ? 'L' : 'M'}${sx(x).toFixed(1)} ${sy(y).toFixed(1)}`;
+        pen = true;
+      }
+      return `<path d="${d}" class="rp-s rp-s${i % 4}"/>`;
+    }).join('');
+    const units = `${text(L - 8, T - 12, word(spec['y']), 'end')}${text(W - R, H - 4, word(spec['x']), 'end')}`;
+    const names = series.map((s) => (typeof s['name'] === 'string' ? s['name'] : ''));
+    return { svg: `<svg class="rp-chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="${word(spec['title'])}">${grid}${xl}${units}${lines}${legend(names)}</svg>` };
+  }
+  if (spec['kind'] === 'bars') {
+    const names = (Array.isArray(spec['series']) ? spec['series'] : []).map((s) => (typeof s === 'string' ? s : ''));
+    const rows = (Array.isArray(spec['rows']) ? spec['rows'] : []).filter(rec).map((r) => ({ label: typeof r['label'] === 'string' ? r['label'] : '', values: (Array.isArray(r['values']) ? r['values'] : []).map((v) => (fin(v) ? v : -1)) }));
+    if (names.length === 0 || rows.length === 0 || rows.some((r) => r.values.length !== names.length || r.values.some((v) => v < 0))) return { error: 'a bars chart needs "series": [names] and "rows": [{"label": "...", "values": [one number of 0 or more per series]}]' };
+    const max = Math.max(1e-9, ...rows.flatMap((r) => r.values));
+    const [L, R, T, bh, gap] = [180, 110, 26, 18, 14];
+    const H = T + rows.length * (names.length * (bh + 4) + gap);
+    const unit = word(spec['unit']);
+    const body = rows.map((r, ri) => {
+      const top = T + ri * (names.length * (bh + 4) + gap);
+      const bars = r.values.map((v, si) => {
+        const y = top + si * (bh + 4);
+        const w = Math.max(2, (v / max) * (W - L - R));
+        return `<rect x="${L}" y="${y}" width="${w.toFixed(1)}" height="${bh}" rx="3" class="rp-f${si % 4}"/>${text(L + w + 8, y + bh - 4, `${n(v)}${unit === '' ? '' : ` ${unit}`}`, 'start', 'rp-v')}`;
+      }).join('');
+      return `${text(L - 10, top + (names.length * (bh + 4)) / 2 + 2, esc(r.label), 'end', 'rp-lb')}${bars}`;
+    }).join('');
+    return { svg: `<svg class="rp-chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="${word(spec['title'])}">${legend(names)}${body}</svg>` };
+  }
+  return { error: 'a chart says "kind": "line" or "bars"' };
+}
+
 // Split on a separator outside parentheses and backticks, so "(bad: a -> b)" and `a | b` stay whole.
 const splitOutside = (s: string, sep: string, parens = true): string[] => {
   const out: string[] = [];
@@ -280,7 +358,32 @@ export function build(md: string, baseDir = '.', options: BuildOptions = {}): Bu
     return svg.trim();
   };
 
+  // A .chart.json shot: the chart (chartSvg) in a figure of class cls, its caption above it.
+  const isChart = (ref: string): boolean => /.chart.json$/iu.test(ref.split('#')[0] ?? '');
+  const chart = (alt: string, ref: string, cls: string): string => {
+    const path = tryDecode(decodeURI, (ref.split('#')[0] ?? '').trim());
+    const file = resolve(baseDir, path);
+    if (!existsSync(file)) {
+      errors.push(`chart "${path}" not found (paths are relative to the .md file)`);
+      return '';
+    }
+    let spec: unknown;
+    try {
+      spec = JSON.parse(readFileSync(file, 'utf8'));
+    } catch (e) {
+      errors.push(`chart "${path}": not JSON (${e instanceof Error ? e.message : String(e)})`);
+      return '';
+    }
+    const made = chartSvg(spec);
+    if ('error' in made) {
+      errors.push(`chart "${path}": ${made.error}`);
+      return '';
+    }
+    return `<figure class="${cls}">${alt === '' ? '' : `<figcaption>${inline(alt)}</figcaption>`}${made.svg}</figure>`;
+  };
+
   const image = (alt: string, ref: string): string => {
+    if (isChart(ref)) return chart(alt, ref, 'rp-chartfig');
     const cap = alt === '' ? '' : `<figcaption>${inline(alt)}</figcaption>`;
     const fig = (src: string, size = ''): string => `<figure><img src="${src}"${size} alt="${esc(alt)}">${cap}</figure>`;
     if (/^https?:\/\//iu.test(ref)) return fig(esc(ref));
@@ -384,6 +487,7 @@ export function build(md: string, baseDir = '.', options: BuildOptions = {}): Bu
   const NONE: Shot = { html: '', notes: [] };
   // A shot in a question: the picture (or video) with its marks; notes are the box labels, the chips under it.
   const shot = (alt: string, ref: string): Shot => {
+    if (isChart(ref)) return { html: chart(alt, ref, 'ak-shot rp-chartfig'), notes: [] };
     const parts = ref.split('#');
     const path = at(parts, 0);
     const { box: boxes, dim: dims, pad: pads, gap: gaps, dpr } = marksOf(path, parts.slice(1).join('#'));
@@ -517,7 +621,9 @@ export function build(md: string, baseDir = '.', options: BuildOptions = {}): Bu
   // "![why](-)" stands for it. Returns '' for a question that has nothing to compare.
   const isShot = (i: Img): boolean => i[1].trim() !== '-';
   const compare = (x: Question, n: number): string => {
-    const own = x.shots.filter(isShot);
+    // A chart is no screen: it goes under the halves of the block (compare.js puts it above the picks).
+    const charts = x.shots.filter((i) => isChart(i[1]));
+    const own = x.shots.filter((i) => isShot(i) && !isChart(i[1]));
     const gap = x.shots.find((i) => !isShot(i));
     const shown = x.opts.filter((o) => o.shots.some(isShot));
     if (shown.length === 0 && own.length < 2) return '';
@@ -555,7 +661,8 @@ export function build(md: string, baseDir = '.', options: BuildOptions = {}): Bu
     const lone = panes.length === 1 ? `<p class="dv-nobefore">${ui.noBefore}${gap === undefined || gap[0] === '' ? '' : `: ${inline(gap[0])}`}</p>` : '';
     // The same labels on both shots: one row of chips under both halves (compare.js keeps it in swipe too).
     const shared = once ? `<ol class="dv-notes dv-shared">${(drawn[1]?.notes ?? []).map((t) => `<li data-short="${esc(t)}">${esc(t)}</li>`).join('')}</ol>` : '';
-    return `${lone}<div class="dv" data-dv>${panes.map(pane).join('')}${shared}</div>`;
+    const under = charts.map(([a, p]) => chart(a, p, 'dv-chart rp-chartfig')).join('');
+    return `${lone}<div class="dv" data-dv>${panes.map(pane).join('')}${shared}${under}</div>`;
   };
 
   // ```ask <chat name as in the sidebar>: the chat's questions as cards. Lines before the first "? " are the block's intro;

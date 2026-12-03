@@ -85,3 +85,16 @@ hr{border:0;border-top:1px solid var(--line);margin:2rem 0}
 .rp .dv-proof .ak-un-n{color:var(--ak-lo);font-weight:650}
 .rp .dv-foot>.ak-end{display:grid;gap:.5rem}
 .rp-intro{margin:0;text-align:center;font-size:.875rem;color:var(--color-muted)}
+/* Charts (report.mts chartSvg): «было» warm, «стало» the brand cyan, both clear of the grid in the dark theme; the
+   caption above the chart says what it counts. */
+html.rp{--rp-c0:#ff9e5e;--rp-c1:#00daf6;--rp-c2:#b69cff;--rp-c3:#e6c84a}
+.rp-chartfig{margin:1rem auto}
+.rp-chartfig>figcaption{margin:0 0 .25rem}
+.rp-chart{width:100%;color:var(--fg)}
+.rp-chart text{font-size:13px}
+.rp-chart .rp-ax{opacity:.72}
+.rp-chart .rp-lg,.rp-chart .rp-lb{font-weight:600}
+.rp-gr{stroke:currentColor;stroke-opacity:.15;stroke-width:1}
+.rp-s{fill:none;stroke-width:2.5;stroke-linejoin:round;stroke-linecap:round}
+.rp-s0{stroke:var(--rp-c0)}.rp-s1{stroke:var(--rp-c1)}.rp-s2{stroke:var(--rp-c2)}.rp-s3{stroke:var(--rp-c3)}
+.rp-f0{fill:var(--rp-c0)}.rp-f1{fill:var(--rp-c1)}.rp-f2{fill:var(--rp-c2)}.rp-f3{fill:var(--rp-c3)}

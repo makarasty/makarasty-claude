@@ -1,5 +1,38 @@
 # Changelog
 
+## makarasty-tools 1.20.77 — 2026-12-03
+
+- **report, swipe is where every pair opens** (owner, 2026-12-03: «режим шторки я бы сделал базовым»): a before|after pair
+  of same-size pictures or clips starts in «Шторка»; «Рядом» / «Друг под другом» is one click and that choice now holds on a
+  reload (the mode buttons save it). A pair in swipe also opens large in swipe.
+- **report, moving halves on one clock** (owner: «скелетоны те можно было показать гифкой ... и можно было шторку сразу
+  дергать»): a half may be an mp4/webm clip or an animated GIF/WebP. Every moving screen of a block (in the halves, the swipe
+  and the zoom) follows one clock: same start, same loop, one play/pause and one scrubber under the halves (and in the zoom);
+  a video follows the first one on show (seeked past 0.12 s drift), an animated picture is drawn frame by frame on a canvas
+  over it (ImageDecoder; elsewhere it runs on its own). The swipe line drags while they play. A clip fits the window's height
+  with its play bar. Measured in Chromium at 1920, 1440 and 1280: both halves within 0.15 s, a drag to 20 % keeps them playing.
+- **report, charts from data:** a `.chart.json` shot (`{"kind":"line"|"bars", ...}`, `chartSvg` in report.mts) is drawn as an
+  inline SVG; in a question it is no half but sits under the halves of the same block, so one block holds the clips and the
+  numbers of one change.
+- **proof, `record.mts`:** one command records the same flow on a before and an after URL with Playwright `recordVideo` at one
+  viewport (`--setup` sign-in page dropped, `--setup-until` polls a page expression), trims both clips to the same window from
+  navigation start (a marker frame on the blank page, found by ffmpeg), encodes mp4 (or `--format webm`, `--gif` fallbacks) and,
+  with `--track <selector> [--axis top|left]`, writes `track.chart.json` of that element's edge on every frame. Prints the lines
+  of an `ask` block. `record-selftest.mts` records two local pages and checks size, length and the chart.
+- **check.mts round 7** (added checks; none removed or loosened): a pair that does not open in swipe; a block whose words say
+  motion (скелетон, загрузк, скачок, прыгает, анимац, мига, skeleton, loading, jump, shift, flicker) with only still pictures;
+  clips of a block that do not play or drift over 0.15 s, or pause on a swipe drag. After those, every pair is put side by side,
+  the state the older checks start from. The zoom probes now know video halves (they reported «a left click does not open
+  it large» on every page with clips).
+- SKILL.md (report sections 2 and 3, proof top): the medium follows the change — motion is clips in the swipe, numbers a chart,
+  a static look stills, a mix when it helps. Proven on LifeLines Analytics › Dashboard (before 05bf6c92e0, after the current
+  tree): Filters 1240 -> 1289 -> 979 px before, 1240 -> 979 px once at page mount after; the demo page passes check.mts.
+- Files the LifeLines kit copies byte for byte: `tools/skills/report/compare.js` (decide.js), `tools/skills/report/compare.css`
+  (decide.css); `ask.js` and `ask.css` unchanged. `report.css` (chart colours) is report-only.
+- Open: a before/after with two question shots and no option shot shows «Для сравнения» (`p.dv-pick.dv-ref`), which fails
+  check.mts's shell-size rule (14 px, not 16); seen on a stills page too, so it predates this change; record.mts prints the
+  shape that avoids it.
+
 ## makarasty-tools 1.20.76 — 2026-12-03
 
 - **report, the top bar count keeps one width:** on a page with 10 or more questions «Отвечено 0 из 23» became «23 из

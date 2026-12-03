@@ -298,6 +298,118 @@ else {
   }
 }
 
+// Round 7 (owner, 2026-12-03): charts from data, swipe by default, moving halves on one clock, motion shown as motion.
+const { chartSvg } = await import('./report.mts');
+const { judgeMedia, MEDIA_PROBE, toMedia } = await import('./check.mts');
+const line = chartSvg({ kind: 'line', x: 'мс', y: 'px', invert: true, series: [{ name: 'Было', points: [[0, 120], [600, 120], [610, null], [620, 430]] }, { name: 'Стало', points: [[0, 430], [2000, 430]] }] });
+check('chart: a line chart draws one path per series, a gap splits a path, both names in the legend', 'svg' in line && count(line.svg, /class="rp-s rp-s\d"/gu) === 2 && count(line.svg, /M[\d.]+ [\d.]+/gu) >= 4 && line.svg.includes('>Было<') && line.svg.includes('>Стало<'), JSON.stringify(line).slice(0, 300));
+const grouped = chartSvg({ kind: 'bars', unit: 'мс', series: ['Было', 'Стало'], rows: [{ label: 'Первый кадр', values: [1200, 600] }] });
+check('chart: grouped bars scale to the largest value and say their unit', 'svg' in grouped && grouped.svg.includes('width="430.0"') && grouped.svg.includes('width="215.0"') && grouped.svg.includes('1 200 мс'), JSON.stringify(grouped).slice(0, 300));
+check('chart: a wrong shape says what is wrong', ['error' in chartSvg({ kind: 'pie' }), 'error' in chartSvg({ kind: 'line', series: [] }), 'error' in chartSvg({ kind: 'bars', series: ['a'], rows: [{ label: 'x', values: [-1] }] })].every(Boolean));
+const cdir = mkdtempSync(join(tmpdir(), 'report-selftest-c-'));
+writeFileSync(join(cdir, 'y.chart.json'), JSON.stringify({ kind: 'line', series: [{ name: 'Было', points: [[0, 1], [1, 2]] }] }));
+writeFileSync(join(cdir, 'bad.chart.json'), '{nope');
+writeFileSync(join(cdir, 'clip.webm'), 'not a real clip');
+const inBlock = build(askMd('? Шапка не прыгает\n![Было](clip.webm)\n![Где кнопка](y.chart.json)\n* Оставить так | x | высокая: y\n  ![Стало](clip.webm)\n- Вернуть как было | z'), cdir);
+check('chart: a chart shot in a question is no half: it sits in the block under the halves', /<div class="dv" data-dv>[\s\S]*<figure class="dv-chart rp-chartfig"><figcaption>Где кнопка<\/figcaption><svg class="rp-chart"/u.test(inBlock.html) && count(inBlock.html, /<section class="dv-opt" data-dv-opt="[^"]*" data-title=/gu) === 2, inBlock.errors.join(' | '));
+check('chart: a chart on its own line is a figure; bad JSON is an error', build(`${head}![Где кнопка](y.chart.json)\n`, cdir).html.includes('<figure class="rp-chartfig">') && /not JSON/u.test(build(`${head}![x](bad.chart.json)\n`, cdir).errors.join(' ')));
+const media = (o: Partial<{ text: string; stills: number; moving: number; modes: boolean; swiping: boolean }>): string[] => judgeMedia(toMedia([{ n: 1, text: '', stills: 0, moving: 0, modes: false, swiping: false, ...o }]));
+check('media check: a block about a skeleton with only stills fails; with a video, or with no motion words, it passes', media({ text: 'Скелетон при загрузке', stills: 2 }).length === 1 && media({ text: 'Скелетон при загрузке', stills: 2, moving: 2 }).length === 0 && media({ text: 'Отступ 12 px', stills: 2 }).length === 0 && media({ text: 'header jumps while loading', stills: 1 }).length === 1);
+check('media check: «скачать» is no motion word; a pair that opens side by side fails', media({ text: 'Кнопка «Скачать отчёт»', stills: 2 }).length === 0 && media({ modes: true, swiping: false }).some((x) => /opens side by side/u.test(x)) && media({ modes: true, swiping: true }).length === 0);
+
+// In a browser, with ffmpeg at hand: video halves at 1920, 1440 and 1280 open in swipe, play in sync, keep playing while the
+// line is dragged, pause and seek together, open large with both; GIF halves draw their frames; the media check fires on a
+// stills-only motion block; then the whole check.mts passes on the video page.
+const { findFfmpeg } = await import('../proof/record.mts');
+const ff = findFfmpeg();
+if (chromium === null || ff === null) console.log(`skip the moving-halves browser cases: ${chromium === null ? 'Playwright' : 'ffmpeg'} not found`);
+else {
+  const mk = (args: string[]): boolean => spawnSync(ff, ['-loglevel', 'error', '-y', ...args], { encoding: 'utf8' }).status === 0;
+  const made = mk(['-f', 'lavfi', '-i', 'testsrc=size=640x400:rate=25:duration=3', '-pix_fmt', 'yuv420p', '-g', '12', join(cdir, 'a.mp4')]) && mk(['-f', 'lavfi', '-i', 'testsrc2=size=640x400:rate=25:duration=3', '-pix_fmt', 'yuv420p', '-g', '12', join(cdir, 'b.mp4')]) && mk(['-f', 'lavfi', '-i', 'testsrc=size=320x200:rate=10:duration=2', join(cdir, 'a.gif')]) && mk(['-f', 'lavfi', '-i', 'testsrc2=size=320x200:rate=10:duration=2', join(cdir, 'b.gif')]) && mk(['-f', 'lavfi', '-i', 'color=c=gray:size=640x400', '-frames:v', '1', join(cdir, 's.png')]);
+  check('moving halves: ffmpeg made the test clips', made);
+  const pageAt = (body: string, name: string): string => {
+    writeFileSync(join(cdir, name), build(askMd(body), cdir).html);
+    return pathToFileURL(join(cdir, name)).href;
+  };
+  const vidUrl = pageAt('? Шапка больше не прыгает при загрузке\n![Было](a.mp4)\n![Где кнопка](y.chart.json)\n* Оставить так | Стоит на месте. | высокая: запись\n  ![Стало](b.mp4)\n- Вернуть как было | Прыгает.', 'v.html');
+  const gifUrl = pageAt('? Анимация\n![Было](a.gif)\n* Оставить так | Так. | высокая: видно\n  ![Стало](b.gif)\n- Вернуть как было | Назад.', 'g.html');
+  const stillUrl = pageAt('? Скелетон при загрузке\n![Было](s.png)\n* Оставить так | Так. | высокая: видно\n  ![Стало](s.png)\n- Вернуть как было | Назад.', 's.html');
+  // The clock's view of the first block: the videos and animated frames on show, the swipe line, the zoom's clips.
+  const state = `(() => { const d = document.querySelector('[data-dv]'); const id = d.dataset.dvC; const on = (e) => e.checkVisibility({ visibilityProperty: true });
+    const v = [...document.querySelectorAll('video[data-dv-c="' + id + '"]')].filter(on); const c = [...document.querySelectorAll('canvas.dv-anim[data-dv-c="' + id + '"]')].filter(on);
+    const sw = d.querySelector('.dv-sw-in'); const r = sw ? sw.getBoundingClientRect() : null;
+    return JSON.stringify({ swiping: d.classList.contains('dv-swiping'), t: v.filter((x) => !x.closest('.ak-zoom')).map((x) => x.currentTime), paused: v.map((x) => x.paused ? 1 : 0), inSwipe: v.filter((x) => x.closest('.dv-sw-in')).length, drawn: c.filter((x) => x.width === 320).length, x: sw ? parseFloat(sw.style.getPropertyValue('--x')) : -1, rect: r ? [r.left, r.top, r.width, r.height] : [], zoom: v.filter((x) => x.closest('.ak-zoom')).map((x) => x.currentTime), bar: !!document.querySelector('.dv-play .dv-pp') }); })()`;
+  const nums = (r: unknown, k: string): number[] => { const v = field(r, k); return Array.isArray(v) ? v.map(Number) : []; };
+  const spread = (t: number[]): number => (t.length < 2 ? 99 : Math.max(...t) - Math.min(...t));
+  const cache = join(process.env['LOCALAPPDATA'] ?? join(homedir(), '.cache'), 'ms-playwright');
+  const exe = existsSync(cache) ? readdirSync(cache).filter((d) => /^chromium-\d+$/u.test(d)).sort((a, b) => Number(b.slice(9)) - Number(a.slice(9))).map((d) => join(cache, d, 'chrome-win64', 'chrome.exe')).find((p) => existsSync(p)) : undefined;
+  const mbrowser = await chromium.launch({ headless: true }).catch(() => chromium.launch({ headless: true, ...(exe === undefined ? {} : { executablePath: exe }) }));
+  // Playwright's mouse, read without widening the page type above.
+  interface Mouse { move(x: number, y: number): Promise<unknown>; down(): Promise<unknown>; up(): Promise<unknown> }
+  const isMouse = (m: unknown): m is Mouse => typeof m === 'object' && m !== null && 'move' in m && 'down' in m && 'up' in m && typeof m.move === 'function' && typeof m.down === 'function' && typeof m.up === 'function';
+  /** Drags the swipe line from the middle to 20 % while the clips play: it moves, they keep playing, still in sync. */
+  const dragWhilePlaying = async (mouse: Mouse, rect: number[], read: () => Promise<unknown>, pause: () => Promise<void>, w: number): Promise<void> => {
+    const [x = 0, y = 0, rw = 0, rh = 0] = rect;
+    await mouse.move(x + rw * 0.5, y + rh / 2);
+    await mouse.down();
+    for (let k = 1; k <= 6; k++) await mouse.move(x + rw * (0.5 - (0.3 * k) / 6), y + rh / 2);
+    const mid = await read();
+    await mouse.up();
+    await pause();
+    const e = await read();
+    check(`moving ${w}: the swipe line drags while they play, and they keep playing in sync`, Math.abs(Number(field(e, 'x')) - 20) <= 3 && nums(mid, 'paused').every((q) => q === 0) && spread(nums(e, 't')) <= 0.15, JSON.stringify([mid, e]));
+  };
+  try {
+    for (const [w, h] of made ? ([[1920, 1000], [1440, 900], [1280, 800]] as const) : []) {
+      const p = await mbrowser.newPage({ viewport: { width: w, height: h } });
+      const read = async (): Promise<unknown> => JSON.parse(String(await p.evaluate(state)));
+      await p.goto(vidUrl);
+      await p.waitForTimeout(1500);
+      const a = await read();
+      await p.waitForTimeout(600);
+      const b = await read();
+      check(`moving ${w}: a video pair opens in swipe with its play bar, both clips in the swipe`, field(a, 'swiping') === true && field(a, 'bar') === true && field(a, 'inSwipe') === 2, JSON.stringify(a));
+      check(`moving ${w}: both halves play and stay within 0.15 s of each other`, nums(b, 't').length === 2 && nums(b, 't').every((t, i) => t !== nums(a, 't')[i]) && spread(nums(b, 't')) <= 0.15, JSON.stringify([a, b]));
+      const mouse: unknown = Reflect.get(p, 'mouse');
+      if (isMouse(mouse)) await dragWhilePlaying(mouse, nums(b, 'rect'), read, async () => { await p.waitForTimeout(300); }, w);
+      else check(`moving ${w}: Playwright gives the page a mouse`, false);
+      await p.evaluate('document.querySelector(".dv-play .dv-pp").click()');
+      await p.waitForTimeout(400);
+      const s1 = await read();
+      await p.waitForTimeout(400);
+      const s2 = await read();
+      check(`moving ${w}: one pause stops both halves`, nums(s2, 'paused').every((q) => q === 1) && JSON.stringify(nums(s1, 't')) === JSON.stringify(nums(s2, 't')), JSON.stringify([s1, s2]));
+      await p.evaluate('(() => { const s = document.querySelector(".dv-play .dv-scrub"); s.value = "500"; s.dispatchEvent(new Event("input", { bubbles: true })); })()');
+      await p.waitForTimeout(400);
+      const s3 = await read();
+      check(`moving ${w}: the scrubber puts both halves on the same moment`, nums(s3, 't').length === 2 && nums(s3, 't').every((t) => Math.abs(t - 1.5) < 0.1), JSON.stringify(s3));
+      await p.evaluate('document.querySelector(".dv-play .dv-pp").click()');
+      await p.evaluate('(() => { const s = document.querySelector(".dv-sw-in"); s.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0, pointerId: 1 })); s.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, button: 0, pointerId: 1 })); })()');
+      await p.waitForTimeout(900);
+      const z = await read();
+      check(`moving ${w}: the pair opened large keeps both clips, playing together`, nums(z, 'zoom').length === 2 && spread(nums(z, 'zoom')) <= 0.15 && nums(z, 'zoom').every((t) => t > 0), JSON.stringify(z));
+      const media0 = toMedia(JSON.parse(String(await p.evaluate(MEDIA_PROBE))));
+      check(`moving ${w}: the media check passes a motion block shown as video`, judgeMedia(media0).length === 0, JSON.stringify(media0));
+      await p.goto(gifUrl);
+      await p.waitForTimeout(1800);
+      const g = await read();
+      check(`moving ${w}: a GIF pair opens in swipe and both halves draw their frames on the clock`, field(g, 'swiping') === true && Number(field(g, 'drawn')) === 2 && field(g, 'bar') === true, JSON.stringify(g));
+      await p.goto(stillUrl);
+      await p.waitForTimeout(1200);
+      const media1 = toMedia(JSON.parse(String(await p.evaluate(MEDIA_PROBE))));
+      check(`moving ${w}: the media check fires on a skeleton block shown as stills`, judgeMedia(media1).some((m) => /only still pictures/u.test(m)), JSON.stringify(media1));
+      await p.close();
+    }
+  } finally {
+    await mbrowser.close();
+  }
+  if (made) {
+    const ck = spawnSync(process.execPath, [fileURLToPath(new URL('check.mts', import.meta.url)), join(cdir, 'v.html')], { encoding: 'utf8', timeout: 900000 });
+    check('moving: check.mts passes the video page at 1920, 1440 and 1280', ck.status === 0 && ck.stdout.includes('all checks passed'), ck.stdout.slice(-1500) + ck.stderr.slice(-500));
+  }
+}
+rmSync(cdir, { recursive: true, force: true });
+
 if (failed > 0) {
   console.error(`${failed} failed`);
   process.exit(1);

@@ -10,6 +10,24 @@ rejected a page of only "after" shots (2026-12-02: «я не вижу форма
 cannot be saved. So the pane renders the page to PNG itself (html-to-image) and POSTs it to a local
 receiver, and you get back one small JSON line. A report of 30 blocks costs no image tokens.
 
+**The medium follows the change** (owner, 2026-12-03: «скелетоны те можно было показать гифкой... я хочу, чтобы ты
+записывал видео, гифки и другой контент»): a change of motion (loading, a skeleton, a jump or shift, an animation, a
+transition, a flicker) is a short clip of before and after, played in sync in the swipe the page opens with; numbers (a
+position over time, timings) are a chart; a static look is stills; one block may carry clips and a chart together. A
+stills-only block whose words say motion fails the report's `check.mts`. Record a motion pair with one command:
+
+`node "${CLAUDE_SKILL_DIR}/record.mts" --before <url> --after <url> --out <dir> [--viewport 1280x800] [--seconds 4] [--setup /?devLogin] [--setup-until '<js>'] [--wait-ms 0] [--track '<css selector>'] [--axis top|left] [--gif] [--format mp4|webm]`
+
+Each side gets its own Chromium context at that viewport; `--setup` is opened first in the same context (sign-in carries
+over) and dropped from the video; `--setup-until` is a page expression polled until true (a sign-in that lands seconds
+later; LifeLines: `document.querySelector('#app')?.__vue_app__?.config.globalProperties.$pinia?._s.get('auth')?.user?.id`); the recorded page starts on a marker frame the trim finds, so both clips start at
+navigation start and last `--seconds` exactly. Out come `before.mp4` and `after.mp4` (H.264, a keyframe every 12 frames
+so the scrubber is quick; `--format webm` for VP9; `--gif` adds GIF fallbacks), with `--track` a `track.chart.json` of
+that element's top (or `--axis left`) edge on every frame, and the lines of an `ask` block (question shot = before,
+`* Оставить так` carries the after, the chart under them). Playwright comes from the project (or `REPORT_PLAYWRIGHT`),
+ffmpeg from `FFMPEG`, `D:\tools\ffmpeg-*\bin` or PATH. Before recording against two servers, check that each serves the
+build you expect (a reused port can serve another build). Build the page with the report skill from those lines.
+
 Shell variables do not survive between calls, so every command spells the full path: `node "${CLAUDE_SKILL_DIR}/proof.mts" <cmd> <dir> ...`. `<dir>` is a fresh
 folder under the system temp dir for this task (it holds the PNGs, `blocks.jsonl`, `report.md`).
 
@@ -51,7 +69,7 @@ folder under the system temp dir for this task (it holds the PNGs, `blocks.jsonl
      coordinate by the shot scale. `report` carries pad and gap through the crop like the box.
      `--files` stays in `blocks.jsonl` for the chat and never reaches the page; keep paths out of `--title`, `--what` and
      `--note` too (the report shell warns when a question names one). The page shows each block's two shots as halves,
-     «Было» left and «Стало» right, with a «Рядом | Шторка» switch (side by side or a drag-curtain) and a click that opens
+     «Было» left and «Стало» right, opening as a drag-curtain («Шторка»; «Рядом» puts them side by side) and a click that opens
      a shot 1:1.
    - Readable shots: `report` crops both shots of a block to the same rectangle, the `--box`/`--dim`/`--pad`/`--gap` marks plus 64 px
      of context (at least 480x270, inside the shot), and moves the marks to the crop (`crop-<N>-before.png`,

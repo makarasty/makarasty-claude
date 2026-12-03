@@ -241,7 +241,7 @@ html.dv-on { scrollbar-width: thin; scrollbar-color: #3a4650 transparent; }
 /* A button's content (icon, letter, words) moved as one group onto the button's centre (compare.js centreGroups). */
 .dv-cx > :not(.dv-tick) { translate: var(--cx, 0px) 0; }
 /* The shell's own words in one face and size on every page; a mockup's frame keeps its own (red team, round 4). */
-.dv-on :is(.mk-top, .dv-ask, .dv-head, .dv-show, .dv-tabs, .dv-line, .dv-sure, .dv-notes, .dv-row, .dv-slot, .dv-pick, .dv-modes, .dv-sw-labs, .dv-sw-chips, .dv-foot, .dv-zoom-s > figcaption, .ak-dock, .ak-cm, .dv-extra) { font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; }
+.dv-on :is(.mk-top, .dv-ask, .dv-head, .dv-show, .dv-tabs, .dv-line, .dv-sure, .dv-notes, .dv-row, .dv-slot, .dv-pick, .dv-modes, .dv-play, .dv-sw-labs, .dv-sw-chips, .dv-foot, .dv-zoom-s > figcaption, .ak-dock, .ak-cm, .dv-extra) { font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; }
 .dv-notes li b { font: 700 calc(0.75 * var(--u)) / 1 system-ui, sans-serif; }
 /* The notes under the blocks: their heading centred over the field, like the blocks' headings. */
 .dv-foot > .ak-end > label { text-align: center; }
@@ -273,3 +273,17 @@ html.dv-on { scrollbar-width: thin; scrollbar-color: #3a4650 transparent; }
 .dv-on .mk-top .dv-all { display: inline-flex; align-items: center; gap: calc(0.5 * var(--u)); }
 .dv-all-ic { width: calc(1.25 * var(--u)); height: calc(1.25 * var(--u)); fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
 
+
+/* Moving halves: one play/pause and scrubber under the halves (and in the pair opened large) for every video and animated
+   picture of the block; copies in the swipe and the zoom fill their frame like a picture does. */
+.dv > .dv-play { grid-column: 1 / -1; justify-self: center; }
+.dv-play { display: flex; align-items: center; gap: calc(0.75 * var(--u)); width: min(100%, calc(40 * var(--u))); padding: calc(0.25 * var(--u)) calc(0.625 * var(--u)) calc(0.25 * var(--u)) calc(0.25 * var(--u)); border-radius: calc(0.75 * var(--u)); border: 1px solid var(--color-border); background: var(--mk-ground); }
+.dv-pp { flex: none; display: grid; place-items: center; width: calc(2 * var(--u)); height: calc(2 * var(--u)); padding: 0; border: 0; border-radius: 50%; background: var(--color-elevated); color: var(--color-ink); cursor: pointer; }
+.dv-pp > svg { display: block; width: calc(1 * var(--u)); height: calc(1 * var(--u)); fill: currentColor; }
+.dv-pp[aria-pressed="true"] > .dv-pp-play, .dv-pp:not([aria-pressed="true"]) > .dv-pp-pause { display: none; }
+.dv-scrub { flex: 1 1 auto; min-width: 0; margin: 0; accent-color: var(--mk-mark); cursor: pointer; }
+.dv-time { flex: none; min-width: 12ch; text-align: right; font-size: calc(0.8125 * var(--u)); font-variant-numeric: tabular-nums; color: var(--color-muted); white-space: nowrap; }
+.ak-zoom > .dv-play { flex: none; }
+:is(.dv-screen .ak-frame, .ak-zoom-f, .dv-sw-f) > video { display: block; width: 100%; height: auto; }
+:is(.ak-frame, .ak-zoom-f, .dv-sw-f) > canvas.dv-anim { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: var(--ak-r); pointer-events: none; }
+.dv > .dv-chart { grid-column: 1 / -1; justify-self: center; width: min(100%, calc(48 * var(--u))); margin: 0; }

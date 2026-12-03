@@ -18,8 +18,8 @@
     root.classList.add('dv-pending', 'dv-on');
     const ru = !/^en/iu.test(root.lang || 'ru');
     const L = ru
-        ? { pick: 'Выбрать этот вариант', pickKey: (k) => `Выбрать ${k}`, keep: 'Оставить как сейчас', ref: 'Для сравнения', proof: 'Чем проверено', of: (a, b) => `${a} из ${b}`, block: (a, b) => `Блок ${a} из ${b}`, all: 'Все макеты', prev: 'Предыдущий блок', next: 'Следующий блок', prevPage: 'Предыдущий макет', nextPage: 'Следующий макет', side: 'Рядом', stacked: 'Друг под другом', swipe: 'Шторка', modes: 'Как сравнить', which: 'Какой вариант оставить?', marksOn: 'Рамки показаны · нажми, чтобы скрыть', marksOff: 'Рамки скрыты · нажми, чтобы показать', copyName: 'нажми, чтобы скопировать', divider: 'Граница шторки' }
-        : { pick: 'Take this one', pickKey: (k) => `Take ${k}`, keep: 'Keep as it is', ref: 'For comparison', proof: 'How it was checked', of: (a, b) => `${a} of ${b}`, block: (a, b) => `Block ${a} of ${b}`, all: 'All mockups', prev: 'Previous block', next: 'Next block', prevPage: 'Previous mockup', nextPage: 'Next mockup', side: 'Side by side', stacked: 'One above the other', swipe: 'Swipe', modes: 'How to compare', which: 'Which one stays?', marksOn: 'Marks shown · click to hide', marksOff: 'Marks hidden · click to show', copyName: 'click to copy', divider: 'Swipe divider' };
+        ? { pick: 'Выбрать этот вариант', pickKey: (k) => `Выбрать ${k}`, keep: 'Оставить как сейчас', ref: 'Для сравнения', proof: 'Чем проверено', of: (a, b) => `${a} из ${b}`, block: (a, b) => `Блок ${a} из ${b}`, all: 'Все макеты', prev: 'Предыдущий блок', next: 'Следующий блок', prevPage: 'Предыдущий макет', nextPage: 'Следующий макет', side: 'Рядом', stacked: 'Друг под другом', swipe: 'Шторка', modes: 'Как сравнить', which: 'Какой вариант оставить?', marksOn: 'Рамки показаны · нажми, чтобы скрыть', marksOff: 'Рамки скрыты · нажми, чтобы показать', copyName: 'нажми, чтобы скопировать', divider: 'Граница шторки', playPause: 'Пуск или пауза для обеих половин', scrub: 'Время в обеих половинах', time: (t, n) => `${t.toFixed(1).replace('.', ',')} из ${n.toFixed(1).replace('.', ',')} с` }
+        : { pick: 'Take this one', pickKey: (k) => `Take ${k}`, keep: 'Keep as it is', ref: 'For comparison', proof: 'How it was checked', of: (a, b) => `${a} of ${b}`, block: (a, b) => `Block ${a} of ${b}`, all: 'All mockups', prev: 'Previous block', next: 'Next block', prevPage: 'Previous mockup', nextPage: 'Next mockup', side: 'Side by side', stacked: 'One above the other', swipe: 'Swipe', modes: 'How to compare', which: 'Which one stays?', marksOn: 'Marks shown · click to hide', marksOff: 'Marks hidden · click to show', copyName: 'click to copy', divider: 'Swipe divider', playPause: 'Play or pause both halves', scrub: 'Time in both halves', time: (t, n) => `${t.toFixed(1)} of ${n.toFixed(1)} s` };
     const el = (tag, cls = '', text) => {
         const e = D.createElement(tag);
         if (cls !== '')
@@ -595,6 +595,151 @@
             });
         });
     };
+    const clocks = new Map();
+    const seen = (e) => e.isConnected && e.checkVisibility({ visibilityProperty: true });
+    const animOf = async (img) => {
+        if (typeof ImageDecoder === 'undefined' || !/^data:image\/(?:gif|webp)|\.(?:gif|webp)(?:[?#]|$)/iu.test(img.src))
+            return null;
+        try {
+            const blob = await (await fetch(img.src)).blob();
+            const guess = /webp/iu.test(img.src) ? 'image/webp' : 'image/gif';
+            const type = blob.type === '' ? guess : blob.type;
+            if (!(await ImageDecoder.isTypeSupported(type)))
+                return null;
+            const dec = new ImageDecoder({ data: blob.stream(), type });
+            await dec.tracks.ready;
+            const tr = dec.tracks.selectedTrack;
+            if (tr === null || !tr.animated)
+                return null;
+            await dec.completed;
+            const starts = [];
+            let t = 0;
+            for (let i = 0; i < tr.frameCount; i++) {
+                const { image } = await dec.decode({ frameIndex: i });
+                starts.push(t);
+                // A GIF delay under 20 ms plays as 100 ms in every browser.
+                const d = (image.duration ?? 0) / 1e6;
+                t += d < 0.02 ? 0.1 : d;
+                image.close();
+            }
+            return { dec, starts, total: t, idx: -1, frame: null, busy: false, drawn: new WeakMap() };
+        }
+        catch {
+            return null;
+        }
+    };
+    const lengthOf = (id, k) => {
+        const v = [...D.querySelectorAll(`video[data-dv-c="${id}"]`)].map((x) => x.duration).filter((d) => Number.isFinite(d) && d > 0);
+        return Math.max(0.1, ...v, ...k.anims.map((a) => a.total));
+    };
+    const seekAll = (id, t) => {
+        const k = clocks.get(id);
+        if (k === undefined)
+            return;
+        k.t = Math.max(0, Math.min(t, lengthOf(id, k) - 0.001));
+        D.querySelectorAll(`video[data-dv-c="${id}"]`).forEach((v) => { v.currentTime = Math.min(k.t, Math.max(0, (Number.isFinite(v.duration) ? v.duration : k.t) - 0.04)); });
+    };
+    const stepClock = (id, k, dt) => {
+        const total = lengthOf(id, k);
+        const vids = [...D.querySelectorAll(`video[data-dv-c="${id}"]`)];
+        const live = vids.filter(seen);
+        for (const v of vids)
+            if (!live.includes(v) && !v.paused)
+                v.pause();
+        // The first video on show leads: the clock reads its time, so the others follow one decoder, not a timer.
+        const lead = live.find((v) => !v.paused && !v.seeking && v.readyState >= 2 && v.currentTime < v.duration - 0.05);
+        if (k.playing)
+            k.t = lead !== undefined && Math.abs(lead.currentTime - k.t) < 0.5 ? lead.currentTime : k.t + dt;
+        if (k.t >= total - 0.02)
+            seekAll(id, 0);
+        for (const v of live) {
+            const end = Number.isFinite(v.duration) ? v.duration : total;
+            const want = Math.min(k.t, Math.max(0, end - 0.04));
+            if (!v.seeking && Math.abs(v.currentTime - want) > (k.playing ? 0.12 : 0.02))
+                v.currentTime = want;
+            const run = k.playing && k.t < end - 0.04;
+            if (run && v.paused)
+                void v.play().catch(() => undefined);
+            if (!run && !v.paused)
+                v.pause();
+        }
+        D.querySelectorAll(`img[data-dv-a][data-dv-c="${id}"]`).forEach((img) => {
+            if (img.nextElementSibling?.matches('canvas.dv-anim') === true)
+                return;
+            const c = el('canvas', 'dv-anim');
+            c.dataset['dvA'] = img.dataset['dvA'] ?? '';
+            c.dataset['dvC'] = id;
+            img.after(c);
+        });
+        D.querySelectorAll(`canvas.dv-anim[data-dv-c="${id}"]`).forEach((c) => {
+            const a = k.anims[Number(c.dataset['dvA'])];
+            if (a === undefined || !seen(c))
+                return;
+            const tt = Math.min(k.t, a.total - 0.001);
+            let i = 0;
+            a.starts.forEach((s, j) => { if (s <= tt)
+                i = j; });
+            if (a.idx !== i && !a.busy) {
+                a.busy = true;
+                a.dec.decode({ frameIndex: i }).then(({ image }) => {
+                    a.frame?.close();
+                    a.frame = image;
+                    a.idx = i;
+                    a.busy = false;
+                }, () => { a.busy = false; });
+            }
+            if (a.frame === null || a.drawn.get(c) === a.idx)
+                return;
+            c.width = a.frame.displayWidth;
+            c.height = a.frame.displayHeight;
+            c.getContext('2d')?.drawImage(a.frame, 0, 0);
+            a.drawn.set(c, a.idx);
+        });
+        D.querySelectorAll(`.dv-play[data-dv-c="${id}"]`).forEach((bar) => {
+            bar.querySelector('.dv-pp')?.setAttribute('aria-pressed', String(k.playing));
+            const s = bar.querySelector('.dv-scrub');
+            if (s !== null && D.activeElement !== s)
+                s.value = String(Math.round((k.t / total) * 1000));
+            const tx = bar.querySelector('.dv-time');
+            if (tx !== null)
+                tx.textContent = L.time(k.t, total);
+        });
+    };
+    let lastTick = 0;
+    const tick = (now) => {
+        const dt = lastTick === 0 ? 0 : Math.min(0.1, (now - lastTick) / 1000);
+        lastTick = now;
+        clocks.forEach((k, id) => { stepClock(id, k, dt); });
+        requestAnimationFrame(tick);
+    };
+    /** One play/pause and one scrubber for every moving screen of block `id`; the page and the zoom each get one. */
+    const playBar = (id) => {
+        const bar = el('div', 'dv-play');
+        bar.dataset['dvC'] = id;
+        const pp = el('button', 'dv-pp');
+        pp.type = 'button';
+        pp.title = L.playPause;
+        pp.setAttribute('aria-label', L.playPause);
+        pp.append(svg('<path d="M6 4l10 6-10 6z"/>', 'dv-pp-play'), svg('<path d="M6 4h3v12H6zM11 4h3v12h-3z"/>', 'dv-pp-pause'));
+        pp.onclick = () => {
+            const k = clocks.get(id);
+            if (k !== undefined)
+                k.playing = !k.playing;
+        };
+        const scrub = el('input', 'dv-scrub');
+        Object.assign(scrub, { type: 'range', min: '0', max: '1000', step: '1', value: '0' });
+        scrub.setAttribute('aria-label', L.scrub);
+        scrub.addEventListener('input', () => {
+            const k = clocks.get(id);
+            if (k !== undefined)
+                seekAll(id, (Number(scrub.value) / 1000) * lengthOf(id, k));
+        });
+        const time = el('span', 'dv-time', L.time(0, 0));
+        bar.append(pp, scrub, time);
+        // Inside the pair opened large a click on the bar must not close it.
+        bar.addEventListener('click', (e) => { e.stopPropagation(); });
+        return bar;
+    };
     const setup = (dv, bi) => {
         const opts = [...dv.querySelectorAll(':scope > .dv-opt')];
         if (opts.length === 0)
@@ -753,6 +898,8 @@
         const slots = panes.map((_p, i) => el('div', `dv-slot dv-s${i}`));
         row.append(...slots);
         dv.append(row);
+        // A chart of the block (report.mts: a .chart.json shot) sits under the halves, above the picks.
+        row.before(...dv.querySelectorAll(':scope > .dv-chart'));
         if (extraRow !== null)
             row.append(extraRow);
         const shownAt = (side) => shown[side] ?? first;
@@ -1091,9 +1238,17 @@
                 kind = 'video';
             return { s, m, kind };
         });
+        // An animated picture of this block and its decoded frames, found while the block loads (before anything is measured).
+        const anims = new Map();
         const loaded = () => Promise.all(media().map(({ m }) => {
-            if (m instanceof HTMLImageElement)
-                return m.decode().catch(() => undefined);
+            if (m instanceof HTMLImageElement) {
+                return m.decode().catch(() => undefined).then(() => animOf(m)).then((a) => {
+                    if (a !== null)
+                        anims.set(m, a);
+                });
+            }
+            if (m instanceof HTMLVideoElement)
+                m.preload = 'auto';
             if (m instanceof HTMLVideoElement && m.readyState < 1) {
                 return new Promise((r) => {
                     m.addEventListener('loadedmetadata', r, { once: true });
@@ -1114,20 +1269,49 @@
             const list = media();
             const sizes = list.map(size);
             const [w0, h0] = sizes[0] ?? [0, 0];
-            if (all.length > 1 && list.every((x) => x.kind === 'img') && sizes.every(([w, h]) => w > 0 && w === w0 && h === h0)) {
+            // Moving screens join one clock (one play/pause and scrubber under the halves); the shell drives them, so no own
+            // controls or loop on a video.
+            const id = String(bi);
+            dv.dataset['dvC'] = id;
+            const vids = list.flatMap((x) => (x.m instanceof HTMLVideoElement ? [x.m] : []));
+            for (const v of vids) {
+                v.controls = false;
+                v.loop = false;
+                v.autoplay = false;
+                v.dataset['dvC'] = id;
+                v.closest('.ak-frame')?.classList.add('dv-moving');
+            }
+            const k = { t: 0, playing: !matchMedia('(prefers-reduced-motion: reduce)').matches, anims: [] };
+            for (const [img, a] of anims) {
+                img.dataset['dvA'] = String(k.anims.push(a) - 1);
+                img.dataset['dvC'] = id;
+                img.closest('.ak-frame')?.classList.add('dv-moving');
+            }
+            if (vids.length + k.anims.length > 0) {
+                clocks.set(id, k);
+                if (clocks.size === 1)
+                    requestAnimationFrame(tick);
+                (panes.at(-1)?.pane ?? dv).after(playBar(id));
+                stepClock(id, k, 0);
+            }
+            // Swipe is where every pair opens (owner, 2026-12-03: «режим шторки я бы сделал базовым»); side by side is one click.
+            if (all.length > 1 && list.every((x) => x.kind === 'img' || x.kind === 'video') && sizes.every(([w, h]) => w > 0 && w === w0 && h === h0)) {
                 const group = el('div', 'dv-modes');
                 group.setAttribute('role', 'group');
                 group.setAttribute('aria-label', L.modes);
                 [L.side, L.swipe].forEach((t, i) => {
                     const b = el('button', '', t);
                     b.type = 'button';
-                    b.onclick = () => { setMode(i === 1); };
+                    b.onclick = () => {
+                        setMode(i === 1);
+                        keep();
+                    };
                     group.append(b);
                 });
                 modes = group;
                 dv.prepend(group);
                 dv.append(sw);
-                setMode(keptRec['sw'] === true);
+                setMode(keptRec['sw'] !== false);
             }
             // Frames keep their width as drawn: measured with no zoom, each inside a half, as decide.js always did.
             const widths = list.map((x, i) => {
@@ -1160,7 +1344,9 @@
             const tallest = Math.max(1, ...list.map((x) => size(x)[1]));
             const scaleNow = () => {
                 const fitW = room() / widest;
-                return frames || fitW < 1 ? Math.min(1, fitW) : Math.max(1, Math.min(dense, fitW, (innerHeight - 20 * rem()) / tallest));
+                const k0 = frames || fitW < 1 ? Math.min(1, fitW) : Math.max(1, Math.min(dense, fitW, (innerHeight - 20 * rem()) / tallest));
+                // A clip plays as a whole: it fits the window's height with its play bar, so no part of the motion is out of view.
+                return list.some((x) => x.kind === 'video') ? Math.min(k0, Math.max(0.4, (innerHeight - 16 * rem()) / tallest)) : k0;
             };
             let k = scaleNow();
             /* Stacked, one above the other at the block's full width: live frames under 60% (decide.js's rule); pictures that are
@@ -1194,10 +1380,8 @@
                 if (x.kind === 'frame')
                     x.m.style.zoom = k < 1 ? String(Math.max(0.4, k)) : '';
                 const w = `${Math.floor(size(x)[0] * k)}px`;
-                if (x.kind === 'img')
+                if (x.kind === 'img' || x.kind === 'video')
                     (x.m.closest('.ak-frame') ?? x.m).style.width = w;
-                if (x.kind === 'video')
-                    x.m.style.width = w;
             });
             for (const s of all) {
                 for (const p of s.o.children) {
@@ -1278,7 +1462,11 @@
         const stage = el('div', 'dv-zstage');
         z.append(bar, stage);
         const kept = store('zoom');
-        let mode = ZOOMS.find((k) => k === kept) ?? (block.classList.contains('dv-stack') ? 'col' : 'row');
+        // A pair in swipe opens in swipe (owner, 2026-12-03: swipe is where every pair starts).
+        let mode = ZOOMS.find((k) => k === kept) ?? (block.classList.contains('dv-swiping') ? 'swipe' : block.classList.contains('dv-stack') ? 'col' : 'row');
+        const id = block.dataset['dvC'] ?? '';
+        if (clocks.has(id))
+            z.append(playBar(id));
         const big = (f, cls = '') => {
             const c = f.cloneNode(true);
             const b = c instanceof HTMLElement ? c : el('div');
@@ -1291,6 +1479,9 @@
         };
         // CSS width that puts one pixel of the picture on one device pixel; a picture not loaded keeps its size in the page.
         const natW = (f) => {
+            const v = f?.querySelector('video');
+            if (v !== null && v !== undefined && v.videoWidth > 0)
+                return v.videoWidth / devicePixelRatio;
             const img = f?.querySelector('img');
             const w = img?.naturalWidth ?? 0;
             return w > 0 ? w / devicePixelRatio : (f?.getBoundingClientRect().width ?? 1);

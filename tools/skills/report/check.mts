@@ -117,6 +117,71 @@ const toBoxes = (v: unknown): Boxes => {
   return out;
 };
 
+/* Round 7 (owner, 2026-12-03: «Ты не записываешь видео и гифки ... режим шторки я бы сделал базовым»): a pair opens in
+   swipe, and a block whose own words describe motion shows it moving (a video or an animated picture), not stills. */
+export const MOTION = /скелетон|загрузк|скач(?:ок|ка|ки|ет|ут)|прыга|анимац|мига|мерца|дёрга|дерга|skeleton|loading|\bjump|layout shift|\bshift(?:s|ed|ing)?\b|flicker|animat/iu;
+export interface MediaBlock { readonly n: number; readonly text: string; readonly stills: number; readonly moving: number; readonly modes: boolean; readonly swiping: boolean }
+/** Each block as the media checks see it: its own words, its still and moving pictures, its compare mode. */
+export const MEDIA_PROBE = String.raw`(() => {
+  const own = [...document.querySelectorAll('.ak-q'), ...[...document.querySelectorAll('[data-dv]')].filter((d) => !d.closest('.ak-q'))];
+  return JSON.stringify(own.map((c, i) => {
+    const dv = c.matches('[data-dv]') ? c : c.querySelector('[data-dv]');
+    const words = [c.dataset.q || '', ...[...c.querySelectorAll('h3, .ak-ctx, .dv-line, .dv-notes li, .dv-ask, figcaption')].map((e) => e.textContent), ...[...c.querySelectorAll('.dv-opt[data-title]')].map((e) => e.dataset.title)];
+    const imgs = [...c.querySelectorAll('.ak-frame img, .dv-screen img')].filter((im) => !im.closest('.dv-moving, .dv-swipe'));
+    return { n: i + 1, text: words.join(' '), stills: imgs.length, moving: c.querySelectorAll('.dv-moving, video').length, modes: dv !== null && dv.querySelector(':scope > .dv-modes') !== null, swiping: dv !== null && dv.classList.contains('dv-swiping') };
+  }));
+})()`;
+/** The failures in what MEDIA_PROBE read at load, before anything was clicked. */
+export function judgeMedia(blocks: readonly MediaBlock[]): string[] {
+  const out: string[] = [];
+  for (const b of blocks) {
+    if (b.modes && !b.swiping) out.push(`block ${b.n} opens side by side: a before|after pair opens in swipe («Шторка»)`);
+    const word = MOTION.exec(b.text)?.[0];
+    if (word !== undefined && b.stills > 0 && b.moving === 0) out.push(`block ${b.n} says «${word}» but shows only still pictures: record the motion (proof/record.mts) and show the clips in the swipe`);
+  }
+  return out;
+}
+export const toMedia = (v: unknown): MediaBlock[] => list(v).filter(isRec).map((r) => ({ n: num(r['n']), text: str(r['text']), stills: num(r['stills']), moving: num(r['moving']), modes: r['modes'] === true, swiping: r['swiping'] === true }));
+/** Block b's videos on show: [current time, paused] each, and the swipe line's place. */
+const PLAYING = (b: number): string => String.raw`(() => {
+  const d = document.querySelectorAll('[data-dv]')[${b}];
+  const v = [...document.querySelectorAll('video[data-dv-c="' + d.dataset.dvC + '"]')].filter((x) => x.checkVisibility({ visibilityProperty: true }));
+  const sw = d.querySelector('.dv-sw-in');
+  // A clip taller than the window: its middle is brought into view, where a pointer can reach it.
+  if (sw && v.length > 1) { const r = sw.getBoundingClientRect(); if (r.top < 0 || r.top + r.height / 2 > innerHeight) sw.scrollIntoView({ block: 'center' }); }
+  return JSON.stringify({ t: v.map((x) => x.currentTime), paused: v.map((x) => x.paused), x: sw ? parseFloat(sw.style.getPropertyValue('--x')) : -1, rect: sw ? (({ left, top, width, height }) => [left, top, width, height])(sw.getBoundingClientRect()) : [] });
+})()`;
+/** Plays block b's moving halves: they advance together (within 0.15 s) and keep playing while the swipe line is dragged. */
+async function checkPlaying(page: Pg, b: number): Promise<string[]> {
+  const read = async (): Promise<Record<string, unknown>> => {
+    const r = parse(await page.evaluate(PLAYING(b)));
+    return isRec(r) ? r : {};
+  };
+  const spread = (r: Record<string, unknown>): number => { const t = list(r['t']).map(num); return t.length < 2 ? 0 : Math.max(...t) - Math.min(...t); };
+  const out: string[] = [];
+  const a = await read();
+  if (list(a['t']).length < 2) return out;
+  await page.waitForTimeout(700);
+  const c = await read();
+  const ta = list(a['t']).map(num);
+  const tc = list(c['t']).map(num);
+  if (tc.every((t, i) => Math.abs(t - (ta[i] ?? 0)) < 0.05)) out.push(`block ${b + 1}: its videos do not play`);
+  if (spread(c) > 0.15) out.push(`block ${b + 1}: its two halves are ${fmt(spread(c))} s apart, not in sync`);
+  const [x = 0, y = 0, w = 0, h = 0] = list(c['rect']).map(num);
+  if (w > 0) {
+    await page.mouse.move(x + w * 0.5, y + h / 2);
+    await page.mouse.down();
+    for (let k = 1; k <= 6; k++) await page.mouse.move(x + w * (0.5 - (0.3 * k) / 6), y + h / 2);
+    const mid = await read();
+    await page.mouse.up();
+    const e = await read();
+    if (Math.abs(num(e['x']) - 20) > 3) out.push(`block ${b + 1}: a drag on the swipe while it plays left the line at ${fmt(num(e['x']))} % (wanted 20 %)`);
+    if (list(mid['paused']).some((p) => p === true)) out.push(`block ${b + 1}: a drag on the swipe pauses its videos`);
+    if (spread(e) > 0.15) out.push(`block ${b + 1}: after a drag on the swipe its halves are ${fmt(spread(e))} s apart`);
+  }
+  return out;
+}
+
 // ---- the in-page probe: plain browser JS, installed as window.__ck ----
 const PROBE = String.raw`(() => {
   const D = document;
@@ -521,6 +586,9 @@ const PROBE = String.raw`(() => {
       const layer = f.closest('.dv-pane') && f.closest('.dv-pane').querySelector(':scope > .dv-marks');
       return JSON.stringify({ kind: 'frame', w: f.offsetWidth, marks: layerMarks(layer, r), x: scrollX, y: scrollY });
     }
+    // A video half (round 7) opens large at its own pixels too.
+    const vid = f.querySelector(':scope > video');
+    if (vid) return JSON.stringify({ kind: 'video', src: vid.currentSrc || vid.src, x: scrollX, y: scrollY });
     const img = f.querySelector(':scope > img'); if (!img) return 'null';
     return JSON.stringify({ kind: 'img', src: img.currentSrc || img.src, marks: shotMarks(f, img.getBoundingClientRect()), x: scrollX, y: scrollY });
   };
@@ -545,9 +613,10 @@ const PROBE = String.raw`(() => {
     const r = fr && fr.getBoundingClientRect();
     const frame = fr ? { w: r.width, h: r.height, marks: layerMarks(z.querySelector('.dv-zl > .dv-marks'), r) } : null;
     const imgs = [...z.querySelectorAll('.ak-zoom-f > img')].filter(vis).filter((i) => !i.closest('.dv-zsw-b')).map((i) => { const r = i.getBoundingClientRect(); return { src: i.currentSrc || i.src, w: r.width, h: r.height, dpr: devicePixelRatio, nat: i.naturalWidth, marks: shotMarks(i.parentElement, r) }; });
+    const vids = [...z.querySelectorAll('.ak-zoom-f > video')].filter(vis).filter((v) => !v.closest('.dv-zsw-b')).map((v) => { const r = v.getBoundingClientRect(); return { src: v.currentSrc || v.src, w: r.width, dpr: devicePixelRatio, nat: v.videoWidth }; });
     // Where a click closes it: the middle of the first picture's part on screen (not a swipe, whose click moves its line).
     const hit = [...z.querySelectorAll('.dv-zl, .ak-zoom-f')].filter(vis).filter((e) => !e.closest('.dv-zsw')).map((e) => { const q = e.getBoundingClientRect(); const l = Math.max(q.left, 0), t = Math.max(q.top, 0), rr = Math.min(q.right, z.clientWidth), bb = Math.min(q.bottom, z.clientHeight); return rr > l && bb > t ? [(l + rr) / 2, (t + bb) / 2] : null; }).find(Boolean) || [4, innerHeight / 2];
-    return JSON.stringify({ clip: clipOf(z), frame, imgs, hit, x: scrollX, y: scrollY });
+    return JSON.stringify({ clip: clipOf(z), frame, imgs, vids, hit, x: scrollX, y: scrollY });
   };
   const restoreState = () => { const sw = D.querySelector('.dv-swiping'); const s = D.querySelector('.dv-sw-in'); return JSON.stringify({ swipe: !!sw, x: s ? Number(s.getAttribute('aria-valuenow')) : null, tabs: [...D.querySelectorAll('.dv-tabs')].map((t) => [...t.children].findIndex((b) => b.getAttribute('aria-selected') === 'true')) }); };
   window.__ck = { modesAt, zoomBar, zoomPick, zoomSwipeRect, hotRows, closePop, setComment, pinTitle, bodyPinning, swDot, pagerEnds, tabFrom, focusedInView, facts, measure, centre, text, count, swipeX, pins, unpin, blockOf, pinic, lit, state, frameIn, focusComment, ready, modal, keyOrder, picked, copyLook, copied, takeAll, twinWords, tabStops, focusTab, selTab, tabsCount, focusPicture, focusSlider, swipeLayout, hotPins, swipePins, points, noteGrows, eye, inViewQ, zoomFrame, zoomRef, zoomNow, restoreState };
@@ -632,6 +701,13 @@ async function checkOne(page: Pg, url: string, shots: string, tag: string): Prom
     await page.screenshot({ path: join(shots, `${tag}-full.png`), fullPage: true });
   }
   fails.push(...judge(toFacts(await call(page, 'facts'))));
+  // Round 7: swipe by default, motion shown moving and in sync; then every pair goes side by side, the state the
+  // checks below were written from (each turns swipe on and off itself).
+  fails.push(...judgeMedia(toMedia(parse(await page.evaluate(MEDIA_PROBE)))));
+  const dvAll = num(await page.evaluate('document.querySelectorAll("[data-dv]").length'));
+  for (let b = 0; b < dvAll; b++) fails.push(...(await checkPlaying(page, b)));
+  await page.evaluate('document.querySelectorAll("[data-dv].dv-swiping > .dv-modes > button:first-child").forEach((b) => b.click())');
+  await page.waitForTimeout(300);
   const base = toBoxes(await call(page, 'measure'));
   const still = async (what: string, free: (k: string) => boolean = () => false): Promise<void> => {
     await page.waitForTimeout(220);
@@ -1023,6 +1099,12 @@ async function checkOne(page: Pg, url: string, shots: string, tag: string): Prom
       // Boxes are drawn again on the 1:1 layout, their edges 3-14 px off the words at each size, and a pin keeps its
       // screen-pixel offset from its box: a centre may move by about that much; a pin on another corner moves far more.
       marksOff(what, ref['marks'], fr['marks'], num(fr['w']), num(fr['h']), 16);
+      return;
+    }
+    if (ref['kind'] === 'video') {
+      const v = list(now['vids']).find((x) => isRec(x) && x['src'] === ref['src']);
+      if (!isRec(v)) fails.push(`${what}: the video is not in what opened`);
+      else if (Math.abs(num(v['w']) * num(v['dpr']) - num(v['nat'])) > 1) fails.push(`${what} opened large is ${fmt(num(v['w']) * num(v['dpr']))} device px wide, not its own ${num(v['nat'])}`);
       return;
     }
     const img = list(now['imgs']).find((x) => isRec(x) && x['src'] === ref['src']);
