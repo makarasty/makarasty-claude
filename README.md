@@ -636,8 +636,8 @@ goes wrong".
 ## Changing the code
 
 The scripts and hooks are TypeScript, and node runs the `.mts` files as they are: there is no build for them.
-Only the five scripts a browser page runs are compiled, each `.ts` to the `.js` beside it: `scripts/design-probe.ts`,
-`scripts/visual-probe.ts`, `tools/skills/report/ask.ts` and the two in `tools/skills/video/example/`. Edit the `.ts`,
+Only the six scripts a browser page runs are compiled, each `.ts` to the `.js` beside it: `scripts/design-probe.ts`,
+`scripts/visual-probe.ts`, `tools/skills/report/ask.ts` and `compare.ts`, and the two in `tools/skills/video/example/`. Edit the `.ts`,
 never that `.js` (the `generated` guard refuses it). `src/` holds the compiler, the linter and the tsconfigs.
 `npm run check --prefix src` type-checks every tree under the full strict set and runs the typed lint:
 

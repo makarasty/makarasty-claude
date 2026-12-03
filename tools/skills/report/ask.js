@@ -5,7 +5,7 @@
 // Markup: .ak-chat[data-chat] blocks hold .ak-q[data-q] questions; a question holds .ak-opt[data-v] options, or carries
 // data-options="A|B|C" and gets plain ones. A question outside every .ak-chat belongs to body[data-chat], and its notes and
 // copy button go to [data-ak-end] or the end of the page. Picks, comments, marked spots and notes autosave per page; the
-// copied text starts with the chat name. A question with a before and an after shot shows them as one swipe frame.
+// copied text starts with the chat name. Pictures and before/after halves are compare.js's; a click opens a shot 1:1.
 // Keys: 1-9 pick an option of the question in view, arrows go to the next or previous one.
 // LifeLines tools/design/mockup/kit/ask.js is a copy of the built ask.js: copy it there after a change.
 (() => {
@@ -41,24 +41,28 @@
     const lang = langAttr !== undefined && langAttr !== '' ? langAttr : (D.documentElement.lang || 'ru');
     const ru = !/^en/iu.test(lang);
     const ruWords = {
-        c: 'Комментарий', cph: 'Что поправить, что добавить (необязательно)', notes: 'Общие заметки для этого чата', nph: 'Всё, что не про один вопрос',
+        c: 'Комментарий', cph: 'Комментарий…', notes: 'Общие заметки для этого чата', nph: 'Всё, что не про один вопрос',
         pnotes: 'Замечания к этой странице', copy: 'Скопировать ответы', copyTo: (c) => `Скопировать ответы для «${c}»`, done: 'Скопировано: вставь в чат', none: 'не отвечено',
-        of: (a, b) => `Отвечено ${a} из ${b}`, saved: 'сохранено', unsaved: 'не сохраняется: скопируй ответы до закрытия', name: 'Скопировать название',
-        named: 'Название скопировано', mk: (on) => `Рамки: ${on ? 'вкл' : 'выкл'}`, head: (c, p, a) => `Чат «${c}»${a === '' ? '' : ` (аккаунт ${a})`}: мои ответы со страницы «${p}»`, acct: 'аккаунт',
-        cm: 'комментарий', gn: 'Общие заметки', from: 'Страницу сделал чат', un: 'не доказано', all: 'Взять все рекомендованные', manual: 'Скопировать не вышло: выдели текст (Ctrl+A, Ctrl+C) и вставь в чат', close: 'Закрыть',
-        pin: 'Отметить место на картинке', pinOn: 'Нажми на картинку: туда встанет точка', pinOff: 'Отмена', pinPh: 'Что здесь не так',
-        pinLine: (i, cap, x, y, t) => `   точка ${i} на «${cap}» (${x} % слева, ${y} % сверху): ${t}`, pinItem: (i, cap) => `Точка ${i} на «${cap}»`, rm: (i) => `Убрать точку ${i}`,
-        pg: 'Точки на картинках страницы', step: (n, total) => `Решение ${n} из ${total} · клавиши 1–9 выбирают, → следующее`, swipe: 'Шторка: двигай, чтобы сравнить', swipeCap: 'шторка', was: 'как было', will: 'как станет',
+        copyNone: 'Скопировать: ответов пока нет', copyAll: (n) => (n === 1 ? 'Скопировать ответ' : `Скопировать ответы · ${n === 2 ? 'оба' : `все ${n}`}`), allKeep: 'Оставить всё как стало',
+        allShort: 'Рекомендованные', keepShort: 'Всё как стало', copyOne: 'Скопировать ответ', zoom: 'Картинка крупно', pinHow: 'Нажми на картинку, чтобы поставить точку',
+        of: (a, b) => `Отвечено ${a} из ${b}`, saved: 'сохранено', unsaved: 'не сохраняется', unsavedWhy: 'Ответы не сохраняются в этом окне: скопируй их до закрытия', nameHint: 'Нажми, чтобы скопировать название',
+        mk: (on) => `Рамки: ${on ? 'вкл' : 'выкл'}`, head: (c, p, a) => `Чат «${c}»${a === '' ? '' : ` (аккаунт ${a})`}: мои ответы со страницы «${p}»`, acct: 'аккаунт',
+        cm: 'комментарий', gn: 'Общие заметки', to: 'Ответ в чат', un: 'не доказано', all: 'Принять рекомендованные', manual: 'Скопировать не вышло: выдели текст (Ctrl+A, Ctrl+C) и вставь в чат', close: 'Закрыть',
+        pin: 'Отметить место на картинке', pinShort: 'Точка', pinOn: 'Нажми на картинку: туда встанет точка', pinOff: 'Отмена', pinPh: 'Что здесь не так', letters: 'абвгдежзиклмнопрстуфхцчшэюя',
+        pinLine: (i, cap, x, y, t) => `   точка ${i} на «${cap}» (${x} % слева, ${y} % сверху)${t === '' ? '' : `: ${t}`}`, pinItem: (i, cap) => `Точка ${i} · ${cap}`, rm: (i) => `Убрать точку ${i}`,
+        pg: 'Точки на картинках страницы', step: (n, total) => `Решение ${n} из ${total} · клавиши 1–9 выбирают, → следующее`,
     };
     const enWords = {
-        c: 'Comment', cph: 'What to fix or add (optional)', notes: 'General notes for this chat', nph: 'Anything not about one question',
+        c: 'Comment', cph: 'Comment…', notes: 'General notes for this chat', nph: 'Anything not about one question',
         pnotes: 'Notes on this page', copy: 'Copy answers', copyTo: (c) => `Copy answers for "${c}"`, done: 'Copied: paste it into the chat', none: 'no answer',
-        of: (a, b) => `Answered ${a} of ${b}`, saved: 'saved', unsaved: 'not saved: copy the answers before closing', name: 'Copy name',
-        named: 'Name copied', mk: (on) => `Marks: ${on ? 'on' : 'off'}`, head: (c, p, a) => `Chat "${c}"${a === '' ? '' : ` (account ${a})`}: my answers from the page "${p}"`, acct: 'account',
-        cm: 'comment', gn: 'General notes', from: 'Page made by the chat', un: 'not proven', all: 'Take all recommended', manual: 'Copy failed: select the text (Ctrl+A, Ctrl+C) and paste it into the chat', close: 'Close',
-        pin: 'Mark a spot on a picture', pinOn: 'Click a picture to drop a point', pinOff: 'Cancel', pinPh: 'What is wrong here',
-        pinLine: (i, cap, x, y, t) => `   point ${i} on "${cap}" (${x} % from left, ${y} % from top): ${t}`, pinItem: (i, cap) => `Point ${i} on "${cap}"`, rm: (i) => `Remove point ${i}`,
-        pg: 'Points on the page pictures', step: (n, total) => `Decision ${n} of ${total} · keys 1–9 pick, → next`, swipe: 'Swipe: drag to compare', swipeCap: 'swipe', was: 'before', will: 'after',
+        copyNone: 'Copy: no answers yet', copyAll: (n) => (n === 1 ? 'Copy the answer' : `Copy answers · all ${n}`), allKeep: 'Keep everything as it became',
+        allShort: 'Recommended', keepShort: 'Keep all', copyOne: 'Copy the answer', zoom: 'Picture, large', pinHow: 'Click a picture to drop a point',
+        of: (a, b) => `Answered ${a} of ${b}`, saved: 'saved', unsaved: 'not saved', unsavedWhy: 'Answers are not saved in this window: copy them before closing', nameHint: 'Click to copy the name',
+        mk: (on) => `Marks: ${on ? 'on' : 'off'}`, head: (c, p, a) => `Chat "${c}"${a === '' ? '' : ` (account ${a})`}: my answers from the page "${p}"`, acct: 'account',
+        cm: 'comment', gn: 'General notes', to: 'Answers go to the chat', un: 'not proven', all: 'Take recommended', manual: 'Copy failed: select the text (Ctrl+A, Ctrl+C) and paste it into the chat', close: 'Close',
+        pin: 'Mark a spot on a picture', pinShort: 'Point', pinOn: 'Click a picture to drop a point', pinOff: 'Cancel', pinPh: 'What is wrong here', letters: 'abcdefghijklmnopqrstuvwxyz',
+        pinLine: (i, cap, x, y, t) => `   point ${i} on "${cap}" (${x} % from left, ${y} % from top)${t === '' ? '' : `: ${t}`}`, pinItem: (i, cap) => `Point ${i} · ${cap}`, rm: (i) => `Remove point ${i}`,
+        pg: 'Points on the page pictures', step: (n, total) => `Decision ${n} of ${total} · keys 1–9 pick, → next`,
     };
     const T = ru ? ruWords : enWords;
     const el = (tag, cls, text) => {
@@ -86,6 +90,18 @@
         st = { p: {}, c: {}, n: {}, pins: {}, nomk: undefined };
     }
     const msg = el('span', 'ak-msg');
+    // Known from the start, so the count never grows a word after the first pick.
+    try {
+        localStorage.setItem(`${KEY}?`, '1');
+        localStorage.removeItem(`${KEY}?`);
+        msg.dataset['s'] = T.saved;
+    }
+    catch {
+        msg.dataset['s'] = T.unsaved;
+        msg.title = T.unsavedWhy;
+    }
+    // What the copy button shows of the count, once it exists.
+    let afterCount = (_n) => undefined;
     const save = () => {
         try {
             localStorage.setItem(KEY, JSON.stringify(st));
@@ -93,6 +109,7 @@
         }
         catch {
             msg.dataset['s'] = T.unsaved;
+            msg.title = T.unsavedWhy;
         }
         count();
     };
@@ -137,32 +154,46 @@
         ta.select();
     };
     window.akCopy = copyText;
+    const say = (b, i) => {
+        [...b.children].forEach((s, j) => { s.classList.toggle('ak-on', j === i); });
+    };
+    /** Labels that share one grid cell (ask.css .ak-two), so a button never resizes when its text changes. */
+    const labels = (b, list) => {
+        b.classList.add('ak-two');
+        b.replaceChildren(...list.map((t) => el('span', '', t)));
+        say(b, 0);
+    };
     const flashTimers = new WeakMap();
-    const flash = (b, t) => {
-        b.dataset['label'] ??= b.textContent ?? '';
-        b.textContent = t;
+    /** Label i for four seconds, then the label back() names at that moment. */
+    const flash = (b, i, back) => {
+        say(b, i);
         clearTimeout(flashTimers.get(b));
         flashTimers.set(b, setTimeout(() => {
-            b.textContent = b.dataset['label'] ?? '';
-            delete b.dataset['label'];
-        }, 2000));
+            flashTimers.delete(b);
+            say(b, back());
+        }, 4000));
     };
     const has = (s) => s !== undefined && s !== '';
+    /** A field one line high until its text needs more (red team: growing on focus alone pushed the page 90 px). */
+    const grow = (ta) => {
+        ta.style.height = '';
+        // Empty, it keeps its own one-line height: measured before the shell moved it, it once kept a stale taller one.
+        if (ta.value !== '' && ta.scrollHeight > ta.clientHeight)
+            ta.style.height = `${ta.scrollHeight + ta.offsetHeight - ta.clientHeight}px`;
+    };
     // A hand-written page (a mockup) gets the chat bar from body[data-chat] and its unproven lines marked, as report.mts does at build.
     const bodyChat = B.dataset['chat'];
     if (has(bodyChat) && D.querySelector('.ak-chatbar') === null) {
         const bar = el('div', 'ak-chatbar');
-        const nb = el('button', 'ak-name', T.name);
-        nb.type = 'button';
+        const nb = el('b', 'ak-name', `«${bodyChat}»`);
         nb.dataset['akName'] = bodyChat;
-        bar.append(T.from, ' ', el('b', '', `«${bodyChat}»`));
+        bar.append(T.to, ' ', nb);
         const bodyAccount = B.dataset['account'];
         if (has(bodyAccount)) {
             const ac = el('span', 'ak-acct', `${T.acct} `);
             ac.append(el('b', '', bodyAccount));
             bar.append(ac);
         }
-        bar.append(nb);
         // A page with its own toolbar marks it [data-ak-bar] and the bar joins it; on bare body it would sit outside the page's theme.
         const slot = D.querySelector('[data-ak-bar]');
         if (slot === null)
@@ -176,8 +207,31 @@
             li.dataset['un'] = T.un;
         }
     });
+    // A chat's name copies itself on a click (owner, 2026-12-02: a separate copy button is useless); a tick shows in a slot
+    // that is always there, so nothing moves. Delegated, so a copy of the name elsewhere (compare.js's top bar) works too.
     D.querySelectorAll('[data-ak-name]').forEach((b) => {
-        b.onclick = () => { void copyText(b.dataset['akName'] ?? '', () => { flash(b, T.named); }); };
+        b.title = T.nameHint;
+        b.tabIndex = 0;
+        b.setAttribute('role', 'button');
+    });
+    const copyName = (b) => {
+        void copyText(b.dataset['akName'] ?? '', () => {
+            D.querySelectorAll('[data-ak-name]').forEach((x) => { x.classList.toggle('ak-copied', x === b); });
+            clearTimeout(flashTimers.get(b));
+            flashTimers.set(b, setTimeout(() => { b.classList.remove('ak-copied'); }, 2000));
+        });
+    };
+    D.addEventListener('click', (e) => {
+        const b = closestEl(e.target, '[data-ak-name]');
+        if (b !== null)
+            copyName(b);
+    });
+    D.addEventListener('keydown', (e) => {
+        const b = closestEl(e.target, '[data-ak-name]');
+        if (b !== null && (e.key === 'Enter' || e.key === ' ')) {
+            e.preventDefault();
+            copyName(b);
+        }
     });
     // Chats: every .ak-chat, plus one tail block for questions that stand outside any (mockup pages), or for a page
     // without questions, so a remark or a marked spot can still be copied to the chat that made it.
@@ -189,6 +243,7 @@
         q.dataset['k'] = `${q.dataset['n'] ?? ''}|${q.dataset['q'] ?? ''}`;
     });
     const chats = [...D.querySelectorAll('.ak-chat')];
+    const allButtons = [];
     const main = D.querySelector('body > main') ?? B;
     if (qs.some((q) => q.closest('.ak-chat') === null) || (qs.length === 0 && has(bodyChat))) {
         const tail = el('section', `ak-chat ak-tail${qs.length > 0 ? '' : ' ak-page'}`);
@@ -216,90 +271,39 @@
         f.append(img);
     });
     const pageChat = chats.find((c) => name(c) === bodyChat) ?? chats[0];
-    // What a question's buttons and its swipe hold, kept beside the element: its options and how to paint its pick.
+    // What a question's buttons hold, kept beside the element: its options and how to paint its pick.
     const optsOf = new Map();
     const painters = new Map();
-    // Swipe: question shots "before, after", or one shot of now plus a shot per option (the right side follows the pick).
     const capOf = (fig) => fig?.querySelector('figcaption')?.textContent?.trim() ?? '';
-    const layer = (fig, cls) => {
-        const d = el('div', cls);
-        const f = fig.querySelector('.ak-frame')?.cloneNode(true);
-        if (f instanceof HTMLElement) {
-            f.className = 'ak-sw-f';
-            d.append(f);
-        }
-        return d;
-    };
-    const shotOf = (o) => (o === undefined ? null : o.querySelector('.ak-shot'));
-    const buildSwipe = (q, opts) => {
-        const wrap = q.querySelector(':scope > .ak-shots');
-        const ctx = wrap === null ? [] : [...wrap.querySelectorAll('.ak-shot')].filter((f) => f.querySelector('.ak-frame') !== null);
-        const [first, second] = ctx;
-        if (wrap === null || first === undefined || (second === undefined && !opts.some((o) => shotOf(o) !== null)))
-            return undefined;
-        const box = el('div', 'ak-swipe');
-        const range = el('input', 'ak-sw-range');
-        const bar = el('div', 'ak-sw-bar');
-        const tagA = el('span', 'ak-sw-tag ak-l');
-        const tagB = el('span', 'ak-sw-tag ak-r');
-        box.style.setProperty('--x', '50%');
-        range.type = 'range';
-        range.min = '0';
-        range.max = '100';
-        range.value = '50';
-        range.setAttribute('aria-label', T.swipe);
-        const setX = (x) => {
-            box.style.setProperty('--x', `${x}%`);
-            range.value = String(Math.round(x));
-        };
-        range.oninput = () => { setX(Number(range.value)); };
-        let right = null;
-        const show = () => {
-            const k = q.dataset['k'] ?? '';
-            const picked = opts.find((o) => o.dataset['v'] === st.p[k]);
-            const rec = opts.find((o) => o.hasAttribute('data-rec'));
-            // The right side names the option whose shot it shows: a picked option without a shot leaves the recommended one there.
-            const srcOpt = second === undefined ? [picked, rec, ...opts].find((o) => shotOf(o) !== null) : undefined;
-            const src = srcOpt === undefined ? second : shotOf(srcOpt);
-            const lbl = srcOpt === undefined ? (capOf(second) || T.will) : (srcOpt.dataset['v'] ?? '');
-            if (src === undefined || src === null)
-                return;
-            const nr = layer(src, 'ak-sw-b');
-            if (right === null)
-                box.prepend(nr);
-            else
-                right.replaceWith(nr);
-            right = nr;
-            tagB.textContent = `${lbl} →`;
-            box.dataset['cap'] = `${T.swipeCap}: ${capOf(first) || T.was} / ${lbl}`;
-        };
-        box.append(layer(first, 'ak-sw-a'), bar, tagA, tagB);
-        tagA.textContent = `← ${capOf(first) || T.was}`;
-        show();
-        box.addEventListener('pointerdown', (e) => {
-            if (B.classList.contains('ak-pinning'))
-                return;
-            const move = (ev) => {
-                const r = box.getBoundingClientRect();
-                setX(Math.max(0, Math.min(100, ((ev.clientX - r.left) / r.width) * 100)));
-            };
-            move(e);
-            const up = () => {
-                removeEventListener('pointermove', move);
-                removeEventListener('pointerup', up);
-            };
-            addEventListener('pointermove', move);
-            addEventListener('pointerup', up);
-        });
-        wrap.before(box, range);
-        wrap.classList.add('ak-hide');
-        return show;
-    };
     // Marked spots: a point on a picture plus what is wrong there, kept per question (or per page) and copied as text.
     let pinning = null;
-    const framesOf = (scope) => (scope === 'page'
-        ? [...D.querySelectorAll('.ak-pf')]
-        : [...scope.querySelectorAll('.ak-frame, .ak-swipe')].filter((f) => f.closest('.ak-hide') === null));
+    // Kept in the order of the first look, before compare.js moves screens between halves: a saved point names its frame by place.
+    const frameLists = new Map();
+    const framesOf = (scope) => {
+        const known = frameLists.get(scope);
+        if (known !== undefined)
+            return known;
+        const list = scope === 'page' ? [...D.querySelectorAll('.ak-pf')] : [...scope.querySelectorAll('.ak-frame')];
+        list.forEach((f, i) => { f.dataset['akf'] = String(i); });
+        frameLists.set(scope, list);
+        return list;
+    };
+    /* A copy of a frame (compare.js shows one screen in both halves as the screen and its copy) is that frame: a point shows
+       on both and can be placed on either (red team: the copy took no point and opened the zoom instead). */
+    const indexIn = (scope, f) => {
+        const list = framesOf(scope);
+        const at = list.indexOf(f);
+        if (at >= 0)
+            return at;
+        const host = scope === 'page' ? D.body : scope;
+        return has(f.dataset['akf']) && host.contains(f) && f.matches('.ak-frame, .ak-pf') ? Number(f.dataset['akf']) : -1;
+    };
+    const shownFrames = (scope, i) => {
+        const host = scope === 'page' ? D : scope;
+        return [...host.querySelectorAll(`:is(.ak-frame, .ak-pf)[data-akf="${i}"]`)];
+    };
+    // Points are lettered, so a point of yours never reads as the chat's numbered mark beside it (red team: two «1» on one spot).
+    const letter = (i) => T.letters[i] ?? String(i + 1);
     const scopeKey = (scope) => (scope === 'page' ? 'page' : (scope.dataset['k'] ?? ''));
     const frameCap = (f) => [f.dataset['cap'], capOf(f.closest('figure')), f.querySelector('img')?.alt].find(has) ?? '?';
     const lists = new Map();
@@ -311,74 +315,131 @@
             const frames = framesOf(scope);
             ol.textContent = '';
             mine.forEach((p, i) => {
-                const f = frames[p.f];
-                if (f !== undefined) {
-                    const dot = el('span', 'ak-pin', String(i + 1));
-                    dot.style.left = `${p.x}%`;
-                    dot.style.top = `${p.y}%`;
-                    f.append(dot);
+                if (frames[p.f] !== undefined) {
+                    for (const f of shownFrames(scope, p.f)) {
+                        const dot = el('span', 'ak-pin', letter(i));
+                        dot.style.left = `${p.x}%`;
+                        dot.style.top = `${p.y}%`;
+                        dot.dataset['i'] = String(i);
+                        dot.title = `${T.pinItem(letter(i), p.cap)}${p.t.trim() === '' ? '' : `: ${p.t.trim()}`}`;
+                        f.append(dot);
+                    }
                 }
                 const li = el('li');
+                // A point and its row light together, either one hovered (red team, round 4: the dot said nothing).
+                const hot = (on) => {
+                    li.classList.toggle('ak-hot', on);
+                    (scope === 'page' ? D : scope).querySelectorAll(`.ak-pin[data-i="${i}"]`).forEach((d) => { d.classList.toggle('ak-hot', on); });
+                };
+                li.addEventListener('mouseenter', () => { hot(true); });
+                li.addEventListener('mouseleave', () => { hot(false); });
                 const x = el('button', 'ak-pin-x', '×');
                 const ta = el('textarea');
-                li.append(T.pinItem(i + 1, p.cap), ' ', x, ta);
+                li.append(T.pinItem(letter(i), p.cap), ' ', x, ta);
                 x.type = 'button';
-                x.setAttribute('aria-label', T.rm(i + 1));
+                x.setAttribute('aria-label', T.rm(letter(i)));
                 x.onclick = () => {
                     mine.splice(i, 1);
                     if (mine.length === 0)
                         delete st.pins[k];
                     paintPins();
                     save();
+                    (scope === 'page' ? null : scope.querySelector('.ak-cm textarea'))?.focus();
                 };
                 ta.rows = 1;
                 ta.placeholder = T.pinPh;
                 ta.value = p.t;
                 ta.oninput = () => {
                     p.t = ta.value;
+                    grow(ta);
+                    (scope === 'page' ? D : scope).querySelectorAll(`.ak-pin[data-i="${i}"]`).forEach((d) => { d.title = `${T.pinItem(letter(i), p.cap)}${p.t.trim() === '' ? '' : `: ${p.t.trim()}`}`; });
                     save();
                 };
                 ol.append(li);
+                requestAnimationFrame(() => { grow(ta); });
+                (scope === 'page' ? D : scope).querySelectorAll(`.ak-pin[data-i="${i}"]`).forEach((d) => {
+                    d.addEventListener('mouseenter', () => { hot(true); });
+                    d.addEventListener('mouseleave', () => { hot(false); });
+                });
             });
         }
     };
+    // Pin mode lights only its own question's pictures (or the page's own pictures), never every picture on the page.
     const clearPinHints = () => {
-        D.querySelectorAll('.ak-pinhint').forEach((h) => { h.textContent = ''; });
+        D.querySelectorAll('.ak-pinscope').forEach((x) => { x.classList.remove('ak-pinscope'); });
+        B.classList.remove('ak-pinpage');
+        D.querySelectorAll('.ak-cm-h > textarea').forEach((t) => { t.placeholder = T.cph; });
         D.querySelectorAll('.ak-pinon').forEach((x) => {
             x.classList.remove('ak-pinon');
-            x.textContent = T.pin;
+            if (x.classList.contains('ak-pinic'))
+                x.title = T.pin;
+            say(x.classList.contains('ak-pinic') ? x.querySelector(':scope > span') ?? x : x, 0);
         });
     };
-    const pinButton = (scope, holder) => {
+    /** The "mark a spot" button and its hint go into row, the list of points into holder; icon: a small icon button
+        (beside a comment) whose words are its title. */
+    const pinButton = (scope, row, holder, icon = false) => {
         if (framesOf(scope).length === 0)
             return;
-        const b = el('button', 'ak-cbtn', T.pin);
-        const hint = el('span', 'ak-msg');
+        const b = el('button', icon ? 'ak-cbtn ak-pinic' : 'ak-cbtn');
         const ol = el('ol', 'ak-pins');
         b.type = 'button';
+        if (icon) {
+            // Icon and word together in each label, so whichever shows is centred in the button (red team: 2 px off).
+            const svg = () => {
+                const g = D.createElementNS('http://www.w3.org/2000/svg', 'svg');
+                g.setAttribute('viewBox', '0 0 24 24');
+                g.setAttribute('aria-hidden', 'true');
+                g.innerHTML = '<circle cx="12" cy="10" r="3"/><path d="M12 21s-7-6.2-7-11a7 7 0 0 1 14 0c0 4.8-7 11-7 11z"/>';
+                return g;
+            };
+            const words = el('span');
+            labels(words, [T.pinShort, T.pinOff]);
+            words.querySelectorAll(':scope > span').forEach((w) => { w.prepend(svg()); });
+            b.append(words);
+            b.title = T.pin;
+            b.setAttribute('aria-label', T.pin);
+        }
+        else
+            labels(b, [T.pin, T.pinOff]);
         b.onclick = () => {
             const on = pinning !== scope;
             clearPinHints();
             pinning = on ? scope : null;
             B.classList.toggle('ak-pinning', on);
             if (on) {
-                hint.textContent = T.pinOn;
-                b.textContent = T.pinOff;
+                if (scope === 'page')
+                    B.classList.add('ak-pinpage');
+                else
+                    scope.classList.add('ak-pinscope');
+                const field = row.querySelector(':scope > textarea');
+                if (field !== null)
+                    field.placeholder = T.pinOn;
+                // The placeholder goes once the comment holds text; the button still says it (red team, round 4).
+                b.title = T.pinHow;
+                say(icon ? b.querySelector(':scope > span') ?? b : b, 1);
                 b.classList.add('ak-pinon');
             }
         };
-        hint.classList.add('ak-pinhint');
-        const row = el('div', 'ak-row');
-        row.append(b, hint);
-        holder.append(row, ol);
+        row.append(b);
+        holder.append(ol);
         lists.set(scope, ol);
     };
     D.addEventListener('click', (e) => {
         if (pinning === null)
             return;
-        const f = closestEl(e.target, '.ak-frame, .ak-swipe, .ak-pf');
-        if (f === null || !framesOf(pinning).includes(f))
+        const f = closestEl(e.target, '.ak-frame, .ak-pf');
+        const fi = f === null ? -1 : indexIn(pinning, f);
+        if (f === null || fi < 0) {
+            // A click anywhere else ends pin mode and does what it always does (owner, round 3); the pin button toggles it
+            // itself, and compare.js's swipe hands its click on to the picture under it.
+            if (closestEl(e.target, '.ak-cbtn') !== null || (pinning !== 'page' && closestEl(e.target, '.dv-sw-in') !== null && pinning.contains(e.target instanceof Node ? e.target : null)))
+                return;
+            pinning = null;
+            B.classList.remove('ak-pinning');
+            clearPinHints();
             return;
+        }
         // Immediate: the zoom listener on the same document must not open the picture under the new point.
         e.preventDefault();
         e.stopImmediatePropagation();
@@ -386,16 +447,51 @@
         const k = scopeKey(pinning);
         const list = st.pins[k] ?? [];
         st.pins[k] = list;
-        list.push({ f: framesOf(pinning).indexOf(f), cap: frameCap(f), x: Math.round(((e.clientX - r.left) / r.width) * 100), y: Math.round(((e.clientY - r.top) / r.height) * 100), t: '' });
+        list.push({ f: fi, cap: frameCap(f), x: Math.round(((e.clientX - r.left) / r.width) * 100), y: Math.round(((e.clientY - r.top) / r.height) * 100), t: '' });
         const scope = pinning;
         pinning = null;
         B.classList.remove('ak-pinning');
         clearPinHints();
         paintPins();
         save();
-        [...(lists.get(scope)?.querySelectorAll('textarea') ?? [])].pop()?.focus();
+        /* The note is typed right beside the new point, the page does not move (reader: scrolling to the field below took
+           the picture off the screen); it is the same text as the point's field in the list. Enter, Esc or a click away
+           closes it. */
+        const ix = list.length - 1;
+        const note = [...(lists.get(scope)?.querySelectorAll('textarea') ?? [])].pop();
+        const dot = f.querySelector(`.ak-pin[data-i="${ix}"]`);
+        const p = list[ix];
+        if (note === undefined || dot === null || p === undefined)
+            return;
+        const d = dot.getBoundingClientRect();
+        const pop = el('textarea', 'ak-pin-pop');
+        pop.rows = 1;
+        pop.placeholder = T.pinPh;
+        pop.setAttribute('aria-label', T.pinItem(letter(ix), p.cap));
+        pop.style.left = `${Math.max(8, Math.min(innerWidth - 272, d.right + 8)) + scrollX}px`;
+        pop.style.top = `${d.top + scrollY}px`;
+        pop.oninput = () => {
+            note.value = pop.value;
+            note.dispatchEvent(new Event('input'));
+            grow(pop);
+        };
+        const done = () => {
+            pop.remove();
+        };
+        pop.addEventListener('blur', done);
+        pop.addEventListener('keydown', (ev) => {
+            if (ev.key === 'Escape' || (ev.key === 'Enter' && !ev.shiftKey)) {
+                ev.preventDefault();
+                ev.stopPropagation();
+                pop.blur();
+            }
+        });
+        B.append(pop);
+        pop.focus({ preventScroll: true });
     }, true);
-    const pinLines = (k) => (st.pins[k] ?? []).map((p, i) => T.pinLine(i + 1, p.cap, p.x, p.y, p.t.trim() || '—'));
+    /** Lines after the first indented under it; a blank line stays empty (red team, round 4: it carried 6 spaces). */
+    const indent = (t, pad) => t.split('\n').map((l, i) => (i === 0 || l.trim() === '' ? l.trimEnd() : pad + l.trimEnd())).join('\n');
+    const pinLines = (k) => (st.pins[k] ?? []).map((p, i) => T.pinLine(letter(i), p.cap, p.x, p.y, indent(p.t.trim(), '      ')));
     for (const q of qs) {
         const n = q.dataset['n'] ?? '';
         const k = q.dataset['k'] ?? '';
@@ -424,11 +520,9 @@
         const picked = st.p[k];
         if (has(picked) && !opts.some((o) => o.dataset['v'] === picked))
             delete st.p[k];
-        const swipe = buildSwipe(q, opts);
         const paint = () => {
             opts.forEach((o) => { o.setAttribute('aria-checked', String(st.p[k] === o.dataset['v'])); });
             q.classList.toggle('ak-done', has(st.p[k]));
-            swipe?.();
         };
         opts.forEach((o) => {
             o.setAttribute('role', 'radio');
@@ -436,7 +530,7 @@
             const pick = (e) => {
                 if (closestEl(e.target, 'a,.ak-frame,textarea') !== null)
                     return;
-                st.p[k] = st.p[k] === o.dataset['v'] ? '' : (o.dataset['v'] ?? '');
+                st.p[k] = o.dataset['v'] ?? '';
                 paint();
                 save();
             };
@@ -451,25 +545,26 @@
         q.querySelector('.ak-opts')?.setAttribute('role', 'radiogroup');
         painters.set(q, paint);
         paint();
-        const cb = el('button', 'ak-cbtn', T.c);
+        // The comment under the choice is one line until it is focused or holds text (owner, 2026-12-02: compact), with
+        // "mark a spot" as an icon beside it.
+        const cm = el('div', 'ak-cm');
         const ta = el('textarea');
-        cb.type = 'button';
-        ta.rows = 2;
+        ta.id = `ak-c-${n}`;
+        ta.rows = 1;
         ta.placeholder = T.cph;
+        ta.setAttribute('aria-label', T.c);
         ta.value = st.c[k] ?? '';
-        ta.hidden = ta.value === '';
-        cb.onclick = () => {
-            ta.hidden = false;
-            ta.focus();
-        };
         ta.oninput = () => {
             st.c[k] = ta.value;
+            grow(ta);
             save();
         };
-        const row = el('div', 'ak-row');
-        row.append(cb);
-        q.append(row, ta);
-        pinButton(q, q);
+        requestAnimationFrame(() => { grow(ta); });
+        const row = el('div', 'ak-row ak-cm-h');
+        row.append(ta);
+        cm.append(row);
+        q.append(cm);
+        pinButton(q, row, cm, true);
     }
     const textFor = (c) => {
         const mine = qs.filter((q) => chatOf(q) === c);
@@ -477,17 +572,22 @@
         mine.forEach((q) => {
             const n = q.dataset['n'] ?? '';
             const k = q.dataset['k'] ?? '';
-            lines.push(`${n}. ${q.dataset['q'] ?? ''} — ${(st.p[k] ?? '') || T.none}`);
+            // The picked option's own words (what changes, how sure) go along, since a before/after pair hides them on the page.
+            const picked = optsOf.get(q)?.find((o) => o.dataset['v'] === st.p[k]);
+            // The chat does not need its own confidence back (red team): only what the option does.
+            const pair = q.querySelector('.dv-opt[data-hint]') !== null;
+            const said = picked === undefined || pair ? '' : [...picked.querySelectorAll(':scope > p:not(.ak-sure)')].map((p) => p.textContent.trim()).filter((t) => t !== '').join(' · ');
+            lines.push(`${n}. ${q.dataset['q'] ?? ''} — ${(st.p[k] ?? '') || T.none}${said === '' ? '' : ` (${said})`}`);
             const comment = (st.c[k] ?? '').trim();
             if (comment !== '')
-                lines.push(`   ${T.cm}: ${comment}`);
+                lines.push(`   ${T.cm}: ${indent(comment, '      ')}`);
             lines.push(...pinLines(k));
         });
         if (c === pageChat && (st.pins['page']?.length ?? 0) > 0)
             lines.push(`${T.pg}:`, ...pinLines('page'));
         const notes = (st.n[name(c)] ?? '').trim();
         if (notes !== '')
-            lines.push(`${T.gn}: ${notes}`);
+            lines.push(`${T.gn}: ${notes.split('\n').join('\n   ')}`);
         return lines.join('\n');
     };
     chats.forEach((c, i) => {
@@ -497,17 +597,23 @@
         const recs = mine.filter((q) => q.querySelector('.ak-opt[data-rec]') !== null);
         const head = c.querySelector('.ak-chat-h');
         if (head !== null && recs.length > 1) {
-            const all = el('button', 'ak-btn ak-sec ak-all', T.all);
+            const recOf = (q) => q.querySelector('.ak-opt[data-rec]')?.dataset['v'] ?? '';
+            // Every recommendation keeps what the change made (report.mts marks that screen data-keep): the button says so.
+            const keeps = recs.every((q) => [...q.querySelectorAll('.dv-opt[data-keep]')].some((o) => o.dataset['ak'] === recOf(q)));
+            const all = el('button', 'ak-btn ak-sec ak-all', keeps ? T.allKeep : T.all);
+            all.dataset['short'] = keeps ? T.keepShort : T.allShort;
             all.type = 'button';
             all.onclick = () => {
                 recs.forEach((q) => {
                     const k = q.dataset['k'] ?? '';
                     if (!has(st.p[k]))
-                        st.p[k] = q.querySelector('.ak-opt[data-rec]')?.dataset['v'] ?? '';
+                        st.p[k] = recOf(q);
                     painters.get(q)?.();
                 });
                 save();
             };
+            // Done once nothing is left for it to fill; a cleared answer would bring it back.
+            allButtons.push(() => { all.disabled = recs.every((q) => has(st.p[q.dataset['k'] ?? ''])); });
             head.append(all);
         }
         const page = c.classList.contains('ak-page');
@@ -531,8 +637,11 @@
         b.onclick = () => { void copyText(textFor(c), () => { m.textContent = T.done; }); };
         row.append(b, m);
         end.append(lab, ta);
-        if (c === pageChat)
-            pinButton('page', end);
+        if (c === pageChat && framesOf('page').length > 0) {
+            const pr = el('div', 'ak-row');
+            end.append(pr);
+            pinButton('page', pr, end);
+        }
         end.append(row);
         c.append(end);
     });
@@ -549,9 +658,10 @@
     if (D.querySelector('.ak-mk') !== null) {
         const mk = el('button', 'ak-btn ak-sec');
         mk.type = 'button';
+        labels(mk, [T.mk(true), T.mk(false)]);
         const set = (on) => {
             B.classList.toggle('ak-nomk', !on);
-            mk.textContent = T.mk(on);
+            say(mk, on ? 0 : 1);
         };
         set(st.nomk !== true);
         mk.onclick = () => {
@@ -564,20 +674,40 @@
     }
     dock.append(dcopy);
     B.append(dock);
+    // One label per chat plus "copied", all in one cell: the button keeps its width while the page scrolls.
+    /* One chat: the label says how far the answers are (reader: with none it copied a list of «не отвечено» unannounced;
+       all answered, nothing said «done»): none yet, some, all (the brand colour). */
+    const answered = () => qs.filter((q) => has(st.p[q.dataset['k'] ?? ''])).length;
+    labels(dcopy, [...(live.length > 1 ? live.map((c) => T.copyTo(name(c))) : [qs.length === 1 ? T.copyOne : T.copy, T.copyNone, T.copyAll(qs.length)]), T.done]);
     let cur = firstLive;
+    const curAt = () => {
+        if (live.length > 1)
+            return live.indexOf(cur);
+        const n = answered();
+        return qs.length === 0 || (n > 0 && n < qs.length) ? 0 : n === 0 ? 1 : 2;
+    };
     const inView = () => {
         cur = live.filter((c) => c.getBoundingClientRect().top < innerHeight * 0.5).pop() ?? firstLive;
-        const t = live.length > 1 ? T.copyTo(name(cur)) : T.copy;
-        if (has(dcopy.dataset['label']))
-            dcopy.dataset['label'] = t;
-        else
-            dcopy.textContent = t;
+        if (!flashTimers.has(dcopy))
+            say(dcopy, curAt());
     };
-    dcopy.onclick = () => { void copyText(textFor(cur), () => { flash(dcopy, T.done); }); };
+    dcopy.onclick = () => { void copyText(textFor(cur), () => { flash(dcopy, dcopy.children.length - 1, curAt); }); };
+    afterCount = (n) => {
+        if (!flashTimers.has(dcopy))
+            say(dcopy, curAt());
+        dcopy.classList.toggle('ak-ready', live.length === 1 && qs.length > 0 && n === qs.length);
+        // Quiet until the first answer (reader, round 4: the brightest button said there was nothing to copy).
+        dcopy.classList.toggle('ak-calm', qs.length > 0 && n === 0);
+    };
     function count() {
-        const answered = qs.filter((q) => has(st.p[q.dataset['k'] ?? ''])).length;
+        const n = qs.filter((q) => has(st.p[q.dataset['k'] ?? ''])).length;
         const state = msg.dataset['s'] ?? '';
-        msg.textContent = `${qs.length > 0 ? T.of(answered, qs.length) : ''}${state === '' ? '' : `${qs.length > 0 ? ' · ' : ''}${state}`}`;
+        const warn = state === T.saved ? '' : state;
+        // One question: the copy button already says whether it is answered (reader: «Отвечено 0 из 1» beside «4 из 4»).
+        const of = qs.length > 1 ? T.of(n, qs.length) : '';
+        msg.textContent = [of, warn].filter((x) => x !== '').join(' · ');
+        afterCount(n);
+        allButtons.forEach((f) => { f(); });
     }
     let raf = 0;
     addEventListener('scroll', () => {
@@ -588,14 +718,18 @@
     count();
     // One decision per screen: digits pick in the question in view, arrows move to the next or previous question.
     const smooth = !matchMedia('(prefers-reduced-motion: reduce)').matches;
+    let aim = null;
+    addEventListener('scrollend', () => { aim = null; });
     D.addEventListener('keydown', (e) => {
         if (qs.length === 0 || e.ctrlKey || e.metaKey || e.altKey || (e.target instanceof Element && e.target.closest('textarea,input,select,[contenteditable]') !== null))
             return;
-        const now = qs.filter((q) => q.getBoundingClientRect().top < innerHeight * 0.4).pop() ?? qs[0];
+        const now = (/^Arrow(Right|Left)$/u.test(e.key) ? aim : null) ?? qs.filter((q) => q.getBoundingClientRect().top < innerHeight * 0.4).pop() ?? qs[0];
         if (now === undefined)
             return;
         if (/^[1-9]$/u.test(e.key)) {
-            const o = optsOf.get(now)?.[Number(e.key) - 1];
+            const opts = optsOf.get(now) ?? [];
+            const ordered = opts.some((x) => has(x.dataset['ko'])) ? [...opts].sort((a, b) => Number(a.dataset['ko'] ?? 99) - Number(b.dataset['ko'] ?? 99)) : opts;
+            const o = ordered[Number(e.key) - 1];
             if (o !== undefined) {
                 e.preventDefault();
                 o.click();
@@ -606,30 +740,92 @@
             const nx = qs[qs.indexOf(now) + (e.key === 'ArrowRight' ? 1 : -1)];
             if (nx !== undefined) {
                 e.preventDefault();
+                // Leaving the block ends its pin mode, as a click on the pager does (red team, round 4).
+                if (pinning !== null)
+                    D.querySelector('.ak-pinon')?.click();
+                aim = smooth ? nx : null;
                 nx.scrollIntoView({ block: 'start', behavior: smooth ? 'smooth' : 'auto' });
             }
         }
     });
-    // A click on a shot opens it whole; a click or Escape closes it.
+    /* An overlay (a shot or a frame opened large) is a real modal (red team: the page behind scrolled and took keys): the
+       rest of the page is inert, the page does not scroll, Tab and every key but Esc stay inside; Esc or a click closes it
+       and gives focus back. */
+    const modal = (z, label = '') => {
+        const back = D.activeElement instanceof HTMLElement ? D.activeElement : null;
+        const html = D.documentElement;
+        const overflow = html.style.overflow;
+        const frozen = [];
+        const freeze = (host) => {
+            for (const c of host.children) {
+                if (!(c instanceof HTMLElement) || c === z || c.tagName === 'SCRIPT')
+                    continue;
+                if (c.contains(z))
+                    freeze(c);
+                else if (!c.inert) {
+                    c.inert = true;
+                    frozen.push(c);
+                }
+            }
+        };
+        freeze(B);
+        html.style.overflow = 'hidden';
+        z.setAttribute('role', 'dialog');
+        z.setAttribute('aria-modal', 'true');
+        z.setAttribute('aria-label', label === '' ? T.zoom : `${T.zoom}: ${label}`);
+        z.tabIndex = -1;
+        // A visible way out, top right (red team, round 4: only Esc or a click, nothing said so).
+        const x = el('button', 'ak-zx', '×');
+        x.type = 'button';
+        x.title = `${T.close} (Esc)`;
+        x.setAttribute('aria-label', T.close);
+        z.append(x);
+        /* The page behind is inert and its key handlers never see a key: Esc closes; a key aimed inside the overlay (its
+           layout switch, its swipe line) reaches it there and stops at the overlay. */
+        const keys = (e) => {
+            if (e.key === 'Escape') {
+                e.stopImmediatePropagation();
+                close();
+                return;
+            }
+            if (!(e.target instanceof Node && z.contains(e.target)))
+                e.stopImmediatePropagation();
+        };
+        z.addEventListener('keydown', (e) => { e.stopPropagation(); });
+        const close = () => {
+            z.remove();
+            frozen.forEach((c) => { c.inert = false; });
+            html.style.overflow = overflow;
+            D.removeEventListener('keydown', keys, true);
+            back?.focus();
+        };
+        D.addEventListener('keydown', keys, true);
+        z.addEventListener('click', close);
+        z.focus();
+    };
+    window.akModal = modal;
+    // A click on a shot opens it 1:1 with its marks (drawn in percent of the picture, so they stay on their spot);
+    // a click or Escape closes it.
     D.addEventListener('click', (e) => {
         const f = closestEl(e.target, '.ak-frame');
-        if (f === null || pinning !== null)
+        const shot = f?.querySelector('img');
+        if (f === null || shot === null || shot === undefined || pinning !== null || closestEl(e.target, '.dv-pane') !== null)
             return;
         e.stopPropagation();
+        const big = f.cloneNode(true);
+        if (!(big instanceof HTMLElement))
+            return;
         const z = el('div', 'ak-zoom');
-        const img = el('img');
-        const shot = f.querySelector('img');
-        if (shot !== null) {
-            img.src = shot.src;
-            img.alt = shot.alt;
-        }
-        z.append(img);
-        z.onclick = () => { z.remove(); };
+        big.className = 'ak-zoom-f';
+        // 1:1 is the picture's size in the app: its width attribute when report.mts gave one (half the pixels of a 2x shot).
+        big.style.width = `${Number(shot.getAttribute('width')) || shot.naturalWidth}px`;
+        z.append(big);
         B.append(z);
+        modal(z);
     }, true);
     D.addEventListener('keydown', (e) => {
         if (e.key === 'Escape') {
-            D.querySelectorAll('.ak-zoom,.ak-manual').forEach((z) => { z.remove(); });
+            D.querySelectorAll('.ak-manual').forEach((z) => { z.remove(); });
             if (pinning !== null)
                 D.querySelector('.ak-pinon')?.click();
         }

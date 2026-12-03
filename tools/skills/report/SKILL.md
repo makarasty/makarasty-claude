@@ -1,5 +1,5 @@
 ---
-description: "Explains a result, plan or decision to someone who saw none of the work, in chat or as an HTML page with one fixed shape: chat name on top, questions as button cards, proof at the bottom. make a report, a decision page / сделай отчёт, страницу с вопросами, объясни понятно, сводка. Not screenshots (proof) or data exports (export)."
+description: "Explains a result, plan or decision to someone who saw none of the work, in chat or as an HTML page with one fixed shape: questions as button cards, before and after side by side, proof and chat name at the bottom. make a report, a decision page / сделай отчёт, страницу с вопросами, объясни понятно, сводка. Not screenshots (proof) or data exports (export)."
 ---
 
 You hold all the context and the reader holds none: they saw no tool calls, files, agents or other chats, and they
@@ -83,14 +83,14 @@ Write `<name>.md` in your scratchpad or the system temp dir (never on the Deskto
 UTF-8 (PowerShell 5.1 `Set-Content` turns Cyrillic into `?`), then:
 `node "${CLAUDE_SKILL_DIR}/report.mts" <name>.md "<Desktop>/<Topic>.html" --chat-id ${CLAUDE_SESSION_ID}`
 (`--chat "<title as in the sidebar>"` when the id finds no title). Every page has the same fixed skeleton, built by the
-script so no chat can drift from it: the name of the chat that made it on top (the reader pastes answers there), the
-title and opening paragraph, the question cards, the rest of the text, «Чем проверено» last [M78]. A page with no
+script so no chat can drift from it: the title in the top bar, the opening paragraph, the question cards, the rest of
+the text, «Чем проверено» folded below, and the name of the chat that made it last (the reader pastes answers there) [M78]. A page with no
 questions says «От тебя ничего не нужно». An ERROR names what is missing (the chat, «## Чем проверено», what an
 option changes, how sure you are).
 `<Topic>` is a short name of the subject that stays the same across updates («Stedi на проде»), not the title
 sentence. Desktop: `[Environment]::GetFolderPath('Desktop')` on Windows, `~/Desktop` elsewhere. An `ERROR` writes no file:
-fix the text and run again. A `NOTE` is advice. Never hand-write HTML or CSS; the look, both themes and phone
-width are solved in the script. Markdown it reads, with pictures:
+fix the text and run again. A `NOTE` is advice. Never hand-write HTML or CSS; the look (dark only), window
+and phone width are solved in the script. Markdown it reads, with pictures:
 
 ````
 ```flow
@@ -119,6 +119,15 @@ Sonnet: 61 %
   ![Станет](after.png#box=410,62,610,118)
 ```
 ````
+````
+```ask
+? Календарь без пустой полосы
+![Было](before.png#box=226,82,746,128:пустая полоса)
+* Оставить так | Месяц сразу под краем. | высокая: до и после в одном окне
+  ![Стало](after.png)
+- Вернуть как было | Правка откатится.
+```
+````
 `ask`: one block per chat that gets the answers, its sidebar title after `ask` (none: the page's own chat), and
 `| <account>` after it when the script cannot find that chat's Desktop account itself (it looks the title up; one
 machine can gather chats from several accounts and devices, so every chat name on the page carries its account). Lines
@@ -131,38 +140,97 @@ Whatever can be shown is shown: a choice about a size, gap, alignment or color i
 spot boxed and its size on a ruler, never a description of pixels (the owner, 2026-11-27: «13 или 14 px я не пойму,
 пока не покажешь скриншот со стрелкой, лучше с линейкой»). Take the shots and measure first (`getBoundingClientRect`,
 `getComputedStyle`), however many it takes. Marks go after `#` in image pixels of a PNG (CSS px times the shot's scale):
-`![Сейчас](now.png#box=56,146,420,226:текст 16 px&dim=434,154,434,170:16 px)`. `box=x1,y1,x2,y2[:label]` frames a spot,
-the first box gets a curved arrow; `dim=x1,y1,x2,y2:size` is a ruler with its size written on it, vertical when x1=x2,
+`![Сейчас](now.png#box=56,146,420,226:текст 16 px&dim=434,154,434,170:16 px)`. `box=x1,y1,x2,y2[:label]` frames a spot
+with a dashed box; a label (3–5 words) becomes a numbered pin on the box and a chip under the shot, the full words on
+hover. `dim=x1,y1,x2,y2:size` is a ruler with its size written on it, vertical when x1=x2,
 horizontal when y1=y2, with dashed level lines back to the first box (for font size: the letter box, top = line top +
-(line-height − font-size)/2). Several of each join with `;`. A question with a «now» shot and a shot under each option
-(or two shots, before and after) shows them as one swipe frame the owner drags; the right side follows the picked option.
+(line-height − font-size)/2). Several of each join with `;`. Crop a shot to the changed spot when the whole screen would
+show it small. A shot is measured at its size in the app: a 2x shot says `dpr=2` among its marks (`#box=…&dpr=2`),
+or carries `@2x` in its file name or a 144 dpi pHYs; marks stay in its pixels. On the page it may grow up to its own
+pixels (a 2x shot to twice that), and its half hugs it. A wide shot (more than twice as wide as tall, or one that side by
+side would draw under 0.8 of its size) puts «было» above «стало» at the block's full width, so its words stay readable.
+A box edge that would run over text or a control steps off it by itself, to 4 px of clear space (compare.js reads the
+picture); its pin goes to the first corner of its box, in a fixed order, that covers nothing. Sizes the eye
+cannot judge are shown as Figma does: `pad=x1,y1,x2,y2[:label]` hatches a padding (orange), `gap=x1,y1,x2,y2[:label]` the
+space between two elements (violet), each with its size written inside (the label, or its thickness in CSS pixels). On
+a live frame (a mockup) the same comes from the element: `data-mk-pad` draws its padding boxes from its computed style,
+`data-mk-gap` the gaps between its children, sizes in the app's pixels; `.mk-mark` and `.mk-pin` are redrawn above the
+frame, so nothing in it can cover or cut them: each box keeps its edges off every word; each pin goes to the first
+corner of its own box (top-right, top-left, bottom-right, bottom-left, then the edge middles) that covers no word, sits on
+no other card and is nearer to its own box than to any other; a size label goes beside a band too small for it. Keep a
+pad or gap band between two visible edges and out from under a change box.
 
-Each card gets buttons (keys 1–9, arrows to the next card), a comment field, «Отметить место на картинке» (a numbered
-point on any shot plus a line of text, copied with the answers), the block a notes box and «Скопировать ответы», whose
-plain text starts with the chat's name and numbers each answer; everything saves itself in the browser. A page without
-questions still gets a notes box and points for its pictures. Questions are numbered straight through the page.
+Shots to compare become two equal halves (compare.js), each with its title, the screen fitted to the half and the
+button that picks it under it; a pair shows a plain label over each screen and «рекомендую» beside the recommended one,
+what each button does and how sure you are on its hover and in the copied answers; three or more screens add the line
+(«what changes») and the confidence under each; a click (or Enter on a focused picture) opens the pair as large as the
+window allows, marks in place, with its own switch «Рядом | Друг под другом | Шторка» (a stacked pair starts one above
+the other; the choice holds for the page); a live frame opens at least 1.5x, scrolling when
+larger, its marks drawn again; a × top right closes either. The question's own
+shot is «now/было», kept by the first option without a shot; an option's shot is that option's screen. Three or more
+screens: a segmented control over each half (letter and name per segment, the one on show filled) chooses what that
+half shows; the halves are independent and may show the same screen; options with no screen are buttons under the halves.
+Every pair of same-size pictures offers «Рядом | Шторка» («Друг под другом | Шторка» on a stacked pair, where swipe shows
+one picture in place of two and the switch stays where it was); in swipe a drag moves the line, a click opens the
+pair, the picks stand under the picture's ends. Which screens each half shows, swipe and its line come back on a reload.
+A report of done work: the question shot is the
+before, `* Оставить так` carries the after, `- Вернуть как было` has none. No before: one screen and the line
+«Снимка «как было» нет»; say why with `![why](-)` on the question. Two question shots and no option shots read as before
+and after, the first option keeping the after. A question with only its own shot shows it whole above option cards.
+
+Each card gets its buttons (keys 1–9, arrows to the next card), and under them one row the same in every block: each
+pick under its half, any further answer between them, then a quiet one-line comment, narrower than the block and centred, with «Точка» as a small icon beside it (a
+lettered point on any shot, «а», «б», never a digit like the chat's marks; its note is typed right beside it, and the
+dot says it on hover; copied with the answers). One bar on top: «Блок N из M» (the block in view, its arrows off at the
+ends; a mockup page: «N из M» as plain text), the title and «Ответ в чат «…» · аккаунт …» (never cut: when one row
+would cut them, two rows, then the buttons turn to icons; the name copies itself on a click), the eye (marks shown or
+hidden), the answered count (not on a one-question page), «Принять рекомендованные» («Оставить всё как стало», short
+«Всё как стало», when every recommendation keeps the change; done until something changes), «Скопировать ответы» (quiet
+while nothing is answered and saying so; «Скопировать ответ» on a one-question page; the brand colour with «все N» once
+all are; «Скопировано» for 4 s), whose plain text starts with the chat's name and numbers each answer; everything saves
+itself in the browser. The shell's words are one face and size on every page (a mockup frame keeps its own). A
+choice page names each pick («Выбрать A», «Оставить как сейчас»). Each half is headed by what
+it shows; «Шторка» lays the two over each other in one card of the same size. Below everything, one centred column: the
+notes box (pages with several questions, or none), «Чем проверено» folded with its proven and unproven counts, the
+block's intro line and the same chat line. Several `ask` blocks keep a slim header and intro each, and the «Нужно от
+тебя» line. Questions are numbered straight through the page.
+Dark only; the page is the window's width.
 
 `bars`: `label: number unit` per line (thousands with a space: `2 400`), `*` marks the one that matters,
 `= what they count` is required; sizes only, signed numbers go in a table.
 Also: tables (`| a | b |` with a `|---|` line) for side-by-side facts, `> ` for a warning or a way back,
 ```` ```svg ```` for a drawing nothing else fits (a `viewBox`, shapes and text only, `currentColor` for ink so it
 reads in the dark theme),
-`![caption](file.png)` for a real screenshot (embedded into the page). Example: `${CLAUDE_SKILL_DIR}/example.md`.
+`![caption](file.png)` for a real screenshot (embedded into the page), `![caption](clip.mp4)` or `.webm` for a screen
+recording (embedded, muted, looping, with controls),
+```` ```html height=420 ```` for anything else that shows the point (a chart, an animation, a three.js scene): its body is
+a page of its own in a sandboxed frame, scripts run but cannot reach the page or the answers; without `height=` the frame
+takes its content's height. Example: `${CLAUDE_SKILL_DIR}/example.md`.
 
 **Every page handed to the owner, from this script or built another way (a mockup choice page), keeps these** (his
-review of the 2026-12-02 decision pages: «всё скачет... UX здесь страдает ужасно»):
+review of the 2026-12-02 decision pages: «всё скачет... UX здесь страдает ужасно»). The shell that keeps them is
+`compare.js` + `compare.css` beside this file (LifeLines `kit/decide.js` and `decide.css` are byte copies); a page built
+another way inlines them before `ask.js` instead of drawing its own:
 - Nothing moves by itself. A pick, a hover, a tab switch, scrolling or loading never changes a size or a position: a
   selected state changes colour, never font weight or width (room for a mark is always reserved), and a scale is set
   once per page, not per view.
 - Options are equals. What exists today is one option beside the variants, viewable on either side, not a fixed half.
   The button that picks sits under the thing it picks; never a row of answers for things that are not on screen.
-- One theme (his dark) unless colour is the decision. One slim top bar: title, which page of how many, the answered
-  count and «Скопировать ответы». The chat that made the page goes at the bottom.
-- On a one-decision page the comment field is open under the choice, and there is no second notes box.
+- One theme (his dark) unless colour is the decision. One slim top bar: which page of how many, the title, the chat
+  that asks and its account (its name copies on a click; no separate copy button), the answered count and «Скопировать
+  ответы». The same chat line closes the page. Each half is headed by what it shows now.
+- The comment is one line under the choice, opening when used, and there is no second notes box on a one-decision page.
 - Page width is the window: no horizontal scroll, no white scrollbar corner (`color-scheme: dark`). Even gaps; what
   sits below the content (comment, folded proof, the chat line) is one centred column.
-- Before sending: open the built page full screen (1920 wide) and in a smaller window (1440 wide), click every
-  control, measure sizes before and after (`getBoundingClientRect`), look at every shot.
+- Before sending, every page passes `node "${CLAUDE_SKILL_DIR}/check.mts" <page.html> --shots <dir>` (run from a project
+  that has Playwright, or set `REPORT_PLAYWRIGHT`): at 1920, 1440 and 1280 it fails on horizontal scroll, a wrapping
+  bar, a glyph or badge off centre by more than half a pixel, text over text, a mark off its target or drawn twice,
+  anything that moves on a hover, pick, switch, swipe or comment focus, a button whose words change, a swipe drag that
+  does not move the divider, pin mode that fails in swipe or leaks to other blocks; and on what the second red team
+  found (the list heads check.mts): pins and box edges on words, digit contrast, a squeezed title or chat name, dead
+  pointer cursors, answer rows, block and pick widths that differ, swipe keys, chips, picks and clicks, tablist keys,
+  keyboard zoom, fast paging, points, reload, the eye, the zoom. Fix until `all checks passed`, then look at every shot
+  it wrote.
 
 ## 4. Blind reader (acceptance)
 

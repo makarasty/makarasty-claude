@@ -1,0 +1,275 @@
+/* The comparison shell (owner, 2026-12-02): two equal halves, each can show today or any variant; one choice button under
+   the screen on show; one scale per block, so nothing resizes on a switch; dark only; one top bar; comment, proof and the
+   chat line centred below. compare.js; LifeLines kit/decide.css is a byte copy. Colours are the LifeLines tokens
+   (--color-*, --mk-ground); report.css defines them for report pages. */
+:root { --u: 16px; }
+html.dv-on, html.dv-on body { color-scheme: dark; background: #06090c; }
+/* The page's own scrollbars thin and dark. scrollbar-color inherits, and Chrome drops ::-webkit-scrollbar styling wherever
+   it is set, so inside the app's frames it goes back to auto and the app's own scrollbars win. */
+html.dv-on { scrollbar-width: thin; scrollbar-color: #3a4650 transparent; }
+.dv-on :is(.ll-app, .ll-app *) { scrollbar-color: auto; }
+.dv-on .ll-mockup { --mk-mark: #e0249a; --mk-pin-ink: #fffffe; overflow-x: clip; }
+/* Every fill with a digit on it: white reads on it at 4.5:1 (#e0249a is 4.29:1). */
+:root { --mk-pin-fill: #c81e86; }
+.dv-on .mk-wrap { max-width: none; margin: 0; padding: 0 calc(1.5 * var(--u)) calc(3 * var(--u)); overflow-x: clip; }
+.dv-on .mk-wrap > :is(.mk-h1, .mk-lede, .mk-toc, [data-ak-end]) { display: none; }
+.dv-pending .mk-wrap > * { visibility: hidden; }
+
+/* The one top bar: pager and title left, answered count and copy right. Its height is fixed, so nothing below moves
+   when a count or a label changes. */
+.dv-on .mk-wrap > .mk-top { position: sticky; top: 0; z-index: 10; display: flex; flex-wrap: nowrap; align-items: center; gap: calc(1 * var(--u)); margin: 0 -1.5rem calc(1.5 * var(--u)); padding: 0 calc(1.5 * var(--u)); height: calc(4 * var(--u)); background: var(--mk-ground); border-bottom: 1px solid var(--color-border); }
+.dv-on .mk-top > :not(.dv-bar-l, .dv-bar-r, .dv-from) { display: none; }
+.dv-bar-l { display: flex; align-items: center; gap: calc(0.75 * var(--u)); min-width: 0; flex: 0 1 auto; overflow: hidden; }
+.dv-on .mk-top > .dv-bar-r { margin-left: auto; }
+/* Two rows when one would cut the title or the chat name (compare.js): the pager and the title, then the chat and the
+   buttons. Set on load and resize only. */
+.dv-on .mk-wrap > .mk-top.dv-two { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "l l" "f r"; row-gap: calc(0.25 * var(--u)); height: auto; padding-block: calc(0.5 * var(--u)); }
+.mk-top.dv-two > .dv-bar-l { grid-area: l; }
+.mk-top.dv-two > .dv-from { grid-area: f; padding-left: 0; border-left: 0; }
+.mk-top.dv-two > .dv-bar-r { grid-area: r; }
+.dv-two .dv-all-t { display: none; }
+.dv-two .dv-all-s { display: inline; }
+.dv-all-s { display: none; }
+.dv-bar-r { display: flex; flex-wrap: nowrap; align-items: center; gap: calc(0.75 * var(--u)); flex: 0 0 auto; white-space: nowrap; }
+.dv-title { margin: 0; min-width: 16ch; flex: 0 1 auto; font-size: calc(1.125 * var(--u)); line-height: 1.3; font-weight: 700; color: var(--color-ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* Which chat asks, right after the title: its name copies on a click (ask.js), cut with … when the bar is short. */
+.dv-from { display: flex; align-items: center; gap: calc(0.5 * var(--u)); flex: 0 1 auto; min-width: 0; padding-left: calc(0.75 * var(--u)); border-left: 1px solid var(--color-border); font-size: calc(1 * var(--u)); white-space: nowrap; color: var(--color-muted); }
+.dv-from > * { flex: none; }
+.dv-from > .ak-name { display: inline-flex; align-items: center; flex: 0 1 auto; min-width: 0; font-weight: 700; color: var(--color-ink); }
+/* The name is cut with …; its copy tick sits outside the cut, so it always shows. */
+.dv-name-t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dv-from > .ak-acct { font-size: calc(0.875 * var(--u)); padding: calc(0.125 * var(--u)) calc(0.5 * var(--u)); border: 1px solid var(--color-border); border-radius: 999px; color: var(--color-ink); }
+.dv-from > .ak-acct::before { content: none; }
+.dv-pager { display: inline-flex; align-items: center; gap: calc(0.125 * var(--u)); padding: calc(0.125 * var(--u)); border-radius: calc(0.625 * var(--u)); border: 1px solid var(--color-border); flex: 0 0 auto; }
+.dv-pager > :is(a, span, button) { display: inline-grid; place-items: center; min-width: calc(2 * var(--u)); height: calc(2 * var(--u)); padding: 0 calc(0.5 * var(--u)); border: 0; border-radius: calc(0.5 * var(--u)); background: none; font: inherit; font-size: calc(0.875 * var(--u)); color: var(--color-muted); text-decoration: none; white-space: nowrap; font-variant-numeric: tabular-nums; cursor: pointer; }
+.dv-pager > .dv-count { min-width: calc(4.5 * var(--u)); }
+/* «N из M» with nothing to click is plain text, not a box (red team: a pointer and a border, and no action). */
+.dv-pager > span.dv-count { cursor: default; }
+.dv-pager.dv-pager-plain { border-color: transparent; padding-inline: 0; }
+.dv-pager.dv-pager-plain > .dv-count { min-width: 0; padding: 0; }
+.dv-pager > :is(a, button):hover { background: var(--color-hover); color: var(--color-ink); }
+.dv-pager > .dv-step { padding: 0; color: var(--color-ink); }
+.dv-chev { display: block; width: calc(1.125 * var(--u)); height: calc(1.125 * var(--u)); fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.dv-pager > .dv-step:disabled { opacity: 0.3; cursor: default; background: none; }
+.dv-on .mk-top .ak-dock { position: static; display: flex; flex-wrap: nowrap; gap: calc(0.75 * var(--u)); max-width: none; margin: 0; padding: 0; border: 0; background: none; box-shadow: none; font: inherit; color: var(--color-muted); }
+.dv-on .mk-top .ak-dock .ak-msg { padding: 0; font-size: calc(0.875 * var(--u)); color: var(--color-muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.dv-on .mk-top :is(.ak-dock .ak-btn, .ak-all) { font-size: calc(0.9375 * var(--u)); padding: calc(0.5 * var(--u)) calc(1 * var(--u)); margin: 0; }
+/* All answered: the copy button takes the brand colour, the finish line (reader: nothing said «done, copy»). */
+.dv-on .mk-top .ak-dock .ak-btn.ak-ready { background: var(--color-primary); border-color: var(--color-primary); color: #04161a; }
+/* Nothing answered yet: the copy button is a quiet one, not the brightest thing on the page (reader, round 4). */
+.dv-on .mk-top .ak-dock .ak-btn.ak-calm { background: transparent; border-color: var(--color-border-strong); color: var(--color-ink); }
+.dv-on .mk-top .ak-all:disabled { opacity: 0.45; cursor: default; }
+/* Short of room the bar's buttons become icons, their words on hover, before the title or the chat name give way. */
+.dv-tight .dv-from-l { display: none; }
+.dv-on .mk-top.dv-tight .ak-dock .ak-btn:not(.dv-mk-t) { display: inline-grid; place-items: center; width: calc(2.5 * var(--u)); height: calc(2.5 * var(--u)); padding: 0; }
+.dv-on .mk-top.dv-tight .ak-dock .ak-btn:not(.dv-mk-t) > span { grid-area: 1 / 1; visibility: hidden !important; width: 0; overflow: hidden; }
+.dv-on .mk-top.dv-tight .ak-dock .ak-btn:not(.dv-mk-t)::after { content: ''; grid-area: 1 / 1; width: calc(1.25 * var(--u)); height: calc(1.25 * var(--u)); background: currentColor; -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='black' stroke-width='1.75' stroke-linejoin='round'%3E%3Crect x='7' y='7' width='10' height='10' rx='2'/%3E%3Cpath d='M13 7V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h2'/%3E%3C/svg%3E") center / contain no-repeat; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='black' stroke-width='1.75' stroke-linejoin='round'%3E%3Crect x='7' y='7' width='10' height='10' rx='2'/%3E%3Cpath d='M13 7V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h2'/%3E%3C/svg%3E") center / contain no-repeat; }
+
+/* Two equal halves; .dv-stack (set by compare.js when the screens would not read side by side) puts one above the other. */
+.dv { position: relative; display: grid; grid-template-columns: repeat(2, minmax(0, var(--dv-col, 1fr))); justify-content: center; gap: calc(0.75 * var(--u)) calc(1 * var(--u)); }
+.dv.dv-stack, .dv.dv-one { grid-template-columns: minmax(0, 1fr); }
+/* One screen alone hugs its screen too: a half's width doubled plus the gap is what compare.js asks for. */
+.dv.dv-one[style*='--dv-col'] { grid-template-columns: minmax(0, calc(2 * var(--dv-col) + calc(1 * var(--u)))); }
+/* Swipe over a stacked pair: the card takes the upper half's place, the lower half steps out. */
+.dv-pane.dv-sw-gone { display: none; }
+.dv > .dv-opt, .dv > .dv-q { display: none; }
+.dv > .dv-modes { grid-column: 1 / -1; justify-self: center; }
+/* What a decision page decides, one line above its halves. */
+.dv-ask { margin: 0 0 calc(0.75 * var(--u)); text-align: center; font-size: calc(1.125 * var(--u)); font-weight: 600; color: var(--color-ink); }
+.dv-pane { position: relative; display: flex; flex-direction: column; gap: calc(0.5 * var(--u)); min-width: 0; padding: calc(0.75 * var(--u)); border-radius: calc(1 * var(--u)); border: 1px solid var(--color-border); background: var(--color-surface); }
+.dv-pane.dv-is-picked { border-color: var(--color-primary); box-shadow: 0 0 0 1px var(--color-primary); }
+/* Each half's heading: what it shows now. */
+.dv-head { display: flex; justify-content: center; min-width: 0; margin: 0; font-size: calc(1.25 * var(--u)); line-height: 1.4; font-weight: 700; color: var(--color-ink); }
+/* The heading text is centred on its half; «рекомендую» hangs beside it and never moves it. */
+.dv-head-w { position: relative; display: block; max-width: 100%; min-width: 0; }
+.dv-head-t { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dv-head-w > .ak-rec { position: absolute; left: 100%; top: calc(50% + var(--dy, 0px)); translate: 0 -50%; margin-left: calc(0.625 * var(--u)); font-size: calc(0.8125 * var(--u)); line-height: 1.5; white-space: nowrap; }
+/* From three screens up: a small switcher of what the half shows, under the heading's weight. */
+/* From three screens up: a segmented control centred on its half, the half's heading. The screen on show is filled with
+   the brand colour; a picked one keeps a dot whose room is always there, so a pick never widens a segment. */
+.dv-show { display: flex; justify-content: center; min-width: 0; }
+.dv-tabs { display: inline-flex; max-width: 100%; gap: calc(0.25 * var(--u)); padding: calc(0.25 * var(--u)); border-radius: calc(0.75 * var(--u)); border: 1px solid var(--color-border); background: var(--mk-ground); }
+.dv-tabs button { position: relative; display: inline-flex; align-items: center; justify-content: center; gap: calc(0.5 * var(--u)); min-width: 0; min-height: calc(2.25 * var(--u)); padding: calc(0.375 * var(--u)) calc(0.875 * var(--u)); font: inherit; font-size: calc(0.9375 * var(--u)); font-weight: 600; line-height: 1.3; border: 0; border-radius: calc(0.5 * var(--u)); background: none; color: var(--color-muted); cursor: pointer; white-space: nowrap; }
+.dv-tabs button:hover { color: var(--color-ink); background: var(--color-hover); }
+.dv-tabs button[aria-selected="true"] { background: var(--color-primary); color: #04161a; cursor: default; }
+.dv-key { flex: none; display: inline-grid; place-items: center; min-width: calc(1.375 * var(--u)); height: calc(1.375 * var(--u)); padding: 0 calc(0.25 * var(--u)); border-radius: calc(0.375 * var(--u)); background: var(--color-elevated); color: var(--color-ink); font-size: calc(0.8125 * var(--u)); }
+.dv-tabs button[aria-selected="true"] .dv-key { background: #04161a; color: var(--color-primary); }
+.dv-seg-t { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* The picked dot sits in the corner, outside the text's room, so the text stays centred (red team: 6 px off). */
+.dv-tabs button::after { content: ''; position: absolute; top: calc(0.3125 * var(--u)); right: calc(0.3125 * var(--u)); width: calc(0.375 * var(--u)); height: calc(0.375 * var(--u)); border-radius: 50%; background: transparent; }
+.dv-tabs button.dv-tab-picked::after { background: var(--color-primary); }
+.dv-tabs button.dv-tab-picked[aria-selected="true"]::after { background: #04161a; }
+.dv-opt { flex-direction: column; gap: calc(0.5 * var(--u)); min-width: 0; flex: 1 1 auto; }
+.dv-pane > .dv-opt { display: flex; }
+.dv-line { margin: 0; text-align: center; font-size: calc(0.9375 * var(--u)); color: var(--color-muted); }
+.dv-screen { display: flex; justify-content: center; align-items: flex-start; min-width: 0; }
+/* The LifeLines kit centres every .ll-app frame with an id-strength rule (:where(.ll-app):is(*, #app)); a frame shorter
+   than its half must sit at the top, like the other half. */
+.dv-screen > .frame { flex: 0 0 auto; align-self: flex-start !important; cursor: zoom-in; }
+.dv-screen > :is(figure, img, video) { flex: 0 0 auto; margin: 0; max-width: 100%; }
+.dv-screen > iframe { flex: 1 1 auto; }
+.dv-screen > .ak-shot > figcaption { display: none; }
+.dv-sure { margin: 0; text-align: center; font-size: calc(0.875 * var(--u)); color: var(--color-muted); }
+
+/* Pins: wrap the changed spot in .mk-mark and put <span class="mk-pin">n</span> first inside it; note n is li n. On a
+   picture the pin sits on its box's corner, placed by report.mts in percent of the picture. */
+.mk-mark { position: relative; outline: 0.125rem dashed var(--mk-mark); outline-offset: 0.1875rem; border-radius: 0.25rem; }
+.mk-pin { position: absolute; top: -0.75rem; right: -0.75rem; z-index: 5; display: inline-grid; place-items: center; width: 1.25rem; height: 1.25rem; border-radius: 50%; background: var(--mk-pin-fill); color: var(--mk-pin-ink); font: 700 0.75rem/1 'Lato', Arial, sans-serif; cursor: help; }
+.mk-pin--l { right: auto; left: -0.75rem; }
+.mk-pin.dv-hot { outline: calc(0.1875 * var(--u)) solid var(--mk-mark); outline-offset: calc(0.125 * var(--u)); }
+/* In a half the marks are drawn on the top layer (compare.js drawMarks), never under or clipped by the frame's content:
+   a 2px dashed line with a 1px dark halo each side, calm and visible on any background. */
+.dv-pane .frame .mk-mark { outline: 0; }
+.dv-pane .frame .mk-pin { visibility: hidden; }
+.dv-marks { position: absolute; inset: 0; z-index: 6; pointer-events: none; overflow: visible; }
+.dv-marks > i { position: absolute; box-sizing: border-box; }
+.dv-mk { --halo: rgb(0 0 0 / 0.55); border: 2px dashed var(--mk-mark); border-radius: calc(0.3125 * var(--u)); box-shadow: 0 0 0 1px var(--halo), inset 0 0 0 1px var(--halo); }
+.dv-mk.dv-lt { --halo: rgb(255 255 255 / 0.8); }
+.dv-marks > .mk-pin { top: auto; right: auto; translate: -50% -50%; visibility: visible; pointer-events: auto; box-shadow: 0 0 0 2px rgb(0 0 0 / 0.45); }
+/* One pin size on every page, a fill white text reads on (4.5:1), whatever the page's rem or the frame's scale. */
+:is(.dv-marks, .ak-mk) > .mk-pin { width: 24px; height: 24px; font: 700 13px/1 system-ui, sans-serif; }
+/* Figma-style padding (orange) and gap (violet) boxes with their size in the app's pixels; the same look on PNG shots (ask.css). */
+.ak-mk > :is(.ak-pad, .ak-gap) { position: absolute; box-sizing: border-box; }
+:is(.dv-pad, .dv-gap, .ak-pad, .ak-gap) { display: grid; place-items: center; overflow: visible; }
+:is(.dv-pad, .ak-pad) { background: repeating-linear-gradient(-45deg, rgb(255 138 61 / 0.45) 0 2px, rgb(255 138 61 / 0.14) 2px 7px); box-shadow: inset 0 0 0 1px rgb(255 138 61 / 0.9); }
+:is(.dv-gap, .ak-gap) { background: repeating-linear-gradient(-45deg, rgb(160 120 255 / 0.5) 0 2px, rgb(160 120 255 / 0.16) 2px 7px); box-shadow: inset 0 0 0 1px rgb(160 120 255 / 0.95); }
+:is(.dv-pad, .dv-gap, .ak-pad, .ak-gap) > b { padding: 0 calc(0.3125 * var(--u)); border-radius: calc(0.25 * var(--u)); background: rgb(0 0 0 / 0.8); color: #fff; font: 700 calc(0.6875 * var(--u))/1.4 system-ui, sans-serif; white-space: nowrap; }
+.mk-out > b { position: absolute; bottom: calc(100% + 3px); left: 50%; translate: -50% 0; }
+.dv-notes { display: flex; flex-wrap: wrap; justify-content: center; align-content: flex-start; gap: calc(0.5 * var(--u)); margin: 0; padding: 0; list-style: none; }
+.dv-notes li { display: inline-flex; align-items: center; gap: calc(0.375 * var(--u)); max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin: 0; padding: calc(0.25 * var(--u)) calc(0.75 * var(--u)) calc(0.25 * var(--u)) calc(0.25 * var(--u)); border-radius: calc(1 * var(--u)); border: 1px solid var(--color-border); font-size: calc(0.8125 * var(--u)); line-height: 1.4; color: var(--color-ink); cursor: default; }
+.dv-notes li b { flex: none; display: inline-grid; place-items: center; width: calc(1.25 * var(--u)); height: calc(1.25 * var(--u)); border-radius: 50%; background: var(--mk-pin-fill); color: var(--mk-pin-ink); font-size: calc(0.75 * var(--u)); }
+.dv-notes li:hover { border-color: var(--mk-mark); }
+
+/* One choice button per screen: the answer belongs to what is on screen above it. Its two labels share one cell. */
+/* One choice button per screen: it keeps its words; picked is colour plus a tick in a slot that is always there, inside
+   the right padding, so the words stay centred and nothing resizes (owner, round 3). */
+.dv-pick { position: relative; align-self: center; display: inline-flex; align-items: center; justify-content: center; min-width: calc(14 * var(--u)); min-height: calc(2.75 * var(--u)); margin: 0; font: inherit; font-size: calc(1 * var(--u)); font-weight: 700; line-height: 1.25; padding: calc(0.5 * var(--u)) calc(2.25 * var(--u)); border-radius: calc(0.75 * var(--u)); border: 1px solid var(--color-border-strong); background: var(--color-elevated); color: var(--color-ink); cursor: pointer; white-space: nowrap; }
+.dv-tick { position: absolute; right: calc(1 * var(--u)); top: 50%; width: calc(0.375 * var(--u)); height: calc(0.75 * var(--u)); margin-top: -0.4375rem; border: solid currentColor; border-width: 0 2px 2px 0; rotate: 45deg; visibility: hidden; }
+.dv-pick[aria-pressed="true"] .dv-tick { visibility: visible; }
+.dv-pick:hover { border-color: var(--color-primary); }
+.dv-pick[aria-pressed="true"] { background: var(--color-primary); border-color: var(--color-primary); color: #04161a; }
+.dv-pick.dv-ref { border-color: transparent; background: none; font-weight: 400; font-size: calc(0.875 * var(--u)); color: var(--color-subtle); cursor: default; }
+.dv-extra { display: flex; flex-wrap: wrap; justify-content: center; gap: calc(0.75 * var(--u)); }
+.dv-pick-sec { min-width: var(--dv-pw, calc(14 * var(--u))); }
+/* The row under the halves, the same in every block (red team: three layouts on one page): each pick centred under its
+   half, any further answer between them, the comment under them as wide as the two halves. Stacked, the picks sit in
+   their halves; one screen alone, its pick and the further answers side by side. In swipe the picks stand under the
+   picture's two ends. */
+.dv > .dv-row { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); column-gap: calc(0.5 * var(--u)); row-gap: calc(0.75 * var(--u)); align-items: start; }
+.dv-slot { display: flex; justify-content: center; }
+.dv-row > .dv-s0 { grid-row: 1; grid-column: 1; }
+.dv-row > .dv-extra { grid-row: 1; grid-column: 2; }
+.dv-row > .dv-s1 { grid-row: 1; grid-column: 3; }
+.dv > .dv-row > .ak-cm { grid-row: 2; grid-column: 1 / -1; width: 100%; max-width: none; margin: 0; }
+/* The comment is a quiet slim line, narrower than the block, centred (owner, round 4: «огромный блок с комментариями»):
+   no heavy frame, «Точка» a small icon beside it; it grows only with text. */
+.dv-row .ak-cm > :is(.ak-cm-h, .ak-pins) { width: 100%; max-width: calc(40 * var(--u)); margin-inline: auto; }
+.dv-row .ak-cm-h > textarea { height: calc(2 * var(--u)); padding: calc(0.3 * var(--u)) calc(0.625 * var(--u)); font-size: calc(0.9375 * var(--u)); line-height: 1.4; background: rgb(255 255 255 / 0.03); border-color: rgb(255 255 255 / 0.07); }
+.dv-row .ak-cm-h > textarea::placeholder { color: var(--color-subtle); }
+.dv-row .ak-pinic { width: calc(2 * var(--u)); height: calc(2 * var(--u)); padding: 0; border-color: transparent; }
+.dv-row .ak-pinic .ak-two > span { font-size: 0; gap: 0; }
+.dv-row .ak-pinic:hover { border-color: var(--color-border); }
+:is(.dv-stack, .dv-one) > .dv-row { display: flex; flex-wrap: wrap; justify-content: center; gap: calc(0.75 * var(--u)); }
+:is(.dv-stack, .dv-one) > .dv-row > .ak-cm { flex: 1 0 100%; }
+.dv-row.dv-row-sw > .dv-s0 { justify-content: flex-start; padding-left: var(--sw-l, 0); }
+.dv-row.dv-row-sw > .dv-s1 { justify-content: flex-end; padding-right: var(--sw-r, 0); }
+/* A stacked pair in swipe: its picks at the picture's two ends, any further answer between them. */
+:is(.dv-stack, .dv-one) > .dv-row > .dv-extra { order: 1; }
+:is(.dv-stack, .dv-one) > .dv-row > .dv-s1 { order: 2; }
+:is(.dv-stack, .dv-one) > .dv-row > .ak-cm { order: 3; }
+.dv-stack > .dv-row.dv-row-sw { justify-content: space-between; padding-inline: var(--sw-l, 0) var(--sw-r, 0); }
+.dv-stack > .dv-row.dv-row-sw > .dv-slot { padding: 0; }
+.dv-pane > .dv-slot { margin-top: auto; }
+
+
+/* «Рядом | Шторка»: shown only when every screen of the block is a picture of one size. */
+.dv-modes { display: inline-flex; gap: calc(0.25 * var(--u)); padding: calc(0.25 * var(--u)); border-radius: calc(0.75 * var(--u)); border: 1px solid var(--color-border); background: var(--mk-ground); }
+.dv-modes button { font: inherit; font-size: calc(0.875 * var(--u)); font-weight: 600; padding: calc(0.375 * var(--u)) calc(0.875 * var(--u)); border: 0; border-radius: calc(0.5 * var(--u)); background: none; color: var(--color-muted); cursor: pointer; }
+.dv-modes button[aria-pressed="true"] { background: var(--color-elevated); color: var(--color-ink); box-shadow: 0 0 0 1px var(--color-border-strong); }
+
+/* Swipe: one card over both halves (their own content hidden, their outlines gone), the pick buttons on top of it. */
+.dv-swiping .dv-pane { border-color: transparent; background: none; box-shadow: none; }
+.dv-swiping .dv-pane > :not(.dv-show) { visibility: hidden; }
+/* From three screens up each half's switch stays over the card, compact: letters, the names on hover. */
+.dv-swiping .dv-pane > .dv-show { position: relative; z-index: 4; }
+.dv-sw-short.dv-swiping .dv-tabs button:has(> .dv-key) > .dv-seg-t { display: none; }
+.dv-swipe { position: absolute; z-index: 3; border-radius: calc(1 * var(--u)); background: var(--color-surface); box-shadow: 0 0 0 1px var(--color-border); }
+.dv-swipe[hidden] { display: none; }
+.dv-sw-col { position: absolute; left: 50%; width: max-content; translate: -50% 0; }
+.dv-sw-labs { position: absolute; bottom: 100%; left: 0; right: 0; display: flex; justify-content: space-between; gap: calc(1 * var(--u)); padding-bottom: calc(0.5 * var(--u)); font-size: calc(1.25 * var(--u)); font-weight: 700; line-height: 1.4; color: var(--color-ink); white-space: nowrap; }
+.dv-sw-labs > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.dv-sw-in { --x: 50%; position: relative; display: grid; cursor: ew-resize; touch-action: pan-y; user-select: none; }
+.dv-sw-in > :is(.dv-sw-a, .dv-sw-b) { grid-area: 1 / 1; min-width: 0; }
+.dv-sw-a { z-index: 1; clip-path: inset(0 calc(100% - var(--x)) 0 0); }
+.dv-sw-f { position: relative; display: block; box-shadow: 0 0 0 1px var(--color-border); }
+.dv-sw-f img { display: block; width: 100%; height: auto; }
+.dv-sw-bar { position: absolute; top: 0; bottom: 0; left: var(--x); z-index: 2; width: calc(0.1875 * var(--u)); margin-left: -0.09375rem; background: var(--mk-mark); pointer-events: none; }
+.dv-sw-grip { position: absolute; top: 50%; left: 50%; translate: -50% -50%; display: grid; place-items: center; width: calc(2 * var(--u)); height: calc(2 * var(--u)); border-radius: 50%; background: var(--mk-mark); box-shadow: 0 0 0 2px rgb(0 0 0 / 0.45); }
+.dv-sw-ic { display: block; width: calc(1.25 * var(--u)); height: calc(1.25 * var(--u)); fill: none; stroke: #fff; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.dv-sw-in, .dv-sw-in img { -webkit-user-drag: none; user-select: none; touch-action: none; }
+
+/* Below each block its comment; below everything one centred column: notes, the folded proof, the chat that made the page. */
+.dv-on .ak-cm { width: 100%; max-width: calc(45 * var(--u)); margin: calc(0.75 * var(--u)) auto 0; }
+/* Glyphs centred by their ink (compare.js centreGlyphs) move inside their box; badges beside a label move as a whole. */
+.dv-gl { position: relative; }
+.dv-on :is(.ak-rec, .ak-n) { position: relative; top: var(--dy, 0px); }
+.dv-foot { display: flex; flex-direction: column; align-items: center; gap: calc(1.25 * var(--u)); max-width: calc(45 * var(--u)); margin: calc(2.5 * var(--u)) auto 0; }
+.dv-foot > .ak-end { width: 100%; border: 0; padding: 0; }
+.ak-end[hidden] { display: none; }
+.dv-foot > .ak-end > .ak-row:has(> .ak-btn) { display: none; }
+.dv-proof { width: 100%; font-size: calc(0.875 * var(--u)); color: var(--color-muted); }
+.dv-proof > summary { width: max-content; max-width: 100%; margin: 0 auto; padding: calc(0.375 * var(--u)) calc(0.875 * var(--u)); border-radius: calc(1 * var(--u)); border: 1px solid var(--color-border); cursor: pointer; list-style-position: inside; }
+.dv-proof > summary:hover { color: var(--color-ink); }
+.dv-proof[open] > summary { margin-bottom: calc(0.75 * var(--u)); }
+.dv-proof .ak-proof > h2 { display: none; }
+.dv-foot .ak-chatbar { width: max-content; max-width: calc(100vw - calc(3 * var(--u))); justify-content: center; margin: 0; padding: 0; border: 0; background: none; font-size: calc(0.8125 * var(--u)); color: var(--color-subtle); }
+.dv-foot .ak-chatbar :is(.ak-name, .ak-acct) { font-size: calc(0.8125 * var(--u)); }
+
+/* Chips both shots share: one row under both halves. In swipe each screen's chips stay under the picture. */
+.dv > .dv-shared { grid-column: 1 / -1; justify-self: center; }
+.dv-sw-chips { position: absolute; left: 0; right: 0; display: flex; justify-content: space-between; gap: calc(1 * var(--u)); padding: calc(0.5 * var(--u)) calc(0.75 * var(--u)) 0; }
+.dv-sw-chips > .dv-notes { flex: 0 1 auto; max-width: 50%; }
+.dv-sw-chips > .dv-sw-cl { justify-content: flex-start; }
+.dv-sw-chips > .dv-sw-cr { justify-content: flex-end; }
+/* The marks switch in the bar: an eye, its words on hover. */
+.dv-on .mk-top .dv-mk-t { display: grid; place-items: center; width: calc(2.5 * var(--u)); height: calc(2.5 * var(--u)); padding: 0; }
+.dv-mk-ic { width: calc(1.25 * var(--u)); height: calc(1.25 * var(--u)); fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linejoin: round; }
+.ak-nomk .dv-mk-t { opacity: 0.5; }
+.ak-nomk .dv-marks { visibility: hidden; }
+/* Marks hidden: the chips' numbers dim with them, pointing at nothing on show. */
+.ak-nomk .dv-notes li > b { opacity: 0.3; }
+/* A button's content (icon, letter, words) moved as one group onto the button's centre (compare.js centreGroups). */
+.dv-cx > :not(.dv-tick) { translate: var(--cx, 0px) 0; }
+/* The shell's own words in one face and size on every page; a mockup's frame keeps its own (red team, round 4). */
+.dv-on :is(.mk-top, .dv-ask, .dv-head, .dv-show, .dv-tabs, .dv-line, .dv-sure, .dv-notes, .dv-row, .dv-slot, .dv-pick, .dv-modes, .dv-sw-labs, .dv-sw-chips, .dv-foot, .dv-zoom-s > figcaption, .ak-dock, .ak-cm, .dv-extra) { font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; }
+.dv-notes li b { font: 700 calc(0.75 * var(--u)) / 1 system-ui, sans-serif; }
+/* The notes under the blocks: their heading centred over the field, like the blocks' headings. */
+.dv-foot > .ak-end > label { text-align: center; }
+/* A question scrolled to, or a picture reached by Tab, stops under the bar, whatever its height. */
+.dv-pane .dv-screen :is(.ak-frame, .frame) { scroll-margin-top: calc(var(--dv-bar, calc(4 * var(--u))) + var(--u)); }
+.rp .ak-chat .ak-q { scroll-margin-top: calc(var(--dv-bar, calc(4 * var(--u))) + calc(1.5 * var(--u))); }
+/* A stacked pair opened large: one above the other, the page scrolling. */
+/* The zoom: its layout switch on top, then the pictures side by side, one above the other, or as one swipe. */
+.ak-zoom.dv-zoom { flex-direction: column; align-items: center; justify-content: flex-start; gap: var(--u); }
+.dv-zbar { flex: none; position: sticky; top: 0; z-index: 2; }
+.dv-zstage { display: flex; justify-content: center; align-items: flex-start; gap: var(--u); margin: auto; }
+.dv-zstage.dv-z-col { flex-direction: column; align-items: center; }
+.dv-zsw { position: relative; display: grid; cursor: ew-resize; touch-action: none; user-select: none; }
+.dv-zsw > .ak-zoom-f { grid-area: 1 / 1; margin: 0; width: 100%; }
+.dv-zsw > .dv-zsw-a { z-index: 1; clip-path: inset(0 calc(100% - var(--x, 50%)) 0 0); }
+.dv-zsw > .dv-sw-bar { left: var(--x, 50%); }
+/* In the zoom's swipe the pins of the two screens would stack over each other at the line: the boxes say enough. */
+.dv-zsw .mk-pin { display: none; }
+.dv-zsw:focus-visible { outline: 1px solid rgb(255 255 255 / 0.3); outline-offset: 3px; }
+.dv-zsw-labs { display: flex; justify-content: space-between; gap: var(--u); width: 100%; }
+/* A live frame opened large: its marks are drawn again over it, the frame's own stay hidden. */
+.dv-zl { position: relative; flex: none; margin: auto; }
+.dv-zl > .ak-zoom-f { margin: 0; }
+.dv-zl .frame .mk-mark { outline: 0; }
+.dv-zl .frame .mk-pin { visibility: hidden; }
+/* The owner's points listed under the comment, aligned with it. */
+.ak-cm .ak-pins { padding-left: 0; list-style-position: inside; }
+/* «Принять рекомендованные»: icon and words; under 1600 px the icon alone, the words on hover. */
+.dv-on .mk-top .dv-all { display: inline-flex; align-items: center; gap: calc(0.5 * var(--u)); }
+.dv-all-ic { width: calc(1.25 * var(--u)); height: calc(1.25 * var(--u)); fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+

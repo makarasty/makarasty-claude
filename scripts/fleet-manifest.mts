@@ -2,7 +2,7 @@
 // compile to, checkable without the compiler.
 //
 // Node runs every other .mts as it is (type stripping), so only the scripts a page runs are built: the two probes in
-// scripts/ (pasted into a page) and the skills' page scripts (report's ask.ts, the video example). A .ts edited
+// scripts/ (pasted into a page) and the skills' page scripts (report's ask.ts and compare.ts, the video example). A .ts edited
 // without a rebuild, or a .js edited by hand, would ship the old script unnoticed, so the build records a SHA-256 of
 // every source and every output in src/build.sha256, and `check` recomputes them with node alone.
 //

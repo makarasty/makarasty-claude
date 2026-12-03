@@ -6,9 +6,10 @@
 //   node proof.mts serve <dir> [--port 0]        receiver on 127.0.0.1; prints PORT=<n>, writes <dir>/.port ("<port> <token>")
 //   node proof.mts snippet <dir> <name> [css-selector]   one JS expression for the pane's javascript_tool
 //   node proof.mts block <dir> --title "..." [--what ".."] [--files a,b] [--before n] [--after n]
-//                              [--viewport WxH] [--theme light|dark] [--note ".."] [--box x1,y1,x2,y2[:label][;..]] [--dim x1,y1,x2,y2:16 px[;..]] [--id N]
-//   node proof.mts report <dir> (--chat "<sidebar title>" | --chat-id <session id>) [--title ".."] [--out <dir>/report.html]
+//                              [--viewport WxH] [--theme light|dark] [--note ".."] [--box x1,y1,x2,y2[:label][;..]] [--dim x1,y1,x2,y2:16 px[;..]] [--pad x1,y1,x2,y2[:label][;..]] [--gap x1,y1,x2,y2[:label][;..]] [--scale 2] [--id N]
+//   node proof.mts report <dir> (--chat "<sidebar title>" | --chat-id <session id>) [--title ".."] [--lead "one line"] [--out <dir>/report.html]
 //                              [--lang en]    (renders <dir>/report.md with the report skill; --inline is a no-op)
+//   node proof.mts baseline <dir> --ref <commit> [--repo <path>] [--at <pw-folder>]   git worktree at the commit before the change; --remove deletes it safely
 //   node proof.mts stop <dir>
 //   node proof.mts --selftest
 //
@@ -22,7 +23,7 @@ import type { IncomingMessage, Server, ServerResponse } from 'node:http';
 import { homedir, tmpdir } from 'node:os';
 import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { existsSync, mkdirSync, readFileSync, writeFileSync, renameSync, rmSync, statSync, mkdtempSync, readdirSync, copyFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync, renameSync, rmSync, statSync, mkdtempSync, readdirSync, copyFileSync, symlinkSync } from 'node:fs';
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { runInNewContext, Script } from 'node:vm';
 import assert from 'node:assert/strict';
@@ -30,6 +31,9 @@ import { spawnSync } from 'node:child_process';
 import type { SpawnSyncReturns } from 'node:child_process';
 import { unmsys } from '../lib/msys.mts';
 import { build } from '../report/report.mts';
+import { CROP_MIN_W, crc32 as crc32png, cropPng, cropRect, decodeRaw, encodeRaw, shiftMarks } from './crop.mts';
+import { addBaseline, removeBaseline, removeTree } from './baseline.mts';
+import { deflateSync } from 'node:zlib';
 
 type Raw = Record<string, unknown>;
 const isRec = (v: unknown): v is Raw => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -237,6 +241,14 @@ export function startServer(dirArg: string, port = 0, { libSha = LIB_SHA, libUrl
         const tmp = `${file}.${process.pid}.tmp`;
         writeFileSync(tmp, png.buf);
         renameSync(tmp, file);
+        // The density the pane rendered at (PNG px per CSS px) rides along: the report tells the shell so a 2x shot is not drawn twice as big.
+        const dpr = Number(url.searchParams.get('dpr'));
+        const dprFile = resolve(dir, `${name}.dpr`);
+        if (Number.isFinite(dpr) && dpr > 0 && dpr <= 4) {
+            writeFileSync(dprFile, String(dpr));
+        } else {
+            rmSync(dprFile, { force: true });
+        }
         // only a valid shot keeps the receiver alive
         last = Date.now();
         send(res, 200, { ok: true, bytes: png.buf.length, w: png.w, h: png.h });
@@ -311,7 +323,7 @@ export function snippet(port: number, name: string, selector?: string | null, to
         `const o={pixelRatio:Math.min(devicePixelRatio||1,2),cacheBust:true,backgroundColor:bg};` +
         `if(!S){o.width=innerWidth;o.height=innerHeight;o.style={transform:'translate('+(-scrollX)+'px,'+(-scrollY)+'px)',transformOrigin:'top left'}}` +
         `const d=await W(htmlToImage.toPng(el,o),'toPng timeout 20s');` +
-        `const j=await W(fetch(P+'/shot?name='+encodeURIComponent(N)+'&t='+encodeURIComponent(T),{method:'POST',body:d}).then(r=>r.json()),'upload timeout 20s');` +
+        `const j=await W(fetch(P+'/shot?name='+encodeURIComponent(N)+'&dpr='+o.pixelRatio+'&t='+encodeURIComponent(T),{method:'POST',body:d}).then(r=>r.json()),'upload timeout 20s');` +
         `if(!j.ok)throw new Error(j.error||'receiver refused');` +
         `return JSON.stringify({ok:true,name:N,w:j.w,h:j.h,bytes:j.bytes})` +
         `}catch(e){return JSON.stringify({ok:false,error:String(e&&e.message||e).slice(0,200)})}})()`;
@@ -364,13 +376,17 @@ const marks = (s: string): (Mark | null)[] => s.split(';').map((x) => x.trim()).
 });
 const markText = (list: Mark[]): string => list.map(({ n, t }) => n.join(',') + (t === '' ? '' : `:${t}`)).join(';');
 const real = (list: (Mark | null)[]): Mark[] => list.filter((m): m is Mark => m !== null);
-export function parseBox(s: string): string {
-    const boxes = marks(s);
-    if (boxes.length === 0 || boxes.some((b) => b === null || b.n[0] >= b.n[2] || b.n[1] >= b.n[3])) {
-        throw new Error('--box must look like x1,y1,x2,y2[:label][;x1,y1,x2,y2] in image pixels, with x1<x2 and y1<y2');
+// box, pad and gap are rectangles; pad hatches a padding, gap the space between two elements (the report shell draws both)
+function parseRects(s: string, flag: string): string {
+    const rects = marks(s);
+    if (rects.length === 0 || rects.some((b) => b === null || b.n[0] >= b.n[2] || b.n[1] >= b.n[3])) {
+        throw new Error(`--${flag} must look like x1,y1,x2,y2[:label][;x1,y1,x2,y2] in image pixels, with x1<x2 and y1<y2`);
     }
-    return markText(real(boxes));
+    return markText(real(rects));
 }
+export const parseBox = (s: string): string => parseRects(s, 'box');
+export const parsePad = (s: string): string => parseRects(s, 'pad');
+export const parseGap = (s: string): string => parseRects(s, 'gap');
 // a ruler "x1,y1,x2,y2:16 px": vertical (x1=x2) or horizontal (y1=y2), its size written after the colon
 export function parseDim(s: string): string {
     const dims = marks(s);
@@ -382,7 +398,7 @@ export function parseDim(s: string): string {
 
 interface BlockOpts {
     id?: number | string | undefined; title?: string | undefined; what?: string | undefined; files?: string | undefined; before?: string | undefined;
-    after?: string | undefined; viewport?: string | undefined; theme?: string | undefined; note?: string | undefined; box?: string | undefined; dim?: string | undefined;
+    after?: string | undefined; viewport?: string | undefined; theme?: string | undefined; note?: string | undefined; box?: string | undefined; dim?: string | undefined; pad?: string | undefined; gap?: string | undefined; scale?: string | undefined;
 }
 export function upsertBlock(dir: string, o: BlockOpts): Block {
     mkdirSync(resolve(dir), { recursive: true });
@@ -418,6 +434,19 @@ export function upsertBlock(dir: string, o: BlockOpts): Block {
     }
     if (o.dim !== undefined) {
         fields['dim'] = parseDim(o.dim);
+    }
+    if (o.pad !== undefined) {
+        fields['pad'] = parsePad(o.pad);
+    }
+    if (o.gap !== undefined) {
+        fields['gap'] = parseGap(o.gap);
+    }
+    if (o.scale !== undefined) {
+        const n = Number(o.scale);
+        if (!Number.isFinite(n) || n <= 0 || n > 4) {
+            throw new Error('--scale must be a number above 0 and up to 4 (PNG pixels per CSS pixel)');
+        }
+        fields['scale'] = n;
     }
     if (o.viewport !== undefined && !/^\d{2,5}x\d{2,5}$/u.test(o.viewport)) {
         throw new Error('--viewport must look like 1280x720');
@@ -456,17 +485,17 @@ export function upsertBlock(dir: string, o: BlockOpts): Block {
 // The report is a Markdown file rendered by the report skill's build(), so it has the same fixed shape as every
 // page handed to the person: chat bar, one question card per block, "Чем проверено" last.
 interface Words {
-    title: string; before: string; after: string; block: string; accept: string; redo: string; files: string;
-    lead: (n: number, boxed: boolean) => string; acceptWhat: string; redoWhat: string;
+    title: string; before: string; after: string; block: string; accept: string; redo: string;
+    lead: (n: number) => string; acceptWhat: string; redoWhat: string;
     hi: string; mid: string; lo: string; pair: string; win: (v: string) => string; theme: (t: string) => string;
     noBefore: string; noAfter: string; noShots: string;
     proof: string; shotsBy: (v: string | undefined, t: string | undefined) => string;
     unBefore: string; unAfter: string; unNone: string; pixels: string;
 }
 const WORDS_RU: Words = {
-    title: 'Отчёт по UI', before: 'Как было', after: 'Как стало', block: 'Блок', accept: 'Принять', redo: 'Переделать', files: 'Файлы',
-    lead: (n, boxed) => `Сделано и снято блоков: ${n}. У каждого — как было и как стало${boxed ? '; рамкой отмечено, что поменялось' : ''}.`,
-    acceptWhat: 'Остаётся как стало.', redoWhat: 'Чат переделает этот блок по твоему комментарию.',
+    title: 'Отчёт по UI', before: 'Было', after: 'Стало', block: 'Блок', accept: 'Оставить так', redo: 'Вернуть как было',
+    lead: (n) => `Правок: ${n}. По каждой — оставить как стало или вернуть как было.`,
+    acceptWhat: 'Остаётся как стало.', redoWhat: 'Чат вернёт прежний вид.',
     hi: 'высокая', mid: 'средняя', lo: 'низкая', pair: 'снимки до и после правки', win: (v) => ` в одном окне ${v}`, theme: (t) => `тема ${t}`,
     noBefore: 'снимка «до» нет', noAfter: 'снимка «после» нет', noShots: 'снимков нет',
     proof: 'Чем проверено', shotsBy: (v, t) => `снимки сделаны через html-to-image${nonEmpty(v) ? `, окно ${v}` : ''}${nonEmpty(t) ? `, тема ${t}` : ''}`,
@@ -475,9 +504,9 @@ const WORDS_RU: Words = {
     pixels: 'Пиксельная точность снимков: не доказано — это перерисовка страницы html-to-image, не снимок экрана',
 };
 const WORDS_EN: Words = {
-    title: 'UI report', before: 'Before', after: 'After', block: 'Block', accept: 'Accept', redo: 'Redo', files: 'Files',
-    lead: (n, boxed) => `Blocks done and shot: ${n}. Each shows before and after${boxed ? '; a box marks what changed' : ''}.`,
-    acceptWhat: 'Stays as it is now.', redoWhat: 'The chat redoes this block from your comment.',
+    title: 'UI report', before: 'Before', after: 'After', block: 'Block', accept: 'Keep it', redo: 'Revert',
+    lead: (n) => `Changes: ${n}. For each, keep it as it is now or revert it.`,
+    acceptWhat: 'Stays as it is now.', redoWhat: 'The chat restores the old look.',
     hi: 'high', mid: 'medium', lo: 'low', pair: 'before and after shots', win: (v) => ` in one window ${v}`, theme: (t) => `theme ${t}`,
     noBefore: 'no "before" shot', noAfter: 'no "after" shot', noShots: 'no shots',
     proof: 'How it was checked', shotsBy: (v, t) => `shots made with html-to-image${nonEmpty(v) ? `, window ${v}` : ''}${nonEmpty(t) ? `, theme ${t}` : ''}`,
@@ -490,6 +519,8 @@ const WORDS_EN: Words = {
 const oneLine = (s: string | undefined): string => (s ?? '').replace(/\s+/gu, ' ').trim().replace(/!\[/gu, '! [');
 const ctxText = (s: string | undefined): string => oneLine(s).replace(/^(?=[?*+\-`~])/u, '\u200b');
 // "|" splits the fields of an option line
+// an image's alt text sits between [ ] and the "no before shot" form is `![alt](-)`
+const altText = (s: string | undefined): string => oneLine(s).replace(/[[\]()]/gu, ' ').replace(/\s+/gu, ' ').trim();
 const optText = (s: string | undefined): string => oneLine(s).replace(/\|/gu, '¦');
 // The title is page prose, which the renderer checks for raw HTML and template leftovers: code-span those words.
 const titleText = (s: string | undefined): string => oneLine(s).replace(/`/gu, "'").replace(/<[^>]*>|\{\{|\}\}|\[\[|\bTODO\b|\bTBD\b/gu, (m) => `\`${m}\``);
@@ -501,8 +532,8 @@ function atomicWrite(file: string, data: string): void {
     renameSync(tmp, file);
 }
 
-interface ReportOpts { title?: string | undefined; out?: string | undefined; chat?: string | undefined; account?: string | undefined; lang?: string | undefined; maxInline?: number }
-export function buildReport(dirArg: string, { title, out: outArg, chat, account = '', lang = 'ru', maxInline = MAX_INLINE }: ReportOpts = {}): { out: string; bytes: number; blocks: number; warn: string[] } {
+interface ReportOpts { lead?: string | undefined; title?: string | undefined; out?: string | undefined; chat?: string | undefined; account?: string | undefined; lang?: string | undefined; maxInline?: number }
+export function buildReport(dirArg: string, { title, lead, out: outArg, chat, account = '', lang = 'ru', maxInline = MAX_INLINE }: ReportOpts = {}): { out: string; bytes: number; blocks: number; warn: string[] } {
     if (!nonEmpty(chat)) {
         throw new Error('the report must name the chat that made it: pass --chat "<title as in the sidebar>" or --chat-id <session id>');
     }
@@ -531,21 +562,48 @@ export function buildReport(dirArg: string, { title, out: outArg, chat, account 
         const after = strOf(b, 'after');
         const box = strOf(b, 'box');
         const dim = strOf(b, 'dim');
+        const markSrc: [string, string | undefined][] = [['box', box], ['dim', dim], ['pad', strOf(b, 'pad')], ['gap', strOf(b, 'gap')]];
         const what = strOf(b, 'what');
         const note0 = strOf(b, 'note');
         const viewport = strOf(b, 'viewport');
         const theme = strOf(b, 'theme');
         const hasB = hasShot(before);
         const hasA = hasShot(after);
+        // Both shots are cut to one rectangle around the marks, so the text stays readable at half the page width
+        // (a whole 1440-wide viewport shows ~7 px text); the full shots stay in the dir.
+        const present: [string, string][] = [];
+        if (hasB && before !== undefined) {
+            present.push(['before', before]);
+        }
+        if (hasA && after !== undefined) {
+            present.push(['after', after]);
+        }
+        const sizes = present.map(([, n]) => {
+            const png = readFileSync(join(dir, `${n}.png`));
+            return { w: png.readUInt32BE(16), h: png.readUInt32BE(20) };
+        });
+        const markNums = markSrc.map(([, v]) => v).filter(nonEmpty).flatMap((v) => v.split(';').map((r) => (r.split(':')[0] ?? '').split(',').map(Number)));
+        const rect = sizes.length === 0 ? null : cropRect(markNums, Math.min(...sizes.map((z) => z.w)), Math.min(...sizes.map((z) => z.h)));
         // A shot taken by selector can grow after the edit: a box goes only on the shots it fits inside.
-        const mark = (name: string): string => {
-            if (!nonEmpty(box) && !nonEmpty(dim)) {
-                return '';
+        // PNG px per CSS px of a shot: what the snippet recorded, else the block's --scale, else 1
+        const scaleOf = (name: string): number => {
+            const side = join(dir, `${name}.dpr`);
+            const n = existsSync(side) ? Number(readFileSync(side, 'utf8')) : Number(b['scale'] ?? 1);
+            return Number.isFinite(n) && n > 0 ? n : 1;
+        };
+        const shotMd = (role: string, caption: string, name: string): string => {
+            let file = `${name}.png`;
+            let cand = markSrc;
+            let png: Buffer = readFileSync(join(dir, file));
+            const cut = rect === null ? null : cropPng(png, rect);
+            if (rect !== null && cut !== null) {
+                file = `crop-${b.id}-${role}.png`;
+                writeFileSync(join(dir, file), cut);
+                png = cut;
+                cand = markSrc.map(([k, v]): [string, string | undefined] => [k, nonEmpty(v) ? shiftMarks(v, rect) : v]);
             }
-            const png = readFileSync(join(dir, `${name}.png`));
             const w = png.readUInt32BE(16);
             const h = png.readUInt32BE(20);
-            const cand: [string, string | undefined][] = [['box', box], ['dim', dim]];
             const parts = cand.filter((x): x is [string, string] => nonEmpty(x[1])).filter(([k, v]) => {
                 const fits = v.split(';').every((r) => {
                     const nums = (r.split(':')[0] ?? '').split(',').map(Number);
@@ -557,38 +615,34 @@ export function buildReport(dirArg: string, { title, out: outArg, chat, account 
                 warn.push(`block ${b.id}: --${k} does not fit ${name}.png (${w}x${h}), left off that shot`);
                 return false;
             });
-            return parts.length > 0 ? `#${parts.map(([k, v]) => `${k}=${v}`).join('&')}` : '';
+            const frag = parts.map(([k, v]) => `${k}=${v}`);
+            const dpr = scaleOf(name);
+            if (dpr !== 1) {
+                frag.push(`dpr=${Number(dpr.toFixed(2))}`);
+            }
+            return `![${caption}](${file}${frag.length > 0 ? `#${frag.join('&')}` : ''})`;
         };
-        const shotList: string[] = [];
-        if (hasB && before !== undefined) {
-            shotList.push(`![${W.before}](${before}.png${mark(before)})`);
+        const beforeMd = hasB && before !== undefined ? shotMd('before', W.before, before) : '';
+        const afterMd = hasA && after !== undefined ? shotMd('after', W.after, after) : '';
+        const ctx = nonEmpty(what) ? oneLine(what).replace(/[.!?]?$/u, '.') : '';
+        if (hasA && !hasB) {
+            warn.push(`block ${b.id}: no "before" shot. Build the old state and shoot it (SKILL.md, "The baseline"); a note is for a state that cannot run at all`);
         }
-        if (hasA && after !== undefined) {
-            shotList.push(`![${W.after}](${after}.png${mark(after)})`);
-        }
-        const shots = shotList.join(' ');
-        const filesRaw = b['files'];
-        const fileNames = Array.isArray(filesRaw) ? filesRaw.filter((f): f is string => typeof f === 'string') : [];
-        const files = fileNames.map((f) => `\`${f.replace(/`/gu, "'")}\``).join(', ');
-        const ctxParts: string[] = [];
-        if (nonEmpty(what)) {
-            ctxParts.push(oneLine(what).replace(/[.!?]?$/u, '.'));
-        }
-        if (files !== '') {
-            ctxParts.push(`${W.files}: ${files}.`);
-        }
-        const ctx = ctxParts.filter(Boolean).join(' ');
         const note = nonEmpty(note0) ? optText(note0) : '';
-        const noteInOption = hasA && !hasB;
         ask.push(`? ${W.block} ${b.id}. ${oneLine(strOf(b, 'title'))}`);
         if (ctx !== '') {
             ask.push(ctxText(ctx));
         }
-        if (note !== '' && !noteInOption) {
+        // The old look is the question's own shot and the new one sits under the option that keeps it. With no old look the
+        // question carries the report shell's "no before shot" form, `![why](-)`, so the page says it out loud.
+        const noBefore = hasA && !hasB;
+        if (note !== '' && !noBefore) {
             ask.push(ctxText(note0));
         }
-        if (shots !== '') {
-            ask.push(shots);
+        if (hasB) {
+            ask.push(beforeMd);
+        } else if (noBefore) {
+            ask.push(`![${altText(nonEmpty(note0) ? note0 : W.unBefore)}](-)`);
         }
         let sure: string;
         let bad: string | undefined;
@@ -597,7 +651,7 @@ export function buildReport(dirArg: string, { title, out: outArg, chat, account 
             sure = `${W.hi}: ${W.pair}${nonEmpty(viewport) ? W.win(viewport) : ''}${nonEmpty(theme) ? `, ${W.theme(theme)}` : ''}`;
             shotsBy = W.shotsBy(viewport, theme);
         } else if (hasA) {
-            sure = `${W.mid}: ${W.noBefore}${note === '' ? '' : `, ${note}`}`;
+            sure = `${W.mid}: ${W.noBefore}`;
             bad = W.unBefore;
             shotsBy = W.shotsBy(viewport, theme);
         } else if (hasB) {
@@ -608,10 +662,14 @@ export function buildReport(dirArg: string, { title, out: outArg, chat, account 
             sure = `${W.lo}: ${W.noShots}`;
             bad = W.unNone;
         }
-        ask.push(`* ${W.accept} | ${W.acceptWhat} | ${sure}`, `- ${W.redo} | ${W.redoWhat}`, '');
+        ask.push(`* ${W.accept} | ${W.acceptWhat} | ${sure}`);
+        if (hasA && afterMd !== '') {
+            ask.push(`  ${afterMd}`);
+        }
+        ask.push(`- ${W.redo} | ${W.redoWhat}`, '');
         proof.push(`- ${W.block} ${b.id}: ${[shotsBy, bad].filter(nonEmpty).join('; ')}.`);
     }
-    const md = `# ${titleText(title) || W.title}\n\n${W.lead(blocks.length, blocks.some((b) => nonEmpty(strOf(b, 'box'))))}\n\n\`\`\`ask\n${ask.join('\n')}\`\`\`\n\n## ${W.proof}\n\n${proof.join('\n')}\n- ${W.pixels}.\n`;
+    const md = `# ${titleText(title) || W.title}\n\n${nonEmpty(lead) ? oneLine(lead) : W.lead(blocks.length)}\n\n\`\`\`ask\n${ask.join('\n')}\`\`\`\n\n## ${W.proof}\n\n${proof.join('\n')}\n- ${W.pixels}.\n`;
     atomicWrite(join(dir, 'report.md'), md);
     const r = build(md, dir, { chat, account });
     if (r.errors.length > 0) {
@@ -633,8 +691,8 @@ export function parseArgs(argv: string[]): { pos: string[]; flags: Flags } {
     const flags: Flags = {};
     for (let i = 0; i < argv.length; i++) {
         const a = argv[i] ?? '';
-        if (a === '--inline') {
-            flags['inline'] = true;
+        if (a === '--inline' || a === '--remove') {
+            flags[a.slice(2)] = true;
         } else if (a.startsWith('--')) {
             if (i + 1 >= argv.length) {
                 throw new Error(`${a} needs a value`);
@@ -647,7 +705,7 @@ export function parseArgs(argv: string[]): { pos: string[]; flags: Flags } {
     }
     return { pos, flags };
 }
-// A flag that carries a text (all but --inline).
+// A flag that carries a text (all but the bare --inline and --remove).
 const flagText = (flags: Flags, k: string): string | undefined => {
     const v = flags[k];
     return typeof v === 'string' ? v : undefined;
@@ -692,6 +750,118 @@ function must<T>(v: T | undefined, what: string): T {
     return v;
 }
 
+// A PNG written with every filter type, cropped, must give back exactly the pixels of the source region.
+function cropSelftest(root: string): void {
+    const W = 40;
+    const H = 30;
+    const px = (x: number, y: number, c: number): number => (x * 7 + y * 13 + c * 61 + ((x * y) % 5) * 29) & 0xff;
+    const img = Buffer.alloc(W * H * 3);
+    for (let y = 0; y < H; y++) {
+        for (let x = 0; x < W; x++) {
+            for (let c = 0; c < 3; c++) {
+                img[(y * W + x) * 3 + c] = px(x, y, c);
+            }
+        }
+    }
+    // an independent encoder: row filter `type` applied the way the PNG spec writes it
+    const filtered = (type: number): Buffer => {
+        const stride = W * 3;
+        const rows = Buffer.alloc((stride + 1) * H);
+        for (let y = 0; y < H; y++) {
+            rows[y * (stride + 1)] = type;
+            for (let i = 0; i < stride; i++) {
+                const x = img[y * stride + i] ?? 0;
+                const a = i >= 3 ? img[y * stride + i - 3] ?? 0 : 0;
+                const b = y > 0 ? img[(y - 1) * stride + i] ?? 0 : 0;
+                const c = i >= 3 && y > 0 ? img[(y - 1) * stride + i - 3] ?? 0 : 0;
+                const p = a + b - c;
+                const pa = Math.abs(p - a);
+                const pb = Math.abs(p - b);
+                const pc = Math.abs(p - c);
+                const pred = [0, a, b, (a + b) >> 1, pa <= pb && pa <= pc ? a : pb <= pc ? b : c][type] ?? 0;
+                rows[y * (stride + 1) + 1 + i] = (x - pred) & 0xff;
+            }
+        }
+        return rows;
+    };
+    for (let type = 0; type < 5; type++) {
+        const full = encodeRaw({ w: W, h: H, colorType: 2, ch: 3, pix: img });
+        const idatAt = full.indexOf('IDAT', 8, 'latin1') - 4;
+        const idat = deflateSync(filtered(type));
+        const head = Buffer.alloc(8);
+        head.writeUInt32BE(idat.length, 0);
+        head.write('IDAT', 4, 'latin1');
+        const crc = Buffer.alloc(4);
+        crc.writeUInt32BE(crc32png(Buffer.concat([head.subarray(4), idat])), 0);
+        const png = Buffer.concat([full.subarray(0, idatAt), head, idat, crc, full.subarray(idatAt + 12 + full.readUInt32BE(idatAt))]);
+        const back = decodeRaw(cropPng(png, { x: 5, y: 4, w: 20, h: 12 }) ?? Buffer.alloc(0));
+        assert.ok(back !== null && back.w === 20 && back.h === 12, `filter ${type}: cropped size`);
+        for (let y = 0; y < 12; y++) {
+            for (let x = 0; x < 20; x++) {
+                for (let c = 0; c < 3; c++) {
+                    assert.equal(back?.pix[(y * 20 + x) * 3 + c], px(x + 5, y + 4, c), `filter ${type}: pixel ${x},${y},${c}`);
+                }
+            }
+        }
+    }
+    assert.equal(cropPng(encodeRaw({ w: 4, h: 4, colorType: 2, ch: 3, pix: Buffer.alloc(48) }), { x: 2, y: 2, w: 4, h: 4 }), null, 'a rect outside the shot: no crop');
+    assert.deepEqual(cropRect([[700, 400, 800, 450]], 1440, 900), { x: 510, y: 290, w: CROP_MIN_W, h: 270 }, 'padded, grown to the minimum around the box centre');
+    assert.deepEqual(cropRect([[0, 0, 100, 50]], 1440, 900), { x: 0, y: 0, w: CROP_MIN_W, h: 270 }, 'a box at the corner keeps the minimum size inside the shot');
+    assert.equal(cropRect([[0, 0, 1400, 880]], 1440, 900), null, 'a box that is most of the shot: no crop');
+    assert.equal(cropRect([[0, 0, 2000, 10]], 1440, 900), null, 'a box outside the shot: no crop');
+    assert.equal(cropRect([], 1440, 900), null, 'no marks: no crop');
+    assert.equal(shiftMarks('460,290,500,300:a: b;470,295,470,310:12 px', { x: 460, y: 290, w: 480, h: 270 }), '0,0,40,10:a: b;10,5,10,20:12 px', 'marks move to the crop origin, labels intact');
+
+    // a block with a box on a big shot: both shots cropped alike, the box shifted, the full shots kept
+    const dir = join(root, 'cropblock');
+    mkdirSync(dir);
+    const big = encodeRaw({ w: 1440, h: 900, colorType: 2, ch: 3, pix: Buffer.alloc(1440 * 900 * 3, 200) });
+    writeFileSync(join(dir, '01-before.png'), big);
+    writeFileSync(join(dir, '01-after.png'), big);
+    upsertBlock(dir, { title: 'Кнопка', what: 'отступ 12 px', files: 'a.vue', before: '01-before', after: '01-after', box: '700,400,800,450:отступ' });
+    buildReport(dir, { chat: 'Чат' });
+    const md = readFileSync(join(dir, 'report.md'), 'utf8');
+    assert.ok(md.includes('![Было](crop-1-before.png#box=190,110,290,160:отступ)') && md.includes('  ![Стало](crop-1-after.png#box=190,110,290,160:отступ)'), 'cropped shots, box shifted to the crop');
+    const at = (t: string): number => md.indexOf(t);
+    assert.ok(!md.includes('a.vue') && at('![Было]') < at('* Оставить так') && at('* Оставить так') < at('![Стало]') && at('![Стало]') < at('- Вернуть как было'), 'files stay out of the page; Было in the question, Стало under the keeping option');
+    assert.ok(existsSync(join(dir, '01-before.png')) && decodeRaw(readFileSync(join(dir, 'crop-1-before.png')))?.w === CROP_MIN_W, 'full shot kept, crop is the minimum wide');
+
+    // density: a shot taken at 2x (sidecar from the snippet) or a block --scale gets dpr in its fragment, crop shots too; 1x gets none
+    writeFileSync(join(dir, '01-before.dpr'), '2');
+    writeFileSync(join(dir, '01-after.dpr'), '2');
+    upsertBlock(dir, { title: 'Без рамки', before: '01-before', after: '01-after', scale: '1.5' });
+    buildReport(dir, { chat: 'Чат' });
+    const md2 = readFileSync(join(dir, 'report.md'), 'utf8');
+    assert.ok(md2.includes('![Было](crop-1-before.png#box=190,110,290,160:отступ&dpr=2)') && md2.includes('  ![Стало](crop-1-after.png#box=190,110,290,160:отступ&dpr=2)'), 'dpr from the sidecar after the marks, marks still in PNG pixels');
+    assert.ok(md2.includes('![Было](01-before.png#dpr=2)'), 'no marks: the fragment is just dpr (a sidecar beats --scale)');
+    rmSync(join(dir, '01-before.dpr'));
+    buildReport(dir, { chat: 'Чат' });
+    assert.ok(readFileSync(join(dir, 'report.md'), 'utf8').includes('![Было](01-before.png#dpr=1.5)'), 'block --scale is the fallback');
+    assert.throws(() => upsertBlock(dir, { id: 2, scale: '0' }), /--scale must be/u, 'bad --scale refused');
+
+    // pad and gap marks are carried through the crop like a box, in this order after box and dim
+    upsertBlock(dir, { title: 'Отступы', before: '01-before', after: '01-after', pad: '700,400,724,450:24 px', gap: '724,400,760,450' });
+    buildReport(dir, { chat: 'Чат' });
+    const md3 = readFileSync(join(dir, 'report.md'), 'utf8');
+    assert.ok(md3.includes('![Было](crop-3-before.png#pad=210,110,234,160:24 px&gap=234,110,270,160)') && md3.includes('  ![Стало](crop-3-after.png#pad=210,110,234,160:24 px&gap=234,110,270,160&dpr=2)'), 'pad and gap shifted to the crop and emitted');
+    for (const bad of ['1,2,3', '5,5,1,9', '']) {
+        assert.throws(() => upsertBlock(dir, { id: 3, pad: bad }), /--pad must look like/u, `bad --pad "${bad}" refused`);
+        assert.throws(() => upsertBlock(dir, { id: 3, gap: bad }), /--gap must look like/u, `bad --gap "${bad}" refused`);
+    }
+    assert.ok(/^Правок: 3\. /mu.test(md3) && !/слева|справа/iu.test(md3.split('```ask')[0] ?? ''), 'the lead says the count and what is asked, nothing the halves already show');
+    assert.ok(readFileSync(buildReport(dir, { chat: 'Чат', lead: 'Карточки:   отступы\nи цвет' }).out, 'utf8').includes('Карточки: отступы и цвет'), '--lead replaces the default lead, on one line');
+
+    // safe removal: a junction inside the tree must not take its target with it
+    const keep = join(root, 'keep');
+    mkdirSync(keep);
+    writeFileSync(join(keep, 'real.txt'), 'x');
+    const wt = join(root, 'pw-test');
+    mkdirSync(join(wt, 'frontend'), { recursive: true });
+    symlinkSync(keep, join(wt, 'frontend', 'node_modules'), 'junction');
+    removeTree(wt);
+    assert.ok(!existsSync(wt) && existsSync(join(keep, 'real.txt')), 'removeTree unlinks the junction and leaves its target');
+}
+
 async function selftest(): Promise<void> {
     const root = mkdtempSync(join(tmpdir(), 'proof-selftest-'));
     const dir = join(root, 'out');
@@ -717,6 +887,12 @@ async function selftest(): Promise<void> {
         let j = await jsonOf(r);
         assert.deepEqual([r.status, j['ok'], j['bytes'], j['w'], j['h']], [200, true, png.length, 1, 1], 'data url saved');
         assert.ok(readFileSync(join(dir, '01-before.png')).equals(png), 'file bytes match');
+        assert.equal(existsSync(join(dir, '01-before.dpr')), false, 'no dpr sent: no sidecar');
+        await fetch(`${base}/shot?name=dp&dpr=2&t=${T}`, { method: 'POST', body: png });
+        assert.equal(readFileSync(join(dir, 'dp.dpr'), 'utf8'), '2', 'dpr=2 recorded beside the shot');
+        await fetch(`${base}/shot?name=dp&dpr=9&t=${T}`, { method: 'POST', body: png });
+        assert.equal(existsSync(join(dir, 'dp.dpr')), false, 'an out-of-range dpr on a re-shot drops the stale sidecar');
+        rmSync(join(dir, 'dp.png'));
         r = await post('01-after', png);
         assert.equal(r.status, 200, 'raw PNG accepted');
         assert.equal((await post('../x', png)).status, 400, 'traversal name rejected');
@@ -866,14 +1042,14 @@ async function selftest(): Promise<void> {
         const plain = buildReport(dir, { title: 'T <b>x</b>', chat: SIDE });
         let html = readFileSync(plain.out, 'utf8');
         assert.equal(plain.out, join(dir, 'report.html'), 'default out is <dir>/report.html');
-        assert.ok(html.includes(`Страницу сделал чат <b>«${SIDE}»</b>`), 'chat bar names the chat');
+        assert.ok(html.includes(`<b class="ak-name" data-ak-name="${SIDE}">«${SIDE}»</b>`), 'chat bar names the chat');
         assert.ok(html.includes('Блок 1. Кнопка') && html.includes('Блок 2. Второй') && html.includes('Блок 5. После без до'), 'a question per block');
         assert.ok(html.includes('src="data:image/png;base64,'), 'shots embedded');
         assert.ok(!/<img src="[^d]/u.test(html), 'no linked image');
-        assert.ok(html.includes('class="ak-mk"') && html.includes('Как было') && html.includes('Как стало'), 'box mark and both captions');
+        assert.ok(html.includes('class="ak-mk"') && html.includes('Было') && html.includes('Стало'), 'box mark and both captions');
         assert.ok(!html.includes('<script>alert(1)') && html.includes('&lt;script&gt;alert(1)') && html.includes('T <code>&lt;b&gt;</code>x<code>&lt;/b&gt;</code>'), 'title escaped, its tags code-spanned');
-        assert.ok(html.includes('Принять') && html.includes('Переделать') && html.includes('высокая') && html.includes('средняя') && html.includes('низкая'), 'options and confidence levels');
-        assert.ok(html.includes('средняя</span>: снимка «до» нет, ?: правка ¦ до неё снимка нет'), 'block 5: note in the option, | and leading ? made safe');
+        assert.ok(html.includes('Оставить так') && html.includes('Вернуть как было') && html.includes('высокая') && html.includes('средняя') && html.includes('низкая'), 'options and confidence levels');
+        assert.ok(html.includes('средняя</span>: снимка «до» нет') && readFileSync(join(dir, 'report.md'), 'utf8').includes('![?: правка | до неё снимка нет](-)\n'), 'block 5: no before shot: the note is the why of the question\'s own ![why](-), its after shot under the option');
         assert.ok(html.includes('CSP blocked the script'), 'block without shots keeps its note');
         assert.ok(html.includes('Чем проверено') && html.includes('Пиксельная точность снимков: не доказано'), 'proof section with the fixed unproven line');
         assert.equal((html.match(/<article class="ak-q"/gu) ?? []).length, 5, 'exactly one question per block');
@@ -902,8 +1078,9 @@ async function selftest(): Promise<void> {
         copyFileSync(join(dir, '01-before.png'), join(en, '01-before.png'));
         copyFileSync(join(dir, '01-before.png'), join(en, '01-after.png'));
         html = readFileSync(buildReport(en, { chat: 'My chat', lang: 'en' }).out, 'utf8');
-        assert.ok(html.includes('<html lang="en">') && html.includes('Block 1. Button') && html.includes('Accept') && html.includes('Redo') && html.includes('UI report') && html.includes('not proven'), 'lang en: fixed words in English');
+        assert.ok(html.includes('<html lang="en"') && html.includes('Block 1. Button') && html.includes('Keep it') && html.includes('Revert') && html.includes('UI report') && html.includes('not proven'), 'lang en: fixed words in English');
         assert.ok(!/[а-яё]/iu.test(html.replace(/<(style|script)>[\s\S]*?<\/\1>/gu, '')), 'lang en: no Russian left outside style and script');
+        cropSelftest(root);
     } finally {
         assert.equal(await stopServer(dir), true, 'stop finds the port');
         assert.equal(await alive(srv.port, T), false, 'server is down');
@@ -956,7 +1133,7 @@ async function main(argv: string[]): Promise<string | undefined> {
             };
             const b = upsertBlock(need(0, '<dir> --title "..." [...]'), {
                 id: flagText(flags, 'id'), title: text('title'), what: text('what'), files: flagText(flags, 'files'), before: flagText(flags, 'before'), after: flagText(flags, 'after'),
-                viewport: flagText(flags, 'viewport'), theme: flagText(flags, 'theme'), note: text('note'), box: flagText(flags, 'box'), dim: flagText(flags, 'dim'),
+                viewport: flagText(flags, 'viewport'), theme: flagText(flags, 'theme'), note: text('note'), box: flagText(flags, 'box'), dim: flagText(flags, 'dim'), pad: flagText(flags, 'pad'), gap: flagText(flags, 'gap'), scale: flagText(flags, 'scale'),
             });
             console.log(JSON.stringify(b));
             return undefined;
@@ -978,11 +1155,27 @@ async function main(argv: string[]): Promise<string | undefined> {
                     throw new Error(`no Desktop title found for session ${chatId}: pass --chat "<title as in the sidebar>"`);
                 }
             }
-            const r = buildReport(need(0, '<dir> (--chat "<sidebar title>" | --chat-id <session id>) [--account <name>] [--title ..] [--out file] [--lang en]'), { title: flagText(flags, 'title'), out: flagText(flags, 'out'), chat, account, lang: flagText(flags, 'lang') });
+            const r = buildReport(need(0, '<dir> (--chat "<sidebar title>" | --chat-id <session id>) [--account <name>] [--title ..] [--out file] [--lang en]'), { title: flagText(flags, 'title'), lead: flagText(flags, 'lead'), out: flagText(flags, 'out'), chat, account, lang: flagText(flags, 'lang') });
             for (const w of r.warn) {
                 console.error(`warning: ${w}`);
             }
             console.log(`${r.out} (${r.blocks} blocks, ${(r.bytes / 1024).toFixed(0)} KB)`);
+            return undefined;
+        }
+        case 'baseline': {
+            const dir = need(0, '<dir> --ref <commit> [--repo <path>] [--at <pw-folder>] | <dir> --remove');
+            if (flags['remove'] !== undefined) {
+                console.log(`removed ${removeBaseline(dir)}`);
+                return undefined;
+            }
+            const ref = flagText(flags, 'ref');
+            if (!nonEmpty(ref)) {
+                throw new Error('baseline needs --ref <commit> (the commit before the change; HEAD for an uncommitted edit)');
+            }
+            const rec = addBaseline(dir, ref, flagText(flags, 'repo'), flagText(flags, 'at'));
+            console.log(`BASELINE=${rec.path} (${rec.sha.slice(0, 10)})
+next: install or link the dependencies there, start the project's dev server from that folder on its own port, shoot with the same viewport, theme and data as the after-shot;
+when done: proof.mts baseline ${dir} --remove (it unlinks node_modules junctions first, never rm -rf the folder)`);
             return undefined;
         }
         case 'stop': {
@@ -990,7 +1183,7 @@ async function main(argv: string[]): Promise<string | undefined> {
             return undefined;
         }
         default:
-            console.error('usage: node proof.mts serve|snippet|block|report|stop <dir> ... | --selftest');
+            console.error('usage: node proof.mts serve|snippet|block|report|baseline|stop <dir> ... | --selftest');
             return process.exit(2);
     }
 }

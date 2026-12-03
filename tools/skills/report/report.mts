@@ -2,7 +2,8 @@
 // Turns an explanation written in Markdown into one self-contained, readable HTML page (an article, not a dashboard).
 // Usage: node report.mts <explain.md> <out.html>
 // Supported: # to ####, paragraphs, - * and 1. lists (nested by indent), > note boxes, ``` or ~~~ code (copy button),
-// ```flow, ```bars and ```svg pictures, ![caption](image.png) on its own line (embedded), | tables |, **bold**, *italic*,
+// ```flow, ```bars and ```svg pictures, ```html live content (sandboxed), ![caption](image.png or .mp4/.webm) on its own line
+// (embedded), | tables |, **bold**, *italic*,
 // `code`, [text](url), ---. An ERROR writes no file. Whether the page explains anything is judged by the blind reader
 // in SKILL.md, not here. After changing a check: node selftest.mts
 import { readFileSync, writeFileSync, mkdirSync, existsSync, renameSync, realpathSync } from 'node:fs';
@@ -33,6 +34,9 @@ interface Mark {
 interface Marks {
   readonly box: Mark[];
   readonly dim: Mark[];
+  readonly pad: Mark[];
+  readonly gap: Mark[];
+  dpr: number;
 }
 
 type Img = [string, string];
@@ -86,16 +90,19 @@ interface Ui {
   readonly sel: string;
   readonly from: string;
   readonly to: string;
-  readonly name: string;
   readonly acct: string;
   readonly rec: string;
   readonly sure: string;
   readonly taste: string;
   readonly proof: string;
+  readonly proofTitle: string;
   readonly un: string;
   readonly none: string;
-  readonly sum: (q: number, c: number) => string;
-  readonly proofSum: (a: number, b: number) => string;
+  readonly was: string;
+  readonly became: string;
+  readonly noBefore: string;
+  readonly sum:(q: number, c: number) => string;
+  readonly proofSum: (a: number, b: number) => [string, string];
 }
 
 const at = (a: readonly string[], i: number): string => a[i] ?? '';
@@ -119,7 +126,11 @@ const PLACEHOLDER = new RegExp(`${NUL}(\\d+)${NUL}`, 'gu');
 const IMG = /!\[([^\]]*)\]\(((?:[^()]|\([^()]*\))+?)(?:\s+"[^"]*")?\)/gu;
 const SURE = /^(высокая|средняя|низкая|вкус|high|medium|low|taste)(?!\p{L})[\s:—–-]*(.*)$/iu;
 const LEVEL: Readonly<Record<string, string>> = { высокая: 'hi', high: 'hi', средняя: 'mid', medium: 'mid', низкая: 'lo', low: 'lo', вкус: 'taste', taste: 'taste' };
-const MIME: Readonly<Record<string, string>> = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp', '.svg': 'image/svg+xml' };
+const MIME: Readonly<Record<string, string>> = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp', '.svg': 'image/svg+xml', '.mp4': 'video/mp4', '.webm': 'video/webm' };
+const KINDS = 'png, jpg, gif, webp, svg, mp4 or webm';
+const video = (src: string): string => `<video controls muted loop playsinline preload="metadata" src="${src}"></video>`;
+// A file path in the text a question shows: the owner reads what changed, never where (owner, 2026-12-02).
+const PATH = /(?:^|[\s`(])(?:[\w.-]+\/)+[\w.-]+\.[a-z]{1,5}(?=$|[\s`),.;:])/iu;
 const FENCE = /^(\s*)(`{3,}|~{3,})\s*([\w-]*)/u;
 const MARK = /^(\s*)([-*+]|\d{1,3}[.)]) (.*)$/u;
 const PROOF = /^##\s+(чем проверено|как доказано|как проверено|how it was checked|how it was proven)(?!\p{L})/iu;
@@ -135,17 +146,19 @@ const plural = (n: number, one: string, few: string, many: string): string => {
 };
 
 const UI_RU: Ui = {
-  lang: 'ru', copy: 'Копировать', done: 'Скопировано', sel: 'Выделено, нажми Ctrl+C', from: 'Страницу сделал чат', to: 'Ответ — в чат', name: 'Скопировать название', acct: 'аккаунт',
-  rec: 'рекомендую', sure: 'Уверенность:', taste: 'Дело вкуса, решаешь ты', proof: 'Чем проверено и как доказано', un: 'не доказано', none: 'От тебя ничего не нужно: вопросов на этой странице нет.',
+  lang: 'ru', copy: 'Копировать', done: 'Скопировано', sel: 'Выделено, нажми Ctrl+C', from: 'Страницу сделал чат', to: 'Ответ в чат', acct: 'аккаунт',
+  rec: 'рекомендую', sure: 'Уверенность:', taste: 'Дело вкуса, решаешь ты', proof: 'Чем проверено и как доказано', proofTitle: 'Чем проверено', un: 'не доказано', none: 'От тебя ничего не нужно: вопросов на этой странице нет.',
+  was: 'Было', became: 'Стало', noBefore: 'Снимка «как было» нет',
   sum: (q, c) => `<b>Нужно от тебя: ${plural(q, 'ответ', 'ответа', 'ответов')}${c > 1 ? ` в ${c} чат${c % 10 === 1 && c % 100 !== 11 ? 'е' : 'ах'}` : ''}.</b> Нажми вариант в каждой карточке; выбор сохраняется сам. ${c > 1 ? 'У каждого чата своя кнопка «Скопировать ответы» в конце его блока: вставь текст в этот чат, он продолжит работу сам.' : 'Затем «Скопировать ответы» в конце блока: вставь текст в этот чат, он продолжит работу сам.'}`,
-  proofSum: (a, b) => `Доказано: ${a}. Не доказано: ${b}.`,
+  proofSum: (a, b) => [`Доказано: ${a}.`, `Не доказано: ${b}.`],
 };
 
 const UI_EN: Ui = {
-  lang: 'en', copy: 'Copy', done: 'Copied', sel: 'Selected, press Ctrl+C', from: 'Page made by the chat', to: 'Answers go to the chat', name: 'Copy name', acct: 'account',
-  rec: 'recommended', sure: 'Confidence:', taste: 'A taste call, yours to make', proof: 'How it was checked and proven', un: 'not proven', none: 'Nothing needed from you: this page asks no questions.',
+  lang: 'en', copy: 'Copy', done: 'Copied', sel: 'Selected, press Ctrl+C', from: 'Page made by the chat', to: 'Answers go to the chat', acct: 'account',
+  rec: 'recommended', sure: 'Confidence:', taste: 'A taste call, yours to make', proof: 'How it was checked and proven', proofTitle: 'How it was checked', un: 'not proven', none: 'Nothing needed from you: this page asks no questions.',
+  was: 'Before', became: 'After', noBefore: 'No "before" shot',
   sum: (q, c) => `<b>Needed from you: ${q} answer${q === 1 ? '' : 's'}${c > 1 ? ` for ${c} chats` : ''}.</b> Press an option on each card; picks save themselves. ${c > 1 ? 'Each chat has its own "Copy answers" at the end of its block: paste the text into that chat and it carries on.' : 'Then "Copy answers" at the end of the block: paste the text into that chat and it carries on.'}`,
-  proofSum: (a, b) => `Proven: ${a}. Not proven: ${b}.`,
+  proofSum: (a, b) => [`Proven: ${a}.`, `Not proven: ${b}.`],
 };
 
 const esc = (s: string): string => s.replace(/&/gu, '&amp;').replace(/</gu, '&lt;').replace(/>/gu, '&gt;').replace(/"/gu, '&quot;');
@@ -180,13 +193,29 @@ const rr = (a: number, b: number, c: number, d: number, radius: number): string 
   const r = Math.max(0, Math.min(radius, (c - a) / 2, (d - b) / 2));
   return `M${a + r} ${b}H${c - r}Q${c} ${b} ${c} ${b + r}V${d - r}Q${c} ${d} ${c - r} ${d}H${a + r}Q${a} ${d} ${a} ${d - r}V${b + r}Q${a} ${b} ${a + r} ${b}Z`;
 };
-const tip = (cx: number, cy: number, ex: number, ey: number, len: number): string => {
-  const t = Math.atan2(ey - cy, ex - cx);
-  return `M${ex - len * Math.cos(t - 0.5)} ${ey - len * Math.sin(t - 0.5)}L${ex} ${ey}L${ex - len * Math.cos(t + 0.5)} ${ey - len * Math.sin(t + 0.5)}`;
-};
-const r1 = (v: number): number => Math.round(v * 10) / 10;
 const pct = (v: number, total: number): string => `${((v / total) * 100).toFixed(2)}%`;
 const corners = (m: Mark): [number, number, number, number] => [m.n[0] ?? 0, m.n[1] ?? 0, m.n[2] ?? 0, m.n[3] ?? 0];
+
+// The density a shot was taken at: the #dpr= hint, else "@2x" in the file name, else the PNG's pHYs chunk (2835 pixels
+// per metre is 72 dpi, 1x). A 2x shot shows at half its pixels, its size in the app (owner's pages, 2026-12-02).
+const densityOf = (buf: Buffer, name: string, hint: number): number => {
+  if (hint > 0) return hint;
+  const named = /@(\d(?:\.\d+)?)x\.\w+$/iu.exec(name);
+  if (named !== null) return Number(named[1]);
+  const i = buf.indexOf('pHYs');
+  const idat = buf.indexOf('IDAT');
+  if (i > 0 && (idat < 0 || i < idat) && i + 13 <= buf.length && buf[i + 12] === 1) {
+    const r = Math.round((buf.readUInt32BE(i + 4) / 2835) * 2) / 2;
+    if (r >= 1 && r <= 4) return r;
+  }
+  return 1;
+};
+// A PNG's size in CSS pixels, or null for a picture that is not a PNG.
+const cssSize = (buf: Buffer, name: string, hint: number): [number, number] | null => {
+  if (buf.length < 24 || buf.toString('latin1', 1, 4) !== 'PNG') return null;
+  const d = densityOf(buf, name, hint);
+  return [Math.round(buf.readUInt32BE(16) / d), Math.round(buf.readUInt32BE(20) / d)];
+};
 
 // The length of the whitespace a line starts with.
 const lead = (s: string): number => /^\s*/u.exec(s)?.[0].length ?? 0;
@@ -251,33 +280,44 @@ export function build(md: string, baseDir = '.', options: BuildOptions = {}): Bu
     return svg.trim();
   };
 
-  const image = (alt: string, path: string): string => {
-    const fig = (src: string): string => `<figure><img src="${src}" alt="${esc(alt)}">${alt === '' ? '' : `<figcaption>${inline(alt)}</figcaption>`}</figure>`;
-    if (/^https?:\/\//iu.test(path)) return fig(esc(path));
+  const image = (alt: string, ref: string): string => {
+    const cap = alt === '' ? '' : `<figcaption>${inline(alt)}</figcaption>`;
+    const fig = (src: string, size = ''): string => `<figure><img src="${src}"${size} alt="${esc(alt)}">${cap}</figure>`;
+    if (/^https?:\/\//iu.test(ref)) return fig(esc(ref));
+    const [path = '', frag = ''] = ref.split('#');
     const file = resolve(baseDir, path);
     const mime = MIME[extname(file).toLowerCase()];
     if (mime === undefined) {
-      errors.push(`image "${path}": use png, jpg, gif, webp or svg`);
+      errors.push(`image "${path}": use ${KINDS}`);
       return '';
     }
     if (!existsSync(file)) {
       errors.push(`image "${path}" not found (paths are relative to the .md file)`);
       return '';
     }
-    return fig(`data:${mime};base64,${readFileSync(file).toString('base64')}`);
+    const buf = readFileSync(file);
+    const src = `data:${mime};base64,${buf.toString('base64')}`;
+    if (mime.startsWith('video/')) return `<figure class="rp-video">${video(src)}${cap}</figure>`;
+    const css = cssSize(buf, path, Number(/(?:^|&)dpr=([\d.]+)/u.exec(frag)?.[1] ?? 0));
+    return fig(src, css === null ? '' : ` width="${css[0]}" height="${css[1]}"`);
   };
 
   // A shot inside a question: ![caption](a.png#box=x1,y1,x2,y2:label;…&dim=x1,y1,x2,y2:16 px;…) in image pixels of a PNG
-  // (its size is in the header). box frames a changed spot, the first one gets the arrow; dim is a ruler with its size
-  // written on it (vertical when x1=x2, horizontal when y1=y2), with dashed level lines back to the first box.
+  // (its size is in the header). box frames a changed spot; dim is a ruler with its size written on it (vertical when
+  // x1=x2, horizontal when y1=y2), with dashed level lines back to the first box. dpr=2 says the shot was taken at 2x.
   const marksOf = (path: string, frag: string): Marks => {
-    const out: Marks = { box: [], dim: [] };
+    const out: Marks = { box: [], dim: [], pad: [], gap: [], dpr: 0 };
     for (const part of frag.split('&').filter(Boolean)) {
       const eq = part.indexOf('=');
       const key = part.slice(0, eq);
       const val = part.slice(eq + 1);
-      if (key !== 'box' && key !== 'dim') {
-        errors.push(`shot "${path}": unknown mark "${part.slice(0, 20)}", write #box=…&dim=…`);
+      if (key === 'dpr') {
+        out.dpr = Number(val);
+        if (!(out.dpr >= 1 && out.dpr <= 4)) errors.push(`shot "${path}": dpr=${val}: the shot's device pixel ratio, 1 to 4`);
+        continue;
+      }
+      if (key !== 'box' && key !== 'dim' && key !== 'pad' && key !== 'gap') {
+        errors.push(`shot "${path}": unknown mark "${part.slice(0, 20)}", write #box=…&dim=…&pad=…&gap=…&dpr=2`);
         continue;
       }
       for (const it of val.split(';').filter((x) => x.trim() !== '')) {
@@ -289,29 +329,37 @@ export function build(md: string, baseDir = '.', options: BuildOptions = {}): Bu
     return out;
   };
 
-  // The overlay of a shot: SVG boxes, one curved arrow onto the first box, the rulers, and their text labels.
-  const overlay = (boxes: readonly Mark[], dims: readonly Mark[], w: number, h: number): string => {
-    // Geometry is in image pixels; s keeps the arrow and ticks the same on screen for a 2x shot.
+  // The overlay of a shot: a dashed box on each changed spot, a numbered pin on the corner of each box that says
+  // something (its words become chip n under the shot, as on the mockup pages), and the rulers with their sizes.
+  // pad and gap: Figma-style hatched areas (a padding, the space between two elements) with their size written inside:
+  // the label, or the area's thickness in CSS pixels (the PNG's pixels over its density).
+  const areas = (list: readonly Mark[], cls: string, w: number, h: number, d: number): string => list.map((m) => {
+    const [a, b, c, e] = corners(m);
+    const thick = Math.min(c - a, e - b) / d;
+    const t = m.t === '' ? `${Math.round(thick)} px` : m.t;
+    // A band too small for its label carries the label outside, beside it (compare.js picks the side), never over what it measures.
+    return `<i class="${cls}${(c - a) / d < 40 || (e - b) / d < 18 ? ' mk-out' : ''}" style="left:${pct(a, w)};top:${pct(b, h)};width:${pct(c - a, w)};height:${pct(e - b, h)}"><b>${inline(t)}</b></i>`;
+  }).join('');
+  // grow: how far a box is drawn outside its spot, in the picture's pixels, so its line never sits on the content.
+  const overlay = (boxes: readonly Mark[], dims: readonly Mark[], w: number, h: number, extra = '', grow = 0): { html: string; notes: string[] } => {
+    // Geometry is in image pixels; s keeps the corners and ticks the same on screen for a 2x shot.
     const s = Math.max(1, w / 1000);
-    const two = (p: string): string => `<path class="h" d="${p}"/><path d="${p}"/>`;
+    const two = (p: string, cls = ''): string => `<path class="h${cls}" d="${p}"/><path${cls === '' ? '' : ` class="${cls.trim()}"`} d="${p}"/>`;
     let svg = '';
     let labs = '';
-    for (const box of boxes) {
-      const [a, b, c, d] = corners(box);
-      svg += two(rr(a, b, c, d, 8 * s));
-      if (box.t !== '') labs += `<span class="ak-lab ak-lab-box" style="left:${pct(a, w)};top:${pct(b, h)}">${inline(box.t)}</span>`;
-    }
+    const said: string[] = [];
+    boxes.forEach((box, i) => {
+      const [a0, b0, c0, d0] = corners(box);
+      const [a, b, c, d] = [Math.max(0, a0 - grow), Math.max(0, b0 - grow), Math.min(w, c0 + grow), Math.min(h, d0 + grow)];
+      const p = rr(a, b, c, d, 8 * s);
+      // The halo path says its box, so compare.js can give it the picture's own lightness there.
+      svg += `<path class="h bx" data-box="${a},${b},${c},${d}" d="${p}"/><path class="bx" d="${p}"/>`;
+      if (box.t !== '') {
+        said.push(box.t);
+        labs += `<span class="mk-pin" data-b="${i}" style="left:${pct(c, w)};top:${pct(b, h)}">${said.length}</span>`;
+      }
+    });
     const first = boxes[0];
-    if (first !== undefined) {
-      // One curved arrow onto the first box, from above it, or from below when there is no room above.
-      const [a, b, c, d] = corners(first);
-      const ex = r1(c - Math.min(80 * s, (c - a) / 2));
-      const up = b - 62 * s < 0;
-      const ey = r1(up ? Math.min(h, d + 4 * s) : b - 4 * s);
-      const sy = r1(up ? Math.min(h - 2, d + 62 * s) : b - 62 * s);
-      const sx = r1(ex + 120 * s <= w - 4 ? ex + 120 * s : Math.max(4, ex - 120 * s));
-      svg += two(`M${sx} ${sy}Q${ex} ${sy} ${ex} ${ey}${tip(ex, sy, ex, ey, 17 * s)}`);
-    }
     const bx = first === undefined ? undefined : corners(first);
     for (const dim of dims) {
       const [a, b, c, d] = corners(dim);
@@ -326,47 +374,75 @@ export function build(md: string, baseDir = '.', options: BuildOptions = {}): Bu
       svg += two(v ? `M${a} ${b}V${d}M${a - tick} ${b}H${a + tick}M${a - tick} ${d}H${a + tick}` : `M${a} ${b}H${c}M${a} ${b - tick}V${b + tick}M${c} ${d - tick}V${d + tick}`);
       labs += `<span class="ak-lab ${v ? 'ak-lab-v' : 'ak-lab-h'}" style="left:${pct(v ? a : (a + c) / 2, w)};top:${pct(v ? (b + d) / 2 : b, h)}">${inline(dim.t)}</span>`;
     }
-    return `<div class="ak-mk"><svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" aria-hidden="true">${svg}</svg>${labs}</div>`;
+    return { html: `<div class="ak-mk">${extra}<svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" aria-hidden="true">${svg}</svg>${labs}</div>`, notes: said };
   };
 
-  const shot = (alt: string, ref: string): string => {
+  interface Shot {
+    readonly html: string;
+    readonly notes: string[];
+  }
+  const NONE: Shot = { html: '', notes: [] };
+  // A shot in a question: the picture (or video) with its marks; notes are the box labels, the chips under it.
+  const shot = (alt: string, ref: string): Shot => {
     const parts = ref.split('#');
     const path = at(parts, 0);
-    const { box: boxes, dim: dims } = marksOf(path, parts.slice(1).join('#'));
+    const { box: boxes, dim: dims, pad: pads, gap: gaps, dpr } = marksOf(path, parts.slice(1).join('#'));
     const rel = tryDecode(decodeURI, path.trim());
     const file = resolve(baseDir, rel);
     const mime = MIME[extname(file).toLowerCase()];
     if (mime === undefined || !existsSync(file)) {
-      errors.push(`shot "${path}": ${mime === undefined ? 'use png, jpg, gif, webp or svg' : 'not found (paths are relative to the .md file)'}`);
-      return '';
+      errors.push(`shot "${path}": ${mime === undefined ? `use ${KINDS}` : 'not found (paths are relative to the .md file)'}`);
+      return NONE;
     }
     const buf = readFileSync(file);
-    let mk = '';
-    if (boxes.length > 0 || dims.length > 0) {
-      if (mime !== 'image/png' || buf.length < 24) {
+    const src = `data:${mime};base64,${buf.toString('base64')}`;
+    const cap = alt === '' ? '' : `<figcaption>${inline(alt)}</figcaption>`;
+    if (mime.startsWith('video/')) {
+      if (boxes.length + dims.length + pads.length + gaps.length > 0) errors.push(`shot "${path}": a #box or #dim mark needs a PNG`);
+      return { html: `<figure class="ak-shot">${cap}<div class="ak-frame ak-vid">${video(src)}</div></figure>`, notes: [] };
+    }
+    const png = mime === 'image/png' && buf.length >= 24;
+    // A PNG says its size in its header: the page knows each picture's box before it loads, so nothing jumps.
+    const w = png ? buf.readUInt32BE(16) : 0;
+    const h = png ? buf.readUInt32BE(20) : 0;
+    let mk: Shot = NONE;
+    if (boxes.length + dims.length + pads.length + gaps.length > 0) {
+      if (!png) {
         errors.push(`shot "${path}": a #box or #dim mark needs a PNG`);
-        return '';
+        return NONE;
       }
-      const w = buf.readUInt32BE(16);
-      const h = buf.readUInt32BE(20);
       const inside = (m: Mark): boolean => m.n.length === 4 && m.n.every((v) => Number.isFinite(v) && v >= 0) && corners(m)[2] <= w && corners(m)[3] <= h;
-      if (boxes.some((b) => !inside(b) || corners(b)[0] >= corners(b)[2] || corners(b)[1] >= corners(b)[3])) {
+      const flat = (b: Mark): boolean => !inside(b) || corners(b)[0] >= corners(b)[2] || corners(b)[1] >= corners(b)[3];
+      if (boxes.some(flat)) {
         errors.push(`shot "${path}": #box=x1,y1,x2,y2 in pixels inside ${w}x${h}`);
-        return '';
+        return NONE;
+      }
+      if ([...pads, ...gaps].some(flat)) {
+        errors.push(`shot "${path}": #pad= and #gap= take x1,y1,x2,y2 in pixels inside ${w}x${h}`);
+        return NONE;
       }
       if (dims.some((x) => !inside(x) || (corners(x)[0] === corners(x)[2]) === (corners(x)[1] === corners(x)[3]))) {
         errors.push(`shot "${path}": #dim=x1,y1,x2,y2 inside ${w}x${h}, either x1=x2 (vertical) or y1=y2 (horizontal)`);
-        return '';
+        return NONE;
       }
       if (dims.some((x) => x.t === '')) {
         errors.push(`shot "${path}": a #dim ruler says its size after a colon, e.g. dim=432,154,432,170:16 px`);
-        return '';
+        return NONE;
       }
-      mk = overlay(boxes, dims, w, h);
+      const d = densityOf(buf, rel, dpr);
+      mk = overlay(boxes, dims, w, h, areas(pads, 'ak-pad', w, h, d) + areas(gaps, 'ak-gap', w, h, d), Math.round(5 * d));
     }
-    return `<figure class="ak-shot">${alt === '' ? '' : `<figcaption>${inline(alt)}</figcaption>`}<div class="ak-frame"><img src="data:${mime};base64,${buf.toString('base64')}" alt="${esc(alt)}">${mk}</div></figure>`;
+    // The picture's box is its CSS size (half its pixels for a 2x shot); the marks stay in its pixels.
+    const css = png ? cssSize(buf, rel, dpr) : null;
+    const size = css === null ? '' : ` width="${css[0]}" height="${css[1]}"`;
+    const width = css === null ? '' : ` style="width:${css[0]}px"`;
+    return { html: `<figure class="ak-shot">${cap}<div class="ak-frame"${width}><img src="${src}"${size} alt="${esc(alt)}">${mk.html}</div></figure>`, notes: mk.notes };
   };
-  const shots = (list: readonly Img[]): string => (list.length > 0 ? `<div class="ak-shots">${list.map(([a, p]) => shot(a, p)).join('')}</div>` : '');
+  const chips = (said: readonly string[]): string => (said.length > 0 ? `<ol class="dv-notes">${said.map((t, i) => `<li title="${esc(t)}"><b>${i + 1}</b>${esc(t)}</li>`).join('')}</ol>` : '');
+  const shots = (list: readonly Img[]): string => (list.length > 0 ? `<div class="ak-shots">${list.map(([a, p]) => {
+    const s = shot(a, p);
+    return s.html + chips(s.notes);
+  }).join('')}</div>` : '');
 
   // The options of one question block: "* label | what changes | level: why" or "- label ...", the * marks the recommended one.
   const optionOf = (m: RegExpExecArray): Opt => {
@@ -422,16 +498,64 @@ export function build(md: string, baseDir = '.', options: BuildOptions = {}): Bu
     return { intro, qs };
   };
 
+  const sureOf = (y: Opt): string => {
+    if (y.sure === null) return '';
+    const why = y.sure.why === '' ? '' : `${y.sure.why.startsWith('(') ? ' ' : ': '}${inline(y.sure.why)}`;
+    return `<span>${y.sure.lv === 'taste' ? ui.taste : `${ui.sure} ${esc(y.sure.word)}`}</span>${why}`;
+  };
   const optionCard = (y: Opt): string => {
     const recTag = y.rec ? `<span class="ak-rec">${ui.rec}</span>` : '';
     const what = y.what === '' ? '' : `<p>${inline(y.what)}</p>`;
     const extra = y.extra.map((e) => `<p>${inline(e)}</p>`).join('');
-    let sure = '';
-    if (y.sure !== null) {
-      const why = y.sure.why === '' ? '' : `${y.sure.why.startsWith('(') ? ' ' : ': '}${inline(y.sure.why)}`;
-      sure = `<p class="ak-sure ${y.sure.lv}"><span>${y.sure.lv === 'taste' ? ui.taste : `${ui.sure} ${esc(y.sure.word)}`}</span>${why}</p>`;
-    }
-    return `<div class="ak-opt" data-v="${esc(y.label)}"${y.rec ? ' data-rec' : ''}><div class="ak-opt-h"><b>${inline(y.label)}</b>${recTag}</div>${what}${extra}${sure}${shots(y.shots)}</div>`;
+    const sure = y.sure === null ? '' : `<p class="ak-sure ${y.sure.lv}">${sureOf(y)}</p>`;
+    return `<div class="ak-opt" data-v="${esc(y.label)}"${y.rec ? ' data-rec' : ''}><div class="ak-opt-h"><b>${inline(y.label)}</b>${recTag}</div>${what}${extra}${sure}${shots(y.shots.filter(isShot))}</div>`;
+  };
+
+  // A question with pictures to compare becomes the halves of compare.js: the question's own shot is "now" (kept by the
+  // first option without a shot), each option's shot is its own screen; two question shots and no option shots are
+  // before and after, the first option keeping the after. One screen alone says the "before" is missing, and why when a
+  // "![why](-)" stands for it. Returns '' for a question that has nothing to compare.
+  const isShot = (i: Img): boolean => i[1].trim() !== '-';
+  const compare = (x: Question, n: number): string => {
+    const own = x.shots.filter(isShot);
+    const gap = x.shots.find((i) => !isShot(i));
+    const shown = x.opts.filter((o) => o.shots.some(isShot));
+    if (shown.length === 0 && own.length < 2) return '';
+    const bare = x.opts.filter((o) => !o.shots.some(isShot));
+    const panes: { key: string; img: Img; opt: Opt | undefined }[] = [];
+    let letter = 0;
+    const next = (): string => String.fromCharCode(65 + letter++);
+    const [first, second] = own;
+    if (first !== undefined) panes.push({ key: 'now', img: first, opt: shown.length > 0 ? bare[0] : undefined });
+    if (shown.length === 0 && second !== undefined) panes.push({ key: next(), img: second, opt: x.opts[0] });
+    for (const o of shown) panes.push({ key: next(), img: o.shots.find(isShot) ?? ['', ''], opt: o });
+    const left = [...own.slice(shown.length === 0 ? 2 : 1), ...shown.flatMap((o) => o.shots.filter(isShot).slice(1))];
+    if (left.length > 0) notes.push(`question ${n}: ${left.map((i) => `"${i[1]}"`).join(', ')} not shown: a question compares its own shot and one shot per option`);
+    // A pair whose two shots carry the same labels shows the chips once, under the second (owner, round 2: nothing twice).
+    const drawn = panes.map((p) => shot(p.img[0], p.img[1]));
+    const once = drawn.length === 2 && drawn[0]?.notes.length !== 0 && drawn[0]?.notes.join('\n') === drawn[1]?.notes.join('\n');
+    const pane = (p: { key: string; img: Img; opt: Opt | undefined }, i: number): string => {
+      const made = drawn[i] ?? NONE;
+      const s = once ? { html: made.html, notes: [] } : made;
+      const o = p.opt;
+      const title = p.img[0] === '' ? (o?.label ?? (p.key === 'now' ? ui.was : ui.became)) : p.img[0];
+      const attrs = `data-dv-opt="${p.key}" data-title="${esc(title.replace(/[`*]/gu, ''))}"${o === undefined ? '' : ` data-ak="${esc(o.label)}" data-pick="${esc(o.label.replace(/[`*]/gu, ''))}"`}`;
+      // A before/after pair says nothing but the screens: what each button does and how sure the chat is go on the
+      // button's hover; «рекомендую» shows only when the chat recommends going back (red team: on every block it was noise).
+      const pair = panes.length <= 2;
+      const line = o === undefined || o.what === '' || pair ? '' : `<p class="dv-line">${inline(o.what)}</p>`;
+      let sure = '';
+      if (o !== undefined && !pair && (o.sure !== null || o.rec)) sure = `<p class="dv-sure ak-sure ${o.sure?.lv ?? ''}">${o.rec ? `<b class="ak-rec">${ui.rec}</b> ` : ''}${sureOf(o)}</p>`;
+      const sureText = o === undefined || o.sure === null ? '' : `${o.sure.lv === 'taste' ? ui.taste : `${ui.sure} ${o.sure.word}`}${o.sure.why === '' ? '' : `: ${o.sure.why}`}`;
+      const hint = o === undefined ? '' : [o.what, sureText].filter((t) => t !== '').join(' · ').replace(/[`*]/gu, '');
+      const notesHtml = s.notes.length > 0 ? `<ol class="dv-notes">${s.notes.map((t) => `<li data-short="${esc(t)}">${esc(t)}</li>`).join('')}</ol>` : '';
+      // data-keep: the screen of a before/after pair that keeps the change (ask.js: «Оставить всё как стало»).
+      return `<section class="dv-opt" ${attrs}${pair && p.key !== 'now' ? ' data-keep' : ''}${pair && hint !== '' ? ` data-hint="${esc(hint)}"` : ''}${pair && o?.rec === true && p.key === 'now' ? ` data-rec="${ui.rec}"` : ''}>${line}${s.html}${notesHtml}${sure}</section>`;
+    };
+    const lone = panes.length === 1 ? `<p class="dv-nobefore">${ui.noBefore}${gap === undefined || gap[0] === '' ? '' : `: ${inline(gap[0])}`}</p>` : '';
+    // The same labels on both shots: one row of chips under both halves (compare.js keeps it in swipe too).
+    const shared = once ? `<ol class="dv-notes dv-shared">${(drawn[1]?.notes ?? []).map((t) => `<li data-short="${esc(t)}">${esc(t)}</li>`).join('')}</ol>` : '';
+    return `${lone}<div class="dv" data-dv>${panes.map(pane).join('')}${shared}</div>`;
   };
 
   // ```ask <chat name as in the sidebar>: the chat's questions as cards. Lines before the first "? " are the block's intro;
@@ -453,9 +577,10 @@ export function build(md: string, baseDir = '.', options: BuildOptions = {}): Bu
       for (const y of x.opts) if (y.what === '') errors.push(`question ${n}, option "${y.label}": say what changes if it is picked ("label | what changes | level: why")`);
       const qWords = x.text.split(/\s+/u).length;
       if (qWords > 22) notes.push(`question ${n} is ${qWords} words: keep the question short, the rest goes in the line under it`);
-      const wide = x.opts.some((y) => y.shots.length > 0);
-      const opts = x.opts.map(optionCard).join('');
-      return `<article class="ak-q" data-n="${n}" data-q="${esc(x.text.replace(/`/gu, ''))}"><h3><span class="ak-n">${n}</span><span>${inline(x.text)}</span></h3>${x.ctx.map((c) => `<p class="ak-ctx">${inline(c)}</p>`).join('')}${shots(x.shots)}<div class="ak-opts${wide ? ' ak-wide' : ''}">${opts}</div></article>`;
+      if ([...x.ctx, ...x.opts.map((y) => y.what)].some((t) => PATH.test(t))) notes.push(`question ${n} names a file path: the owner reads what changed, not where; drop the path`);
+      const halves = compare(x, n);
+      const opts = halves === '' ? x.opts.map(optionCard).join('') : x.opts.map((y) => optionCard({ ...y, shots: [] })).join('');
+      return `<article class="ak-q" data-n="${n}" data-q="${esc(x.text.replace(/`/gu, ''))}"><h3><span class="ak-n">${n}</span><span>${inline(x.text)}</span></h3>${x.ctx.map((c) => `<p class="ak-ctx">${inline(c)}</p>`).join('')}${halves === '' ? shots(x.shots.filter(isShot)) : halves}<div class="ak-opts">${opts}</div></article>`;
     });
     // Two blocks for one chat become one section: one copy button must carry all of that chat's answers.
     const same = asks.find((a) => a.to === to);
@@ -468,7 +593,11 @@ export function build(md: string, baseDir = '.', options: BuildOptions = {}): Bu
     }
   };
   const acctTag = (a: string): string => (a === '' ? '' : `<span class="ak-acct">${ui.acct} <b>${esc(a)}</b></span>`);
-  const askSection = (a: AskBlock): string => `<section class="ak-chat" data-chat="${esc(a.to)}" data-account="${esc(a.acct)}"><header class="ak-chat-h"><span>${ui.to}</span><b>«${esc(a.to)}»</b>${acctTag(a.acct)}<button type="button" class="ak-name" data-ak-name="${esc(a.to)}">${ui.name}</button></header>${a.intro.length > 0 ? `<p class="ak-intro">${a.intro.map(inline).join('<br>')}</p>` : ''}${a.cards.join('')}</section>`;
+  // A chat's name is its own copy button (ask.js): no separate «Скопировать название» (owner, 2026-12-02).
+  const nameOf = (n: string): string => `<b class="ak-name" data-ak-name="${esc(n)}">«${esc(n)}»</b>`;
+  // One block on the page needs no header and no intro above the cards: its chat line and intro are at the bottom
+  // (owner, 2026-12-02). Several blocks keep a slim header each, so every answer finds its chat.
+  const askSection = (a: AskBlock): string => `<section class="ak-chat" data-chat="${esc(a.to)}" data-account="${esc(a.acct)}"><header class="ak-chat-h${asks.length === 1 ? ' ak-quiet' : ''}"><span>${ui.to}</span>${nameOf(a.to)}${acctTag(a.acct)}</header>${a.intro.length > 0 && asks.length > 1 ? `<p class="ak-intro">${a.intro.map(inline).join('<br>')}</p>` : ''}${a.cards.join('')}</section>`;
 
   // ```flow: one row per line, "label | step -> step (ok: note) -> step (bad: note)"; a last line "= caption".
   // Boxes are HTML, not SVG, so long words wrap instead of overflowing.
@@ -524,6 +653,20 @@ export function build(md: string, baseDir = '.', options: BuildOptions = {}): Bu
     return `<figure class="bars">${rows.map((r) => `<div class="bar${r.hot ? ' hot' : ''}"><span>${inline(r.label)}</span><div><i style="width:${Math.max(1, Math.round((r.v / max) * 100))}%"></i><b>${esc(r.shown)}</b></div></div>`).join('')}${cap === undefined ? '' : `<figcaption>${inline(cap.trim().replace(/^=\s*/u, ''))}</figcaption>`}</figure>`;
   };
 
+  // ```html [height=420]: any live content (a chart, an animation, a three.js scene) in a sandboxed frame: scripts run, but
+  // the frame cannot reach the page, its storage or the answers. With no height it reports its own once it has drawn.
+  const frame = (info: string, body: readonly string[]): string => {
+    const doc = body.join('\n').trim();
+    if (doc === '') {
+      errors.push('an empty ```html block');
+      return '';
+    }
+    const h = /\bheight=(\d+)/u.exec(info)?.[1];
+    const fit = '<script>(()=>{const s=()=>parent.postMessage({rpH:document.body.scrollHeight},"*");addEventListener("load",s);new ResizeObserver(s).observe(document.body)})()</script>';
+    const head = '<!doctype html><meta charset="utf-8"><meta name="color-scheme" content="dark"><style>html{color-scheme:dark;background:transparent;color:#e9eef3;font:16px/1.5 system-ui,sans-serif}body{margin:0}</style>';
+    return `<figure class="rp-html"><iframe sandbox="allow-scripts" title="html" ${h === undefined ? 'data-auto style="height:9.375rem"' : `style="height:${Number(h) / 16}rem"`} srcdoc="${esc(head + doc + (h === undefined ? fit : ''))}"></iframe></figure>`;
+  };
+
   const isBreak = (l: string): boolean => /^\s*$/u.test(l) || FENCE.test(l) || /^(#{1,4} |> ?|\s*(?:[-*+]|\d{1,3}[.)]) |\|.*\||---\s*$|!\[)/u.test(l);
 
   // A fenced block: the info after the fence picks the picture or the code box. Returns the HTML and the next line.
@@ -545,6 +688,7 @@ export function build(md: string, baseDir = '.', options: BuildOptions = {}): Bu
       const s = svgSafe(body.join('\n'));
       return [s === '' ? '' : `<figure>${s}</figure>`, i];
     }
+    if (lang === 'html') return [frame(info, body), i];
     if (lang === 'flow') return [flow(body), i];
     if (lang === 'bars') return [bars(body), i];
     return [`<pre><button type="button">${ui.copy}</button><code>${esc(body.join('\n'))}</code></pre>`, i];
@@ -725,7 +869,11 @@ export function build(md: string, baseDir = '.', options: BuildOptions = {}): Bu
       return m;
     });
     if (good === 0 && bad === 0) errors.push('"## Чем проверено" has no list: one item per claim, how it was checked, «не доказано» where it was not');
-    proofHtml = `<section class="ak-proof"><h2>${ui.proof}</h2>${good + bad > 0 ? `<p class="ak-proof-sum">${ui.proofSum(good, bad)}</p>` : ''}${list}</section>`;
+    // Folded at the bottom; its line still says how much is unproven, in red.
+    // Only the unproven count is red (red team, round 4: the whole line was).
+    const [okSum, unSum] = ui.proofSum(good, bad);
+    const count = good + bad > 0 ? ` · <span>${okSum}</span> <span class="${bad > 0 ? 'ak-un-n' : ''}">${unSum}</span>` : '';
+    proofHtml = `<details class="dv-proof"><summary>${ui.proofTitle}${count}</summary><section class="ak-proof"><h2>${ui.proof}</h2>${list}</section></details>`;
   }
   const body = leadHtml + rest + proofHtml;
   const leadWords = words(leadHtml.replace(/<[^>]+>/gu, ' '));
@@ -733,7 +881,13 @@ export function build(md: string, baseDir = '.', options: BuildOptions = {}): Bu
   const firstAskBlock = asks[0];
   const askHtml = firstAskBlock === undefined
     ? `<p class="ak-none">${ui.none}</p>`
-    : `<section class="ak-asks">${asks.length > 1 || firstAskBlock.to !== chat || qn > 1 ? `<p class="ak-sum">${ui.sum(qn, asks.length)}</p>` : ''}${asks.map(askSection).join('')}</section>`;
+    : `<section class="ak-asks${asks.length > 1 ? ' ak-multi' : ''}">${asks.length > 1 ? `<p class="ak-sum">${ui.sum(qn, asks.length)}</p>` : ''}${asks.map(askSection).join('')}</section>`;
+  // The line at the bottom names the chat the answers go to: the one block's chat, else the chat that made the page.
+  const only = asks.length === 1 ? firstAskBlock : undefined;
+  const foot = only === undefined
+    ? `${ui.from} ${nameOf(chat)}${acctTag(account)}`
+    : `${ui.to} ${nameOf(only.to)}${acctTag(only.acct)}`;
+  const footIntro = only === undefined || only.intro.length === 0 ? '' : `<p class="rp-intro">${only.intro.map(inline).join('<br>')}</p>`;
   const total = words(prose) + askWords;
   if (total > 1500) notes.push(`${total} words: long. Fine if it explains; cut whatever the reader would skip`);
   for (const p of body.match(/<p>[\s\S]*?<\/p>/gu) ?? []) {
@@ -741,22 +895,25 @@ export function build(md: string, baseDir = '.', options: BuildOptions = {}): Bu
     if (n > 130) notes.push(`a paragraph of ${n} words: split it where the thought turns`);
   }
 
-  const css = readFileSync(new URL('./report.css', import.meta.url), 'utf8') + readFileSync(new URL('./ask.css', import.meta.url), 'utf8');
-  // Always inlined: the chat bar's copy button needs it on a page without questions too; it stops early there.
-  const askJs = readFileSync(new URL('./ask.js', import.meta.url), 'utf8');
-  // Code blocks copy through ask.js's one copy routine (clipboard, then execCommand, then a box to copy by hand).
-  const copy = `document.addEventListener('click',e=>{const b=e.target.closest('pre button');if(!b)return;const c=b.nextElementSibling;window.akCopy(c.textContent,()=>{b.textContent=${JSON.stringify(ui.done)};setTimeout(()=>b.textContent=${JSON.stringify(ui.copy)},2000)})})`;
+  const own = (f: string): string => readFileSync(new URL(`./${f}`, import.meta.url), 'utf8');
+  const css = own('report.css') + own('ask.css') + own('compare.css');
+  const script = (js: string): string => `<script>${js.replace(/<\/script/giu, '<\\/script')}</script>`;
+  // Code blocks copy through ask.js's one copy routine (clipboard, then execCommand, then a box to copy by hand); an
+  // ```html frame without a height reports its own.
+  const copy = `document.addEventListener('click',e=>{const b=e.target.closest('pre button');if(!b)return;const c=b.nextElementSibling;window.akCopy(c.textContent,()=>{b.textContent=${JSON.stringify(ui.done)};setTimeout(()=>b.textContent=${JSON.stringify(ui.copy)},2000)})});addEventListener('message',e=>{const h=e.data&&e.data.rpH;if(typeof h!=='number')return;for(const f of document.querySelectorAll('iframe[data-auto]'))if(f.contentWindow===e.source)f.style.height=Math.ceil(h)+'px'})`;
+  // The shell is compare.js's (top bar, halves, foot), dark only; ask.js, inlined last on every page, owns the answers.
   const html = `<!doctype html>
-<html lang="${ui.lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<html lang="${ui.lang}" class="dark dv-on rp"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="dark">
 <title>${esc(title.replace(/`/gu, ''))}</title><style>${css}</style></head>
-<body data-chat="${esc(chat)}" data-account="${esc(account)}" data-page="${esc(title.replace(/`/gu, ''))}"><main>
-<div class="ak-chatbar">${ui.from} <b>«${esc(chat)}»</b>${acctTag(account)}<button type="button" class="ak-name" data-ak-name="${esc(chat)}">${ui.name}</button></div>
-<h1>${inline(title)}</h1>
-${leadHtml}
+<body data-chat="${esc(chat)}" data-account="${esc(account)}" data-page="${esc(title.replace(/`/gu, ''))}"><main class="mk-wrap">
+<header class="mk-top"></header>
+<h1 class="mk-h1">${inline(title)}</h1>
+<div class="rp-lead">${leadHtml}</div>
 ${askHtml}
-${rest}
+${rest === '' ? '' : `<div class="rp-text">${rest}</div>`}
 ${proofHtml}
-</main><script>${copy}</script>${askJs === '' ? '' : `<script>${askJs.replace(/<\/script/giu, '<\\/script')}</script>`}</body></html>
+${footIntro}<div class="ak-chatbar">${foot}</div>
+</main><script>${copy}</script>${script(own('compare.js'))}${script(own('ask.js'))}</body></html>
 `;
   return { html, errors, notes, words: total, title, questions: qn, chats: asks.map((a) => a.to) };
 }

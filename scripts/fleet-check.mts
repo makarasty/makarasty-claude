@@ -39,7 +39,7 @@ const TARGETS: Target[] = [
   { name: 'browser probes (scripts/*.ts)', tsconfig: 'src/tsconfig.probes.json', paths: ['scripts/design-probe.ts', 'scripts/visual-probe.ts'] },
   { name: 'tools hooks and skills', tsconfig: 'src/tsconfig.tools.json', paths: ['tools/hooks', 'tools/skills'], ignore: ['tools/hooks/*.ts', 'tools/skills/walk/**', 'tools/skills/**/*.ts', ...BUILT] },
   { name: 'tools/skills/walk (skill that drives a browser page: DOM types)', tsconfig: 'src/tsconfig.walk.json', paths: ['tools/skills/walk'] },
-  { name: 'tools page scripts (report ask.ts, video example: plain browser scripts)', tsconfig: 'src/tsconfig.page.json', paths: ['tools/skills/report/ask.ts', 'tools/skills/video/example'], ignore: BUILT },
+  { name: 'tools page scripts (report ask.ts and compare.ts, video example: plain browser scripts)', tsconfig: 'src/tsconfig.page.json', paths: ['tools/skills/report/ask.ts', 'tools/skills/report/compare.ts', 'tools/skills/video/example'], ignore: BUILT },
   { name: 'hooks (function hooks of the fleet plugin)', tsconfig: 'src/tsconfig.hooks-root.json', paths: ['hooks'], ignore: ['hooks/*.mts'], needs: '.claude-plugin/types/claude-code', env: ONE_THREAD },
   { name: 'tools/hooks (function hooks of the tools plugin)', tsconfig: 'src/tsconfig.hooks-tools.json', paths: ['tools/hooks'], ignore: ['tools/hooks/*.mts'], needs: 'tools/.claude-plugin/types/claude-code', env: ONE_THREAD },
 ];

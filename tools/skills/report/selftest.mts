@@ -95,22 +95,23 @@ const askMd = (body: string, info = ''): string => `${head}## Подробнос
 const good = '? Перенести?\n* Да | станет рядом | высокая: прочитал код\n- Нет | как сейчас';
 const page = build(askMd(good, ' Hub: cards'));
 check('ask: builds', page.errors.length === 0, page.errors.join(' | '));
-check('ask: the chat bar names the chat that made the page', page.html.includes('Страницу сделал чат <b>«Тестовый чат»</b>'));
-check('ask: the block names the chat its answers go to', page.html.includes('data-chat="Hub: cards"') && page.html.includes('<b>«Hub: cards»</b>'));
+check('ask: the line at the bottom names where the answers go, the name copies itself (no separate button)', page.html.includes('<div class="ak-chatbar">Ответ в чат <b class="ak-name" data-ak-name="Hub: cards">«Hub: cards»</b></div>') && !page.html.includes('Скопировать название'));
+check('ask: one block for the page\'s own chat: the bottom line names it as where the answers go', build(askMd(good)).html.includes('<div class="ak-chatbar">Ответ в чат <b class="ak-name" data-ak-name="Тестовый чат">«Тестовый чат»</b>'));
+check('ask: the block names the chat its answers go to', page.html.includes('data-chat="Hub: cards"') && page.html.includes('<b class="ak-name" data-ak-name="Hub: cards">«Hub: cards»</b>'));
 check('ask: questions sit above the details, proof is last', page.html.indexOf('class="ak-q"') < page.html.indexOf('<h2>Подробности') && page.html.indexOf('class="ak-proof"') > page.html.indexOf('<h2>Подробности'));
 check('ask: recommended and confidence are shown', page.html.includes('data-rec') && page.html.includes('рекомендую') && page.html.includes('Уверенность: высокая'));
-check('ask: an unproven line is marked and counted', page.html.includes('class="ak-un"') && page.html.includes('Доказано: 1. Не доказано: 1.'));
+check('ask: an unproven line is marked and counted', page.html.includes('class="ak-un"') && page.html.includes('<span>Доказано: 1.</span> <span class="ak-un-n">Не доказано: 1.</span>'));
 check('ask: the runtime is inlined on every page (the chat bar copy button needs it)', page.html.includes("'ak-dock'") && build(`${head}текст\n`).html.includes("'ak-dock'"));
 // Review cases (2026-11-27): one chat in two blocks, text after the cards, proof headings and lists, odd image paths.
 const two = build(`${head}${F}ask X\n${good}\n${F}\n\nсередина\n\n${F}ask X\n? Ещё?\n- А | а | вкус: x\n- Б | б\n${F}\n\nпосле карточек\n\n## Чем проверено\n\n- да.\n`);
 check('ask: two blocks for one chat become one section numbered 1, 2', count(two.html, /class="ak-chat"/gu) === 1 && two.html.includes('data-n="2"') && !two.html.includes('в 2 чат'), two.errors.join(' | '));
 check('ask: text after the cards stays below them when there is no other heading', two.html.indexOf('после карточек') > two.html.indexOf('class="ak-asks"'));
 const acc = rawBuild(`${head}${F}ask Hub | dev2\n${good}\n${F}\n\n${F}ask Pulse\n${good}\n${F}\n\n${F}ask\n${good}\n${F}\n\n## Чем проверено\n\n- да.\n`, '.', { chat: 'Тестовый чат', account: 'dev', accountOf: (t) => (t === 'Pulse' ? 'main' : '') });
-check('account: the chat bar and each block name the account (given, looked up, or the page\'s own)', acc.html.includes('data-account="dev"') && acc.html.includes('Страницу сделал чат <b>«Тестовый чат»</b><span class="ak-acct">аккаунт <b>dev</b>') && acc.html.includes('data-chat="Hub" data-account="dev2"') && acc.html.includes('data-chat="Pulse" data-account="main"') && acc.html.includes('data-chat="Тестовый чат" data-account="dev"'), acc.errors.join(' | '));
+check('account: the chat line and each block name the account (given, looked up, or the page\'s own)', acc.html.includes('data-account="dev"') && acc.html.includes('Страницу сделал чат <b class="ak-name" data-ak-name="Тестовый чат">«Тестовый чат»</b><span class="ak-acct">аккаунт <b>dev</b>') && acc.html.includes('data-chat="Hub" data-account="dev2"') && acc.html.includes('data-chat="Pulse" data-account="main"') && acc.html.includes('data-chat="Тестовый чат" data-account="dev"'), acc.errors.join(' | '));
 check('account: an unknown account shows no tag', build(askMd(good, ' Чужой')).html.includes('data-chat="Чужой" data-account=""'));
 check('ask: Russian plural for chats', build(`${askMd(good, ' A')}\n${F}ask B\n${good}\n${F}\n`).html.includes('в 2 чатах'));
 const nested = build(`${head}текст\n\n## Чем проверено\n\n- Тесты прошли\n  - e2e не проверено\n`);
-check('proof: a nested unproven line marks the child, not its parent', nested.html.includes('<li class="ak-un" data-un="не доказано">e2e не проверено') && nested.html.includes('<li>Тесты прошли') && nested.html.includes('Доказано: 1. Не доказано: 1.'), nested.html.split('ak-proof"')[1]);
+check('proof: a nested unproven line marks the child, not its parent', nested.html.includes('<li class="ak-un" data-un="не доказано">e2e не проверено') && nested.html.includes('<li>Тесты прошли') && nested.html.includes('Не доказано: 1.'), nested.html.split('ak-proof"')[1]);
 check('proof: "## Proof of concept" is not the proof section', /Чем проверено/u.test(rawBuild(`${head}## Proof of concept\n\n- x\n`, '.', { chat: 'x' }).errors.join(' ')));
 check('proof: an empty proof section is refused', /has no list/u.test(rawBuild(`${head}## Чем проверено\n\nабзац.\n`, '.', { chat: 'x' }).errors.join(' ')));
 check('proof: two proof sections are refused', /two "## Чем проверено"/u.test(rawBuild(`${head}## Чем проверено\n\n- а\n\n## Как проверено ещё\n\n- б\n`, '.', { chat: 'x' }).errors.join(' ')));
@@ -139,10 +140,65 @@ png.writeUInt32BE(10, 16);
 png.writeUInt32BE(10, 20);
 writeFileSync(join(pngDir, 's.png'), png);
 const marked = build(askMd('? А?\n![до](s.png#box=1,1,5,5)\n- Да | x | высокая: y\n- Нет | z'), pngDir);
-check('ask: a #box mark draws a rounded box in image pixels of the PNG, with the arrow', marked.html.includes('class="ak-mk"') && marked.html.includes('viewBox="0 0 10 10"') && marked.html.includes('d="M3 1H3Q5 1 5 3') && count(marked.html, /<path class="h"/gu) === 2, marked.errors.join(' | '));
+check('ask: a #box mark draws a dashed rounded box in image pixels of the PNG, 5 px outside the spot (clipped to the picture), no arrow', marked.html.includes('class="ak-mk"') && marked.html.includes('viewBox="0 0 10 10"') && marked.html.includes('class="bx" d="M5 0H5Q10 0 10 5') && marked.html.includes('data-box="0,0,10,10"') && count(marked.html, /<path class="h/gu) === 1, marked.errors.join(' | '));
+check('ask: a PNG shot carries its size, so the page knows its box before it loads', marked.html.includes('width="10" height="10"'));
+const dense = build(askMd('? А?\n![до](s.png#box=1,1,5,5&dpr=2)\n- Да | x | высокая: y\n- Нет | z'), pngDir).html;
+check('density: #dpr=2 draws a 10x10 shot at 5x5, its marks still in its 10x10 pixels', dense.includes('<div class="ak-frame" style="width:5px"><img') && dense.includes('width="5" height="5"') && dense.includes('viewBox="0 0 10 10"'));
+writeFileSync(join(pngDir, 'r@2x.png'), png);
+check('density: "@2x" in the file name means 2x', build(askMd('? А?\n![до](r@2x.png)\n- Да | x | высокая: y\n- Нет | z'), pngDir).html.includes('width="5" height="5"'));
+const u32 = (n: number): Buffer => { const b = Buffer.alloc(4); b.writeUInt32BE(n); return b; };
+writeFileSync(join(pngDir, 'p.png'), Buffer.concat([png.subarray(0, 8), u32(13), Buffer.from('IHDR'), u32(10), u32(10), Buffer.alloc(9), u32(9), Buffer.from('pHYs'), u32(5669), u32(5669), Buffer.from([1]), Buffer.alloc(4), Buffer.from('IDAT')]));
+check('density: a pHYs of 144 dpi means 2x', build(askMd('? А?\n![до](p.png)\n- Да | x | высокая: y\n- Нет | z'), pngDir).html.includes('width="5" height="5"'));
+check('density: a page picture takes its CSS size too', build(`${head}![снимок](r@2x.png)\n`, pngDir).html.includes('width="5" height="5" alt="снимок"'));
+check('density: a dpr out of 1 to 4 is refused', /device pixel ratio/u.test(build(askMd('? А?\n![до](s.png#dpr=9)\n- Да | x | высокая: y\n- Нет | z'), pngDir).errors.join(' ')));
+// Figma-style areas: a padding and a gap, hatched, their size written inside (the label, or the thickness in CSS px).
+const areas = build(askMd('? А?\n![до](s.png#pad=0,0,10,4&gap=2,6,8,10:8 px)\n- Да | x | высокая: y\n- Нет | z'), pngDir);
+check('marks: pad= draws a hatched area sized in percent with its thickness, gap= with its own label', areas.errors.length === 0 && areas.html.includes('<i class="ak-pad mk-out" style="left:0.00%;top:0.00%;width:100.00%;height:40.00%"><b>4 px</b></i>') && areas.html.includes('<i class="ak-gap mk-out" style="left:20.00%;top:60.00%;width:60.00%;height:40.00%"><b>8 px</b></i>'), areas.errors.join(' | '));
+check('marks: a pad on a 2x shot says its size in CSS pixels', build(askMd('? А?\n![до](s.png#pad=0,0,10,4&dpr=2)\n- Да | x | высокая: y\n- Нет | z'), pngDir).html.includes('<b>2 px</b>'));
+check('marks: a pad outside the image is refused', /#pad= and #gap=/u.test(build(askMd('? А?\n![до](s.png#pad=0,0,20,4)\n- Да | x | высокая: y\n- Нет | z'), pngDir).errors.join(' ')));
+const twice = build(askMd('? А?\n![Было](s.png#box=1,1,5,5:полоса)\n* Оставить так | x | высокая: y\n  ![Стало](s.png#box=1,1,5,5:полоса)\n- Вернуть как было | z'), pngDir);
+check('marks: a pair with the same labels on both shots shows the chips once, in one row under both halves', count(twice.html, /<li data-short="полоса">/gu) === 1 && twice.html.includes('<ol class="dv-notes dv-shared"><li data-short="полоса">'));
 check('ask: a box outside the image is refused', /inside 10x10/u.test(build(askMd('? А?\n![до](s.png#box=1,1,50,5)\n- Да | x | высокая: y\n- Нет | z'), pngDir).errors.join(' ')));
 const ruled = build(askMd('? А?\n![до](s.png#box=1,2,6,8:текст 16 px&dim=8,3,8,7:16 px)\n- Да | x | высокая: y\n- Нет | z'), pngDir);
-check('ask: a box label and a ruler render as text labels, with level lines back to the box', ruled.errors.length === 0 && ruled.html.includes('ak-lab ak-lab-box') && ruled.html.includes('>текст 16 px<') && ruled.html.includes('ak-lab ak-lab-v') && ruled.html.includes('class="lv" d="M1 3H8M1 7H8"'), ruled.errors.join(' | '));
+check('ask: a box label becomes pin 1 on the box corner and chip 1 under the shot; a ruler keeps its text label and level lines', ruled.errors.length === 0 && ruled.html.includes('<span class="mk-pin" data-b="0" style="left:100.00%;top:0.00%">1</span>') && ruled.html.includes('<li title="текст 16 px"><b>1</b>текст 16 px</li>') && ruled.html.includes('ak-lab ak-lab-v') && ruled.html.includes('class="lv" d="M1 3H8M1 7H8"'), ruled.errors.join(' | '));
+
+// The halves (compare.js): a report of done work, a choice between variants, one shot alone, the old before/after pair.
+// The page's own markup, without the inlined CSS and runtimes (they name the same classes).
+const markup = (r: BuildResult): BuildResult => ({ ...r, html: r.html.slice(r.html.indexOf('<body'), r.html.indexOf('<script>')) });
+const halves = (body: string): BuildResult => markup(build(askMd(body), pngDir));
+const slice = (html: string, from: string, to: string): string => html.slice(html.indexOf(from), html.indexOf(to, html.indexOf(from)));
+const done = halves('? Календарь без пустой полосы\n![Было](s.png#box=1,1,5,5:полоса)\n* Оставить так | Остаётся как стало | высокая: снимки до и после\n  ![Стало](s.png)\n- Вернуть как было | Правка откатится');
+const dv = slice(done.html, '<div class="dv" data-dv>', '<div class="ak-opts">');
+check('halves: a before shot and an after option make "now" and "A", each picking its option', done.errors.length === 0 && dv.includes('<section class="dv-opt" data-dv-opt="now" data-title="Было" data-ak="Вернуть как было" data-pick="Вернуть как было"') && dv.includes('<section class="dv-opt" data-dv-opt="A" data-title="Стало" data-ak="Оставить так" data-pick="Оставить так"'), done.errors.join(' | ') + dv.slice(0, 300));
+check('halves: a before/after pair shows no option line, no confidence and no «рекомендую» for keeping it; both stay on hover', !dv.includes('class="dv-line"') && !dv.includes('class="dv-sure') && !dv.includes('data-rec=') && dv.includes('data-hint="Остаётся как стало · Уверенность: высокая: снимки до и после"') && dv.includes('<li data-short="полоса">полоса</li>') && done.html.includes('<div class="ak-opt" data-v="Оставить так" data-rec>'), dv.slice(0, 600));
+check('halves: a pair says «рекомендую» only when the chat recommends going back', halves('? А?\n![Было](s.png)\n- Оставить так | x | высокая: y\n  ![Стало](s.png)\n* Вернуть как было | z').html.includes('data-dv-opt="now" data-title="Было" data-ak="Вернуть как было" data-pick="Вернуть как было" data-hint="z" data-rec="рекомендую"'));
+check('halves: no shot is printed twice (the options lose theirs to the halves)', count(done.html, /class="ak-shot"/gu) === 2);
+const variants = halves('? Какая карточка?\n![Сейчас](s.png)\n- Компактная | меньше | вкус: x\n  ![A](s.png)\n- Сначала название | крупнее\n  ![B](s.png)\n- Оставить | как сейчас\n- Переделать | по комментарию');
+check('halves: two variants and "now" make three screens; "now" is kept by the first option without a shot', count(variants.html, /class="dv-opt"/gu) === 3 && variants.html.includes('data-dv-opt="B" data-title="B" data-ak="Сначала название"') && variants.html.includes('data-dv-opt="now" data-title="Сейчас" data-ak="Оставить"') && !variants.html.includes('data-ak="Переделать"'), variants.errors.join(' | '));
+const lone = halves('? Блок 3. Поиск\n![правка сделана до снимка](-)\n* Оставить так | Остаётся | средняя: снимка «до» нет\n  ![Стало](s.png)\n- Вернуть как было | Откатится');
+check('halves: one shot alone is one screen with a visible "no before" line and its reason', lone.errors.length === 0 && count(lone.html, /class="dv-opt"/gu) === 1 && lone.html.includes('<p class="dv-nobefore">Снимка «как было» нет: правка сделана до снимка</p>'), lone.errors.join(' | '));
+check('halves: one shot with no stated reason still says the before is missing', halves('? А?\n* Оставить так | x | высокая: y\n  ![Стало](s.png)\n- Вернуть | z').html.includes('<p class="dv-nobefore">Снимка «как было» нет</p>'));
+const pair = halves('? Блок 1\n![Как было](s.png) ![Как стало](s.png)\n* Принять | Остаётся как стало | высокая: y\n- Переделать | по комментарию');
+check('halves: two question shots are before and after, the first option keeps the after', pair.html.includes('data-dv-opt="now" data-title="Как было">') && pair.html.includes('data-dv-opt="A" data-title="Как стало" data-ak="Принять"'), pair.errors.join(' | '));
+const still = halves('? А?\n![Сейчас](s.png)\n- Да | x | высокая: y\n- Нет | z');
+check('halves: a question with only its own shot has nothing to compare: the shot, then the option cards', !still.html.includes('data-dv') && still.html.includes('class="ak-shots"') && still.html.includes('class="ak-opt"'));
+check('halves: a file path in a question is a note (the owner reads what changed, not where)', halves('? А?\nФайлы: `frontend/src/ui/DatePicker.vue`.\n- Да | x | высокая: y\n- Нет | z').notes.some((x) => /file path/u.test(x)));
+
+// Free content: a sandboxed live HTML frame and a video, both embedded.
+const live = build(`${head}\`\`\`html height=300\n<canvas id=c></canvas><script>c.width=9</script>\n\`\`\`\n\n\`\`\`html\n<p>auto</p>\n\`\`\`\n`);
+check('html: a frame that runs scripts but not as the page, fixed height from height=', live.errors.length === 0 && live.html.includes('<iframe sandbox="allow-scripts" title="html" style="height:18.75rem" srcdoc="') && live.html.includes('&lt;canvas id=c&gt;'), live.errors.join(' | '));
+check('html: without height= the frame reports its own and the page listens', live.html.includes('data-auto') && live.html.includes('rpH:document.body.scrollHeight') && live.html.includes("addEventListener('message'"));
+check('html: an empty block is refused', /empty ```html/u.test(errs(`${head}\`\`\`html\n\n\`\`\`\n`)));
+writeFileSync(join(pngDir, 'clip.webm'), Buffer.from('1a45dfa3', 'hex'));
+const film = build(`${head}![Как работает](clip.webm)\n`, pngDir);
+check('video: a .webm or .mp4 line is an embedded, muted, looping video with controls', film.errors.length === 0 && film.html.includes('<figure class="rp-video"><video controls muted loop playsinline preload="metadata" src="data:video/webm;base64,'), film.errors.join(' | '));
+check('video: a video shot in a question is a screen; a mark on it is refused', halves('? А?\n- Да | x | высокая: y\n  ![клип](clip.webm)\n- Нет | z').html.includes('class="ak-frame ak-vid"><video') && /needs a PNG/u.test(halves('? А?\n![клип](clip.webm#box=1,1,2,2)\n- Да | x | высокая: y\n- Нет | z').errors.join(' ')));
+const shell = build(askMd('? Календарь\n![Было](s.png)\n* Оставить так | x | высокая: y\n  ![Стало](s.png)\n- Вернуть как было | z'), pngDir).html;
+check('shell: dark only, one top bar, compare.js inlined before ask.js, the proof folded with its count', shell.includes('<html lang="ru" class="dark dv-on rp">') && shell.includes('<header class="mk-top"></header>') && shell.indexOf('const PARTS') > 0 && shell.indexOf('const PARTS') < shell.indexOf("'ak-dock'") && /<details class="dv-proof"><summary>Чем проверено · <span>Доказано: 1\.<\/span> <span class="ak-un-n">Не доказано: 1\.<\/span><\/summary>/u.test(shell));
+check('shell: one block on the page has no header, no intro and no "needed from you" box above the cards', shell.includes('class="ak-chat-h ak-quiet"') && !markup(build(askMd(`Интро блока.\n${good}`, ' Другой'))).html.includes('<p class="ak-intro">') && !markup(build(askMd(good, ' Другой'))).html.includes('class="ak-sum"'));
+const twoChats = markup(build(`${askMd(good, ' A')}\n${F}ask B\nИнтро B.\n${good}\n${F}\n`));
+check('shell: several blocks keep a slim header and intro each, and the "needed from you" box', !twoChats.html.includes('ak-quiet') && twoChats.html.includes('<p class="ak-intro">Интро B.</p>') && twoChats.html.includes('class="ak-sum"'));
+check('shell: the one block\'s intro goes to the bottom, above the chat line', markup(build(askMd(`Интро блока.\n${good}`))).html.includes('<p class="rp-intro">Интро блока.</p><div class="ak-chatbar">'));
 check('ask: a horizontal ruler without a box renders', build(askMd('? А?\n![до](s.png#dim=1,5,9,5:8 px)\n- Да | x | высокая: y\n- Нет | z'), pngDir).html.includes('ak-lab ak-lab-h'));
 const markCases: [string, string, RegExp][] = [['a ruler without its size', 'dim=8,3,8,7', /says its size/u], ['a slanted ruler', 'dim=1,1,5,5:4 px', /x1=x2/u], ['a ruler outside the image', 'dim=8,3,8,70:4 px', /inside 10x10/u], ['an unknown mark', 'arrow=1,1,2,2', /unknown mark/u]];
 for (const [n, frag, re] of markCases) {
@@ -153,6 +209,17 @@ writeFileSync(join(pngDir, 'Screenshot 1 (2).png'), png);
 const spaced = build(askMd('? А?\n![до](Screenshot 1 (2).png "t") ![после](Screenshot%201%20(2).png)\n- Да | x | высокая: y\n- Нет | z'), pngDir);
 check('ask: a shot path with spaces, parentheses, %20 or a "title" embeds', count(spaced.html, /class="ak-shot"/gu) === 2 && !spaced.html.includes('!['), spaced.errors.join(' | '));
 rmSync(pngDir, { recursive: true, force: true });
+
+// check.mts: the judging is pure; the browser part runs it on built pages (SKILL.md section 3).
+const { judge, moved, toFacts } = await import('./check.mts');
+const clean = toFacts({ scroll: [1440, 1440], bar: { height: 64, lines: 1, overlap: false }, glyphs: [{ what: 'pin', dx: 0.3, dy: -0.4 }], badges: [{ what: 'rec', dy: 0.2 }], overlaps: [], marks: [{ what: 'm1', off: 0.8 }], twicePins: 0 });
+check('check: a page within half a pixel everywhere passes', judge(clean).length === 0, judge(clean).join(' | '));
+const dirty = toFacts({ scroll: [1460, 1440], bar: { height: 80, lines: 2, overlap: true }, glyphs: [{ what: 'pin', dx: 0, dy: 1.5 }], badges: [{ what: 'rec', dy: -4.25 }], overlaps: [{ what: 'a / b', area: 30 }], marks: [{ what: 'm7', off: 25 }], twicePins: 21, frameTabs: 65 });
+check('check: scroll, a wrapped bar, an off-centre glyph, a crooked badge, text over text, a stray mark, doubled pins and Tab stops inside frames all fail', judge(dirty).length === 9, judge(dirty).join(' | '));
+check('check: a box that moves past half a pixel is reported, one within it is not', moved({ a: [0, 0, 10, 10], b: [5, 5, 1, 1] }, { a: [0, 0.4, 10, 10], b: [5, 6, 1, 1] }).length === 1 && moved({ a: [1, 1, 1, 1] }, {}).some((x) => x.includes('gone')));
+const limits = toFacts({ scroll: [1, 1], limits: [{ what: 'pin on words', v: 30, max: 4 }, { what: 'edge', v: 0.01, max: 0.04 }], flags: ['a dead control'] });
+check('check: a measure over its limit and a flagged defect fail, one within its limit does not', judge(limits).length === 2, judge(limits).join(' | '));
+check('check: odd input from the page reads as empty, never throws', toFacts(null).glyphs.length === 0 && toFacts({ glyphs: [3, { what: 'x' }] }).glyphs.length === 1);
 
 // The command line: a JSON input from the old skill gets one clear message; a good input writes the file.
 const dir = mkdtempSync(join(tmpdir(), 'report-selftest-'));

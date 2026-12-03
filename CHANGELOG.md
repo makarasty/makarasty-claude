@@ -1,5 +1,26 @@
 # Changelog
 
+## makarasty-tools 1.20.74 — 2026-12-03
+
+- **report and proof, one shell for every page the owner reads:** a fix report built with only «after» shots and the
+  shell's own layout bugs (two column widths, a floating bar over the shot, file paths, a chat name twice) was
+  rejected on 2026-12-02 («не вижу, как было… много текста… все сделано не по линейке»). The side-by-side decision
+  page he had approved that day (LifeLines `kit/decide.js`) became the plugin's `report/compare.ts`, and now builds
+  both kinds of page: a report of done work (Было | Стало, picks «Вернуть как было» / «Оставить так») and a choice
+  between variants (independent halves, each with its own switch). Four owner review rounds and three red-team
+  rounds (interaction, pixel geometry, first-time reader; about 110 findings) shaped it; he approved it in words on
+  2026-12-03 («Да, устраивает»). What it does: the asking chat and account on top (a click copies the name),
+  «Рядом | Шторка» on every pair and a three-layout zoom, wide shots stacked so their text stays readable, shots at
+  their native density (`dpr=`), marks drawn on a top layer with a halo that follows the background, pins kept off
+  words and at their own box, Figma-style `pad=` / `gap=` marks, user points lettered «а, б», a slim comment line,
+  free content blocks (```html in a sandboxed frame, video). `report/check.mts` runs every page with Playwright at
+  1920/1440/1280 and fails on each defect class the red teams found; SKILL.md says no page goes out before it passes.
+- **proof:** a before-shot is required; when the edit came first, the chat builds the older commit on its own check
+  server (LifeLines `npm run check-server -- <port> --ref <commit>`) or `proof.mts baseline` (a worktree, removed
+  with its junctions unlinked first). Shots are cropped to the changed spot with the same rectangle on both sides,
+  each block is one keep-or-revert question, no file paths reach the page, `--pad` / `--gap` marks and the shot's
+  density are emitted.
+
 ## makarasty-tools 1.20.73 — 2026-12-02
 
 - **notify, a silent finish line for every chat of his:** the owner asked for short reports of finished chats in
