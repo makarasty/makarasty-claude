@@ -414,6 +414,74 @@ else {
 }
 rmSync(cdir, { recursive: true, force: true });
 
+// Round 8 (owner, 2026-12-03: «должно быть одним тейком»): every medium of one question in its one block, "~" views.
+const { judgeSplit, SPLIT_PROBE, toSplit } = await import('./check.mts');
+const kdir = mkdtempSync(join(tmpdir(), 'report-selftest-k-'));
+writeFileSync(join(kdir, 'y.chart.json'), JSON.stringify({ kind: 'line', x: 'мс', y: 'px', series: [{ name: 'Было', points: [[0, 1240], [3800, 1240], [3810, 979], [6000, 979]] }, { name: 'Стало', points: [[0, 979], [6000, 979]] }] }));
+writeFileSync(join(kdir, 'bars.chart.json'), JSON.stringify({ kind: 'bars', unit: 'мс', series: ['Было', 'Стало'], rows: [{ label: 'Первый кадр', values: [1200, 800] }, { label: 'Готово', values: [3400, 2100] }] }));
+// The scene tries to reach the page and the network, then says what it got (the page cannot read it otherwise).
+writeFileSync(join(kdir, 'scene.html'), '<canvas id="c" width="640" height="400"></canvas><script>let hacked="no",csp="none";document.addEventListener("securitypolicyviolation",()=>{csp="hit"});try{parent.document.title="HACKED";hacked="yes"}catch(e){}const g=document.getElementById("c").getContext("2d");let t=0;(function f(){t+=.04;g.fillStyle="#0a0e13";g.fillRect(0,0,640,400);g.fillStyle="#00daf6";g.fillRect(300+Math.cos(t)*200,180+Math.sin(t)*120,40,40);requestAnimationFrame(f)})();fetch("https://example.com/",{mode:"no-cors"}).then(()=>"net",()=>"blocked").then((net)=>setTimeout(()=>parent.postMessage({sceneProbe:{hacked,net,csp}},"*"),400))</script>');
+const viewsMd = askMd('? Шапка не прыгает при загрузке\nЧто изменилось, одной строкой.\n~ Загрузка, видео\n![Было](a.mp4) ![Стало](b.mp4)\n![Где кнопка](y.chart.json)\n~ Кадр в середине\nРамка показывает место.\n![Было](s1.png#box=10,10,200,100:тут) ![Стало](s2.png#box=10,10,200,100:тут)\n~ Анимация гифкой\n![Было](a.gif) ![Стало](b.gif)\n~ Положение по времени\n![Где кнопка](y.chart.json)\n~ Сцена рядом со снимком\n![Снимок](s1.png) ![Сцена](scene.html#w=640&h=400)\n* Оставить так | Стоит на месте. | высокая: запись\n- Вернуть как было | Прыгает.\n? Живой макет\n![Было](s1.png)\n* Оставить так | Так. | высокая: видно\n  ![Стало](s2.png)\n- Вернуть как было | Назад.\n? Отступ и числа\n![Было](s1.png)\n![Время до готовности](bars.chart.json)\n* Оставить так | Быстрее. | высокая: замер\n  ![Стало](s2.png)\n- Вернуть как было | Медленнее.');
+const vb = build(viewsMd, kdir);
+check('views: a question of five "~" views is one block: five pairs or screens, numbered, one set of picks under the last', count(vb.html, /<section class="dv-view">/gu) === 5 && count(vb.html, /data-dv data-dv-nopick>/gu) === 4 && vb.html.includes('<span class="dv-vn">5/5</span>') && vb.html.includes('<p class="dv-vc">Рамка показывает место.</p>'), vb.errors.join(' | '));
+check('views: a scene is a sandboxed frame with no origin and no network (CSP), sized from its #w and #h', vb.html.includes('<iframe sandbox="allow-scripts" title="Сцена" width="640" height="400" srcdoc="') && vb.html.includes('Content-Security-Policy') && vb.html.includes('default-src'), vb.errors.join(' | '));
+check('views: a shot on the question or an option beside "~" views is an error; an empty view is an error', /every shot goes under a view/u.test(build(askMd('? А?\n![x](s1.png)\n~ Вид\n![Было](s1.png) ![Стало](s2.png)\n* Да | x | высокая: y\n- Нет | z'), kdir).errors.join(' ')) && /nothing to show/u.test(build(askMd('? А?\n~ Пусто\n* Да | x | высокая: y\n- Нет | z'), kdir).errors.join(' ')));
+check('split check: a «Было» / «Стало» pair outside the question fails; one inside, or a lone picture outside, passes', judgeSplit(toSplit([{ head: 'Видео', was: 1, became: 1 }])).length === 1 && judgeSplit(toSplit([{ head: 'Видео', was: 1, became: 0 }, { head: 'x', was: 0, became: 0 }])).length === 0);
+if (chromium === null || ff === null) console.log(`skip the one-block browser cases: ${chromium === null ? 'Playwright' : 'ffmpeg'} not found`);
+else {
+  const mk = (args: string[]): boolean => spawnSync(ff, ['-loglevel', 'error', '-y', ...args], { encoding: 'utf8' }).status === 0;
+  const made = mk(['-f', 'lavfi', '-i', 'testsrc=size=640x400:rate=25:duration=3', '-pix_fmt', 'yuv420p', '-g', '12', join(kdir, 'a.mp4')]) && mk(['-f', 'lavfi', '-i', 'testsrc2=size=640x400:rate=25:duration=3', '-pix_fmt', 'yuv420p', '-g', '12', join(kdir, 'b.mp4')]) && mk(['-f', 'lavfi', '-i', 'testsrc=size=320x200:rate=10:duration=2', join(kdir, 'a.gif')]) && mk(['-f', 'lavfi', '-i', 'testsrc2=size=320x200:rate=10:duration=2', join(kdir, 'b.gif')]) && mk(['-f', 'lavfi', '-i', 'color=c=0x2a3540:size=640x400', '-frames:v', '1', join(kdir, 's1.png')]) && mk(['-f', 'lavfi', '-i', 'color=c=0x3a4650:size=640x400', '-frames:v', '1', join(kdir, 's2.png')]);
+  check('one block: ffmpeg made the test media', made);
+  // Question 2's pictures become live frames, as a mockup choice page draws them.
+  const liveFrame = (word: string): string => `<div class="frame" style="width:600px;padding:24px;border-radius:12px;background:#131a21;color:#e9eef3;font:16px/1.5 system-ui"><h3 style="margin:0 0 8px">Живой макет</h3><p style="margin:0">${word}</p></div>`;
+  const page2 = build(viewsMd, kdir).html.replace(/(<article class="ak-q" data-n="2"[\s\S]*?<\/article>)/u, (art) => { let k = 0; return art.replace(/<figure class="ak-shot">[\s\S]*?<\/figure>/gu, () => liveFrame(k++ === 0 ? 'Строка до правки.' : 'Строка после правки.')); });
+  writeFileSync(join(kdir, 'k.html'), page2);
+  writeFileSync(join(kdir, 'split.html'), build(askMd('? Шапка не прыгает\n![Было](s1.png)\n* Оставить так | x | высокая: y\n  ![Стало](s2.png)\n- Вернуть как было | z').replace('## Подробности', '## Видео\n\nБыло:\n\n![Было: прыгает](a.mp4)\n\nСтало:\n\n![Стало: стоит](b.mp4)\n\n## Подробности'), kdir).html);
+  const probe = `(() => { const q1 = document.querySelector('.ak-q[data-n="1"]'); const box = (e) => e.getBoundingClientRect();
+    const inside = (a, b) => a.left >= b.left - 1 && a.right <= b.right + 1 && a.top >= b.top - 1 && a.bottom <= b.bottom + 1;
+    const ifr = document.querySelector('iframe[srcdoc]');
+    return JSON.stringify({ rows: [...q1.querySelectorAll('.dv-row')].filter((r) => box(r).height > 0).length, pairs: [...q1.querySelectorAll('[data-dv]')].map((d) => [!!d.querySelector(':scope > .dv-modes'), d.classList.contains('dv-swiping')]),
+      charts: [...document.querySelectorAll('svg.rp-chart')].map((s) => [box(s).width, box(s.querySelector('text')).height]), sandbox: ifr.getAttribute('sandbox'), ifrIn: inside(box(ifr), box(ifr.closest('.dv-pane'))) && box(ifr).width > 200,
+      frames: [...document.querySelectorAll('.dv-pane .frame')].map((f) => inside(box(f), box(f.closest('.dv-pane'))) && box(f).width > 100), title: document.title, scene: window.__scene || null, scroll: [document.documentElement.scrollWidth, innerWidth] }); })()`;
+  const kb = await chromium.launch({ headless: true }).catch(() => {
+    const cache = join(process.env['LOCALAPPDATA'] ?? join(homedir(), '.cache'), 'ms-playwright');
+    const exe = existsSync(cache) ? readdirSync(cache).filter((d) => /^chromium-\d+$/u.test(d)).sort((a, b) => Number(b.slice(9)) - Number(a.slice(9))).map((d) => join(cache, d, 'chrome-win64', 'chrome.exe')).find((p) => existsSync(p)) : undefined;
+    return chromium.launch({ headless: true, ...(exe === undefined ? {} : { executablePath: exe }) });
+  });
+  try {
+    for (const [w, h] of made ? ([[1920, 1000], [1440, 900], [1280, 800]] as const) : []) {
+      const p = await kb.newPage({ viewport: { width: w, height: h } });
+      await p.goto(pathToFileURL(join(kdir, 'k.html')).href);
+      await p.evaluate('addEventListener("message", (e) => { if (e.data && e.data.sceneProbe) window.__scene = e.data.sceneProbe; })');
+      await p.waitForTimeout(2500);
+      const r: unknown = JSON.parse(String(await p.evaluate(probe)));
+      const arr = (k: string): unknown[] => { const v = field(r, k); return Array.isArray(v) ? v : []; };
+      const scroll = arr('scroll').map(Number);
+      check(`one block ${w}: no sideways scroll; five views, one row of picks (under the last)`, (scroll[0] ?? 1) <= (scroll[1] ?? 0) && field(r, 'rows') === 1 && arr('pairs').length === 5, JSON.stringify(r));
+      check(`one block ${w}: each picture or clip pair (video, still, GIF) opens in swipe; the scene beside a still and the lone chart do not offer one`, JSON.stringify(arr('pairs')) === JSON.stringify([[true, true], [true, true], [true, true], [false, false], [false, false]]), JSON.stringify(arr('pairs')));
+      check(`one block ${w}: every chart is at least 360 px wide with 10 px or taller labels`, arr('charts').length === 3 && arr('charts').every((c) => Array.isArray(c) && Number(c[0]) >= 360 && Number(c[1]) >= 10), JSON.stringify(arr('charts')));
+      const sc = field(r, 'scene');
+      check(`one block ${w}: the scene runs in its half, cannot reach the page and is refused the network by its CSP`, field(r, 'sandbox') === 'allow-scripts' && field(r, 'ifrIn') === true && field(r, 'title') !== 'HACKED' && field(sc, 'hacked') === 'no' && field(sc, 'csp') === 'hit' && field(sc, 'net') === 'blocked', JSON.stringify({ sc, t: field(r, 'title'), in: field(r, 'ifrIn') }));
+      check(`one block ${w}: the live frames of a block sit whole inside their halves`, arr('frames').length === 2 && arr('frames').every((x) => x === true), JSON.stringify(arr('frames')));
+      await p.goto(pathToFileURL(join(kdir, 'split.html')).href);
+      await p.waitForTimeout(1200);
+      const bad = judgeSplit(toSplit(JSON.parse(String(await p.evaluate(SPLIT_PROBE)))));
+      await p.goto(pathToFileURL(join(kdir, 'k.html')).href);
+      await p.waitForTimeout(1200);
+      const fine = judgeSplit(toSplit(JSON.parse(String(await p.evaluate(SPLIT_PROBE)))));
+      check(`one block ${w}: the split check fires on «Было:» / «Стало:» clips under their own heading, not on the one-block page`, bad.length === 1 && fine.length === 0, JSON.stringify({ bad, fine }));
+      await p.close();
+    }
+  } finally {
+    await kb.close();
+  }
+  if (made) {
+    const ck = spawnSync(process.execPath, [fileURLToPath(new URL('check.mts', import.meta.url)), join(kdir, 'k.html')], { encoding: 'utf8', timeout: 1500000 });
+    check('one block: check.mts passes the page of every combination at 1920, 1440 and 1280 (overlap, cut, swipe on each pair, clips on one clock, zoom)', ck.status === 0 && ck.stdout.includes('all checks passed'), ck.stdout.slice(-2500) + ck.stderr.slice(-500));
+  }
+}
+rmSync(kdir, { recursive: true, force: true });
+
 if (failed > 0) {
   console.error(`${failed} failed`);
   process.exit(1);

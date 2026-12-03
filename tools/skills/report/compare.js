@@ -750,7 +750,11 @@
         const q = dv.querySelector(':scope > .dv-q') ?? dv.closest('.ak-q');
         const akOpts = () => [...(q?.querySelectorAll('.ak-opt') ?? [])];
         const named = order.some((o) => o.dataset['ak'] !== undefined);
+        // A view of a question that is not its last (report.mts "~" views): its screens pick nothing, the last view has the picks.
+        const nopick = dv.hasAttribute('data-dv-nopick');
         const akFor = (o) => {
+            if (nopick)
+                return undefined;
             if (named)
                 return akOpts().find((a) => a.dataset['v'] === o.dataset['ak']);
             return o === now ? akOpts().at(-1) : akOpts()[vars.indexOf(o)];
@@ -777,8 +781,9 @@
             chipsOf(o, o);
             const ak = akFor(o);
             let pick;
+            // data-ak="" is a screen that picks nothing on purpose (a chart, a scene): no «Для сравнения» label under it.
             if (ak === undefined)
-                pick = el('p', 'dv-pick dv-ref', L.ref);
+                pick = nopick || o.dataset['ak'] === '' ? el('span', 'dv-nopick') : el('p', 'dv-pick dv-ref', L.ref);
             else {
                 const key = o.dataset['dvOpt'] ?? '';
                 // A pick names the screen it takes (reader: two «Выбрать этот вариант» picked different screens).
@@ -807,7 +812,7 @@
         }
         all.forEach((s, i) => { s.ak?.setAttribute('data-ko', String(i + 1)); });
         const mapped = new Set(all.map((s) => s.ak));
-        const extras = named ? akOpts().filter((a) => !mapped.has(a)).map((ak) => {
+        const extras = named && !nopick ? akOpts().filter((a) => !mapped.has(a)).map((ak) => {
             const b = pickButton(ak.dataset['v'] ?? '', () => { ak.click(); }, 'dv-pick dv-pick-sec');
             b.title = ak.querySelector(':scope > p')?.textContent.trim() ?? '';
             return { b, ak };
@@ -1228,7 +1233,8 @@
         const media = () => all.map((s) => {
             const box = part(s.o, 'dv-screen');
             const frame = box?.querySelector(':scope > .frame') ?? null;
-            const m = frame ?? box?.querySelector('img, video') ?? null;
+            // A chart (report.mts chartSvg) as a screen of its own is its figure, sized from its viewBox.
+            const m = frame ?? box?.querySelector('img, video, iframe') ?? box?.querySelector('svg.rp-chart')?.closest('figure') ?? null;
             let kind = '';
             if (frame !== null)
                 kind = 'frame';
@@ -1236,6 +1242,10 @@
                 kind = 'img';
             else if (m instanceof HTMLVideoElement)
                 kind = 'video';
+            else if (m instanceof HTMLIFrameElement)
+                kind = 'iframe';
+            else if (m?.matches('figure') === true)
+                kind = 'chart';
             return { s, m, kind };
         });
         // An animated picture of this block and its decoded frames, found while the block loads (before anything is measured).
@@ -1263,6 +1273,11 @@
                 return [Number(m.getAttribute('width')) || m.naturalWidth, Number(m.getAttribute('height')) || m.naturalHeight];
             if (m instanceof HTMLVideoElement)
                 return [m.videoWidth || 640, m.videoHeight || 360];
+            if (m instanceof HTMLIFrameElement)
+                return [Number(m.getAttribute('width')) || 640, Number(m.getAttribute('height')) || 360];
+            const vb = m?.querySelector('svg.rp-chart')?.viewBox.baseVal;
+            if (vb !== undefined && vb.width > 0)
+                return [vb.width, vb.height];
             return [0, 0];
         };
         const ready = () => {
@@ -1326,7 +1341,7 @@
                 return w;
             });
             render();
-            return { list, widest: Math.max(1, ...widths), frames: list.some((x) => x.kind === 'frame') };
+            return { list, widest: Math.max(1, ...widths), frames: list.some((x) => x.kind === 'frame' || x.kind === 'iframe') };
         };
         /* One scale per block, from the widest screen of ALL its options, so a switch never resizes anything. A live frame is
            drawn at most 1:1 and stacks under 60% (decide.js's rule); a picture may grow up to its own pixels (a 2x shot to
@@ -1380,8 +1395,13 @@
                 if (x.kind === 'frame')
                     x.m.style.zoom = k < 1 ? String(Math.max(0.4, k)) : '';
                 const w = `${Math.floor(size(x)[0] * k)}px`;
-                if (x.kind === 'img' || x.kind === 'video')
+                if (x.kind === 'img' || x.kind === 'video' || x.kind === 'iframe')
                     (x.m.closest('.ak-frame') ?? x.m).style.width = w;
+                if (x.kind === 'chart')
+                    x.m.style.width = w;
+                // A scene is a page: drawn smaller by zoom, like a live frame, so its layout stays the one it was made at.
+                if (x.kind === 'iframe')
+                    x.m.style.zoom = k < 1 ? String(k) : '';
             });
             for (const s of all) {
                 for (const p of s.o.children) {
@@ -1475,6 +1495,8 @@
             b.style.width = '';
             b.removeAttribute('tabindex');
             b.querySelectorAll('img').forEach((i) => { i.draggable = false; });
+            // A scene opens at its own size, interactive (in the half a layer over it only opens it).
+            b.querySelectorAll('iframe').forEach((i) => { i.style.zoom = ''; });
             return b;
         };
         // CSS width that puts one pixel of the picture on one device pixel; a picture not loaded keeps its size in the page.
@@ -1482,6 +1504,9 @@
             const v = f?.querySelector('video');
             if (v !== null && v !== undefined && v.videoWidth > 0)
                 return v.videoWidth / devicePixelRatio;
+            const sc = f?.querySelector('iframe');
+            if (sc !== null && sc !== undefined)
+                return Number(sc.getAttribute('width')) || sc.getBoundingClientRect().width;
             const img = f?.querySelector('img');
             const w = img?.naturalWidth ?? 0;
             return w > 0 ? w / devicePixelRatio : (f?.getBoundingClientRect().width ?? 1);
@@ -1805,7 +1830,8 @@
             // with several questions, the folded proof, the block's intro line.
             for (const b of set) {
                 const cm = b.q?.querySelector(':scope > .ak-cm');
-                if (cm !== null && cm !== undefined)
+                // A question of several views keeps its comment with its picks, under the last view.
+                if (cm !== null && cm !== undefined && !b.dv.hasAttribute('data-dv-nopick'))
                     b.row.append(cm);
             }
             const foot = el('div', 'dv-foot');

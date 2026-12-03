@@ -30,7 +30,11 @@ Order:
    the essentials.
 3. **The picture**, near the top. Most results have something to show: what calls what and where it broke, a
    timeline, a before/after, numbers side by side, the real screen, the real message or error text. Show the thing
-   instead of describing it. **The medium follows the change** (owner, 2026-12-03: «Ты не записываешь видео и гифки...
+   instead of describing it. **One take per question, any medium inside its one block** (owner, 2026-12-03: «это
+   выглядит как 2 разных тейка, а по факту должно быть одним тейком»): everything that shows one question's change (the
+   clips, the stills, each state, the chart, a scene) lives in that question's `ask` block, never in a second section
+   after it; several states are `~` views of the block (section 3). A «Было» / «Стало» pair outside its question fails
+   `check.mts`. **The medium follows the change** (owner, 2026-12-03: «Ты не записываешь видео и гифки...
    что-то может быть графиком... можно скомбинировать»): motion (loading, a skeleton, a jump, a shift, an animation, a
    transition, a flicker) is a short video of before and after in the swipe (`proof/record.mts`, section 3); numbers
    (timings, sizes, a position over time) are a chart from the data (`.chart.json`); a static look is stills; a mix
@@ -189,6 +193,30 @@ the same block, above the picks, so one block holds the clips and the numbers of
 is a figure. Its JSON is `{"kind":"line","x":"мс","y":"px","invert":true,"series":[{"name":"Было","points":[[0,1240],
 [16,null],…]},{"name":"Стало",…}]}` (null is a gap; `invert` puts small values on top, as a screen's y runs) or
 `{"kind":"bars","unit":"мс","series":["Было","Стало"],"rows":[{"label":"Первый кадр","values":[1200,800]}]}`.
+**Several states of one change, one block**: a line `~ <step caption>` (unindented, after the question's lines, before
+its options) starts a view; the shots, clips, GIFs, charts and scenes on the lines after it, and its text lines, belong
+to that view. Two media in a view are its before and after (one swipe each, clips on their own clock); one is a single
+screen; charts go under the view's pair (or are its screen when it has nothing else). Views follow each other inside the
+block, numbered; the picks and the comment stand once, under the last view. With views, no shot sits on the question
+or an option. A small live scene is a shot too: `![Модель](scene.html#w=640&h=360)` inlines that HTML file into a frame
+that runs its scripts with no origin and no network (CSP: inline and data: only), drawn like a live frame. Example:
+````
+```ask
+? Подписи часов закреплены при прокрутке вбок
+~ Прокрутка вправо и обратно
+![Было](scroll-before.webm) ![Стало](scroll-after.webm)
+~ Кадр в середине прокрутки
+![Было](mid-before.png#box=2,24,72,400:часов не видно) ![Стало](mid-after.png#box=2,24,72,400:часы на месте)
+~ Где столбец часов по времени
+![Левый край столбца, px](track.chart.json)
+* Оставить так | Час всегда виден. | высокая: видео и замер
+- Вернуть как было | Часы снова уезжают.
+```
+````
+A view may also hold a GIF pair, a scene beside a still (`![Было](a.png) ![Стало](scene.html)` is side by side; swipe
+needs two pictures or clips of one size), or a chart under a clip pair. A page built another way (a mockup choice page)
+nests its `[data-dv]` blocks in `<div class="dv-views"><section class="dv-view">…</section></div>` the same way, live
+`.frame` halves included, and marks every block but the last with `data-dv-nopick`.
 **Recording a motion pair**: `node "${CLAUDE_SKILL_DIR}/../proof/record.mts" --before <url> --after <url> --out <dir>
 [--viewport 1280x800] [--seconds 4] [--setup /?devLogin] [--setup-until '<js>'] [--wait-ms 0] [--track '<css selector>'] [--axis top|left]
 [--gif] [--format mp4|webm]` records the same flow on both apps with Playwright at one viewport, cuts both clips to the
@@ -254,7 +282,8 @@ another way inlines them before `ask.js` instead of drawing its own:
   keyboard zoom, fast paging, points, reload, the eye, the zoom; and (round 7) a pair that does not open in swipe, a
   block whose words describe motion (скелетон, загрузк…, скачок, прыгает, анимац…, мига…, skeleton, loading, jump, shift,
   flicker) with only still pictures, clips of one block that do not play or drift apart over 0.15 s, and a swipe drag
-  that pauses them. Fix until `all checks passed`, then look at every shot it wrote.
+  that pauses them; (round 8) a «Было» / «Стало» pair of media outside every question block on a page that has
+  question blocks («media split from its question»). Fix until `all checks passed`, then look at every shot it wrote.
 
 ## 4. Blind reader (acceptance)
 

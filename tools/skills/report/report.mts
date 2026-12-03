@@ -56,11 +56,19 @@ interface Opt {
   readonly shots: Img[];
 }
 
+/** One state of a question's change ("~ title"): its own pair or screen, with its lines. */
+interface View {
+  readonly title: string;
+  readonly ctx: string[];
+  readonly shots: Img[];
+}
+
 interface Question {
   readonly text: string;
   readonly ctx: string[];
   readonly shots: Img[];
   readonly opts: Opt[];
+  readonly views: View[];
 }
 
 interface AskBlock {
@@ -382,6 +390,24 @@ export function build(md: string, baseDir = '.', options: BuildOptions = {}): Bu
     return `<figure class="${cls}">${alt === '' ? '' : `<figcaption>${inline(alt)}</figcaption>`}${made.svg}</figure>`;
   };
 
+  /* A small live scene as a screen (a 3D model, an animation): its own HTML file, inlined into a frame that runs scripts
+     but has no origin (it cannot reach the page, its storage or the answers) and no network (its CSP allows only what is
+     inline or a data: URL). #w=640&h=360 is its CSS size (default 640x360); the shell scales it like a live frame. */
+  const scene = (alt: string, ref: string): string => {
+    const [path = '', frag = ''] = ref.split('#');
+    const file = resolve(baseDir, tryDecode(decodeURI, path.trim()));
+    if (!existsSync(file)) {
+      errors.push(`scene "${path}" not found (paths are relative to the .md file)`);
+      return '';
+    }
+    const w = Number(/(?:^|&)w=(\d+)/u.exec(frag)?.[1] ?? 640);
+    const h = Number(/(?:^|&)h=(\d+)/u.exec(frag)?.[1] ?? 360);
+    const csp = '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; script-src \'unsafe-inline\'; style-src \'unsafe-inline\'; img-src data: blob:; media-src data: blob:; font-src data:">';
+    const head = `<!doctype html><meta charset="utf-8">${csp}<meta name="color-scheme" content="dark"><style>html{color-scheme:dark;background:#0a0e13;color:#e9eef3;font:16px/1.5 system-ui,sans-serif}body{margin:0;overflow:hidden}</style>`;
+    const cap = alt === '' ? '' : `<figcaption>${inline(alt)}</figcaption>`;
+    return `<figure class="ak-shot">${cap}<div class="ak-frame ak-scene" style="width:${w}px"><iframe sandbox="allow-scripts" title="${esc(alt)}" width="${w}" height="${h}" srcdoc="${esc(head + readFileSync(file, 'utf8'))}"></iframe><span class="ak-scene-hit"></span></div></figure>`;
+  };
+
   const image = (alt: string, ref: string): string => {
     if (isChart(ref)) return chart(alt, ref, 'rp-chartfig');
     const cap = alt === '' ? '' : `<figcaption>${inline(alt)}</figcaption>`;
@@ -488,6 +514,7 @@ export function build(md: string, baseDir = '.', options: BuildOptions = {}): Bu
   // A shot in a question: the picture (or video) with its marks; notes are the box labels, the chips under it.
   const shot = (alt: string, ref: string): Shot => {
     if (isChart(ref)) return { html: chart(alt, ref, 'ak-shot rp-chartfig'), notes: [] };
+    if (/\.html?$/iu.test(ref.split('#')[0] ?? '')) return { html: scene(alt, ref), notes: [] };
     const parts = ref.split('#');
     const path = at(parts, 0);
     const { box: boxes, dim: dims, pad: pads, gap: gaps, dpr } = marksOf(path, parts.slice(1).join('#'));
@@ -565,18 +592,25 @@ export function build(md: string, baseDir = '.', options: BuildOptions = {}): Bu
     const qs: Question[] = [];
     let q: Question | null = null;
     let o: Opt | null = null;
+    let v: View | null = null;
     for (const raw of blockLines) {
       if (raw.trim() === '') continue;
       const ind = /^\s/u.test(raw);
       const l = raw.trim();
       if (!ind && l.startsWith('? ')) {
-        q = { text: l.slice(2).trim(), ctx: [], shots: [], opts: [] };
+        q = { text: l.slice(2).trim(), ctx: [], shots: [], opts: [], views: [] };
         qs.push(q);
         o = null;
+        v = null;
         continue;
       }
       if (q === null) {
         intro.push(l);
+        continue;
+      }
+      if (!ind && o === null && l.startsWith('~ ')) {
+        v = { title: l.slice(2).trim(), ctx: [], shots: [] };
+        q.views.push(v);
         continue;
       }
       const m = ind ? null : /^([*-])\s+(.+)$/u.exec(l);
@@ -593,8 +627,8 @@ export function build(md: string, baseDir = '.', options: BuildOptions = {}): Bu
         continue;
       }
       if (o === null) {
-        q.shots.push(...imgs);
-        if (rest !== '') q.ctx.push(rest);
+        (v ?? q).shots.push(...imgs);
+        if (rest !== '') (v ?? q).ctx.push(rest);
         continue;
       }
       errors.push(`question "${q.text}": the line "${l}" comes after its options; indent it under an option or start a new "? " question`);
@@ -665,6 +699,37 @@ export function build(md: string, baseDir = '.', options: BuildOptions = {}): Bu
     return `${lone}<div class="dv" data-dv>${panes.map(pane).join('')}${shared}${under}</div>`;
   };
 
+  /* "~ title" views (owner, 2026-12-03: «это выглядит как 2 разных тейка, а по факту должно быть одним тейком»): every state of
+     one change lives in its question's block, one after another with its step caption: a pair (shots, clips, GIFs, scenes),
+     or one screen (a clip, a chart, a scene), charts under their view. The picks stand once, under the last view. */
+  const viewsOf = (x: Question, n: number): string => {
+    if (x.shots.some(isShot) || x.opts.some((y) => y.shots.some(isShot))) errors.push(`question ${n}: with "~" views every shot goes under a view, none on the question or an option`);
+    const hintOf = (o: Opt): string => [o.what, o.sure === null ? '' : `${o.sure.lv === 'taste' ? ui.taste : `${ui.sure} ${o.sure.word}`}${o.sure.why === '' ? '' : `: ${o.sure.why}`}`].filter((t) => t !== '').join(' · ').replace(/[`*]/gu, '');
+    const many = x.views.length > 1;
+    const items = x.views.map((vw, i) => {
+      const last = i === x.views.length - 1;
+      const media = vw.shots.filter((sh) => isShot(sh) && !isChart(sh[1]));
+      const charts = vw.shots.filter((sh) => isChart(sh[1]));
+      const screens = media.length > 0 ? media : charts.slice(0, 1);
+      const under = (media.length > 0 ? charts : charts.slice(1)).map(([a, p]) => chart(a, p, 'dv-chart rp-chartfig')).join('');
+      if (screens.length === 0) errors.push(`question ${n}, view "${vw.title}": nothing to show; give it a shot, a clip, a chart or a scene`);
+      const pair = screens.length === 2;
+      const sections = screens.map((sh, j) => {
+        const key = j === 0 ? 'now' : String.fromCharCode(64 + j);
+        const title = sh[0] === '' ? (pair ? (j === 0 ? ui.was : ui.became) : vw.title) : sh[0];
+        const o = last && pair ? (j === 0 ? (x.opts.length === 2 ? x.opts[1] : undefined) : x.opts[0]) : undefined;
+        const ak = o === undefined ? (last ? ' data-ak=""' : '') : ` data-ak="${esc(o.label)}" data-pick="${esc(o.label.replace(/[`*]/gu, ''))}"`;
+        const hint = o === undefined ? '' : hintOf(o);
+        const d = isChart(sh[1]) ? { html: chart(sh[0], sh[1], 'ak-shot rp-chartfig'), notes: [] } : shot(sh[0], sh[1]);
+        const chipList = d.notes.length > 0 ? `<ol class="dv-notes">${d.notes.map((t) => `<li data-short="${esc(t)}">${esc(t)}</li>`).join('')}</ol>` : '';
+        return `<section class="dv-opt" data-dv-opt="${key}" data-title="${esc(title.replace(/[`*]/gu, ''))}"${ak}${last && pair && key !== 'now' ? ' data-keep' : ''}${hint === '' ? '' : ` data-hint="${esc(hint)}"`}>${d.html}${chipList}</section>`;
+      }).join('');
+      const head = `<h4 class="dv-vt">${many ? `<span class="dv-vn">${i + 1}/${x.views.length}</span>` : ''}<span>${inline(vw.title)}</span></h4>${vw.ctx.map((c) => `<p class="dv-vc">${inline(c)}</p>`).join('')}`;
+      return `<section class="dv-view">${head}<div class="dv" data-dv${last ? '' : ' data-dv-nopick'}>${sections}${under}</div></section>`;
+    });
+    return `<div class="dv-views">${items.join('')}</div>`;
+  };
+
   // ```ask <chat name as in the sidebar>: the chat's questions as cards. Lines before the first "? " are the block's intro;
   // "? question", then context lines and its shots; "* label | what changes | level: why" (the * marks the recommended one)
   // or "- label | what changes | level: why"; lines indented under an option add text or shots to it.
@@ -685,7 +750,7 @@ export function build(md: string, baseDir = '.', options: BuildOptions = {}): Bu
       const qWords = x.text.split(/\s+/u).length;
       if (qWords > 22) notes.push(`question ${n} is ${qWords} words: keep the question short, the rest goes in the line under it`);
       if ([...x.ctx, ...x.opts.map((y) => y.what)].some((t) => PATH.test(t))) notes.push(`question ${n} names a file path: the owner reads what changed, not where; drop the path`);
-      const halves = compare(x, n);
+      const halves = x.views.length > 0 ? viewsOf(x, n) : compare(x, n);
       const opts = halves === '' ? x.opts.map(optionCard).join('') : x.opts.map((y) => optionCard({ ...y, shots: [] })).join('');
       return `<article class="ak-q" data-n="${n}" data-q="${esc(x.text.replace(/`/gu, ''))}"><h3><span class="ak-n">${n}</span><span>${inline(x.text)}</span></h3>${x.ctx.map((c) => `<p class="ak-ctx">${inline(c)}</p>`).join('')}${halves === '' ? shots(x.shots.filter(isShot)) : halves}<div class="ak-opts">${opts}</div></article>`;
     });

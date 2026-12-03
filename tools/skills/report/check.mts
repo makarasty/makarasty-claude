@@ -125,10 +125,12 @@ export interface MediaBlock { readonly n: number; readonly text: string; readonl
 export const MEDIA_PROBE = String.raw`(() => {
   const own = [...document.querySelectorAll('.ak-q'), ...[...document.querySelectorAll('[data-dv]')].filter((d) => !d.closest('.ak-q'))];
   return JSON.stringify(own.map((c, i) => {
-    const dv = c.matches('[data-dv]') ? c : c.querySelector('[data-dv]');
+    // Every pair of the block counts: a question of several views has one per view.
+    const dvs = c.matches('[data-dv]') ? [c] : [...c.querySelectorAll('[data-dv]')];
+    const paired = dvs.filter((d) => d.querySelector(':scope > .dv-modes') !== null);
     const words = [c.dataset.q || '', ...[...c.querySelectorAll('h3, .ak-ctx, .dv-line, .dv-notes li, .dv-ask, figcaption')].map((e) => e.textContent), ...[...c.querySelectorAll('.dv-opt[data-title]')].map((e) => e.dataset.title)];
     const imgs = [...c.querySelectorAll('.ak-frame img, .dv-screen img')].filter((im) => !im.closest('.dv-moving, .dv-swipe'));
-    return { n: i + 1, text: words.join(' '), stills: imgs.length, moving: c.querySelectorAll('.dv-moving, video').length, modes: dv !== null && dv.querySelector(':scope > .dv-modes') !== null, swiping: dv !== null && dv.classList.contains('dv-swiping') };
+    return { n: i + 1, text: words.join(' '), stills: imgs.length, moving: c.querySelectorAll('.dv-moving, video').length, modes: paired.length > 0, swiping: paired.every((d) => d.classList.contains('dv-swiping')) };
   }));
 })()`;
 /** The failures in what MEDIA_PROBE read at load, before anything was clicked. */
@@ -146,6 +148,30 @@ export function describedPairAnswers(text: string, pairNs: readonly string[]): s
   return text.split('\n').filter((l) => pairNs.includes(/^(\d+)\. .* — .*\(.+\)\s*$/u.exec(l)?.[1] ?? ''));
 }
 export const toMedia = (v: unknown): MediaBlock[] => list(v).filter(isRec).map((r) => ({ n: num(r['n']), text: str(r['text']), stills: num(r['stills']), moving: num(r['moving']), modes: r['modes'] === true, swiping: r['swiping'] === true }));
+/* Round 8 (owner, 2026-12-03: «это выглядит как 2 разных тейка, а по факту должно быть одним тейком»): a «Было» / «Стало»
+   pair of pictures or clips outside every question block, on a page that has question blocks, is the same comparison told
+   twice; it belongs in its question's block. */
+export interface SplitGroup { readonly head: string; readonly was: number; readonly became: number }
+export const SPLIT_PROBE = String.raw`(() => {
+  if (!document.querySelector('.ak-q')) return '[]';
+  const WAS = /(?:^|[^\p{L}])(было|before)(?![\p{L}])/iu, BECAME = /(?:^|[^\p{L}])(стало|after)(?![\p{L}])/iu;
+  const heading = (f) => { for (let e = f; e && e !== document.body; e = e.parentElement) for (let p = e.previousElementSibling; p; p = p.previousElementSibling) if (/^H[1-4]$/.test(p.tagName)) return p.textContent.trim(); return ''; };
+  const groups = new Map();
+  for (const f of document.querySelectorAll('figure')) {
+    if (f.closest('.ak-q, .ak-zoom, .dv, .dv-foot') || !f.querySelector('img, video, iframe')) continue;
+    const label = [f.querySelector('figcaption')?.textContent, f.querySelector('img')?.alt, f.previousElementSibling?.textContent].filter(Boolean).join(' ');
+    const g = groups.get(heading(f)) ?? { head: heading(f), was: 0, became: 0 };
+    if (WAS.test(label)) g.was++;
+    if (BECAME.test(label)) g.became++;
+    groups.set(g.head, g);
+  }
+  return JSON.stringify([...groups.values()]);
+})()`;
+/** The failures in what SPLIT_PROBE read. */
+export function judgeSplit(groups: readonly SplitGroup[]): string[] {
+  return groups.filter((g) => g.was > 0 && g.became > 0).map((g) => `media split from its question: «${g.head === '' ? 'no heading' : g.head}» shows Было / Стало outside its question block; put it in the block (one take per question)`);
+}
+export const toSplit = (v: unknown): SplitGroup[] => list(v).filter(isRec).map((r) => ({ head: str(r['head']), was: num(r['was']), became: num(r['became']) }));
 /** Block b's videos on show: [current time, paused] each, and the swipe line's place. */
 const PLAYING = (b: number): string => String.raw`(() => {
   const d = document.querySelectorAll('[data-dv]')[${b}];
@@ -510,7 +536,10 @@ const PROBE = String.raw`(() => {
   const unpin = (b) => { const q = D.querySelectorAll('[data-dv]')[b]; const host = q && (q.closest('.ak-q') || q); if (host) { for (let n = 0; n < 20 && host.querySelector('.ak-pin-x'); n++) host.querySelector('.ak-pin-x').click(); } return '"ok"'; };
   const blockOf = (sel, i) => { const e = all(sel)[i]; const dv = e && (e.closest('[data-dv]') || (e.closest('.ak-q') && e.closest('.ak-q').querySelector('[data-dv]'))); return String([...D.querySelectorAll('[data-dv]')].indexOf(dv)); };
   const pinic = (b) => { const q = D.querySelectorAll('[data-dv]')[b]; const host = q && (q.closest('.ak-q') || D); const p = host && [...host.querySelectorAll('.ak-pinic')].find(vis); if (!p) return 'null'; p.scrollIntoView({ block: 'center' }); const r = p.getBoundingClientRect(); return JSON.stringify([r.left + r.width / 2, r.top + r.height / 2]); };
-  const lit = (b) => { const q = D.querySelectorAll('[data-dv]')[b]; let n = 0; D.querySelectorAll('.ak-frame, .ak-pf').forEach((f) => { if (q && q.contains(f)) return; const s = getComputedStyle(f); if (s.outlineStyle !== 'none' && s.outlineWidth !== '0px') n++; }); return String(n); };
+  // A block is its question: the views of one question (report.mts "~") are one block; a pair outside a question is its own.
+  const blockAt = (b) => { const d = D.querySelectorAll('[data-dv]')[b]; return d ? (d.closest('.ak-q') || d) : null; };
+  const otherBlock = (b) => { const own = blockAt(b); return String([...D.querySelectorAll('[data-dv]')].findIndex((d) => !own || !own.contains(d))); };
+  const lit = (b) => { const q = blockAt(b); let n = 0; D.querySelectorAll('.ak-frame, .ak-pf').forEach((f) => { if (q && q.contains(f)) return; const s = getComputedStyle(f); if (s.outlineStyle !== 'none' && s.outlineWidth !== '0px') n++; }); return String(n); };
   const state = () => JSON.stringify({ pinning: D.body.classList.contains('ak-pinning'), zoom: !!D.querySelector('.ak-zoom') });
   // A picture of block b (side: 0 left, 1 right), scrolled so its top part shows; the point at fx, fy of it.
   const frameIn = (b, side, fx, fy) => { const dv = D.querySelectorAll('[data-dv]')[b]; const fs = dv ? [...dv.querySelectorAll(':scope > .dv-pane .dv-screen :is(.ak-frame, .frame)')].filter(vis) : []; const f = fs[side || 0]; if (!f) return 'null'; f.scrollIntoView({ block: 'center' }); const r = f.getBoundingClientRect(); return JSON.stringify([r.left + r.width * (fx === undefined ? 0.5 : fx), r.top + r.height * (fy === undefined ? 0.5 : fy)]); };
@@ -593,6 +622,9 @@ const PROBE = String.raw`(() => {
     // A video half (round 7) opens large at its own pixels too.
     const vid = f.querySelector(':scope > video');
     if (vid) return JSON.stringify({ kind: 'video', src: vid.currentSrc || vid.src, x: scrollX, y: scrollY });
+    // A scene (round 8) opens large at its own CSS size.
+    const sc = f.querySelector(':scope > iframe');
+    if (sc) return JSON.stringify({ kind: 'scene', src: sc.title, nat: Number(sc.getAttribute('width')), x: scrollX, y: scrollY });
     const img = f.querySelector(':scope > img'); if (!img) return 'null';
     return JSON.stringify({ kind: 'img', src: img.currentSrc || img.src, marks: shotMarks(f, img.getBoundingClientRect()), x: scrollX, y: scrollY });
   };
@@ -618,12 +650,13 @@ const PROBE = String.raw`(() => {
     const frame = fr ? { w: r.width, h: r.height, marks: layerMarks(z.querySelector('.dv-zl > .dv-marks'), r) } : null;
     const imgs = [...z.querySelectorAll('.ak-zoom-f > img')].filter(vis).filter((i) => !i.closest('.dv-zsw-b')).map((i) => { const r = i.getBoundingClientRect(); return { src: i.currentSrc || i.src, w: r.width, h: r.height, dpr: devicePixelRatio, nat: i.naturalWidth, marks: shotMarks(i.parentElement, r) }; });
     const vids = [...z.querySelectorAll('.ak-zoom-f > video')].filter(vis).filter((v) => !v.closest('.dv-zsw-b')).map((v) => { const r = v.getBoundingClientRect(); return { src: v.currentSrc || v.src, w: r.width, dpr: devicePixelRatio, nat: v.videoWidth }; });
+    const scenes = [...z.querySelectorAll('.ak-zoom-f > iframe')].filter(vis).map((i) => ({ src: i.title, w: i.getBoundingClientRect().width }));
     // Where a click closes it: the middle of the first picture's part on screen (not a swipe, whose click moves its line).
     const hit = [...z.querySelectorAll('.dv-zl, .ak-zoom-f')].filter(vis).filter((e) => !e.closest('.dv-zsw')).map((e) => { const q = e.getBoundingClientRect(); const l = Math.max(q.left, 0), t = Math.max(q.top, 0), rr = Math.min(q.right, z.clientWidth), bb = Math.min(q.bottom, z.clientHeight); return rr > l && bb > t ? [(l + rr) / 2, (t + bb) / 2] : null; }).find(Boolean) || [4, innerHeight / 2];
-    return JSON.stringify({ clip: clipOf(z), frame, imgs, vids, hit, x: scrollX, y: scrollY });
+    return JSON.stringify({ clip: clipOf(z), frame, imgs, vids, scenes, hit, x: scrollX, y: scrollY });
   };
   const restoreState = () => { const sw = D.querySelector('.dv-swiping'); const s = D.querySelector('.dv-sw-in'); return JSON.stringify({ swipe: !!sw, x: s ? Number(s.getAttribute('aria-valuenow')) : null, tabs: [...D.querySelectorAll('.dv-tabs')].map((t) => [...t.children].findIndex((b) => b.getAttribute('aria-selected') === 'true')) }); };
-  window.__ck = { modesAt, zoomBar, zoomPick, zoomSwipeRect, hotRows, closePop, setComment, pinTitle, bodyPinning, swDot, pagerEnds, tabFrom, focusedInView, facts, measure, centre, text, count, swipeX, pins, unpin, blockOf, pinic, lit, state, frameIn, focusComment, ready, modal, keyOrder, picked, copyLook, copied, takeAll, twinWords, tabStops, focusTab, selTab, tabsCount, focusPicture, focusSlider, swipeLayout, hotPins, swipePins, points, noteGrows, eye, inViewQ, zoomFrame, zoomRef, zoomNow, restoreState };
+  window.__ck = { otherBlock, modesAt, zoomBar, zoomPick, zoomSwipeRect, hotRows, closePop, setComment, pinTitle, bodyPinning, swDot, pagerEnds, tabFrom, focusedInView, facts, measure, centre, text, count, swipeX, pins, unpin, blockOf, pinic, lit, state, frameIn, focusComment, ready, modal, keyOrder, picked, copyLook, copied, takeAll, twinWords, tabStops, focusTab, selTab, tabsCount, focusPicture, focusSlider, swipeLayout, hotPins, swipePins, points, noteGrows, eye, inViewQ, zoomFrame, zoomRef, zoomNow, restoreState };
   return 'ok';
 })()`;
 
@@ -708,6 +741,7 @@ async function checkOne(page: Pg, url: string, shots: string, tag: string): Prom
   // Round 7: swipe by default, motion shown moving and in sync; then every pair goes side by side, the state the
   // checks below were written from (each turns swipe on and off itself).
   fails.push(...judgeMedia(toMedia(parse(await page.evaluate(MEDIA_PROBE)))));
+  fails.push(...judgeSplit(toSplit(parse(await page.evaluate(SPLIT_PROBE)))));
   const dvAll = num(await page.evaluate('document.querySelectorAll("[data-dv]").length'));
   for (let b = 0; b < dvAll; b++) fails.push(...(await checkPlaying(page, b)));
   await page.evaluate('document.querySelectorAll("[data-dv].dv-swiping > .dv-modes > button:first-child").forEach((b) => b.click())');
@@ -1001,14 +1035,16 @@ async function checkOne(page: Pg, url: string, shots: string, tag: string): Prom
       await page.mouse.click(pin[0], pin[1]);
       const lit = num(await call(page, 'lit', 0));
       if (lit > 0) fails.push(`pin mode in block 1 lights ${lit} pictures in other blocks`);
-      const other = point(await call(page, 'frameIn', 1));
+      const ob = num(await call(page, 'otherBlock', 0));
+      const other = ob > 0 ? point(await call(page, 'frameIn', ob)) : null;
       if (other !== null) {
         await page.mouse.click(other[0], other[1]);
         await page.waitForTimeout(200);
         const st = await call(page, 'state');
         if (isRec(st) && (st['pinning'] === true || st['zoom'] !== true)) fails.push('a click on a picture in another block while pin mode is on does not end it and open the picture');
-        await page.keyboard.press('Escape');
       }
+      // Ends the zoom that click opened, or pin mode when no other block was there to end it.
+      await page.keyboard.press('Escape');
     }
   }
   // A picture opened large is a modal: the page behind is inert and does not scroll, focus is inside, Esc closes it; the
@@ -1103,6 +1139,12 @@ async function checkOne(page: Pg, url: string, shots: string, tag: string): Prom
       // Boxes are drawn again on the 1:1 layout, their edges 3-14 px off the words at each size, and a pin keeps its
       // screen-pixel offset from its box: a centre may move by about that much; a pin on another corner moves far more.
       marksOff(what, ref['marks'], fr['marks'], num(fr['w']), num(fr['h']), 16);
+      return;
+    }
+    if (ref['kind'] === 'scene') {
+      const sc = list(now['scenes']).find((x) => isRec(x) && x['src'] === ref['src']);
+      if (!isRec(sc)) fails.push(`${what}: the scene is not in what opened`);
+      else if (Math.abs(num(sc['w']) - num(ref['nat'])) > 1) fails.push(`${what} opened large is ${fmt(num(sc['w']))} px wide, not its own ${num(ref['nat'])}`);
       return;
     }
     if (ref['kind'] === 'video') {

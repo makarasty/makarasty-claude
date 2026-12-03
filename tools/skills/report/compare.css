@@ -241,7 +241,7 @@ html.dv-on { scrollbar-width: thin; scrollbar-color: #3a4650 transparent; }
 /* A button's content (icon, letter, words) moved as one group onto the button's centre (compare.js centreGroups). */
 .dv-cx > :not(.dv-tick) { translate: var(--cx, 0px) 0; }
 /* The shell's own words in one face and size on every page; a mockup's frame keeps its own (red team, round 4). */
-.dv-on :is(.mk-top, .dv-ask, .dv-head, .dv-show, .dv-tabs, .dv-line, .dv-sure, .dv-notes, .dv-row, .dv-slot, .dv-pick, .dv-modes, .dv-play, .dv-sw-labs, .dv-sw-chips, .dv-foot, .dv-zoom-s > figcaption, .ak-dock, .ak-cm, .dv-extra) { font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; }
+.dv-on :is(.mk-top, .dv-ask, .dv-head, .dv-show, .dv-tabs, .dv-line, .dv-sure, .dv-notes, .dv-row, .dv-slot, .dv-pick, .dv-modes, .dv-play, .dv-vt, .dv-vc, .dv-sw-labs, .dv-sw-chips, .dv-foot, .dv-zoom-s > figcaption, .ak-dock, .ak-cm, .dv-extra) { font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; }
 .dv-notes li b { font: 700 calc(0.75 * var(--u)) / 1 system-ui, sans-serif; }
 /* The notes under the blocks: their heading centred over the field, like the blocks' headings. */
 .dv-foot > .ak-end > label { text-align: center; }
@@ -287,3 +287,17 @@ html.dv-on { scrollbar-width: thin; scrollbar-color: #3a4650 transparent; }
 :is(.dv-screen .ak-frame, .ak-zoom-f, .dv-sw-f) > video { display: block; width: 100%; height: auto; }
 :is(.ak-frame, .ak-zoom-f, .dv-sw-f) > canvas.dv-anim { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: var(--ak-r); pointer-events: none; }
 .dv > .dv-chart { grid-column: 1 / -1; justify-self: center; width: min(100%, calc(48 * var(--u))); margin: 0; }
+
+/* One take per question (owner, 2026-12-03: «должно быть одним тейком»): the states of one change follow each other inside
+   its block, each with its step caption; only the last view has the picks and the comment. */
+.dv-views { display: flex; flex-direction: column; gap: calc(2 * var(--u)); }
+.dv-view { display: flex; flex-direction: column; gap: calc(0.625 * var(--u)); min-width: 0; }
+.dv-view + .dv-view { padding-top: calc(1.5 * var(--u)); border-top: 1px solid var(--color-border); }
+.dv-vt { display: flex; align-items: center; justify-content: center; gap: calc(0.5 * var(--u)); margin: 0; font-size: calc(1.0625 * var(--u)); font-weight: 650; line-height: 1.4; color: var(--color-ink); text-align: center; }
+.dv-vn { flex: none; display: grid; place-items: center; height: calc(1.5 * var(--u)); padding: 0 calc(0.5 * var(--u)); border-radius: calc(0.75 * var(--u)); color: var(--color-muted); background: var(--color-elevated); box-shadow: 0 0 0 1px var(--color-border-strong); font-size: calc(0.8125 * var(--u)); font-variant-numeric: tabular-nums; line-height: 1; }
+.dv-vc { margin: 0; text-align: center; font-size: calc(0.9375 * var(--u)); color: var(--color-muted); }
+.dv[data-dv-nopick] > .dv-row { display: none; }
+:is(.ak-frame, .ak-zoom-f, .dv-sw-f) > iframe { display: block; border: 0; border-radius: var(--ak-r); background: #0a0e13; }
+/* In a half a scene shows and plays; a click on it opens it large, where it is interactive. */
+.ak-frame > .ak-scene-hit { position: absolute; inset: 0; z-index: 1; cursor: zoom-in; }
+.ak-zoom-f > .ak-scene-hit { display: none; }

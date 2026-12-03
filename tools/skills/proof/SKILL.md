@@ -10,6 +10,12 @@ rejected a page of only "after" shots (2026-12-02: «я не вижу форма
 cannot be saved. So the pane renders the page to PNG itself (html-to-image) and POSTs it to a local
 receiver, and you get back one small JSON line. A report of 30 blocks costs no image tokens.
 
+**One take per change** (owner, 2026-12-03: «это выглядит как 2 разных тейка, а по факту должно быть одним тейком»):
+everything that shows one change (the clip pair, the still pair, each state, its chart) goes into that change's one
+block, never a second section of «Было:» / «Стало:» media after it (check.mts fails that). Several states are `~` views
+of one question (report SKILL.md section 3): e.g. `~ Прокрутка` with the clip pair, `~ Кадр в середине` with the still
+pair, `~ По времени` with the chart; the picks stand once under the last view.
+
 **The medium follows the change** (owner, 2026-12-03: «скелетоны те можно было показать гифкой... я хочу, чтобы ты
 записывал видео, гифки и другой контент»): a change of motion (loading, a skeleton, a jump or shift, an animation, a
 transition, a flicker) is a short clip of before and after, played in sync in the swipe the page opens with; numbers (a

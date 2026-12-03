@@ -12,7 +12,7 @@
 /** One screen of a block: its section, the ask.js option it picks (if any) and the button that picks it. */
 interface DvScreen { o: HTMLElement; ak: HTMLElement | undefined; pick: HTMLElement }
 /** What a block's screens are: a live frame (scaled by zoom), a picture, a video, or anything else (left as it is). */
-interface DvMedia { s: DvScreen; m: HTMLElement | null; kind: 'frame' | 'img' | 'video' | '' }
+interface DvMedia { s: DvScreen; m: HTMLElement | null; kind: 'frame' | 'img' | 'video' | 'iframe' | 'chart' | '' }
 interface DvMeasured { list: DvMedia[]; widest: number; frames: boolean }
 /** What a block needs of the page: its half width, the most it may have, whether it stacks, its widest pick. */
 interface DvNeed { col: number; max: number; stack: boolean; pw: number }
@@ -699,7 +699,10 @@ interface DvBlock { loaded: () => Promise<unknown>; ready: () => DvMeasured; fit
     const q = dv.querySelector<HTMLElement>(':scope > .dv-q') ?? dv.closest<HTMLElement>('.ak-q');
     const akOpts = (): HTMLElement[] => [...(q?.querySelectorAll<HTMLElement>('.ak-opt') ?? [])];
     const named = order.some((o) => o.dataset['ak'] !== undefined);
+    // A view of a question that is not its last (report.mts "~" views): its screens pick nothing, the last view has the picks.
+    const nopick = dv.hasAttribute('data-dv-nopick');
     const akFor = (o: HTMLElement): HTMLElement | undefined => {
+      if (nopick) return undefined;
       if (named) return akOpts().find((a) => a.dataset['v'] === o.dataset['ak']);
       return o === now ? akOpts().at(-1) : akOpts()[vars.indexOf(o)];
     };
@@ -722,7 +725,8 @@ interface DvBlock { loaded: () => Promise<unknown>; ready: () => DvMeasured; fit
       chipsOf(o, o);
       const ak = akFor(o);
       let pick: HTMLElement;
-      if (ak === undefined) pick = el('p', 'dv-pick dv-ref', L.ref);
+      // data-ak="" is a screen that picks nothing on purpose (a chart, a scene): no «Для сравнения» label under it.
+      if (ak === undefined) pick = nopick || o.dataset['ak'] === '' ? el('span', 'dv-nopick') : el('p', 'dv-pick dv-ref', L.ref);
       else {
         const key = o.dataset['dvOpt'] ?? '';
         // A pick names the screen it takes (reader: two «Выбрать этот вариант» picked different screens).
@@ -746,7 +750,7 @@ interface DvBlock { loaded: () => Promise<unknown>; ready: () => DvMeasured; fit
 
     all.forEach((s, i) => { s.ak?.setAttribute('data-ko', String(i + 1)); });
     const mapped = new Set(all.map((s) => s.ak));
-    const extras = named ? akOpts().filter((a) => !mapped.has(a)).map((ak) => {
+    const extras = named && !nopick ? akOpts().filter((a) => !mapped.has(a)).map((ak) => {
       const b = pickButton(ak.dataset['v'] ?? '', () => { ak.click(); }, 'dv-pick dv-pick-sec');
       b.title = ak.querySelector(':scope > p')?.textContent.trim() ?? '';
       return { b, ak };
@@ -1133,11 +1137,14 @@ interface DvBlock { loaded: () => Promise<unknown>; ready: () => DvMeasured; fit
     const media = (): DvMedia[] => all.map((s) => {
       const box = part(s.o, 'dv-screen');
       const frame = box?.querySelector<HTMLElement>(':scope > .frame') ?? null;
-      const m = frame ?? box?.querySelector<HTMLElement>('img, video') ?? null;
+      // A chart (report.mts chartSvg) as a screen of its own is its figure, sized from its viewBox.
+      const m = frame ?? box?.querySelector<HTMLElement>('img, video, iframe') ?? box?.querySelector('svg.rp-chart')?.closest<HTMLElement>('figure') ?? null;
       let kind: DvMedia['kind'] = '';
       if (frame !== null) kind = 'frame';
       else if (m instanceof HTMLImageElement) kind = 'img';
       else if (m instanceof HTMLVideoElement) kind = 'video';
+      else if (m instanceof HTMLIFrameElement) kind = 'iframe';
+      else if (m?.matches('figure') === true) kind = 'chart';
       return { s, m, kind };
     });
     // An animated picture of this block and its decoded frames, found while the block loads (before anything is measured).
@@ -1161,6 +1168,9 @@ interface DvBlock { loaded: () => Promise<unknown>; ready: () => DvMeasured; fit
       // The width attribute is the picture's CSS size (report.mts halves a 2x shot); never draw it larger than that.
       if (m instanceof HTMLImageElement) return [Number(m.getAttribute('width')) || m.naturalWidth, Number(m.getAttribute('height')) || m.naturalHeight];
       if (m instanceof HTMLVideoElement) return [m.videoWidth || 640, m.videoHeight || 360];
+      if (m instanceof HTMLIFrameElement) return [Number(m.getAttribute('width')) || 640, Number(m.getAttribute('height')) || 360];
+      const vb = m?.querySelector<SVGSVGElement>('svg.rp-chart')?.viewBox.baseVal;
+      if (vb !== undefined && vb.width > 0) return [vb.width, vb.height];
       return [0, 0];
     };
     const ready = (): DvMeasured => {
@@ -1222,7 +1232,7 @@ interface DvBlock { loaded: () => Promise<unknown>; ready: () => DvMeasured; fit
         return w;
       });
       render();
-      return { list, widest: Math.max(1, ...widths), frames: list.some((x) => x.kind === 'frame') };
+      return { list, widest: Math.max(1, ...widths), frames: list.some((x) => x.kind === 'frame' || x.kind === 'iframe') };
     };
 
     /* One scale per block, from the widest screen of ALL its options, so a switch never resizes anything. A live frame is
@@ -1270,7 +1280,10 @@ interface DvBlock { loaded: () => Promise<unknown>; ready: () => DvMeasured; fit
         if (x.m === null) return;
         if (x.kind === 'frame') x.m.style.zoom = k < 1 ? String(Math.max(0.4, k)) : '';
         const w = `${Math.floor(size(x)[0] * k)}px`;
-        if (x.kind === 'img' || x.kind === 'video') (x.m.closest<HTMLElement>('.ak-frame') ?? x.m).style.width = w;
+        if (x.kind === 'img' || x.kind === 'video' || x.kind === 'iframe') (x.m.closest<HTMLElement>('.ak-frame') ?? x.m).style.width = w;
+        if (x.kind === 'chart') x.m.style.width = w;
+        // A scene is a page: drawn smaller by zoom, like a live frame, so its layout stays the one it was made at.
+        if (x.kind === 'iframe') x.m.style.zoom = k < 1 ? String(k) : '';
       });
       for (const s of all) {
         for (const p of s.o.children) {
@@ -1355,12 +1368,16 @@ interface DvBlock { loaded: () => Promise<unknown>; ready: () => DvMeasured; fit
       b.style.width = '';
       b.removeAttribute('tabindex');
       b.querySelectorAll('img').forEach((i) => { i.draggable = false; });
+      // A scene opens at its own size, interactive (in the half a layer over it only opens it).
+      b.querySelectorAll('iframe').forEach((i) => { i.style.zoom = ''; });
       return b;
     };
     // CSS width that puts one pixel of the picture on one device pixel; a picture not loaded keeps its size in the page.
     const natW = (f: HTMLElement | undefined): number => {
       const v = f?.querySelector('video');
       if (v !== null && v !== undefined && v.videoWidth > 0) return v.videoWidth / devicePixelRatio;
+      const sc = f?.querySelector('iframe');
+      if (sc !== null && sc !== undefined) return Number(sc.getAttribute('width')) || sc.getBoundingClientRect().width;
       const img = f?.querySelector('img');
       const w = img?.naturalWidth ?? 0;
       return w > 0 ? w / devicePixelRatio : (f?.getBoundingClientRect().width ?? 1);
@@ -1668,7 +1685,8 @@ interface DvBlock { loaded: () => Promise<unknown>; ready: () => DvMeasured; fit
       // with several questions, the folded proof, the block's intro line.
       for (const b of set) {
         const cm = b.q?.querySelector(':scope > .ak-cm');
-        if (cm !== null && cm !== undefined) b.row.append(cm);
+        // A question of several views keeps its comment with its picks, under the last view.
+        if (cm !== null && cm !== undefined && !b.dv.hasAttribute('data-dv-nopick')) b.row.append(cm);
       }
       const foot = el('div', 'dv-foot');
       const single = D.querySelectorAll('.ak-chat').length <= 1;

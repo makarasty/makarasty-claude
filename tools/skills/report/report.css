@@ -69,7 +69,7 @@ hr{border:0;border-top:1px solid var(--line);margin:2rem 0}
 .rp .ak-q h3{justify-content:center;align-items:center;text-align:center;font-size:1.375rem}
 .rp .ak-q h3>.ak-n{margin-top:0}
 .rp .ak-ctx{max-width:60rem;margin:0 auto;text-align:center}
-.rp .ak-q:has(>.dv)>.ak-opts{display:none}
+.rp .ak-q:has(>.dv,>.dv-views)>.ak-opts{display:none}
 .rp .ak-q>.ak-opts,.rp .ak-q>.ak-shots{width:100%;max-width:60rem;margin:0 auto}
 .rp .ak-q>.ak-shots{justify-items:center}
 /* No before shot: a calm line, readable, not a warning stripe. */

@@ -1,5 +1,35 @@
 # Changelog
 
+## makarasty-tools 1.20.79 — 2026-12-03
+
+- **report, one take per question** (owner, 2026-12-03, on the Appointments page with stills in the question and the same
+  comparison again as «Было:» / «Стало:» clips in a section below: «это выглядит как 2 разных тейка, а по факту должно быть
+  одним тейком»): a question may hold `~ <step caption>` views, each its own pair (pictures, clips on their own clock, GIFs)
+  or one screen (a clip, a chart, a scene), with its lines and charts under it; views follow each other inside the block,
+  numbered 1/N, and the picks and the comment stand once, under the last view (`data-dv-nopick` on the others, also for
+  pages built another way). With views, no shot sits on the question or an option (an error says so).
+- **report, a scene as a screen:** `![Модель](scene.html#w=640&h=360)` inlines that HTML into a frame that runs its scripts
+  with no origin (`sandbox="allow-scripts"`) and no network (CSP: inline and data: only), scaled like a live frame; a click
+  opens it large at its own size, where it is interactive. A chart that is a view's only screen is sized from its viewBox
+  (it was drawn 294 px wide).
+- **check.mts round 8** (added): «media split from its question» fails a «Было» / «Стало» pair of pictures or clips outside
+  every question block on a page that has question blocks; it fires on the old Appointments page. The media check counts
+  every pair of a question (each view must open in swipe). Adapted to views, same result for one pair per question: the
+  pin-mode checks treat a question's views as one block (the «other block» is the next question), and pin mode is ended
+  with Esc when there is no other block; the zoom probes know scenes (opened at their own CSS width).
+- SKILL.md (report section 2 first, section 3 with an example; proof top): one take per question, any medium inside its one
+  block.
+- `selftest.mts`: a page of every combination (a clip pair with a chart under it, a marked still pair, a GIF pair, a lone
+  chart, a scene beside a still, live `.frame` halves in a second question, a pair with a bar chart in a third) at 1920, 1440
+  and 1280: no sideways scroll, one picks row, each picture or clip pair in swipe, charts at least 360 px with 10 px labels,
+  the scene in its half, unable to reach the page and refused the network, live frames whole in their halves, the split
+  check failing a split page and passing this one, and the whole check.mts passing it.
+- The Appointments page (Desktop, «Appointments макеты баги.html») is rebuilt as one block: the scroll clips in the swipe
+  first, the marked mid-scroll stills as view 2, the owner's «Оставить так» said at the top.
+- Files the LifeLines kit copies byte for byte that changed: `tools/skills/report/compare.js` (decide.js) and
+  `tools/skills/report/compare.css` (decide.css); `ask.js` and `ask.css` unchanged.
+- Open: the shell stays dark only (owner, 2026-12-02); a light theme for report pages is a look change for the owner.
+
 ## makarasty-tools 1.20.78 — 2026-12-03
 
 - **report check, a text question keeps its words** (owner, 2026-12-03: «Да, правь check.mts»): the rule «a before/after
