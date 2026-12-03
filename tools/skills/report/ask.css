@@ -40,8 +40,10 @@ body>.ak-chatbar{margin:0;padding:calc(.6*var(--u)) calc(1.5*var(--u));backgroun
 .ak-opt[aria-checked=true]{border:2px solid var(--ak-ink);padding:calc(calc(.85*var(--u)) - 1px) calc(calc(1*var(--u)) - 1px) calc(calc(.9*var(--u)) - 1px) calc(calc(3*var(--u)) - 1px)}
 .ak-opt[aria-checked=true]::before{left:calc(calc(.9*var(--u)) - 1px);top:calc(calc(1*var(--u)) - 1px);border-color:var(--ak-ink);background:var(--ak-ink)}
 .ak-opt[aria-checked=true]::after{content:"";position:absolute;left:calc(calc(1.39*var(--u)) - 1px);top:calc(calc(1.25*var(--u)) - 1px);width:calc(.32*var(--u));height:calc(.6*var(--u));border:solid var(--ak-on);border-width:0 2px 2px 0;rotate:45deg}
-.ak-opt-h{display:flex;flex-wrap:wrap;gap:calc(.5*var(--u));align-items:center}
-.ak-opt-h b{font-weight:650;font-size:calc(1.25*var(--u))}
+/* The mark never wraps under the title: the title wraps beside it instead (a wrapped mark was lifted onto the title, 2026-12-03). */
+.ak-opt-h{display:flex;gap:calc(.5*var(--u));align-items:center}
+.ak-opt-h b{min-width:0;overflow-wrap:break-word;font-weight:650;font-size:calc(1.25*var(--u))}
+.ak-opt-h>.ak-rec{flex-shrink:0}
 .ak-rec{font-size:calc(.875*var(--u));font-weight:650;color:var(--ak-hi);border:1px solid currentColor;border-radius:calc(1*var(--u));padding:0 calc(.55*var(--u));white-space:nowrap}
 .ak-opt p{margin:0}
 .ak-sure{font-size:calc(1*var(--u));color:var(--ak-muted)}
@@ -109,7 +111,7 @@ body>.ak-chatbar{margin:0;padding:calc(.6*var(--u)) calc(1.5*var(--u));backgroun
 .ak-row{display:flex;flex-wrap:wrap;gap:calc(.6*var(--u)) calc(1.2*var(--u));align-items:center}
 .ak-btn{font:inherit;font-size:calc(1.1*var(--u));border-radius:var(--ak-r);padding:calc(.6*var(--u)) calc(1.1*var(--u));cursor:pointer;border:1px solid var(--ak-ink);background:var(--ak-ink);color:var(--ak-on);white-space:nowrap}
 .ak-btn.ak-sec{background:transparent;color:var(--ak-fg);border-color:var(--ak-line)}
-.ak-msg{font-size:calc(1*var(--u));color:var(--ak-muted)}
+.ak-msg{font-size:calc(1*var(--u));color:var(--ak-muted);font-variant-numeric:tabular-nums}
 .ak-dock{position:fixed;right:calc(1*var(--u));bottom:calc(1*var(--u));z-index:40;display:flex;flex-wrap:wrap;gap:calc(.6*var(--u));align-items:center;max-width:calc(100vw - calc(2*var(--u)));background:var(--ak-card);color:var(--ak-fg);border:1px solid var(--ak-line);border-radius:calc(var(--ak-r)*1.5);padding:calc(.6*var(--u));box-shadow:0 calc(.25*var(--u)) calc(1.1*var(--u)) rgba(0,0,0,.16);font:calc(1*var(--u))/1.3 "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif}
 .ak-dock .ak-msg{padding:0 calc(.3*var(--u))}
 .ak-dock .ak-btn{max-width:calc(24*var(--u));overflow:hidden;text-overflow:ellipsis}

@@ -1,5 +1,25 @@
 # Changelog
 
+## makarasty-tools 1.20.76 — 2026-12-03
+
+- **report, the top bar count keeps one width:** on a page with 10 or more questions «Отвечено 0 из 23» became «23 из
+  23», one digit wider (7.5 px), and the whole right side of the top bar moved on the tenth pick. The count is now
+  led by figure spaces up to the total's digits and drawn in tabular digits (`ask.ts` `count()`, `.ak-msg` in
+  `ask.css`), so every state from 0 to all answered is one width and the spare room sits outside the words. Measured on
+  the 23-question LifeLines decision page: 111.08 -> 118.63 px after all picks before, 118.63 -> 118.63 px after.
+- **report, the «рекомендую» mark never lands on its option's title:** in a three-option card the mark wrapped under the
+  title and the badge alignment (`--dy`, compare.js) lifted it back onto the title's line, over its words (question 1 of
+  the same page at 1920, 1440 and 1280; check.mts did not see it, since the mark's centre was on the title's ink line).
+  The option head no longer wraps: the title wraps beside the mark and the mark keeps its size (`.ak-opt-h` in
+  `ask.css`). Overlaps on that page: 12 marks before, none after, at all three widths.
+- `selftest.mts` gains browser cases, run when Playwright is found where check.mts looks (else one skip line): a
+  12-question page with three options each keeps the count's width from 0 to 12 of 12 within 0.5 px, and every mark
+  sits on a line of its title and on none of its words, at 1920, 1440 and 1280. They fail on the 1.20.75 shell (6 of 6)
+  and pass now. Files the LifeLines kit copies byte for byte: `tools/skills/report/ask.js`, `tools/skills/report/ask.css`
+  (compare.js and compare.css unchanged).
+- Open: check.mts still has no check for a mark over its title's words (its badge rule measures only the centre line);
+  adding one is the owner's call.
+
 ## makarasty-tools 1.20.75 — 2026-12-03
 
 - **report, a picture opened large is the original:** the owner, reviewing a LifeLines decision page on 2026-12-03:

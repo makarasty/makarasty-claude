@@ -704,7 +704,9 @@
         const state = msg.dataset['s'] ?? '';
         const warn = state === T.saved ? '' : state;
         // One question: the copy button already says whether it is answered (reader: «Отвечено 0 из 1» beside «4 из 4»).
-        const of = qs.length > 1 ? T.of(n, qs.length) : '';
+        // Led by figure spaces (a tabular digit wide) up to the total's digits: «0 из 23» and «23 из 23» keep one width, and the
+        // spare room sits on the outer side, not inside the words.
+        const of = qs.length > 1 ? ' '.repeat(String(qs.length).length - String(n).length) + T.of(n, qs.length) : '';
         msg.textContent = [of, warn].filter((x) => x !== '').join(' · ');
         afterCount(n);
         allButtons.forEach((f) => { f(); });

@@ -1,11 +1,12 @@
 #!/usr/bin/env node
 // Self-check of report.mts: the example builds, each picture renders, and each broken input fails with its message.
 // Usage: node selftest.mts   (exit 1 when any case behaves wrong)
-import { readFileSync, writeFileSync, mkdtempSync, rmSync, existsSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readFileSync, writeFileSync, mkdtempSync, rmSync, existsSync, readdirSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import type { BuildOptions, BuildResult } from './report.mts';
 import { build as rawBuild } from './report.mts';
 
@@ -235,6 +236,67 @@ check('a colon or ? in the file name becomes a dash', colon.status === 0 && exis
 const noChat = spawnSync(process.execPath, [script, join(dir, 'a.md'), join(dir, 'b.html')], { encoding: 'utf8' });
 check('the command without --chat writes nothing and says why', noChat.status === 1 && noChat.stderr.includes('--chat') && !existsSync(join(dir, 'b.html')), noChat.stderr);
 rmSync(dir, { recursive: true, force: true });
+
+// In a browser, when Playwright is at hand (where check.mts looks): the top bar count keeps one width from 0 to all
+// answered on a 12-question page, and a «рекомендую» mark in a three-option card sits beside its title, never on it.
+interface Pg { goto(u: string): Promise<unknown>; evaluate(e: string): Promise<unknown>; waitForTimeout(ms: number): Promise<void>; close(): Promise<void> }
+interface Br { newPage(o: { viewport: { width: number; height: number } }): Promise<Pg>; close(): Promise<void> }
+interface Cr { launch(o: { headless: boolean; executablePath?: string }): Promise<Br> }
+const isCr = (m: unknown): m is Cr => typeof m === 'object' && m !== null && 'launch' in m && typeof m.launch === 'function';
+const chromiumOf = (): Cr | null => {
+  const cfg = process.env['CLAUDE_CONFIG_DIR'];
+  for (const root of [process.env['REPORT_PLAYWRIGHT'] ?? '', process.cwd(), join(cfg === undefined || cfg === '' ? join(homedir(), '.claude') : cfg, 'makarasty', 'walk-deps')]) {
+    if (root === '') continue;
+    try {
+      const m: unknown = createRequire(join(root, 'package.json'))('playwright');
+      if (typeof m === 'object' && m !== null && 'chromium' in m && isCr(m.chromium)) return m.chromium;
+    } catch {
+      // not installed here
+    }
+  }
+  return null;
+};
+const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+const field = (r: unknown, k: string): unknown => (isObj(r) ? r[k] : undefined);
+const chromium = chromiumOf();
+if (chromium === null) console.log('skip the browser cases: Playwright not found (run from a project that has it, or set REPORT_PLAYWRIGHT)');
+else {
+  // Playwright's own browser, else the newest Chromium in its cache (a Playwright newer than its download).
+  const cache = join(process.env['LOCALAPPDATA'] ?? join(homedir(), '.cache'), 'ms-playwright');
+  const cached = existsSync(cache) ? readdirSync(cache).filter((d) => /^chromium-\d+$/u.test(d)).sort((a, b) => Number(b.slice(9)) - Number(a.slice(9))).map((d) => join(cache, d, 'chrome-win64', 'chrome.exe')).find((p) => existsSync(p)) : undefined;
+  const browser = await chromium.launch({ headless: true }).catch(() => chromium.launch({ headless: true, ...(cached === undefined ? {} : { executablePath: cached }) }));
+  const qs = Array.from({ length: 12 }, (_, i) => `? Вопрос ${i + 1}: может ли автоматика вернуть кейс?\n* Только человек | Никакая автоматика не выводит кейс. | высокая: прочитал код\n- Оставить | Как сейчас.\n- Как Canceled | Конечный для всех.`).join('\n');
+  const bdir = mkdtempSync(join(tmpdir(), 'report-selftest-b-'));
+  const file = join(bdir, 'p.html');
+  writeFileSync(file, build(askMd(qs)).html);
+  const probe = `(async () => {
+    const msg = document.querySelector('.mk-top .ak-msg'), widths = [msg.getBoundingClientRect().width], over = [];
+    for (const o of document.querySelectorAll('.ak-q .ak-opts > .ak-opt:first-child')) { o.click(); await new Promise((r) => requestAnimationFrame(r)); widths.push(msg.getBoundingClientRect().width); }
+    for (const b of document.querySelectorAll('.ak-opt-h > .ak-rec')) {
+      const a = b.getBoundingClientRect(), r = document.createRange(); r.selectNodeContents(b.parentElement.querySelector(':scope > b'));
+      const lines = [...r.getClientRects()], cy = a.top + a.height / 2;
+      if (lines.some((t) => Math.min(a.right, t.right) > Math.max(a.left, t.left) && Math.min(a.bottom, t.bottom) > Math.max(a.top, t.top)) || !lines.some((t) => cy > t.top && cy < t.bottom)) over.push(b.parentElement.textContent);
+    }
+    return JSON.stringify({ widths, text: msg.textContent, over, marks: document.querySelectorAll('.ak-opt-h > .ak-rec').length });
+  })()`;
+  try {
+    for (const [w, h] of [[1920, 1000], [1440, 900], [1280, 800]] as const) {
+      const p = await browser.newPage({ viewport: { width: w, height: h } });
+      await p.goto(pathToFileURL(file).href);
+      await p.waitForTimeout(1500);
+      const r: unknown = JSON.parse(String(await p.evaluate(probe)));
+      const ws = field(r, 'widths');
+      const widths = Array.isArray(ws) ? ws.map(Number) : [];
+      const over = field(r, 'over');
+      check(`browser ${w}: the answered count keeps one width from 0 to 12 of 12`, widths.length === 13 && Math.max(...widths) - Math.min(...widths) < 0.5, JSON.stringify(r));
+      check(`browser ${w}: every «рекомендую» mark sits on a line of its title and on none of its words`, field(r, 'marks') === 12 && Array.isArray(over) && over.length === 0, JSON.stringify(r));
+      await p.close();
+    }
+  } finally {
+    await browser.close();
+    rmSync(bdir, { recursive: true, force: true });
+  }
+}
 
 if (failed > 0) {
   console.error(`${failed} failed`);
