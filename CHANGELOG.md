@@ -1,5 +1,20 @@
 # Changelog
 
+## makarasty-tools 1.20.75 — 2026-12-03
+
+- **report, a picture opened large is the original:** the owner, reviewing a LifeLines decision page on 2026-12-03:
+  «открывается криво, что-то скроллится, не совсем увеличивается... по левому клику просто видеть оригинальную картинку
+  с отметками». A live frame opened at 1.08-2x, sideways scroll, and a picture inside the frame grew to its pixels (the
+  zoom's `img { width: 100% }` reached into the frame), so the layout broke. Now a live frame opens at zoom 1 at its own
+  width, its boxes drawn again on that layout and each pin at the corner and offset it has in the half (placed
+  again at another size, pins took other corners, so the zoom showed other marks than the page); a shot, alone or in a pair, in every layout, opens at one image pixel to one
+  screen pixel (the swipe's pictures had kept the half's width); the overlay scrolls to every edge, and closing puts
+  the page back where it was (focus returns without scrolling). `check.mts` round 6 opens every picture of every block
+  by a click and fails on a size off its own by over 1 px, a box or pin off its spot in the page (16 px on a live frame,
+  1.5 px on a shot), an edge cut off with no scroll, or the page moved on open or after the closing click; the old «as
+  large as the window» checks are gone. A marked element, box or pin of no size or off its picture now fails too (it
+  was skipped, so a page whose marks had collapsed to a corner passed). LifeLines `kit/decide.*` and `kit/ask.*` carry the same bytes.
+
 ## makarasty-tools 1.20.74 — 2026-12-03
 
 - **report and proof, one shell for every page the owner reads:** a fix report built with only «after» shots and the

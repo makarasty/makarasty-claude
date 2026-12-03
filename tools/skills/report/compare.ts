@@ -1156,15 +1156,15 @@ interface DvBlock { loaded: () => Promise<unknown>; ready: () => DvMeasured; fit
     return { loaded, ready, fit, settle, q, dv, row, marks: drawMarks };
   };
 
-  /* A shot in a block opens with its pair as large as the window allows up to the pictures' own pixels, laid out side by
-     side, one above the other, or as a swipe (owner, round 4: «она может легко вставать или слева и справа»). The default
-     follows the block (a stacked pair opens stacked); a choice holds for the whole page. Esc, × or a click closes it. */
+  /* A shot in a block opens with its pair, each picture at its own pixels (one image pixel to one screen pixel; owner,
+     2026-12-03: «просто видеть оригинальную картинку с отметками»), the overlay scrolling when they do not fit; laid out
+     side by side, one above the other, or as a swipe (owner, round 4: «она может легко вставать или слева и справа»). The
+     default follows the block (a stacked pair opens stacked); a choice holds for the whole page. Esc, × or a click closes it. */
   const ZOOMS = ['row', 'col', 'swipe'] as const;
   type Zoom = (typeof ZOOMS)[number];
   function openPair(block: HTMLElement): void {
     const frames = [...block.querySelectorAll<HTMLElement>(':scope > .dv-pane > .dv-opt > .dv-screen .ak-frame')];
     const names = frames.map((f) => f.closest('.dv-pane')?.querySelector('.dv-head-t, .dv-tabs [aria-selected="true"]')?.textContent.trim() ?? '');
-    const gap = rem();
     const z = el('div', 'ak-zoom dv-zoom');
     const bar = el('div', 'dv-modes dv-zbar');
     bar.setAttribute('role', 'group');
@@ -1177,25 +1177,23 @@ interface DvBlock { loaded: () => Promise<unknown>; ready: () => DvMeasured; fit
       const c = f.cloneNode(true);
       const b = c instanceof HTMLElement ? c : el('div');
       b.className = `ak-zoom-f${cls === '' ? '' : ` ${cls}`}`;
+      // The half's fitted width goes: the swipe's pictures fill it, the others get their own pixels below.
+      b.style.width = '';
       b.removeAttribute('tabindex');
       b.querySelectorAll('img').forEach((i) => { i.draggable = false; });
       return b;
     };
-    const natOf = (f: HTMLElement | undefined): [number, number] => {
+    // CSS width that puts one pixel of the picture on one device pixel; a picture not loaded keeps its size in the page.
+    const natW = (f: HTMLElement | undefined): number => {
       const img = f?.querySelector('img');
       const w = img?.naturalWidth ?? 0;
-      const h = img?.naturalHeight ?? 0;
-      return [w > 0 ? w : 1, h > 0 ? h : 1];
+      return w > 0 ? w / devicePixelRatio : (f?.getBoundingClientRect().width ?? 1);
     };
     const draw = (): void => {
       bar.querySelectorAll('button').forEach((b, i) => { b.setAttribute('aria-pressed', String(ZOOMS[i] === mode)); });
       stage.className = `dv-zstage dv-z-${mode}`;
-      // Room: the window less the switch, the captions and a margin; each picture up to its own pixels.
-      const W = innerWidth - 4 * gap;
-      const H = innerHeight - 7 * gap;
       if (mode === 'swipe' && frames.length >= 2) {
-        const [w0, h0] = natOf(frames[0]);
-        const width = Math.floor(Math.min(w0, W, (H * w0) / h0));
+        const width = natW(frames[0]);
         const wrap = el('figure', 'dv-zoom-s');
         const labs = el('figcaption', 'dv-zsw-labs');
         labs.append(el('span', '', names[0] ?? ''), el('span', '', names[1] ?? ''));
@@ -1252,11 +1250,8 @@ interface DvBlock { loaded: () => Promise<unknown>; ready: () => DvMeasured; fit
         return;
       }
       stage.replaceChildren(...frames.map((f, i) => {
-        const [w0, h0] = natOf(f);
-        // Side by side: half the room each; one above the other: the whole room each, the overlay scrolling.
-        const room = mode === 'row' ? (W - gap * (frames.length - 1)) / frames.length : W;
         const b = big(f);
-        b.style.width = `${Math.floor(Math.min(w0, room, (H * w0) / h0))}px`;
+        b.style.width = `${natW(f)}px`;
         const side = el('figure', 'dv-zoom-s');
         side.append(el('figcaption', '', names[i] ?? ''), b);
         return side;
@@ -1278,12 +1273,16 @@ interface DvBlock { loaded: () => Promise<unknown>; ready: () => DvMeasured; fit
     draw();
     window.akModal(z, names.join(' · '));
   }
-  /* A live frame opens as large as the window allows (red team: the zoom was the in-page size), its marks drawn again
-     over it with the same rule and the same 24px pins. */
+  /* A live frame opens at its own size, zoom 1 (owner, 2026-12-03: the 1.08-2x zoom scrolled sideways and an image inside
+     the frame grew to its pixels). Its boxes are drawn again on the 1:1 layout (zoomed text does not scale exactly), and
+     each pin keeps the corner and offset it has in the half: placed again, a pin took another corner (24 px is a larger
+     share of a shrunk frame), so the zoom showed other marks than the page. */
   function openFrame(f: HTMLElement): void {
     const big = f.cloneNode(true);
     if (!(big instanceof HTMLElement)) return;
     big.style.zoom = '';
+    // offsetWidth is the frame's width before its zoom in the half: the width it is drawn at.
+    Object.assign(big.style, { width: `${f.offsetWidth}px`, boxSizing: 'border-box' });
     big.removeAttribute('tabindex');
     big.classList.add('ak-zoom-f');
     const wrap = el('div', 'dv-zl');
@@ -1293,12 +1292,32 @@ interface DvBlock { loaded: () => Promise<unknown>; ready: () => DvMeasured; fit
     z.append(wrap);
     // Inside the mockup's root, so the frame keeps the tokens and kit rules it is drawn with.
     (f.closest('.ll-mockup') ?? D.body).append(z);
-    const r = big.getBoundingClientRect();
-    const inPage = parseFloat(f.style.zoom) || 1;
-    // The window's width, and never under 1.5x the size in the page: a larger frame scrolls (red team, round 4).
-    const k = Math.min(2, Math.max((innerWidth - 2 * rem()) / Math.max(1, r.width), 1.5 * inPage));
-    big.style.zoom = String(k);
     drawLayer(big, layer);
+    const half = f.closest('.dv-pane')?.querySelector<HTMLElement>(':scope > .dv-marks');
+    const pinsOf = (x: HTMLElement): HTMLElement[] => [...x.querySelectorAll<HTMLElement>('.mk-pin')].filter((p) => p.getBoundingClientRect().width > 0);
+    const marksIn = [...big.querySelectorAll('.mk-mark')];
+    const shown = half === null || half === undefined ? [] : [...half.querySelectorAll<HTMLElement>(':scope > .mk-pin')];
+    const lr = layer.getBoundingClientRect();
+    const own = pinsOf(big);
+    const words = wordsOf(big);
+    [...layer.querySelectorAll<HTMLElement>(':scope > .mk-pin')].forEach((zp, j) => {
+      const oi = marksIn.indexOf(own[j]?.closest('.mk-mark') ?? big);
+      const pb = half?.querySelector(`:scope > .dv-mk[data-i="${oi}"]`)?.getBoundingClientRect();
+      const zb = layer.querySelector(`:scope > .dv-mk[data-i="${oi}"]`)?.getBoundingClientRect();
+      const pp = shown[j]?.getBoundingClientRect();
+      if (pb === undefined || zb === undefined || pp === undefined) return;
+      // Past an edge of its box: the same screen pixels past that edge (the pin is 24 px at both sizes); beside the box (an
+      // edge's middle): the same share of its length.
+      const along = (v: number, lo: number, hi: number, zlo: number, zhi: number): number => (v < lo ? zlo - (lo - v) : v > hi ? zhi + (v - hi) : zlo + ((v - lo) / Math.max(1, hi - lo)) * (zhi - zlo));
+      const zx = along(pp.left + pp.width / 2, pb.left, pb.right, zb.left, zb.right);
+      const zy = along(pp.top + pp.height / 2, pb.top, pb.bottom, zb.top, zb.bottom);
+      // Words are larger at 1:1, so the spot may touch one: the nearest clear spot within 12 px, else the spot itself.
+      const near: [number, number][] = [];
+      for (let dx = -12; dx <= 12; dx += 2) for (let dy = -12; dy <= 12; dy += 2) near.push([zx + dx, zy + dy]);
+      near.sort((p, q) => Math.hypot(p[0] - zx, p[1] - zy) - Math.hypot(q[0] - zx, q[1] - zy));
+      const [bx, by] = near.find(([x, y]) => cover({ left: x - 13, right: x + 13, top: y - 13, bottom: y + 13 }, words) < 0.5) ?? [zx, zy];
+      Object.assign(zp.style, { left: `${bx - lr.left}px`, top: `${by - lr.top}px` });
+    });
     window.akModal(z, f.closest('.dv-pane')?.querySelector('.dv-head-t, .dv-tabs [aria-selected="true"]')?.textContent.trim() ?? '');
   }
   const EYE = '<path d="M2 10s3-6 8-6 8 6 8 6-3 6-8 6-8-6-8-6z"/><circle cx="10" cy="10" r="2.5"/>';

@@ -163,10 +163,11 @@ pad or gap band between two visible edges and out from under a change box.
 Shots to compare become two equal halves (compare.js), each with its title, the screen fitted to the half and the
 button that picks it under it; a pair shows a plain label over each screen and «рекомендую» beside the recommended one,
 what each button does and how sure you are on its hover and in the copied answers; three or more screens add the line
-(«what changes») and the confidence under each; a click (or Enter on a focused picture) opens the pair as large as the
-window allows, marks in place, with its own switch «Рядом | Друг под другом | Шторка» (a stacked pair starts one above
-the other; the choice holds for the page); a live frame opens at least 1.5x, scrolling when
-larger, its marks drawn again; a × top right closes either. The question's own
+(«what changes») and the confidence under each; a click (or Enter on a focused picture) opens the pair at the pictures'
+own pixels (one image pixel to one screen pixel, never scaled), marks in place, the overlay scrolling to every edge when
+they do not fit, with its own switch «Рядом | Друг под другом | Шторка» (a stacked pair starts one above the other; the
+choice holds for the page); a live frame opens at its own size (zoom 1), its pins at the corners they have in the half; a × top right, Esc or a
+click closes either, and the page is where it was. The question's own
 shot is «now/было», kept by the first option without a shot; an option's shot is that option's screen. Three or more
 screens: a segmented control over each half (letter and name per segment, the one on show filled) chooses what that
 half shows; the halves are independent and may show the same screen; options with no screen are buttons under the halves.

@@ -744,9 +744,11 @@ type Scope = HTMLElement | 'page';
 
   /* An overlay (a shot or a frame opened large) is a real modal (red team: the page behind scrolled and took keys): the
      rest of the page is inert, the page does not scroll, Tab and every key but Esc stay inside; Esc or a click closes it
-     and gives focus back. */
+     and gives focus back with the page where it was (owner, 2026-12-03: focus on a picture taller than the window
+     scrolled the page on close). */
   const modal = (z: HTMLElement, label = ''): void => {
     const back = D.activeElement instanceof HTMLElement ? D.activeElement : null;
+    const [sx, sy] = [scrollX, scrollY];
     const html = D.documentElement;
     const overflow = html.style.overflow;
     const frozen: HTMLElement[] = [];
@@ -788,7 +790,8 @@ type Scope = HTMLElement | 'page';
       frozen.forEach((c) => { c.inert = false; });
       html.style.overflow = overflow;
       D.removeEventListener('keydown', keys, true);
-      back?.focus();
+      back?.focus({ preventScroll: true });
+      scrollTo(sx, sy);
     };
     D.addEventListener('keydown', keys, true);
     z.addEventListener('click', close);
@@ -796,8 +799,8 @@ type Scope = HTMLElement | 'page';
   };
   window.akModal = modal;
 
-  // A click on a shot opens it 1:1 with its marks (drawn in percent of the picture, so they stay on their spot);
-  // a click or Escape closes it.
+  // A click on a shot opens it at its own pixels (one to one screen pixel) with its marks (drawn in percent of the
+  // picture, so they stay on their spot); a click or Escape closes it.
   D.addEventListener('click', (e) => {
     const f = closestEl(e.target, '.ak-frame');
     const shot = f?.querySelector('img');
@@ -807,8 +810,7 @@ type Scope = HTMLElement | 'page';
     if (!(big instanceof HTMLElement)) return;
     const z = el('div', 'ak-zoom');
     big.className = 'ak-zoom-f';
-    // 1:1 is the picture's size in the app: its width attribute when report.mts gave one (half the pixels of a 2x shot).
-    big.style.width = `${Number(shot.getAttribute('width')) || shot.naturalWidth}px`;
+    big.style.width = shot.naturalWidth > 0 ? `${shot.naturalWidth / devicePixelRatio}px` : `${f.getBoundingClientRect().width}px`;
     z.append(big);
     B.append(z);
     modal(z);

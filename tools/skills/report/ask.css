@@ -53,7 +53,7 @@ body>.ak-chatbar{margin:0;padding:calc(.6*var(--u)) calc(1.5*var(--u));backgroun
 /* The frame is exactly the picture (its line is a shadow, not a border), so marks drawn over it in percent stay on their spot. */
 .ak-frame,.ak-pf{position:relative;display:block}
 .ak-frame{cursor:zoom-in;width:fit-content;max-width:100%;box-shadow:0 0 0 1px var(--ak-line);border-radius:var(--ak-r)}
-.ak-frame img,.ak-zoom-f img{display:block;width:100%;max-width:100%;height:auto;border-radius:var(--ak-r);background:#fff;margin:0}
+.ak-frame img,.ak-zoom-f>img{display:block;width:100%;max-width:100%;height:auto;border-radius:var(--ak-r);background:#fff;margin:0}
 .ak-frame video{display:block;max-width:100%;border-radius:var(--ak-r)}
 /* Marks: boxes, rulers and level lines are drawn in image pixels; labels are text, so they stay readable on a small shot. */
 .ak-mk{position:absolute;inset:0;pointer-events:none}
@@ -113,7 +113,7 @@ body>.ak-chatbar{margin:0;padding:calc(.6*var(--u)) calc(1.5*var(--u));backgroun
 .ak-dock{position:fixed;right:calc(1*var(--u));bottom:calc(1*var(--u));z-index:40;display:flex;flex-wrap:wrap;gap:calc(.6*var(--u));align-items:center;max-width:calc(100vw - calc(2*var(--u)));background:var(--ak-card);color:var(--ak-fg);border:1px solid var(--ak-line);border-radius:calc(var(--ak-r)*1.5);padding:calc(.6*var(--u));box-shadow:0 calc(.25*var(--u)) calc(1.1*var(--u)) rgba(0,0,0,.16);font:calc(1*var(--u))/1.3 "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif}
 .ak-dock .ak-msg{padding:0 calc(.3*var(--u))}
 .ak-dock .ak-btn{max-width:calc(24*var(--u));overflow:hidden;text-overflow:ellipsis}
-/* 1:1: margin auto centres a small picture and lets a large one scroll from its left edge. */
+/* Margin auto centres a small picture and lets a large one scroll from its left edge. */
 /* Opaque: nothing of the page shows through behind a caption (red team: «Было» sat on the top bar text). */
 .ak-zoom{position:fixed;inset:0;z-index:60;background:#06090c;display:flex;overflow:auto;padding:calc(1*var(--u));cursor:zoom-out}
 .ak-zoom-f{position:relative;flex:none;margin:auto}

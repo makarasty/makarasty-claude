@@ -16,7 +16,12 @@
 // under 0.85 of its size or with an empty band beside it; a pin away from its own box, nearer another or on another card;
 // a picture pin, box edge (4 px clear) or swipe pin on its content; a cut title or name; button content or flow words off
 // centre; shell font and sizes; pager ends, pin mode on keys, points (hover, edge, swipe side), blank lines, the zoom
-// (name, ×, scale), Tab into a comment, and the copy button (quiet, one answer, «Скопировано» kept).
+// (name, ×), Tab into a comment, and the copy button (quiet, one answer, «Скопировано» kept). Round 6 (owner, 2026-12-03:
+// «открывается криво... по левому клику просто видеть оригинальную картинку с отметками»): every picture opened large by a
+// click is at its own size (a shot one image pixel to one screen pixel, a live frame at zoom 1), its marks on the same
+// spots as in the page, nothing cut off out of reach of the overlay's scroll, the page still on open and where it was
+// after the click that closes it; a marked element, box or pin of no size or off its picture (a page whose marks had
+// collapsed to a corner passed).
 // Usage: node check.mts <page.html>... [--widths 1920x1000,1440x900,1280x800] [--shots <dir>]
 // Playwright is not a plugin dependency: it is taken from the current project (or a folder one level down), from
 // REPORT_PLAYWRIGHT (a folder with its node_modules), or from <CLAUDE_CONFIG_DIR or ~/.claude>/makarasty/walk-deps;
@@ -270,12 +275,19 @@ const PROBE = String.raw`(() => {
       const byIndex = (i) => drawn.find((d) => d.dataset.i === String(i));
       const p = pane.getBoundingClientRect();
       const half = name(pane.querySelector('.dv-head-t, [aria-selected="true"]') || pane);
+      const fr = frame.getBoundingClientRect();
+      // A mark of no size or off the picture fails (2026-12-03: a page whose marks collapsed to a corner passed, as a
+      // zero-size mark was skipped).
       targets.forEach((t, i) => {
         const d = byIndex(i);
         const r = t.getBoundingClientRect();
-        if (r.width === 0 || r.height === 0) return;
+        const tp = t.querySelector('.mk-pin');
+        const who = 'mark ' + (i + 1) + (tp ? ' (pin ' + tp.textContent.trim() + ')' : '') + ' in ' + half;
+        if (r.width === 0 || r.height === 0) { flag(who + ' has no size: it marks nothing on the screen'); return; }
+        if (r.left < fr.left - 1 || r.top < fr.top - 1 || r.right > fr.right + 1 || r.bottom > fr.bottom + 1) flag(who + ' lies outside the picture');
         if (!d) { f.marks.push({ what: 'mark ' + (i + 1) + ' not drawn', off: 99 }); return; }
         const q = d.getBoundingClientRect();
+        if (q.width < 1 || q.height < 1) flag(who + ': its box is drawn with no size');
         const gaps = [r.left - q.left, r.top - q.top, q.right - r.right, q.bottom - r.bottom];
         const off = Math.max(0, ...gaps.map((g) => (g < -1 ? -1 - g : g > 14 ? g - 14 : 0)));
         const out = Math.max(0, p.left - q.left, p.top - q.top, q.right - p.right, q.bottom - p.bottom);
@@ -291,8 +303,10 @@ const PROBE = String.raw`(() => {
       const cards = [...frame.querySelectorAll('*')].filter((e) => { const r = e.getBoundingClientRect(); if (r.width < 40 || r.height < 24) return false; const cs = getComputedStyle(e); const bg = rgb(cs.backgroundColor); const bc = rgb(cs.borderTopColor); return (bg && bg[3] >= 0.5) || (parseFloat(cs.borderTopWidth) > 0 && cs.borderTopStyle !== 'none' && bc && bc[3] >= 0.5); });
       const dst = (x, y, r) => Math.hypot(Math.max(0, r.left - x, x - r.right), Math.max(0, r.top - y, y - r.bottom));
       drawnPins.forEach((pin, j) => {
-        if (!vis(pin)) return;
         const pr = pin.getBoundingClientRect();
+        if (getComputedStyle(pin).visibility === 'hidden' || pin.getClientRects().length === 0) return;
+        if (pr.width === 0 || pr.height === 0) { flag('pin ' + pin.textContent.trim() + ' in ' + half + ' is drawn with no size'); return; }
+        if (pr.right < p.left || pr.left > p.right || pr.bottom < p.top || pr.top > p.bottom) flag('pin ' + pin.textContent.trim() + ' in ' + half + ' lies outside its half');
         lim('pin ' + pin.textContent.trim() + ' on the words in ' + half + ' (px²)', cover(pr, words), 4);
         const own = inFrame[j] && inFrame[j].closest('.mk-mark');
         const oi = own ? targets.indexOf(own) : -1;
@@ -325,9 +339,17 @@ const PROBE = String.raw`(() => {
       const where = name(img.closest('.dv-pane').querySelector('.dv-head-t, [aria-selected="true"]') || img) + ' of block ' + ([...D.querySelectorAll('[data-dv]')].indexOf(img.closest('[data-dv]')) + 1);
       mk.querySelectorAll('path.h.bx[data-box]').forEach((pth, i) => {
         const [a, b, c, d] = pth.dataset.box.split(',').map(Number);
+        if (!(c - a >= 1 && d - b >= 1)) { flag('box ' + (i + 1) + ' in ' + where + ' has no size'); return; }
+        if (a < 0 || b < 0 || c > img.naturalWidth || d > img.naturalHeight) flag('box ' + (i + 1) + ' in ' + where + ' lies outside the picture');
         const worst = Math.max(busy(img, line(true, b, a, c)), busy(img, line(true, d, a, c)), busy(img, line(false, a, b, d)), busy(img, line(false, c, b, d)));
         lim('a box edge runs over the content of the picture: box ' + (i + 1) + ' in ' + where + ' (share of the line)', worst, 0.06);
       });
+      for (const pin of mk.querySelectorAll(':scope > .mk-pin')) {
+        const q0 = pin.getBoundingClientRect();
+        if (getComputedStyle(pin).visibility === 'hidden' || pin.getClientRects().length === 0) continue;
+        if (q0.width === 0 || q0.height === 0) flag('pin ' + pin.textContent.trim() + ' in ' + where + ' is drawn with no size');
+        else if (q0.right < shown.left || q0.left > shown.right || q0.bottom < shown.top || q0.top > shown.bottom) flag('pin ' + pin.textContent.trim() + ' in ' + where + ' lies outside the picture');
+      }
       for (const pin of mk.querySelectorAll(':scope > .mk-pin')) { if (!vis(pin)) continue; const q = pin.getBoundingClientRect(); lim('pin ' + pin.textContent.trim() + ' on the content of the picture in ' + where + ' (pixels)', inkCount(img, (q.left - shown.left) / s, (q.top - shown.top) / s, (q.right - shown.left) / s, (q.bottom - shown.top) / s), 2); }
       for (const lb of mk.querySelectorAll(':scope > .mk-out > b')) {
         if (!vis(lb)) continue;
@@ -467,7 +489,7 @@ const PROBE = String.raw`(() => {
   // A point just placed: its letter, whether it shows on screen, how many show in each half, its note field.
   const points = (b) => { const dv = D.querySelectorAll('[data-dv]')[b]; if (!dv) return 'null'; const dots = [...dv.querySelectorAll(':scope > .dv-pane .ak-pin')].filter(vis); const last = dots[dots.length - 1]; const r = last && last.getBoundingClientRect(); const perPane = [...dv.querySelectorAll(':scope > .dv-pane')].map((p) => p.querySelectorAll('.ak-pin').length); const frame = last && last.closest('.ak-frame'); const fr = frame && frame.getBoundingClientRect(); const pane = last && last.closest('.dv-pane'); const pr = pane && pane.getBoundingClientRect(); return JSON.stringify({ text: last ? last.textContent.trim() : '', seen: !!r && r.top >= 0 && r.bottom <= innerHeight, perPane, title: last ? last.title : '', x: r ? r.left + r.width / 2 : 0, y: r ? r.top + r.height / 2 : 0, inPane: !!r && !!pr && r.left >= pr.left - 0.5 && r.right <= pr.right + 0.5 && r.top >= pr.top - 0.5, hit: !!r && (() => { const e = D.elementFromPoint(r.left + r.width / 2, r.top + r.height * 0.3); return !!e && (e === last || last.contains(e)); })() }); };
   const modesAt = (i) => { const m = all('.dv-modes')[i]; if (!m) return 'null'; const r = m.getBoundingClientRect(); return JSON.stringify([r.left, r.top]); };
-  const zoomBar = () => { const z = D.querySelector('.ak-zoom'); if (!z) return 'null'; const btns = [...z.querySelectorAll('.dv-zbar > button')]; const sw = z.querySelector('.dv-zsw'); const figs = [...z.querySelectorAll('.ak-zoom-f')].filter(vis).map((f) => f.getBoundingClientRect()); return JSON.stringify({ pair: z.querySelectorAll('.ak-zoom-f').length + (sw ? 1 : 0), n: btns.length, pressed: btns.findIndex((b) => b.getAttribute('aria-pressed') === 'true'), sw: !!sw, val: sw ? Number(sw.getAttribute('aria-valuenow')) : null, fits: figs.every((r) => r.width <= innerWidth + 0.5 && r.height <= innerHeight + 0.5) }); };
+  const zoomBar = () => { const z = D.querySelector('.ak-zoom'); if (!z) return 'null'; const btns = [...z.querySelectorAll('.dv-zbar > button')]; const sw = z.querySelector('.dv-zsw'); return JSON.stringify({ pair: z.querySelectorAll('.ak-zoom-f').length + (sw ? 1 : 0), n: btns.length, pressed: btns.findIndex((b) => b.getAttribute('aria-pressed') === 'true'), sw: !!sw, val: sw ? Number(sw.getAttribute('aria-valuenow')) : null, nat: [...z.querySelectorAll('.ak-zoom-f > img')].filter(vis).filter((i) => !i.closest('.dv-zsw-b')).every((i) => Math.abs(i.getBoundingClientRect().width * devicePixelRatio - i.naturalWidth) <= 1), clip: clipOf(z) }); };
   const zoomPick = (i) => { const b = D.querySelectorAll('.ak-zoom .dv-zbar > button')[i]; if (b) b.click(); return '"ok"'; };
   const zoomSwipeRect = () => { const s = D.querySelector('.ak-zoom .dv-zsw'); if (!s) return 'null'; const r = s.getBoundingClientRect(); return JSON.stringify([r.left, r.top, r.width, r.height]); };
   const hotRows = () => String(D.querySelectorAll('.ak-pins > li.ak-hot').length);
@@ -484,10 +506,51 @@ const PROBE = String.raw`(() => {
   const noteGrows = (b) => { const dv = D.querySelectorAll('[data-dv]')[b]; const host = dv && (dv.closest('.ak-q') || dv); const t = host && [...host.querySelectorAll('.ak-pins textarea')].pop(); if (!t) return 'null'; t.focus(); t.value = 'a\nb\nc\nd\ne\nf'; t.dispatchEvent(new Event('input', { bubbles: true })); return JSON.stringify([t.scrollHeight, t.clientHeight]); };
   const eye = () => { const b = all('.dv-mk-t')[0]; if (!b) return 'null'; const before = [b.getAttribute('aria-pressed'), b.innerHTML, b.title]; b.click(); const after = [b.getAttribute('aria-pressed'), b.innerHTML, b.title]; const chip = all('.dv-notes li > b')[0]; const dim = chip ? Number(getComputedStyle(chip).opacity) < 1 : true; b.click(); return JSON.stringify({ changed: before[0] !== after[0] && before[1] !== after[1] && before[2] !== after[2], dim }); };
   const inViewQ = () => { const qs = [...D.querySelectorAll('.ak-q')]; return String(Math.max(0, qs.filter((x) => x.getBoundingClientRect().top < innerHeight * 0.4).length - 1)); };
-  // The zoom of a live frame: as large as the window allows, its pins 24px and off the words.
-  const zoomFrame = () => { const z = D.querySelector('.ak-zoom'); const f = z && z.querySelector('.frame'); if (!f) return 'null'; const r = f.getBoundingClientRect(); const words = wordsIn(f); const pins = [...z.querySelectorAll('.mk-pin')].filter(vis).map((p) => { const q = p.getBoundingClientRect(); return [q.width, cover(q, words), p.textContent.trim()]; }); const inPage = [...D.querySelectorAll('.dv-pane .dv-screen > .frame')].filter(vis).map((x) => x.getBoundingClientRect().width)[0] || r.width; return JSON.stringify({ fills: r.width >= innerWidth - 48 || r.width >= inPage * 1.45, w: r.width, h: r.height, inPage, pins }); };
+  // The zoom of a live frame: its pins 24px and off the words.
+  const zoomFrame = () => { const z = D.querySelector('.ak-zoom'); const f = z && z.querySelector('.frame'); if (!f) return 'null'; const words = wordsIn(f); const pins = [...z.querySelectorAll('.mk-pin')].filter(vis).map((p) => { const q = p.getBoundingClientRect(); return [q.width, cover(q, words), p.textContent.trim()]; }); return JSON.stringify({ pins }); };
+  // Each picture opened large against the same picture in the page (round 6): what was drawn, and where its marks sit
+  // as [name, shown, centre x, centre y] in fractions of the picture, so the two sizes compare.
+  const picIn = (b, side) => { const dv = D.querySelectorAll('[data-dv]')[b]; return dv ? [...dv.querySelectorAll(':scope > .dv-pane .dv-screen :is(.ak-frame, .frame)')].filter(vis)[side || 0] || null : null; };
+  const relTo = (q, r) => [(q.left + q.width / 2 - r.left) / r.width, (q.top + q.height / 2 - r.top) / r.height];
+  const shotMarks = (host, r) => [...host.querySelectorAll('.ak-mk .mk-pin, .ak-mk path, .ak-mk > :is(.ak-pad, .ak-gap)')].map((m, i) => ['mark ' + (i + 1), vis(m)].concat(relTo(m.getBoundingClientRect(), r)));
+  const layerMarks = (layer, r) => !layer ? [] : [...layer.querySelectorAll(':scope > .dv-mk')].map((m) => ['mark ' + (Number(m.dataset.i) + 1), vis(m)].concat(relTo(m.getBoundingClientRect(), r))).concat([...layer.querySelectorAll(':scope > .mk-pin')].map((m, j) => ['pin ' + m.textContent.trim() + ' (' + (j + 1) + ' in order)', vis(m)].concat(relTo(m.getBoundingClientRect(), r))));
+  const zoomRef = (b, side) => {
+    const f = picIn(b, side); if (!f) return 'null';
+    if (f.matches('.frame')) {
+      const r = f.getBoundingClientRect();
+      const layer = f.closest('.dv-pane') && f.closest('.dv-pane').querySelector(':scope > .dv-marks');
+      return JSON.stringify({ kind: 'frame', w: f.offsetWidth, marks: layerMarks(layer, r), x: scrollX, y: scrollY });
+    }
+    const img = f.querySelector(':scope > img'); if (!img) return 'null';
+    return JSON.stringify({ kind: 'img', src: img.currentSrc || img.src, marks: shotMarks(f, img.getBoundingClientRect()), x: scrollX, y: scrollY });
+  };
+  // What is cut off in the overlay with no scroll to reach it: an edge past the start, or past the end with no scrollbar.
+  const clipOf = (z) => {
+    const items = [...z.querySelectorAll('.dv-zl, .ak-zoom-f')].filter(vis).map((e) => e.getBoundingClientRect());
+    if (!items.length) return [];
+    const zr = z.getBoundingClientRect(); const cs = getComputedStyle(z); const can = (o) => o === 'auto' || o === 'scroll';
+    const L = Math.min(...items.map((q) => q.left)) - zr.left + z.scrollLeft, T = Math.min(...items.map((q) => q.top)) - zr.top + z.scrollTop;
+    const R = Math.max(...items.map((q) => q.right)) - zr.left + z.scrollLeft, Bt = Math.max(...items.map((q) => q.bottom)) - zr.top + z.scrollTop;
+    const endX = can(cs.overflowX) ? z.scrollWidth : z.clientWidth, endY = can(cs.overflowY) ? z.scrollHeight : z.clientHeight;
+    const out = [];
+    if (L < -0.5) out.push('on the left by ' + Math.round(-L) + ' px');
+    if (T < -0.5) out.push('at the top by ' + Math.round(-T) + ' px');
+    if (R > endX + 0.5) out.push('on the right by ' + Math.round(R - endX) + ' px');
+    if (Bt > endY + 0.5) out.push('at the bottom by ' + Math.round(Bt - endY) + ' px');
+    return out;
+  };
+  const zoomNow = () => {
+    const z = D.querySelector('.ak-zoom'); if (!z) return 'null';
+    const fr = z.querySelector('.dv-zl > .frame');
+    const r = fr && fr.getBoundingClientRect();
+    const frame = fr ? { w: r.width, h: r.height, marks: layerMarks(z.querySelector('.dv-zl > .dv-marks'), r) } : null;
+    const imgs = [...z.querySelectorAll('.ak-zoom-f > img')].filter(vis).filter((i) => !i.closest('.dv-zsw-b')).map((i) => { const r = i.getBoundingClientRect(); return { src: i.currentSrc || i.src, w: r.width, h: r.height, dpr: devicePixelRatio, nat: i.naturalWidth, marks: shotMarks(i.parentElement, r) }; });
+    // Where a click closes it: the middle of the first picture's part on screen (not a swipe, whose click moves its line).
+    const hit = [...z.querySelectorAll('.dv-zl, .ak-zoom-f')].filter(vis).filter((e) => !e.closest('.dv-zsw')).map((e) => { const q = e.getBoundingClientRect(); const l = Math.max(q.left, 0), t = Math.max(q.top, 0), rr = Math.min(q.right, z.clientWidth), bb = Math.min(q.bottom, z.clientHeight); return rr > l && bb > t ? [(l + rr) / 2, (t + bb) / 2] : null; }).find(Boolean) || [4, innerHeight / 2];
+    return JSON.stringify({ clip: clipOf(z), frame, imgs, hit, x: scrollX, y: scrollY });
+  };
   const restoreState = () => { const sw = D.querySelector('.dv-swiping'); const s = D.querySelector('.dv-sw-in'); return JSON.stringify({ swipe: !!sw, x: s ? Number(s.getAttribute('aria-valuenow')) : null, tabs: [...D.querySelectorAll('.dv-tabs')].map((t) => [...t.children].findIndex((b) => b.getAttribute('aria-selected') === 'true')) }); };
-  window.__ck = { modesAt, zoomBar, zoomPick, zoomSwipeRect, hotRows, closePop, setComment, pinTitle, bodyPinning, swDot, pagerEnds, tabFrom, focusedInView, facts, measure, centre, text, count, swipeX, pins, unpin, blockOf, pinic, lit, state, frameIn, focusComment, ready, modal, keyOrder, picked, copyLook, copied, takeAll, twinWords, tabStops, focusTab, selTab, tabsCount, focusPicture, focusSlider, swipeLayout, hotPins, swipePins, points, noteGrows, eye, inViewQ, zoomFrame, restoreState };
+  window.__ck = { modesAt, zoomBar, zoomPick, zoomSwipeRect, hotRows, closePop, setComment, pinTitle, bodyPinning, swDot, pagerEnds, tabFrom, focusedInView, facts, measure, centre, text, count, swipeX, pins, unpin, blockOf, pinic, lit, state, frameIn, focusComment, ready, modal, keyOrder, picked, copyLook, copied, takeAll, twinWords, tabStops, focusTab, selTab, tabsCount, focusPicture, focusSlider, swipeLayout, hotPins, swipePins, points, noteGrows, eye, inViewQ, zoomFrame, zoomRef, zoomNow, restoreState };
   return 'ok';
 })()`;
 
@@ -896,17 +959,15 @@ async function checkOne(page: Pg, url: string, shots: string, tag: string): Prom
     if (isRec(m) && m['opaque'] !== true) fails.push('the page shows through behind the picture opened large');
     if (isRec(m) && str(m['label']) === '') fails.push('the picture opened large has no name for a screen reader');
     if (isRec(m) && m['close'] !== true) fails.push('the picture opened large has no visible close button');
-    if (isRec(m)) for (const i of list(m['imgs']).map((x) => list(x).map(num))) if ((i[0] ?? 0) < Math.min(1.5, i[1] ?? 1) - 0.05) fails.push(`a picture opened large is drawn at ${fmt(i[0] ?? 0)}x its size, not 1.5x or its own pixels`);
     const z = await call(page, 'zoomFrame');
     if (isRec(z)) {
-      if (z['fills'] !== true) fails.push(`a live frame opened large is ${fmt(num(z['w']))}x${fmt(num(z['h']))}, not as large as the window allows`);
       for (const p of list(z['pins']).map((x) => list(x))) {
         if (Math.abs(num(p[0]) - 24) > 0.5) fails.push(`pin ${str(p[2])} in the zoom is ${fmt(num(p[0]))} px, not 24`);
         if (num(p[1]) > 4) fails.push(`pin ${str(p[2])} in the zoom sits on the words (${fmt(num(p[1]))} px²)`);
       }
     }
-    // A pair opened large: three layouts (side by side, one above the other, swipe), each in the window up to the
-    // pictures' own pixels; swipe works by keys and drag; the choice holds for the page (owner, round 4).
+    // A pair opened large: three layouts (side by side, one above the other, swipe), each at the pictures' own pixels
+    // and scrollable to every edge (round 6); swipe works by keys and drag; the choice holds for the page (owner, round 4).
     const zb = await call(page, 'zoomBar');
     if (isRec(zb) && num(zb['pair']) >= 2) {
       if (num(zb['n']) !== 3) fails.push(`a pair opened large offers ${num(zb['n'])} layouts, not side by side / one above the other / swipe`);
@@ -914,7 +975,8 @@ async function checkOne(page: Pg, url: string, shots: string, tag: string): Prom
         await call(page, 'zoomPick', i);
         await page.waitForTimeout(120);
         const zi = await call(page, 'zoomBar');
-        if (isRec(zi) && zi['fits'] !== true) fails.push(`layout ${i + 1} of a pair opened large does not fit the window`);
+        if (isRec(zi) && zi['nat'] !== true) fails.push(`layout ${i + 1} of a pair opened large does not draw the pictures at their own pixels`);
+        for (const c of list(isRec(zi) ? zi['clip'] : null)) fails.push(`layout ${i + 1} of a pair opened large is cut off ${str(c)} with no scroll to reach it`);
       }
       if (num(zb['n']) === 3) {
         await call(page, 'zoomPick', 2);
@@ -938,6 +1000,72 @@ async function checkOne(page: Pg, url: string, shots: string, tag: string): Prom
     await page.waitForTimeout(100);
     if (isRec(await call(page, 'modal'))) fails.push('Esc does not close the picture opened large');
   }
+  // Round 6: every picture of every block opened by a click and closed by a second click.
+  // Marks as [name, shown, centre x, centre y] in fractions of the picture; tol is in screen pixels of the zoom.
+  const marksOff = (what: string, a: unknown, z: unknown, w: number, h: number, tol: number): void => {
+    const zm = new Map(list(z).map((x) => list(x)).map((x) => [str(x[0]), x]));
+    for (const m of list(a).map((x) => list(x)).filter((x) => x[1] === true)) {
+      const q = zm.get(str(m[0]));
+      const dx = (num(q?.[2]) - num(m[2])) * w;
+      const dy = (num(q?.[3]) - num(m[3])) * h;
+      if (q?.[1] !== true) fails.push(`${what}: ${str(m[0])} is missing in the picture opened large`);
+      else if (Math.hypot(dx, dy) > tol) fails.push(`${what}: ${str(m[0])} opened large sits ${fmt(dx)}, ${fmt(dy)} px off its spot in the page`);
+    }
+  };
+  const sizeAndMarks = (what: string, ref: Record<string, unknown>, now: Record<string, unknown>): void => {
+    if (ref['kind'] === 'frame') {
+      const fr = now['frame'];
+      if (!isRec(fr)) {
+        fails.push(`${what}: the live frame does not open large`);
+        return;
+      }
+      if (Math.abs(num(fr['w']) - num(ref['w'])) > 1) fails.push(`${what} opened large is ${fmt(num(fr['w']))} px wide, not its own ${fmt(num(ref['w']))} px`);
+      // Boxes are drawn again on the 1:1 layout, their edges 3-14 px off the words at each size, and a pin keeps its
+      // screen-pixel offset from its box: a centre may move by about that much; a pin on another corner moves far more.
+      marksOff(what, ref['marks'], fr['marks'], num(fr['w']), num(fr['h']), 16);
+      return;
+    }
+    const img = list(now['imgs']).find((x) => isRec(x) && x['src'] === ref['src']);
+    if (!isRec(img)) {
+      fails.push(`${what}: the picture is not in what opened`);
+      return;
+    }
+    if (Math.abs(num(img['w']) * num(img['dpr']) - num(img['nat'])) > 1) fails.push(`${what} opened large is ${fmt(num(img['w']) * num(img['dpr']))} device px wide, not its own ${num(img['nat'])}`);
+    marksOff(what, ref['marks'], img['marks'], num(img['w']), num(img['h']), 1.5);
+  };
+  /** Opens picture `side` of block `b`, checks it and closes it; false when the block has no such picture. */
+  const zoomOne = async (b: number, side: number): Promise<boolean> => {
+    const p = point(await call(page, 'frameIn', b, side));
+    if (p === null) return false;
+    await page.waitForTimeout(150);
+    const ref = await call(page, 'zoomRef', b, side);
+    await page.mouse.click(p[0], p[1]);
+    await page.waitForTimeout(250);
+    const now = await call(page, 'zoomNow');
+    const what = `picture ${side + 1} of block ${b + 1}`;
+    if (!isRec(ref) || !isRec(now)) {
+      fails.push(`${what}: a left click does not open it large`);
+      await page.keyboard.press('Escape');
+      return true;
+    }
+    if (num(now['y']) !== num(ref['y']) || num(now['x']) !== num(ref['x'])) fails.push(`${what}: the page scrolled when it opened (${num(ref['y'])} -> ${num(now['y'])})`);
+    for (const c of list(now['clip'])) fails.push(`${what} opened large is cut off ${str(c)} with no scroll to reach it`);
+    sizeAndMarks(what, ref, now);
+    const hit = point(now['hit']);
+    if (shots !== '' && b === 0 && side === 0) await page.screenshot({ path: join(shots, `${tag}-zoom.png`) });
+    await page.mouse.click(hit?.[0] ?? 4, hit?.[1] ?? 400);
+    await page.waitForTimeout(200);
+    if (isRec(await call(page, 'modal'))) {
+      fails.push(`${what}: a second click does not close it`);
+      await page.keyboard.press('Escape');
+      await page.waitForTimeout(100);
+    }
+    const back = point(await page.evaluate('JSON.stringify([scrollX, scrollY])').then(parse));
+    if (back === null || back[0] !== num(ref['x']) || back[1] !== num(ref['y'])) fails.push(`${what}: closing it leaves the page at ${back?.[1] ?? '?'}, not ${num(ref['y'])}`);
+    return true;
+  };
+  const dvN = num(await page.evaluate('document.querySelectorAll("[data-dv]").length'));
+  for (let b = 0; b < dvN; b++) for (let side = 0; side < 4 && (await zoomOne(b, side)); side++);
   // The marks switch shows its state and dims the chips' numbers with the marks.
   const eye = await call(page, 'eye');
   if (isRec(eye)) {
