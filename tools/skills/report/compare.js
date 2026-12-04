@@ -1069,8 +1069,19 @@
             row.style.setProperty('--sw-r', fits ? `${r.right - shot.right}px` : '0px');
         };
         const fillSwipe = () => {
-            la.replaceChildren(copyOf(shownAt(0)));
-            lb.replaceChildren(copyOf(shownAt(1)));
+            const ca = copyOf(shownAt(0));
+            const cb = copyOf(shownAt(1));
+            // Two pictures within 2 % of one size are drawn in the left one's box, so the line cuts one picture, not two edges.
+            const m0 = media().find((x) => x.s === shownAt(0));
+            const [w0, h0] = m0 === undefined ? [0, 0] : size(m0);
+            for (const c of [ca, cb]) {
+                if (!(c instanceof HTMLElement) || !(ca instanceof HTMLElement) || w0 === 0 || h0 === 0)
+                    continue;
+                Object.assign(c.style, { width: ca.style.width, aspectRatio: `${w0} / ${h0}` });
+                c.classList.add('dv-sw-fit');
+            }
+            la.replaceChildren(ca);
+            lb.replaceChildren(cb);
             ta.textContent = title(shownAt(0));
             tb.textContent = title(shownAt(1));
             chips.replaceChildren(...[0, 1].map((side) => {
@@ -1309,8 +1320,9 @@
                 (panes.at(-1)?.pane ?? dv).after(playBar(id));
                 stepClock(id, k, 0);
             }
-            // Swipe is where every pair opens (owner, 2026-12-03: «режим шторки я бы сделал базовым»); side by side is one click.
-            if (all.length > 1 && list.every((x) => x.kind === 'img' || x.kind === 'video') && sizes.every(([w, h]) => w > 0 && w === w0 && h === h0)) {
+            /* Swipe is where every pair opens (owner, 2026-12-03: «режим шторки я бы сделал базовым»); side by side is one click.
+               Sizes within 2 % count as one (round 9: a 440 and a 439 px shot of one screen lost their swipe). */
+            if (all.length > 1 && list.every((x) => x.kind === 'img' || x.kind === 'video') && sizes.every(([w, h]) => w > 0 && Math.abs(w - w0) <= 0.02 * w0 && Math.abs(h - h0) <= 0.02 * h0)) {
                 const group = el('div', 'dv-modes');
                 group.setAttribute('role', 'group');
                 group.setAttribute('aria-label', L.modes);
@@ -1403,42 +1415,17 @@
                 if (x.kind === 'iframe')
                     x.m.style.zoom = k < 1 ? String(k) : '';
             });
-            for (const s of all) {
-                for (const p of s.o.children) {
-                    if (p instanceof HTMLElement)
-                        p.style.minHeight = '';
-                }
-            }
-            const tall = new Map();
             let wide = 0;
+            // The picks sit side by side in one slot here; .dv-pick is flex: none, so a full slot no longer shrinks one (round 9).
             const probe = slots[0] ?? row;
             for (const s of all) {
-                const home = s.o.parentElement;
-                const next = s.o.nextSibling;
-                if (home !== pane0)
-                    pane0.append(s.o);
-                for (const cls of PARTS) {
-                    const p = part(s.o, cls);
-                    if (p !== null)
-                        tall.set(cls, Math.max(tall.get(cls) ?? 0, p.getBoundingClientRect().height));
-                }
-                if (home !== pane0)
-                    home?.insertBefore(s.o, next);
-                if (s.ak !== undefined) {
-                    probe.append(s.pick);
-                    wide = Math.max(wide, s.pick.getBoundingClientRect().width);
-                }
+                if (s.ak === undefined)
+                    continue;
+                probe.append(s.pick);
+                wide = Math.max(wide, s.pick.getBoundingClientRect().width);
             }
             for (const { b } of extras)
                 wide = Math.max(wide, b.getBoundingClientRect().width);
-            for (const s of all) {
-                for (const cls of PARTS) {
-                    const p = part(s.o, cls);
-                    const h = tall.get(cls) ?? 0;
-                    if (p !== null && h > 0)
-                        p.style.minHeight = `${h}px`;
-                }
-            }
             /* A half needs its widest screen at this scale, its switcher or 20rem; the page gives every block the widest need,
                so all blocks line up (red team: 744, 838 and 1392 px wide on one page), small shots centred in their halves. */
             const st = getComputedStyle(pane0);
@@ -1451,10 +1438,41 @@
             const one = dv.classList.contains('dv-one');
             return { col: one ? (half - gap) / 2 : half, max: one ? (full - gap) / 2 : full, stack: dv.classList.contains('dv-stack'), pw: wide };
         };
+        /* Every part of every screen takes the tallest one's height, measured at the half's final width (round 9: measured
+           before --dv-col narrowed the half, a two-line description outgrew its one-line height when a tab showed it). */
+        const level = () => {
+            for (const s of all)
+                for (const p of s.o.children)
+                    if (p instanceof HTMLElement)
+                        p.style.minHeight = '';
+            const tall = new Map();
+            for (const s of all) {
+                const home = s.o.parentElement;
+                const next = s.o.nextSibling;
+                if (home !== pane0)
+                    pane0.append(s.o);
+                for (const cls of PARTS) {
+                    const p = part(s.o, cls);
+                    if (p !== null)
+                        tall.set(cls, Math.max(tall.get(cls) ?? 0, p.getBoundingClientRect().height));
+                }
+                if (home !== pane0)
+                    home?.insertBefore(s.o, next);
+            }
+            for (const s of all) {
+                for (const cls of PARTS) {
+                    const p = part(s.o, cls);
+                    const h = tall.get(cls) ?? 0;
+                    if (p !== null && h > 0)
+                        p.style.minHeight = `${h}px`;
+                }
+            }
+        };
         /** The page's one half width and one pick width; then the picks in their slots, twins copied, marks drawn. */
         const settle = (half, pw, need) => {
+            // «Для сравнения» too: a tab that swaps it for a pick changes no width under the halves.
             for (const s of all)
-                if (s.ak !== undefined)
+                if (s.pick.classList.contains('dv-pick'))
                     s.pick.style.minWidth = `${pw}px`;
             for (const { b } of extras)
                 b.style.minWidth = `${pw}px`;
@@ -1462,6 +1480,7 @@
             const max = need.max;
             if (!dv.classList.contains('dv-stack') && half < max - 1)
                 dv.style.setProperty('--dv-col', `${Math.ceil(half)}px`);
+            level();
             render();
             place();
         };
@@ -1474,7 +1493,7 @@
     const ZOOMS = ['row', 'col', 'swipe'];
     function openPair(block) {
         const frames = [...block.querySelectorAll(':scope > .dv-pane > .dv-opt > .dv-screen .ak-frame')];
-        const names = frames.map((f) => f.closest('.dv-pane')?.querySelector('.dv-head-t, .dv-tabs [aria-selected="true"]')?.textContent.trim() ?? '');
+        const names = frames.map((f) => f.closest('.dv-pane')?.querySelector('.dv-head-t, .dv-tabs [aria-selected="true"] > .dv-seg-t')?.textContent.trim() ?? '');
         const z = el('div', 'ak-zoom dv-zoom');
         const bar = el('div', 'dv-modes dv-zbar');
         bar.setAttribute('role', 'group');
@@ -1862,8 +1881,10 @@
                 only.dv.after(foot);
             else
                 (D.querySelector('.mk-wrap') ?? D.querySelector('body > main') ?? D.body).append(foot);
-            // Measured after the fonts and the screens load, while the page is still hidden, and again only on a resize.
-            await Promise.race([Promise.all([D.fonts.ready, ...set.map((b) => b.loaded())]), new Promise((r) => { setTimeout(r, 2500); })]);
+            /* Measured after the fonts and the screens load, while the page is still hidden; again on a resize and when a face
+               loads later. Every declared face is loaded first: one used only inside a hidden option has not started by
+               fonts.ready, and the frame was measured in the fallback (LifeLines finding 554, 2026-12-03). */
+            await Promise.race([Promise.all([D.fonts.ready, ...[...D.fonts].map((f) => f.load().catch(() => undefined)), ...set.map((b) => b.loaded())]), new Promise((r) => { setTimeout(r, 2500); })]);
             const done = set.map((b) => [b, b.ready()]);
             /* The top bar keeps the title (16ch) and the chat's name (14ch) readable (red team: the name shrank to «…»): when
                they do not fit, the bar's buttons become icons with their words on hover. */
@@ -1911,6 +1932,11 @@
             addEventListener('resize', () => {
                 clearTimeout(t);
                 t = setTimeout(fitAll, 120);
+            });
+            // A face that finishes after the first measure (added late, or past the 2.5 s cap) changes widths: measure again.
+            D.fonts.addEventListener('loadingdone', () => {
+                clearTimeout(t);
+                t = setTimeout(fitAll, 60);
             });
         }
         finally {

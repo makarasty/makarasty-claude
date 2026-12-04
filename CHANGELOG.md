@@ -1,5 +1,24 @@
 # Changelog
 
+## makarasty-tools 1.20.80 — 2026-12-04
+
+Owner, 2026-12-04: «Закрой» (the open shell findings). Layout only; check.mts is unchanged.
+- **report, the folded «Чем проверено» never lies over the intro line:** Chrome keeps the boxes of a closed `<details>`'s
+  content (content-visibility), and the proof list sat over the ask block's intro line below it, so pages dropped the intro
+  to pass check.mts. Closed details content in the shell is now `display: none` (`compare.css`): its lines have no box until
+  the fold opens, and open they stack above the intro as before.
+- **report, late fonts are measured in** (LifeLines finding 554): the shell loads every declared font face before it
+  measures (a face used only inside a hidden option had not started by `document.fonts.ready`, so the frame was measured in
+  the fallback and shrank on the first resize), and measures again when `document.fonts` reports `loadingdone` later.
+- **report, no «Для сравнения» under two question shots:** the before half of a two-option question now picks the other
+  option (it showed a 14 px caption with no button, which the shell-size rule failed); with more options it picks nothing
+  and the options it does not show stand as buttons under the halves.
+- `selftest.mts`: at 1920, 1440 and 1280 the intro line shows and no proof line lies over it, folded or open; a face added
+  1.2 s after load widens the picks and they stay one width; a face only a hidden element uses is loaded; two-shot
+  questions show no «Для сравнения» and every option is a button.
+- Files the LifeLines kit copies byte for byte that changed: `tools/skills/report/compare.js` (decide.js) and
+  `tools/skills/report/compare.css` (decide.css); `ask.js` and `ask.css` unchanged.
+
 ## makarasty-tools 1.20.79 — 2026-12-03
 
 - **report, one take per question** (owner, 2026-12-03, on the Appointments page with stills in the question and the same

@@ -666,7 +666,9 @@ export function build(md: string, baseDir = '.', options: BuildOptions = {}): Bu
     let letter = 0;
     const next = (): string => String.fromCharCode(65 + letter++);
     const [first, second] = own;
-    if (first !== undefined) panes.push({ key: 'now', img: first, opt: shown.length > 0 ? bare[0] : undefined });
+    // Two question shots of a two-option question: the before half picks the other option (owner, 2026-12-04: it was
+    // «Для сравнения», a 14 px caption with no button).
+    if (first !== undefined) panes.push({ key: 'now', img: first, opt: shown.length > 0 ? bare[0] : second !== undefined && x.opts.length === 2 ? x.opts[1] : undefined });
     if (shown.length === 0 && second !== undefined) panes.push({ key: next(), img: second, opt: x.opts[0] });
     for (const o of shown) panes.push({ key: next(), img: o.shots.find(isShot) ?? ['', ''], opt: o });
     const left = [...own.slice(shown.length === 0 ? 2 : 1), ...shown.flatMap((o) => o.shots.filter(isShot).slice(1))];
@@ -674,12 +676,15 @@ export function build(md: string, baseDir = '.', options: BuildOptions = {}): Bu
     // A pair whose two shots carry the same labels shows the chips once, under the second (owner, round 2: nothing twice).
     const drawn = panes.map((p) => shot(p.img[0], p.img[1]));
     const once = drawn.length === 2 && drawn[0]?.notes.length !== 0 && drawn[0]?.notes.join('\n') === drawn[1]?.notes.join('\n');
+    // Two question shots of a question with more than two options: the before half picks nothing (data-ak=""), the
+    // options it does not show stand as buttons under the halves, so no «Для сравнения» caption either.
+    const pickless = shown.length === 0 && second !== undefined && x.opts.length !== 2;
     const pane = (p: { key: string; img: Img; opt: Opt | undefined }, i: number): string => {
       const made = drawn[i] ?? NONE;
       const s = once ? { html: made.html, notes: [] } : made;
       const o = p.opt;
       const title = p.img[0] === '' ? (o?.label ?? (p.key === 'now' ? ui.was : ui.became)) : p.img[0];
-      const attrs = `data-dv-opt="${p.key}" data-title="${esc(title.replace(/[`*]/gu, ''))}"${o === undefined ? '' : ` data-ak="${esc(o.label)}" data-pick="${esc(o.label.replace(/[`*]/gu, ''))}"`}`;
+      const attrs = `data-dv-opt="${p.key}" data-title="${esc(title.replace(/[`*]/gu, ''))}"${o === undefined ? (p.key === 'now' && pickless ? ' data-ak=""' : '') : ` data-ak="${esc(o.label)}" data-pick="${esc(o.label.replace(/[`*]/gu, ''))}"`}`;
       // A before/after pair says nothing but the screens: what each button does and how sure the chat is go on the
       // button's hover; «рекомендую» shows only when the chat recommends going back (red team: on every block it was noise).
       const pair = panes.length <= 2;

@@ -6,6 +6,7 @@ import { createRequire } from 'node:module';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
+import { crc32, deflateSync } from 'node:zlib';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import type { BuildOptions, BuildResult } from './report.mts';
 import { build as rawBuild } from './report.mts';
@@ -180,7 +181,7 @@ const lone = halves('? Блок 3. Поиск\n![правка сделана д�
 check('halves: one shot alone is one screen with a visible "no before" line and its reason', lone.errors.length === 0 && count(lone.html, /class="dv-opt"/gu) === 1 && lone.html.includes('<p class="dv-nobefore">Снимка «как было» нет: правка сделана до снимка</p>'), lone.errors.join(' | '));
 check('halves: one shot with no stated reason still says the before is missing', halves('? А?\n* Оставить так | x | высокая: y\n  ![Стало](s.png)\n- Вернуть | z').html.includes('<p class="dv-nobefore">Снимка «как было» нет</p>'));
 const pair = halves('? Блок 1\n![Как было](s.png) ![Как стало](s.png)\n* Принять | Остаётся как стало | высокая: y\n- Переделать | по комментарию');
-check('halves: two question shots are before and after, the first option keeps the after', pair.html.includes('data-dv-opt="now" data-title="Как было">') && pair.html.includes('data-dv-opt="A" data-title="Как стало" data-ak="Принять"'), pair.errors.join(' | '));
+check('halves: two question shots are before and after, the first option keeps the after, the other one picks the before (no «Для сравнения»)', pair.html.includes('data-dv-opt="now" data-title="Как было" data-ak="Переделать"') && pair.html.includes('data-dv-opt="A" data-title="Как стало" data-ak="Принять"'), pair.errors.join(' | '));
 const still = halves('? А?\n![Сейчас](s.png)\n- Да | x | высокая: y\n- Нет | z');
 check('halves: a question with only its own shot has nothing to compare: the shot, then the option cards', !still.html.includes('data-dv') && still.html.includes('class="ak-shots"') && still.html.includes('class="ak-opt"'));
 check('halves: a file path in a question is a note (the owner reads what changed, not where)', halves('? А?\nФайлы: `frontend/src/ui/DatePicker.vue`.\n- Да | x | высокая: y\n- Нет | z').notes.some((x) => /file path/u.test(x)));
@@ -481,6 +482,72 @@ else {
   }
 }
 rmSync(kdir, { recursive: true, force: true });
+
+// 1.20.80 (owner, 2026-12-04: «Закрой»): the folded proof never lies over the intro line; a face that loads late, or only
+// inside a hidden option, is measured in; two question shots give no «Для сравнения» caption.
+const fdir = mkdtempSync(join(tmpdir(), 'report-selftest-f-'));
+// A real 640x400 one-colour PNG (the browser decodes it), made here so the case needs no ffmpeg.
+const chunk = (type: string, data: Buffer): Buffer => { const td = Buffer.concat([Buffer.from(type, 'ascii'), data]); const n = Buffer.alloc(4); n.writeUInt32BE(data.length); const c = Buffer.alloc(4); c.writeUInt32BE(crc32(td)); return Buffer.concat([n, td, c]); };
+const ihdr = Buffer.alloc(13);
+ihdr.writeUInt32BE(640, 0);
+ihdr.writeUInt32BE(400, 4);
+ihdr.set([8, 2, 0, 0, 0], 8);
+const rowPx = Buffer.concat([Buffer.from([0]), Buffer.alloc(640 * 3, 0x3a)]);
+writeFileSync(join(fdir, 's.png'), Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', ihdr), chunk('IDAT', deflateSync(Buffer.concat(Array.from({ length: 400 }, () => rowPx)))), chunk('IEND', Buffer.alloc(0))]));
+const proofMd = askMd('Этот чат чинит макеты и пересоберёт страницу после ответа.\n? Отступ\n![Было](s.png)\n* Оставить так | Так. | высокая: видно\n  ![Стало](s.png)\n- Вернуть как было | Назад.\n? Второй\n![Было](s.png)\n* Оставить так | Так. | высокая: видно\n  ![Стало](s.png)\n- Вернуть как было | Назад.').replace('- тест прошёл.', '- первая строка проверки, довольно длинная, чтобы занять место.\n- вторая строка.\n- третья строка.\n- тест прошёл.');
+const twoMd = askMd('? Два снимка, два варианта\n![Было](s.png) ![Стало](s.png)\n* Оставить так | Так. | высокая: видно\n- Вернуть как было | Назад.\n? Два снимка, три варианта\n![Было](s.png) ![Стало](s.png)\n* Оставить так | Так. | высокая: видно\n- Вернуть как было | Назад.\n- Третий путь | Иначе.');
+const twoShots = build(twoMd, fdir);
+check('two shots: a two-option question gives the before half its other option; a three-option one gives it no caption, the rest stand as buttons', /data-dv-opt="now" data-title="Было" data-ak="Вернуть как было"/u.test(twoShots.html) && /data-dv-opt="now" data-title="Было" data-ak=""/u.test(twoShots.html), twoShots.errors.join(' | '));
+const wide = 'C:/Windows/Fonts/courbd.ttf';
+if (chromium === null) console.log('skip the 1.20.80 browser cases: Playwright not found');
+else {
+  writeFileSync(join(fdir, 'proof.html'), build(proofMd, fdir).html);
+  writeFileSync(join(fdir, 'two.html'), twoShots.html);
+  // A wide face for the shell's own font name, declared 1.2 s after load (a late face), and a face only a hidden element uses.
+  const font = existsSync(wide) ? `data:font/ttf;base64,${readFileSync(wide).toString('base64')}` : '';
+  const late = `<style>@font-face{font-family:"Hidden Face";src:url(${font})}</style><i style="display:none;font-family:'Hidden Face'">x</i><script>setTimeout(()=>{const s=document.createElement('style');s.textContent='@font-face{font-family:"Segoe UI Variable Text";src:url(${font})}';document.head.append(s)},1200)</script>`;
+  if (font !== '') writeFileSync(join(fdir, 'font.html'), build(askMd('? Отступ\n![Было](s.png)\n* Оставить так | Так. | высокая: видно\n  ![Стало](s.png)\n- Вернуть как было | Назад.'), fdir).html.replace('</body>', `${late}</body>`));
+  const fb = await chromium.launch({ headless: true }).catch(() => {
+    const cache = join(process.env['LOCALAPPDATA'] ?? join(homedir(), '.cache'), 'ms-playwright');
+    const exe = existsSync(cache) ? readdirSync(cache).filter((d) => /^chromium-\d+$/u.test(d)).sort((a, b) => Number(b.slice(9)) - Number(a.slice(9))).map((d) => join(cache, d, 'chrome-win64', 'chrome.exe')).find((p) => existsSync(p)) : undefined;
+    return chromium.launch({ headless: true, ...(exe === undefined ? {} : { executablePath: exe }) });
+  });
+  const over = `(() => { const box = (e) => e.getBoundingClientRect(); const intro = document.querySelector('.rp-intro'); if (!intro) return JSON.stringify({ intro: false });
+    const i = box(intro); const hit = [...document.querySelectorAll('.dv-proof li')].filter((l) => { const r = box(l); return r.width > 0 && r.height > 0 && Math.min(r.bottom, i.bottom) > Math.max(r.top, i.top) && Math.min(r.right, i.right) > Math.max(r.left, i.left); }).length;
+    return JSON.stringify({ intro: i.height > 0, hit }); })()`;
+  try {
+    for (const [w, h] of [[1920, 1000], [1440, 900], [1280, 800]] as const) {
+      const p = await fb.newPage({ viewport: { width: w, height: h } });
+      await p.goto(pathToFileURL(join(fdir, 'proof.html')).href);
+      await p.waitForTimeout(1200);
+      const closed: unknown = JSON.parse(String(await p.evaluate(over)));
+      await p.evaluate('document.querySelector(".dv-proof").open = true');
+      await p.waitForTimeout(200);
+      const opened: unknown = JSON.parse(String(await p.evaluate(over)));
+      check(`proof fold ${w}: the intro line shows and no line of «Чем проверено» lies over it, folded or open`, field(closed, 'intro') === true && field(closed, 'hit') === 0 && field(opened, 'hit') === 0, JSON.stringify({ closed, opened }));
+      await p.goto(pathToFileURL(join(fdir, 'two.html')).href);
+      await p.waitForTimeout(1200);
+      const t: unknown = JSON.parse(String(await p.evaluate('JSON.stringify({ refs: document.querySelectorAll(".dv-ref").length, picks: [...document.querySelectorAll(".ak-q")].map((q) => [...q.querySelectorAll(".dv-slot > button.dv-pick, .dv-extra > button")].map((b) => b.textContent.trim())) })')));
+      check(`two shots ${w}: no «Для сравнения»; every option of both questions is a button`, field(t, 'refs') === 0 && JSON.stringify(field(t, 'picks')) === JSON.stringify([['Вернуть как было', 'Оставить так'], ['Оставить так', 'Вернуть как было', 'Третий путь']]), JSON.stringify(t));
+      if (font !== '') {
+        await p.goto(pathToFileURL(join(fdir, 'font.html')).href);
+        await p.waitForTimeout(900);
+        const widths = async (): Promise<number[]> => { const v: unknown = JSON.parse(String(await p.evaluate('JSON.stringify([...document.querySelectorAll(".dv-slot > button.dv-pick")].map((b) => b.getBoundingClientRect().width))'))); return Array.isArray(v) ? v.map(Number) : []; };
+        const before = await widths();
+        // Read before the late style lands: a new <style> rebuilds the CSS faces as new, unloaded objects.
+        const hidden = String(await p.evaluate('[...document.fonts].filter((f) => f.family.replace(/"/g, "") === "Hidden Face").map((f) => f.status).join()'));
+        await p.waitForTimeout(2200);
+        const after = await widths();
+        check(`late font ${w}: a face that loads after the first measure widens the picks and they stay one width`, after.length === 2 && Math.max(...after) > Math.max(...before) + 0.5 && Math.abs((after[0] ?? 0) - (after[1] ?? 0)) < 0.5, JSON.stringify({ before, after }));
+        check(`late font ${w}: a face only a hidden element uses is loaded before the shell measures`, hidden === 'loaded', hidden);
+      }
+      await p.close();
+    }
+  } finally {
+    await fb.close();
+  }
+}
+rmSync(fdir, { recursive: true, force: true });
 
 if (failed > 0) {
   console.error(`${failed} failed`);

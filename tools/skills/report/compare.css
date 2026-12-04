@@ -143,12 +143,12 @@ html.dv-on { scrollbar-width: thin; scrollbar-color: #3a4650 transparent; }
 /* One choice button per screen: the answer belongs to what is on screen above it. Its two labels share one cell. */
 /* One choice button per screen: it keeps its words; picked is colour plus a tick in a slot that is always there, inside
    the right padding, so the words stay centred and nothing resizes (owner, round 3). */
-.dv-pick { position: relative; align-self: center; display: inline-flex; align-items: center; justify-content: center; min-width: calc(14 * var(--u)); min-height: calc(2.75 * var(--u)); margin: 0; font: inherit; font-size: calc(1 * var(--u)); font-weight: 700; line-height: 1.25; padding: calc(0.5 * var(--u)) calc(2.25 * var(--u)); border-radius: calc(0.75 * var(--u)); border: 1px solid var(--color-border-strong); background: var(--color-elevated); color: var(--color-ink); cursor: pointer; white-space: nowrap; }
+.dv-pick { position: relative; align-self: center; display: inline-flex; align-items: center; justify-content: center; min-width: calc(14 * var(--u)); min-height: calc(2.75 * var(--u)); margin: 0; font: inherit; font-size: calc(1 * var(--u)); font-weight: 700; line-height: 1.25; padding: calc(0.5 * var(--u)) calc(2.25 * var(--u)); border-radius: calc(0.75 * var(--u)); border: 1px solid var(--color-border-strong); background: var(--color-elevated); color: var(--color-ink); cursor: pointer; white-space: nowrap; flex: none; }
 .dv-tick { position: absolute; right: calc(1 * var(--u)); top: 50%; width: calc(0.375 * var(--u)); height: calc(0.75 * var(--u)); margin-top: -0.4375rem; border: solid currentColor; border-width: 0 2px 2px 0; rotate: 45deg; visibility: hidden; }
 .dv-pick[aria-pressed="true"] .dv-tick { visibility: visible; }
 .dv-pick:hover { border-color: var(--color-primary); }
 .dv-pick[aria-pressed="true"] { background: var(--color-primary); border-color: var(--color-primary); color: #04161a; }
-.dv-pick.dv-ref { border-color: transparent; background: none; font-weight: 400; font-size: calc(0.875 * var(--u)); color: var(--color-subtle); cursor: default; }
+.dv-pick.dv-ref { border-color: transparent; background: none; font-weight: 400; color: var(--color-subtle); cursor: default; }
 .dv-extra { display: flex; flex-wrap: wrap; justify-content: center; gap: calc(0.75 * var(--u)); }
 .dv-pick-sec { min-width: var(--dv-pw, calc(14 * var(--u))); }
 /* The row under the halves, the same in every block (red team: three layouts on one page): each pick centred under its
@@ -221,6 +221,9 @@ html.dv-on { scrollbar-width: thin; scrollbar-color: #3a4650 transparent; }
 .dv-proof > summary { width: max-content; max-width: 100%; margin: 0 auto; padding: calc(0.375 * var(--u)) calc(0.875 * var(--u)); border-radius: calc(1 * var(--u)); border: 1px solid var(--color-border); cursor: pointer; list-style-position: inside; }
 .dv-proof > summary:hover { color: var(--color-ink); }
 .dv-proof[open] > summary { margin-bottom: calc(0.75 * var(--u)); }
+/* Folded, its list is gone, not just unpainted: Chrome keeps the boxes of closed details content (content-visibility),
+   and they lay over the intro line under the fold (owner pages, 2026-12-03). */
+.dv-on details:not([open]) > :not(summary) { display: none; }
 .dv-proof .ak-proof > h2 { display: none; }
 .dv-foot .ak-chatbar { width: max-content; max-width: calc(100vw - calc(3 * var(--u))); justify-content: center; margin: 0; padding: 0; border: 0; background: none; font-size: calc(0.8125 * var(--u)); color: var(--color-subtle); }
 .dv-foot .ak-chatbar :is(.ak-name, .ak-acct) { font-size: calc(0.8125 * var(--u)); }
@@ -301,3 +304,5 @@ html.dv-on { scrollbar-width: thin; scrollbar-color: #3a4650 transparent; }
 /* In a half a scene shows and plays; a click on it opens it large, where it is interactive. */
 .ak-frame > .ak-scene-hit { position: absolute; inset: 0; z-index: 1; cursor: zoom-in; }
 .ak-zoom-f > .ak-scene-hit { display: none; }
+/* Swipe: two near-equal pictures stretched to one box (at most 2 %), after the img and video rules above. */
+.dv-sw-f.dv-sw-fit > :is(img, video) { height: 100%; object-fit: fill; }
