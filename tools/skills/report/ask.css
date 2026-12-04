@@ -32,7 +32,7 @@ body>.ak-chatbar{margin:0;padding:calc(.6*var(--u)) calc(1.5*var(--u));backgroun
 .ak-n{flex:none;display:grid;place-items:center;min-width:calc(2.25*var(--u));height:calc(2.25*var(--u));border-radius:calc(1.2*var(--u));background:var(--ak-ink);color:var(--ak-on);font-size:calc(1.1*var(--u));font-weight:700;margin-top:calc(.05*var(--u))}
 .ak-q.ak-done .ak-n{background:var(--ak-hi)}
 .ak-ctx{margin:0;color:var(--ak-muted)}
-.ak-opts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,calc(16*var(--u))),1fr));gap:calc(.75*var(--u))}
+.ak-opts{display:grid;grid-template-columns:repeat(var(--ak-cols,auto-fit),minmax(min(100%,calc(16*var(--u))),1fr));gap:calc(.75*var(--u))}
 .ak-opts.ak-wide{grid-template-columns:1fr}
 .ak-opt{position:relative;display:grid;align-content:start;gap:calc(.4*var(--u));text-align:left;font:inherit;color:inherit;background:var(--ak-card);border:1px solid var(--ak-line);border-radius:var(--ak-r);padding:calc(.85*var(--u)) calc(1*var(--u)) calc(.9*var(--u)) calc(3*var(--u));cursor:pointer;min-height:calc(3.5*var(--u))}
 .ak-opt:hover{border-color:var(--ak-muted)}

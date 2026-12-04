@@ -70,8 +70,11 @@ hr{border:0;border-top:1px solid var(--line);margin:2rem 0}
 .rp .ak-q h3>.ak-n{margin-top:0}
 .rp .ak-ctx{max-width:60rem;margin:0 auto;text-align:center}
 .rp .ak-q:has(>.dv,>.dv-views)>.ak-opts{display:none}
-.rp .ak-q>.ak-opts,.rp .ak-q>.ak-shots{width:100%;max-width:60rem;margin:0 auto}
-.rp .ak-q>.ak-shots{justify-items:center}
+/* A lone shot sets --rp-w (report.mts): it and its cards are one column of the shot's width, never wider than the
+   block, so the cards start at the shot's left edge and the shot never runs out of the page (owner, 2026-12-04). */
+.rp .ak-q>.ak-opts,.rp .ak-q>.ak-shots{width:100%;max-width:max(40rem,var(--rp-w,60rem));margin:0 auto}
+.rp .ak-q>.ak-shots{grid-template-columns:minmax(0,1fr)}
+.rp .ak-q>.ak-shots>.ak-shot{max-width:100%}
 /* No before shot: a calm line, readable, not a warning stripe. */
 .rp .ak-q>.dv-nobefore{margin:0 auto;padding:.375rem 1rem;border-radius:1rem;border:1px solid var(--color-border-strong);background:var(--color-elevated);color:var(--color-ink);font-size:.9375rem;text-align:center}
 .rp .ak-q>.ak-cm{margin-top:.5rem}

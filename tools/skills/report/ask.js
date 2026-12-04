@@ -492,6 +492,20 @@
     /** Lines after the first indented under it; a blank line stays empty (red team, round 4: it carried 6 spaces). */
     const indent = (t, pad) => t.split('\n').map((l, i) => (i === 0 || l.trim() === '' ? l.trimEnd() : pad + l.trimEnd())).join('\n');
     const pinLines = (k) => (st.pins[k] ?? []).map((p, i) => T.pinLine(letter(i), p.cap, p.x, p.y, indent(p.t.trim(), '      ')));
+    // Option cards fill balanced rows (owner, 2026-12-04: 3 + 1 read as broken): as many columns of the cards' least width
+    // as fit, then the fewest rows that hold them split evenly, so 4 cards stand 4 or 2 + 2, 5 cards 5 or 3 + 2 (ask.css --ak-cols).
+    const balanceRows = new ResizeObserver((seen) => {
+        for (const { target } of seen) {
+            if (!(target instanceof HTMLElement))
+                continue;
+            const cs = getComputedStyle(target);
+            const gap = parseFloat(cs.columnGap) || 0;
+            const least = 16 * (parseFloat(cs.getPropertyValue('--u')) || 16);
+            const n = target.children.length;
+            const rows = Math.ceil(n / Math.max(1, Math.floor((target.clientWidth + gap) / (least + gap))));
+            target.style.setProperty('--ak-cols', String(Math.max(1, Math.ceil(n / Math.max(1, rows)))));
+        }
+    });
     for (const q of qs) {
         const n = q.dataset['n'] ?? '';
         const k = q.dataset['k'] ?? '';
@@ -542,7 +556,10 @@
                 }
             });
         });
-        q.querySelector('.ak-opts')?.setAttribute('role', 'radiogroup');
+        const optBox = q.querySelector('.ak-opts');
+        optBox?.setAttribute('role', 'radiogroup');
+        if (optBox !== null && !optBox.classList.contains('ak-wide'))
+            balanceRows.observe(optBox);
         painters.set(q, paint);
         paint();
         // The comment under the choice is one line until it is focused or holds text (owner, 2026-12-02: compact), with

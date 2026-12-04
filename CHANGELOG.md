@@ -1,5 +1,25 @@
 # Changelog
 
+## makarasty-tools 1.20.82 — 2026-12-04
+
+Owner, 2026-12-04, on the «Точка онлайн» decision page: «что за наркомания здесь произошла с макапом». Its one question had a
+lone 1440 px shot and four text options; the old check.mts passed it at every width. The same page shape now builds clean,
+and check.mts round 10 fails the old one (fixture: 7 failures per width before, 0 after; the selftest keeps it).
+- **report, a lone shot and its cards are one column:** the shot ran 242-382 px off the page's left edge (the centred
+  figure took the frame's 1440 px) and the cards sat in a 60rem column 340-480 px right of it. The question now carries the
+  shot's width (`--rp-w`), the shot block and the cards share it (at most the block, at least 40rem) and start at one
+  left edge.
+- **report, option cards stand in balanced rows:** as many columns as fit, then the fewest rows split evenly (`ask.js`
+  sets `--ak-cols`), so 4 cards are 4 or 2 + 2, never 3 + 1.
+- **report, a chip says its number once:** a box label that opens with its own pin number («1 фото профиля») drops it.
+- **report, the taste line once:** a reason the printed line already says («вкус: решаешь ты» under «Дело вкуса, решаешь
+  ты») is dropped, on the card and on the pick's hover.
+- `check.mts` round 10: fails a lone shot out of its block, cards off its left edge, unbalanced or uneven option rows, a
+  phrase said twice in one line, a chip that repeats its number, a red outline in a marked shot that no mark touches;
+  warns on a red outline in an unmarked shot and on a shot above option cards that carry no screen (a look choice).
+- Files the LifeLines kit copies byte for byte that changed: `ask.js`, `ask.css` (`compare.js` / `compare.css`, the
+  kit's decide.*, are unchanged).
+
 ## makarasty-tools 1.20.81 — 2026-12-04
 
 The test page (taskboard and Pulse report) went from 39 check.mts failures to the 6 that belong to its block 1 shots

@@ -484,7 +484,9 @@ export function build(md: string, baseDir = '.', options: BuildOptions = {}): Bu
       // The halo path says its box, so compare.js can give it the picture's own lightness there.
       svg += `<path class="h bx" data-box="${a},${b},${c},${d}" d="${p}"/><path class="bx" d="${p}"/>`;
       if (box.t !== '') {
-        said.push(box.t);
+        // A label that opens with its own pin number («1 фото профиля») would read «1» «1 фото профиля» on the chip.
+        const own = /^(\d+)[\s.):—–-]+(?=\S)/u.exec(box.t);
+        said.push(own !== null && own[1] === String(said.length + 1) ? box.t.slice(own[0].length) : box.t);
         labs += `<span class="mk-pin" data-b="${i}" style="left:${pct(c, w)};top:${pct(b, h)}">${said.length}</span>`;
       }
     });
@@ -583,7 +585,12 @@ export function build(md: string, baseDir = '.', options: BuildOptions = {}): Bu
     const s = third === '' ? null : SURE.exec(third);
     if (third !== '' && s === null) errors.push(`option "${f[0]}": the third part says how sure: высокая / средняя / низкая (вкус when it is a taste call; high / medium / low / taste), then why`);
     const word = s === null ? '' : grp(s, 1).toLowerCase();
-    return { rec: grp(m, 1) === '*', label: at(f, 0), what: f[1] ?? '', sure: s === null ? null : { lv: LEVEL[word] ?? '', word, why: grp(s, 2) }, extra: [], shots: [] };
+    const lv = LEVEL[word] ?? '';
+    // A reason the printed line already says («вкус: решаешь ты» under «Дело вкуса, решаешь ты») is dropped, not said twice.
+    const fold = (t: string): string => t.toLowerCase().replace(/[^\p{L}\d]+/gu, ' ').trim();
+    const why = s === null ? '' : grp(s, 2);
+    const said = fold(lv === 'taste' ? ui.taste : `${ui.sure} ${word}`);
+    return { rec: grp(m, 1) === '*', label: at(f, 0), what: f[1] ?? '', sure: s === null ? null : { lv, word, why: ` ${said} `.includes(` ${fold(why)} `) ? '' : why }, extra: [], shots: [] };
   };
 
   // The lines of an ask block, sorted into the intro, questions, their context, shots and options.
@@ -757,7 +764,11 @@ export function build(md: string, baseDir = '.', options: BuildOptions = {}): Bu
       if ([...x.ctx, ...x.opts.map((y) => y.what)].some((t) => PATH.test(t))) notes.push(`question ${n} names a file path: the owner reads what changed, not where; drop the path`);
       const halves = x.views.length > 0 ? viewsOf(x, n) : compare(x, n);
       const opts = halves === '' ? x.opts.map(optionCard).join('') : x.opts.map((y) => optionCard({ ...y, shots: [] })).join('');
-      return `<article class="ak-q" data-n="${n}" data-q="${esc(x.text.replace(/`/gu, ''))}"><h3><span class="ak-n">${n}</span><span>${inline(x.text)}</span></h3>${x.ctx.map((c) => `<p class="ak-ctx">${inline(c)}</p>`).join('')}${halves === '' ? shots(x.shots.filter(isShot)) : halves}<div class="ak-opts">${opts}</div></article>`;
+      const lone = halves === '' ? shots(x.shots.filter(isShot)) : halves;
+      // A lone shot and its option cards share one width, the shot's own (report.css --rp-w), so the cards start at its
+      // left edge (owner, 2026-12-04: they started 340 px right of it); the width is read back from the frame shot() drew.
+      const w = halves === '' ? Math.max(0, ...[...lone.matchAll(/class="ak-frame" style="width:(\d+)px"/gu)].map((m) => Number(m[1]))) : 0;
+      return `<article class="ak-q" data-n="${n}" data-q="${esc(x.text.replace(/`/gu, ''))}"${w > 0 ? ` style="--rp-w:${w}px"` : ''}><h3><span class="ak-n">${n}</span><span>${inline(x.text)}</span></h3>${x.ctx.map((c) => `<p class="ak-ctx">${inline(c)}</p>`).join('')}${lone}<div class="ak-opts">${opts}</div></article>`;
     });
     // Two blocks for one chat become one section: one copy button must carry all of that chat's answers.
     const same = asks.find((a) => a.to === to);

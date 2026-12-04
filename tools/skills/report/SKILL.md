@@ -226,7 +226,8 @@ lines for an `ask` block; run it from a project with Playwright, or set `REPORT_
 A report of done work: the question shot is the
 before, `* Оставить так` carries the after, `- Вернуть как было` has none. No before: one screen and the line
 «Снимка «как было» нет»; say why with `![why](-)` on the question. Two question shots and no option shots read as before
-and after, the first option keeping the after. A question with only its own shot shows it whole above option cards.
+and after, the first option keeping the after. A question with only its own shot shows it whole above option cards, the cards one column of the shot's width from its left
+edge, in balanced rows (4 cards: 4 or 2 + 2, never 3 + 1). A box label is just its words: the pin gives the number.
 
 Each card gets its buttons (keys 1–9, arrows to the next card), and under them one row the same in every block: each
 pick under its half, any further answer between them, then a quiet one-line comment, narrower than the block and centred, with «Точка» as a small icon beside it (a
@@ -283,7 +284,10 @@ another way inlines them before `ask.js` instead of drawing its own:
   block whose words describe motion (скелетон, загрузк…, скачок, прыгает, анимац…, мига…, skeleton, loading, jump, shift,
   flicker) with only still pictures, clips of one block that do not play or drift apart over 0.15 s, and a swipe drag
   that pauses them; (round 8) a «Было» / «Стало» pair of media outside every question block on a page that has
-  question blocks («media split from its question»). Fix until `all checks passed`, then look at every shot it wrote.
+  question blocks («media split from its question»); (round 10) a lone shot that runs out of its block, option cards off
+  its left edge, option rows not balanced or of uneven height, a phrase said twice in one line, a chip that says its number
+  twice, a red box in a marked shot that no mark explains; it warns (fails nothing) on a red box in an unmarked shot and on
+  a shot above option cards that carry no screen (a choice between looks shows each option as its screen). Fix until `all checks passed`, then look at every shot it wrote.
 
 ## 4. Blind reader (acceptance)
 

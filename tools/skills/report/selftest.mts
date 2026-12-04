@@ -549,6 +549,62 @@ else {
 }
 rmSync(fdir, { recursive: true, force: true });
 
+// 1.20.82 (owner, 2026-12-04: «что за наркомания здесь произошла с макапом»): a lone shot and its cards share the shot's
+// width and left edge, cards stand in balanced rows, a chip says its number once, a taste reason is not said twice.
+const { judgeCards, CARDS_PROBE, toCards } = await import('./check.mts');
+const ldir = mkdtempSync(join(tmpdir(), 'report-selftest-c-'));
+const shotPng = (w: number, h: number, red: boolean): Buffer => {
+  const hd = Buffer.alloc(13);
+  hd.writeUInt32BE(w, 0);
+  hd.writeUInt32BE(h, 4);
+  hd.set([8, 2, 0, 0, 0], 8);
+  const rows = Array.from({ length: h }, (_, y) => { const r = Buffer.alloc(1 + w * 3, 0x1a); r[0] = 0; for (let x = 0; x < w; x++) if (red && y >= 360 && y <= 392 && x >= 400 && x <= 1030 && (y < 363 || y > 389 || x < 403 || x > 1027)) r.set([255, 0, 0], 1 + x * 3); return r; });
+  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', hd), chunk('IDAT', deflateSync(Buffer.concat(rows))), chunk('IEND', Buffer.alloc(0))]);
+};
+writeFileSync(join(ldir, 'clean.png'), shotPng(1440, 900, false));
+writeFileSync(join(ldir, 'red.png'), shotPng(1440, 900, true));
+const loneMd = (file: string): string => askMd(`? Где точка лишняя?\n![Сейчас](${file}#box=345,236,380,271:1 фото профиля;33,700,61,729:2 меню слева)\n- На фото | Фото без точки. | вкус: решаешь ты\n- В меню | Меню без точки. | вкус: решаешь ты\n- На обеих | Нигде. | вкус: решаешь ты\n- Нигде | Другое место.`);
+const loneB = build(loneMd('clean.png'), ldir);
+check('lone shot: chips without their own number, the taste line once, the shot width on the question', loneB.html.includes('<li title="фото профиля"><b>1</b>фото профиля</li>') && !loneB.html.includes('</span>: решаешь ты') && loneB.html.includes('style="--rp-w:1440px"'), loneB.errors.join(' | '));
+const cq = (o: Partial<{ frame: number[]; opts: number[]; rows: number[][]; look: boolean }>): string[] => judgeCards(toCards({ qs: [{ n: 1, frame: [], q: [0, 1000], opts: [], rows: [], look: false, ...o }], dups: [], chips: [], red: [] })).fails;
+check('cards check: 3 + 1 rows, cards off the shot, a shot out of its block and a taller card in a row fail; 2 + 2 aligned passes', cq({ rows: [[90, 90, 90], [90]] }).length === 1 && cq({ frame: [0, 900], opts: [340] }).length === 1 && cq({ frame: [-300, 1140], opts: [-300] }).length === 1 && cq({ rows: [[90, 120]] }).length === 1 && cq({ frame: [0, 900], opts: [0], rows: [[90, 90], [80, 80]] }).length === 0);
+const cr = judgeCards(toCards({ qs: [{ n: 1, frame: [], q: [0, 1], opts: [], rows: [], look: true }], dups: ['решаешь ты: решаешь ты'], chips: ['11 фото'], red: [{ loose: 1, marked: true }, { loose: 1, marked: false }] }));
+check('cards check: a doubled phrase, a doubled chip number and a red box beside marks fail; an unmarked red box and a look choice without screens warn', cr.fails.length === 3 && cr.warns.length === 2, JSON.stringify(cr));
+if (chromium === null) console.log('skip the 1.20.82 browser cases: Playwright not found');
+else {
+  writeFileSync(join(ldir, 'clean.html'), loneB.html);
+  writeFileSync(join(ldir, 'red.html'), build(loneMd('red.png'), ldir).html);
+  // The page as the 1.20.81 shell drew it: shot centred over a 60rem column, 3 cards a row, the number and the reason twice.
+  writeFileSync(join(ldir, 'old.html'), loneB.html.replace(' style="--rp-w:1440px"', '').replace('</head>', '<style>.rp .ak-q>.ak-shots{grid-template-columns:repeat(auto-fit,minmax(20rem,1fr));justify-items:center}.rp .ak-q>.ak-shots>.ak-shot{max-width:none}.rp .ak-q>.ak-opts{--ak-cols:3!important;max-width:60rem}</style></head>')
+    .replace('<b>1</b>фото профиля', '<b>1</b>1 фото профиля').replace('<span>Дело вкуса, решаешь ты</span>', '<span>Дело вкуса, решаешь ты</span>: решаешь ты'));
+  const cb = await chromium.launch({ headless: true }).catch(() => {
+    const cache = join(process.env['LOCALAPPDATA'] ?? join(homedir(), '.cache'), 'ms-playwright');
+    const exe = existsSync(cache) ? readdirSync(cache).filter((d) => /^chromium-\d+$/u.test(d)).sort((a, b) => Number(b.slice(9)) - Number(a.slice(9))).map((d) => join(cache, d, 'chrome-win64', 'chrome.exe')).find((p) => existsSync(p)) : undefined;
+    return chromium.launch({ headless: true, ...(exe === undefined ? {} : { executablePath: exe }) });
+  });
+  const cardsAt = async (p: Awaited<ReturnType<typeof cb.newPage>>, f: string): Promise<{ fails: string[]; warns: string[] }> => {
+    await p.goto(pathToFileURL(join(ldir, f)).href);
+    await p.waitForTimeout(900);
+    return judgeCards(toCards(JSON.parse(String(await p.evaluate(CARDS_PROBE)))));
+  };
+  try {
+    for (const [w, h] of [[1920, 1000], [1440, 900], [1280, 800], [1160, 900], [900, 800]] as const) {
+      const p = await cb.newPage({ viewport: { width: w, height: h } });
+      const fine = await cardsAt(p, 'clean.html');
+      check(`lone shot ${w}: the shot fits its block, the cards start at its left edge in balanced rows; only the look-choice warning`, fine.fails.length === 0 && fine.warns.length === 1, JSON.stringify(fine));
+      const red = await cardsAt(p, 'red.html');
+      check(`lone shot ${w}: a red box burned into the marked shot fails`, red.fails.length === 1 && /red box/u.test(red.fails[0] ?? ''), JSON.stringify(red));
+      const was = await cardsAt(p, 'old.html');
+      const want = [/runs out of the block/u, /off the shot's left edge/u, /3 \+ 1/u, /said twice/u, /number twice/u];
+      check(`lone shot ${w}: the 1.20.81 shape fails on every defect the owner saw`, want.every((re) => was.fails.some((f) => re.test(f))), JSON.stringify(was.fails));
+      await p.close();
+    }
+  } finally {
+    await cb.close();
+  }
+}
+rmSync(ldir, { recursive: true, force: true });
+
 if (failed > 0) {
   console.error(`${failed} failed`);
   process.exit(1);

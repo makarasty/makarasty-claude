@@ -172,6 +172,94 @@ export function judgeSplit(groups: readonly SplitGroup[]): string[] {
   return groups.filter((g) => g.was > 0 && g.became > 0).map((g) => `media split from its question: «${g.head === '' ? 'no heading' : g.head}» shows Было / Стало outside its question block; put it in the block (one take per question)`);
 }
 export const toSplit = (v: unknown): SplitGroup[] => list(v).filter(isRec).map((r) => ({ head: str(r['head']), was: num(r['was']), became: num(r['became']) }));
+/* Round 10 (owner, 2026-12-04: «что за наркомания здесь произошла с макапом»): a lone shot ran off the page's left edge
+   and its option cards started 340 px right of it, 3 + 1; each chip said its number twice («1» «1 фото профиля»); every
+   option read «Дело вкуса, решаешь ты: решаешь ты»; a red box burned into the shot looked like a third mark. */
+export interface CardQ { readonly n: number; readonly frame: number[]; readonly q: number[]; readonly opts: number[]; readonly rows: number[][]; readonly look: boolean }
+/** Red outlines found in one picture: how many the page's own marks do not cover, and whether the picture has marks. */
+export interface RedShot { readonly loose: number; readonly marked: boolean }
+export interface Cards { readonly qs: CardQ[]; readonly dups: string[]; readonly chips: string[]; readonly red: RedShot[] }
+export const CARDS_PROBE = String.raw`(() => {
+  const vis = (e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && e.checkVisibility(); };
+  const R = (e) => { const r = e.getBoundingClientRect(); return [r.left, r.right]; };
+  const qs = [...document.querySelectorAll('.ak-q')].map((q, i) => {
+    const frame = [...q.querySelectorAll(':scope > .ak-shots .ak-frame')].filter(vis);
+    const opts = [...q.querySelectorAll(':scope > .ak-opts > .ak-opt')].filter(vis);
+    const tops = new Map();
+    for (const o of opts) { const r = o.getBoundingClientRect(); const k = Math.round(r.top); tops.set(k, [...(tops.get(k) || []), r.height]); }
+    const box = q.querySelector(':scope > .ak-opts');
+    return { n: i + 1, frame: frame.length ? R(frame[0]) : [], q: R(q), opts: opts.length && box ? [opts[0].getBoundingClientRect().left] : [], rows: [...tops.values()],
+      look: q.querySelector('img, video, .frame') !== null && q.querySelector('[data-dv]') === null && opts.length >= 2 };
+  });
+  // A phrase said twice in a row inside one line («решаешь ты: решаешь ты»).
+  const DUP = /(?<![\p{L}\d])((?:[\p{L}\d]+\s+)+[\p{L}\d]+)[\s\p{P}]+\1(?![\p{L}\d])/iu;
+  const dups = [...document.querySelectorAll('p, li, h1, h2, h3, h4, figcaption, td, th, summary, .dv-line, .dv-sure')].filter(vis).map((e) => DUP.exec(e.textContent.replace(/\s+/g, ' ')))
+    .filter(Boolean).map((m) => m[0]);
+  const chips = [...document.querySelectorAll('.dv-notes li')].filter((li) => { const b = li.querySelector(':scope > b'); if (!b) return false; const rest = li.textContent.slice(b.textContent.length).trim(); return new RegExp('^' + b.textContent.trim() + '(?![\\d])').test(rest); }).map((li) => li.textContent.trim());
+  // Strong red outlines inside a shot (the app's own or burned in, e.g. rgb(229,72,77) 2 px): a run of 24+ red pixels on a
+  // row whose ends go down 12+ px, its inside not red. One the page's own boxes touch is the author's spot, not a stray.
+  const red = [];
+  const seenSrc = new Set();
+  for (const img of document.querySelectorAll('.ak-q img')) {
+    if (seenSrc.has(img.src) || !img.naturalWidth) continue;
+    seenSrc.add(img.src);
+    let px = null;
+    try { const c = document.createElement('canvas'); c.width = img.naturalWidth; c.height = img.naturalHeight; const g = c.getContext('2d'); g.drawImage(img, 0, 0); px = g.getImageData(0, 0, c.width, c.height).data; } catch (e) { px = null; }
+    if (!px) continue;
+    const W = img.naturalWidth, H = img.naturalHeight;
+    const isRed = (x, y) => { const k = (y * W + x) * 4; return px[k] >= 200 && px[k] - px[k + 1] >= 110 && px[k] - px[k + 2] >= 110; };
+    const seen = [];
+    for (let y = 0; y < H - 12; y++) {
+      let run = 0;
+      for (let x = 0; x <= W; x++) {
+        if (x < W && isRed(x, y)) { run++; continue; }
+        const x0 = x - run, x1 = x - 1;
+        if (run >= 24 && !seen.some((s) => Math.abs(s[0] - x0) < 4 && y - s[1] < 8)) {
+          let dl = 0, dr = 0;
+          while (y + dl < H && isRed(x0, y + dl)) dl++;
+          while (y + dr < H && isRed(x1, y + dr)) dr++;
+          if (dl >= 12 && dr >= 12 && !isRed(x0 + 6, y + 6)) seen.push([x0, y, x1, y + Math.min(dl, dr)]);
+        }
+        run = 0;
+      }
+    }
+    const marks = [...(img.closest('.ak-frame, .dv-screen')?.querySelectorAll('[data-box]') || [])].map((m) => m.dataset.box.split(',').map(Number));
+    const loose = seen.filter((s) => !marks.some((m) => m[0] <= s[2] && m[2] >= s[0] && m[1] <= s[3] && m[3] >= s[1])).length;
+    if (loose) red.push({ loose, marked: marks.length > 0 });
+  }
+  return JSON.stringify({ qs, dups, chips, red });
+})()`;
+export const toCards = (v: unknown): Cards => {
+  const r = isRec(v) ? v : {};
+  return {
+    qs: list(r['qs']).filter(isRec).map((q) => ({ n: num(q['n']), frame: list(q['frame']).map(num), q: list(q['q']).map(num), opts: list(q['opts']).map(num), rows: list(q['rows']).map((x) => list(x).map(num)), look: q['look'] === true })),
+    dups: list(r['dups']).map(str), chips: list(r['chips']).map(str), red: list(r['red']).filter(isRec).map((x) => ({ loose: num(x['loose']), marked: x['marked'] === true })),
+  };
+};
+/** The failures and the warnings in what CARDS_PROBE read. */
+export function judgeCards(c: Cards): { fails: string[]; warns: string[] } {
+  const fails: string[] = [];
+  const warns: string[] = [];
+  for (const q of c.qs) {
+    const [fl, fr] = q.frame;
+    const [ql = 0, qr = 0] = q.q;
+    if (fl !== undefined && fr !== undefined) {
+      if (fl < ql - 1 || fr > qr + 1) fails.push(`question ${q.n}: its shot runs out of the block (${fmt(fl)}..${fmt(fr)} in ${fmt(ql)}..${fmt(qr)} px)`);
+      const [ol] = q.opts;
+      if (ol !== undefined && Math.abs(ol - fl) > 1) fails.push(`question ${q.n}: the option cards start ${fmt(ol - fl)} px off the shot's left edge`);
+    }
+    const counts = q.rows.map((r) => r.length);
+    if (counts.length > 1 && Math.max(...counts) - Math.min(...counts) > 1) fails.push(`question ${q.n}: option rows of ${counts.join(' + ')} cards; rows are balanced (4 cards: 4 or 2 + 2)`);
+    for (const r of q.rows) if (r.length > 1 && Math.max(...r) - Math.min(...r) > 1) fails.push(`question ${q.n}: option cards of one row differ in height (${r.map(fmt).join(', ')} px)`);
+    if (q.look) warns.push(`question ${q.n}: a shot above option cards that carry no screen; a choice between looks shows each option as its screen (indent a shot under each option)`);
+  }
+  for (const d of c.dups) fails.push(`a phrase said twice in one line: «${d}»`);
+  for (const t of c.chips) fails.push(`a chip says its number twice: «${t}»; the label goes without the number`);
+  // Beside the page's own marks a stray red box reads as one more mark (owner, 2026-12-04: a third unexplained box); on an
+  // unmarked shot it may be the point (an error outline), so it only warns.
+  for (const r of c.red) (r.marked ? fails : warns).push(`a shot has ${r.loose} red box${r.loose > 1 ? 'es' : ''} in the picture itself that no mark of the page explains${r.marked ? ', beside its marks it reads as one more' : ''}; retake it without, or box that spot`);
+  return { fails, warns };
+}
 /** Block b's videos on show: [current time, paused] each, and the swipe line's place. */
 const PLAYING = (b: number): string => String.raw`(() => {
   const d = document.querySelectorAll('[data-dv]')[${b}];
@@ -727,6 +815,8 @@ async function settled(page: Pg): Promise<void> {
   await page.evaluate(PROBE);
 }
 
+/** What checkOne found worth saying that fails nothing (a look choice without screens); printed under its run. */
+const warned: string[] = [];
 /** Every check on one page at one width; returns the failures. */
 async function checkOne(page: Pg, url: string, shots: string, tag: string): Promise<string[]> {
   const fails: string[] = [];
@@ -743,6 +833,9 @@ async function checkOne(page: Pg, url: string, shots: string, tag: string): Prom
   // checks below were written from (each turns swipe on and off itself).
   fails.push(...judgeMedia(toMedia(parse(await page.evaluate(MEDIA_PROBE)))));
   fails.push(...judgeSplit(toSplit(parse(await page.evaluate(SPLIT_PROBE)))));
+  const cards = judgeCards(toCards(parse(await page.evaluate(CARDS_PROBE))));
+  fails.push(...cards.fails);
+  warned.push(...cards.warns);
   const dvAll = num(await page.evaluate('document.querySelectorAll("[data-dv]").length'));
   for (let b = 0; b < dvAll; b++) fails.push(...(await checkPlaying(page, b)));
   await page.evaluate('document.querySelectorAll("[data-dv].dv-swiping > .dv-modes > button:first-child").forEach((b) => b.click())');
@@ -1299,6 +1392,7 @@ if (entry !== undefined && entry !== '' && import.meta.url === pathToFileURL(rea
     fails.push(...(await checkBlocked(await blocked.newPage(), url)));
     await blocked.close();
     console.log(`${fails.length === 0 ? 'ok  ' : 'FAIL'}  ${basename(file)} ${w}x${h}${fails.map((f) => `\n      ${f}`).join('')}`);
+    for (const x of warned.splice(0)) console.log(`      warn: ${x}`);
     return fails.length;
   };
   let failed = 0;
