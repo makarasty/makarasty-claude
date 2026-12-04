@@ -1,5 +1,23 @@
 # Changelog
 
+## makarasty-tools 1.20.81 — 2026-12-04
+
+The test page (taskboard and Pulse report) went from 39 check.mts failures to the 6 that belong to its block 1 shots
+(three crops of different sizes: 597×344, 278×175, 557×224). The shell part shipped inside 1.20.80's commit (0119aaa7,
+same working tree) without its own line; this entry is that line plus the check.mts fix.
+- **report, a tab moves nothing under the halves:** each part's height is matched across screens after `--dv-col`
+  narrows the half (`level()` in `settle`), so a two-line description no longer outgrows its one-line height on a tab
+  (block 668 → 646 px); every pick, «Для сравнения» too, takes the page's pick width, and `.dv-pick` is `flex: none`, so
+  the picks measured side by side in one slot no longer shrink (224 / 240 → 277 px on a tab).
+- **report, «Для сравнения» at the shell's 16 px** (it was 14 px, which the shell-size rule failed).
+- **report, near-equal pictures get «Шторка»:** sizes within 2 % count as one size (a 440 and a 439 px shot of one
+  screen lost their swipe); in swipe both are drawn in the left one's box (`.dv-sw-fit`).
+- **report, the picture opened large is named without its key letter** («BВсё скрытое» → «Всё скрытое»).
+- `check.mts`: text that is laid out but not painted (a folded `<details>`) is not visible (`checkVisibility()`), so it
+  is no longer «text over text».
+- Files the LifeLines kit copies byte for byte that changed (in 0119aaa7): `compare.js` (decide.js), `compare.css`
+  (decide.css).
+
 ## makarasty-tools 1.20.80 — 2026-12-04
 
 Owner, 2026-12-04: «Закрой» (the open shell findings). Layout only; check.mts is unchanged.

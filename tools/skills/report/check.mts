@@ -215,7 +215,8 @@ async function checkPlaying(page: Pg, b: number): Promise<string[]> {
 // ---- the in-page probe: plain browser JS, installed as window.__ck ----
 const PROBE = String.raw`(() => {
   const D = document;
-  const vis = (e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(e).visibility !== 'hidden' && !e.closest('[hidden]'); };
+  // checkVisibility: the text of a folded <details> keeps its layout boxes but is not painted (round 9: «Чем проверено» read as over the intro).
+  const vis = (e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(e).visibility !== 'hidden' && !e.closest('[hidden]') && e.checkVisibility(); };
   const all = (sel) => [...D.querySelectorAll(sel)].filter(vis);
   const name = (e) => (e.className && e.className.baseVal === undefined ? '.' + String(e.className).trim().split(/\s+/).join('.') : e.tagName.toLowerCase()) + ' «' + (e.textContent || '').trim().slice(0, 24) + '»';
   const pen = D.createElement('canvas').getContext('2d');
