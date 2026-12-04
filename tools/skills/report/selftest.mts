@@ -240,7 +240,7 @@ rmSync(dir, { recursive: true, force: true });
 
 // In a browser, when Playwright is at hand (where check.mts looks): the top bar count keeps one width from 0 to all
 // answered on a 12-question page, and a «рекомендую» mark in a three-option card sits beside its title, never on it.
-interface Pg { goto(u: string): Promise<unknown>; evaluate(e: string): Promise<unknown>; waitForTimeout(ms: number): Promise<void>; close(): Promise<void> }
+interface Pg { goto(u: string): Promise<unknown>; evaluate(e: string): Promise<unknown>; waitForTimeout(ms: number): Promise<void>; close(): Promise<void>; setViewportSize(s: { width: number; height: number }): Promise<void>; keyboard: { press(k: string): Promise<void> } }
 interface Br { newPage(o: { viewport: { width: number; height: number } }): Promise<Pg>; close(): Promise<void> }
 interface Cr { launch(o: { headless: boolean; executablePath?: string }): Promise<Br> }
 const isCr = (m: unknown): m is Cr => typeof m === 'object' && m !== null && 'launch' in m && typeof m.launch === 'function';
@@ -604,6 +604,39 @@ else {
   }
 }
 rmSync(ldir, { recursive: true, force: true });
+
+// 1.20.83 (check.mts at 1440x900 on the avatars page): Tab into a comment whose bottom is under the window's edge brings
+// the whole field in; Chrome alone reveals only its caret line and leaves the bottom cut off.
+if (chromium === null) console.log('skip the 1.20.83 browser case: Playwright not found');
+else {
+  const tdir = mkdtempSync(join(tmpdir(), 'report-selftest-t-'));
+  writeFileSync(join(tdir, 't.html'), build(askMd('? Какой вариант?\n* Первый | Так. | высокая: видно\n- Второй | Иначе.')).html);
+  const tb = await chromium.launch({ headless: true }).catch(() => {
+    const cache = join(process.env['LOCALAPPDATA'] ?? join(homedir(), '.cache'), 'ms-playwright');
+    const exe = existsSync(cache) ? readdirSync(cache).filter((d) => /^chromium-\d+$/u.test(d)).sort((a, b) => Number(b.slice(9)) - Number(a.slice(9))).map((d) => join(cache, d, 'chrome-win64', 'chrome.exe')).find((p) => existsSync(p)) : undefined;
+    return chromium.launch({ headless: true, ...(exe === undefined ? {} : { executablePath: exe }) });
+  });
+  try {
+    for (const w of [1920, 1440, 1280]) {
+      const p = await tb.newPage({ viewport: { width: w, height: 1400 } });
+      await p.goto(pathToFileURL(join(tdir, 't.html')).href);
+      await p.waitForTimeout(900);
+      // The window ends 20 px into the field, as on the avatars page at 1440x900.
+      const top = Number(await p.evaluate('document.querySelector(".ak-cm textarea").getBoundingClientRect().top'));
+      await p.setViewportSize({ width: w, height: Math.round(top + 20) });
+      await p.waitForTimeout(300);
+      await p.evaluate('(() => { const ta = document.querySelector(".ak-cm textarea"); const t = [...document.querySelectorAll("a[href], button, textarea, [tabindex]")].filter((e) => e.tabIndex >= 0 && e.getBoundingClientRect().width > 0); t[t.indexOf(ta) - 1].focus({ preventScroll: true }); })()');
+      await p.keyboard.press('Tab');
+      await p.waitForTimeout(250);
+      const r: unknown = JSON.parse(String(await p.evaluate('JSON.stringify({ tag: document.activeElement.tagName, bottom: document.activeElement.getBoundingClientRect().bottom, h: innerHeight })')));
+      check(`tab into comment ${w}: the focused comment is whole inside the window`, field(r, 'tag') === 'TEXTAREA' && Number(field(r, 'bottom')) <= Number(field(r, 'h')) + 0.5, JSON.stringify(r));
+      await p.close();
+    }
+  } finally {
+    await tb.close();
+  }
+  rmSync(tdir, { recursive: true, force: true });
+}
 
 if (failed > 0) {
   console.error(`${failed} failed`);

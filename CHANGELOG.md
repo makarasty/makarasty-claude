@@ -1,5 +1,20 @@
 # Changelog
 
+## makarasty-tools 1.20.83 — 2026-12-04
+
+check.mts failed the avatars decision page at 1440x900 only: «Tab into the comment of block 1 leaves it under the
+window's edge». Old shell: 1 failure at 1440; this one: `all checks passed` at 1920, 1440 and 1280.
+- **report, Tab into a comment brings the whole field in:** a textarea focused while partly under the window's edge is
+  scrolled by Chrome only far enough to show its caret line, not the field's box with its scroll-margin (the field moved
+  6 px, its bottom stayed 6 px under the edge; the field does not grow on focus). `ask.js` now checks a shell textarea
+  focused by Tab after the browser's own focus scroll and, when it is not whole between its scroll-margins, brings it in
+  with `scrollIntoView({ block: 'nearest' })`, which keeps the bar's margin; a field already in view does not move. Only
+  Tab: on every focus it also scrolled the point notes the shell focuses with preventScroll, and the selftest's check.mts
+  pages failed 17 times (a point just placed left the screen).
+- Selftest: a page whose window ends 20 px into the comment, Tab from the control before it, at 1920, 1440 and 1280
+  (the 1.20.82 `ask.js` leaves the bottom 8 px under the edge; now it ends 24 px above it).
+- Files the LifeLines kit copies byte for byte that changed: `ask.js`.
+
 ## makarasty-tools 1.20.82 — 2026-12-04
 
 Owner, 2026-12-04, on the «Точка онлайн» decision page: «что за наркомания здесь произошла с макапом». Its one question had a

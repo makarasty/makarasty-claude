@@ -202,6 +202,24 @@ type Scope = HTMLElement | 'page';
     // Empty, it keeps its own one-line height: measured before the shell moved it, it once kept a stale taller one.
     if (ta.value !== '' && ta.scrollHeight > ta.clientHeight) ta.style.height = `${ta.scrollHeight + ta.offsetHeight - ta.clientHeight}px`;
   };
+  // A field focused by Tab while partly under the window's edge: Chrome only reveals its caret line, which leaves the
+  // field's bottom (and its scroll-margin) cut off (check.mts, 2026-12-04, 1440x900). After the browser's own scroll the
+  // whole field is brought in with block 'nearest', which keeps the bar's scroll-margin; a field already in view stays put.
+  // Only a focus by Tab: the shell focuses notes itself with preventScroll (a point just placed), and the page must stay.
+  let tabbed = false;
+  D.addEventListener('keydown', (e) => { tabbed = e.key === 'Tab'; }, true);
+  D.addEventListener('pointerdown', () => { tabbed = false; }, true);
+  D.addEventListener('focusin', (e) => {
+    const ta = e.target;
+    const byTab = tabbed;
+    tabbed = false;
+    if (!byTab || !(ta instanceof HTMLTextAreaElement) || ta.closest('.ak-chat, .ak-end, .ak-cm') === null) return;
+    requestAnimationFrame(() => {
+      const r = ta.getBoundingClientRect();
+      const cs = getComputedStyle(ta);
+      if (r.top < parseFloat(cs.scrollMarginTop) || r.bottom > innerHeight - parseFloat(cs.scrollMarginBottom)) ta.scrollIntoView({ block: 'nearest' });
+    });
+  });
   // A hand-written page (a mockup) gets the chat bar from body[data-chat] and its unproven lines marked, as report.mts does at build.
   const bodyChat = B.dataset['chat'];
   if (has(bodyChat) && D.querySelector('.ak-chatbar') === null) {
