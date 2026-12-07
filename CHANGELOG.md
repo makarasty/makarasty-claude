@@ -1,5 +1,15 @@
 # Changelog
 
+## makarasty-tools 1.20.94 — 2026-12-07
+
+Second review of push-wave (the strict checker in shadow): a transcript written in the last 5 min counted as a chat at
+work even when its turn had ended (title and cost lines are written after the end). Chat B ends at 12:00, chat A at
+12:03: A saw B as working, nobody got the push note, and the commits stayed local.
+- **push-wave, a chat at work is one whose turn is open:** of the fresh transcripts, only those whose tail (last 256 KB,
+  `turn-tail.mts`, about 80 ms for 6 files) has a user entry not yet closed by an assistant `end_turn` count, the inbox's
+  rule. A tail it cannot read counts as working. Tests: `turnOpen` on open, ended and meta-only tails; the 12:00/12:03
+  case gets the push note.
+
 ## makarasty-tools 1.20.93 — 2026-12-07
 
 Review of 1.20.92 (the strict checker in shadow): on master, the only branch here, the 2-hour way out was a dead end.
