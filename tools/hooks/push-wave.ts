@@ -1,5 +1,5 @@
 import type { EngineInterface, Register } from 'claude-code'
-import { asText, field, fieldsOf, isList, isRecord } from './narrow.mts'
+import { asText, field, fieldsOf, isList, isRecord, nodeEnv } from './narrow.mts'
 import { isPush } from './pace.ts'
 import { commitPushQ } from './push-guard.ts'
 
@@ -7,8 +7,9 @@ import { commitPushQ } from './push-guard.ts'
 // LifeLines had 136 commit/push questions in 74 of 254 chats, 20 windows where 2+ chats asked within 30 min, and 33 pushes
 // held by another chat's red test (.cache/research-2026-12-07/I-coordination.md). Chats may not message each other, so the
 // wave is read from what all of them already leave on disk: every account writes its transcript under
-// ~/.claude/projects/<repo folder>/, and a file written in the last 5 min is a chat at work. While others work, a commit
-// or push question is refused (commit your own paths, one line, no question); the last chat to finish gets one Stop note
+// ~/.claude/projects/<repo folder>/; one written in the last 5 min whose turn is still open (turn-open.mts) is a chat at
+// work. While others work, a commit or push question is refused (commit your own paths, one line, no question); the last
+// chat to finish gets one Stop note
 // to push everything, or to ask once for main/master naming every commit that goes out. MAKARASTY_PUSH_WAVE=off drops it.
 export const LIVE_MS = 5 * 60_000
 // A push holds the lock only while its own call runs; a lock older than this is from a chat that died mid-push.
@@ -17,7 +18,7 @@ export const STALE_LOCK_MS = 30 * 60_000
 export const OLD_MS = 2 * 3600_000
 export const LIST_MAX = 15
 
-type Dollar = Pick<EngineInterface, 'process' | 'session' | 'fs' | 'env' | 'clock'>
+type Dollar = Pick<EngineInterface, 'process' | 'session' | 'fs' | 'env' | 'clock' | 'plugin'>
 
 // The transcript folder name the app derives from a cwd: every character that is not a letter or digit becomes '-'.
 export const encode = (p: string): string => p.replace(/[^A-Za-z0-9]/gu, '-')
@@ -56,15 +57,19 @@ export async function liveChats($: Dollar, root: string, self: string): Promise<
   const dir = await projectsDir($)
   if (dir === undefined) return 0
   const enc = encode(root).toLowerCase(), now = await $.clock.now()
-  let n = 0
+  const fresh: string[] = []
   for (const d of await $.fs.list(dir).catch(() => [])) {
     const name = d.name.toLowerCase()
     if (d.kind !== 'dir' || (name !== enc && !name.startsWith(`${enc}--claude-worktrees-`))) continue
     for (const f of await $.fs.list(`${dir}/${d.name}`).catch(() => [])) {
-      if (f.kind === 'file' && f.name.endsWith('.jsonl') && f.name !== `${self}.jsonl` && now - f.mtimeMs < LIVE_MS) n++
+      if (f.kind === 'file' && f.name.endsWith('.jsonl') && f.name !== `${self}.jsonl` && now - f.mtimeMs < LIVE_MS) fresh.push(`${dir}/${d.name}/${f.name}`)
     }
   }
-  return n
+  if (!fresh.length) return 0
+  // Of those, the ones whose turn is still running (turn-tail.mts): a chat that ended its turn is not at work.
+  const r = await $.process.run(['node', `${$.plugin.root}/hooks/turn-tail.mts`, ...fresh], { timeoutMs: 10000, env: nodeEnv($.plugin.root) }).catch(() => undefined)
+  const open = Number(r?.stdout.trim())
+  return r?.exitCode === 0 && Number.isInteger(open) ? open : fresh.length // a failed read counts every fresh one, as before
 }
 async function othersHere($: Dollar): Promise<number> {
   const cwd = await $.session.cwd().catch(() => '')
@@ -73,7 +78,7 @@ async function othersHere($: Dollar): Promise<number> {
 }
 
 export const hold = (n: number, tail: string): string =>
-  `Not asked: ${n} other chat${n === 1 ? ' is' : 's are'} working in this repo right now (a transcript written in the last 5 min), so a commit or push ` +
+  `Not asked: ${n} other chat${n === 1 ? ' is' : 's are'} working in this repo right now (a turn still running, its transcript written in the last 5 min), so a commit or push ` +
   'question is not the person\'s to answer one chat at a time. Commit your own paths (`git commit -- <paths>`), say in one line ' +
   '«коммиты лежат локально, запушит последний чат», and finish without this question: the last chat to finish pushes everything, ' +
   `and a push to main/master is asked once then, naming every chat's commits. ${tail}`
@@ -91,7 +96,7 @@ export function waveNote(branch: string, upstream: string, commits: readonly Unp
   const cut = upstream.indexOf('/')
   const remote = cut > 0 ? upstream.slice(0, cut) : 'origin', dst = cut > 0 ? upstream.slice(cut + 1) : branch
   const list = commits.slice(0, LIST_MAX).map((c) => `- ${c.hash.slice(0, 8)} ${c.subject}`).join('\n') + (commits.length > LIST_MAX ? `\n- and ${commits.length - LIST_MAX} more` : '')
-  const why = others === 0 ? 'this chat is the last one working in this repo (no other transcript written in the last 5 min)' : 'the oldest unpushed commit is over 2 h old while other chats still work'
+  const why = others === 0 ? 'this chat is the last one working in this repo (no other chat here has a turn running)' : 'the oldest unpushed commit is over 2 h old while other chats still work'
   const main = dst === 'main' || dst === 'master'
   return `Push wave: ${why}, and ${commits.length} commit${commits.length === 1 ? '' : 's'} on ${branch} ${commits.length === 1 ? 'is' : 'are'} not on ${upstream}, other chats' included:\n${list}\n` +
     (main

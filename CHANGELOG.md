@@ -1,6 +1,6 @@
 # Changelog
 
-## makarasty-tools 1.20.94 — 2026-12-07
+## makarasty-tools 1.20.95 — 2026-12-07
 
 Owner, 2026-12-07: a strict checker that pushes chats to finish (refuses «не проверено» when the check can run, demands
 the unfixed findings, argues with facts, also with him), any language, few false triggers, shadow for a week first;
@@ -48,6 +48,16 @@ name Kaguya; then «Я хочу, чтобы Fable перепроверил ди�
   does not hold the turn, a subagent's turn in his chat, each review item with a case that failed on the first push),
   `kaguya-selftest.mts` (dossier caps, verdict JSON, quote check, look-up list, the review's leaking samples, masked
   JSON), measurement `kaguya-measure.mts sample|classify|score`.
+
+## makarasty-tools 1.20.94 — 2026-12-07
+
+Second review of push-wave (the strict checker in shadow): a transcript written in the last 5 min counted as a chat at
+work even when its turn had ended (title and cost lines are written after the end). Chat B ends at 12:00, chat A at
+12:03: A saw B as working, nobody got the push note, and the commits stayed local.
+- **push-wave, a chat at work is one whose turn is open:** of the fresh transcripts, only those whose tail (last 256 KB,
+  `turn-tail.mts`, about 80 ms for 6 files) has a user entry not yet closed by an assistant `end_turn` count, the inbox's
+  rule. A tail it cannot read counts as working. Tests: `turnOpen` on open, ended and meta-only tails; the 12:00/12:03
+  case gets the push note.
 
 ## makarasty-tools 1.20.93 — 2026-12-07
 

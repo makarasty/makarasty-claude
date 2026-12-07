@@ -2,6 +2,7 @@ import { expect, mock, test } from 'claude-code/testing'
 import type { Engine } from 'claude-code/testing'
 import type { On } from 'claude-code'
 import { LIVE_MS, OLD_MS, STALE_LOCK_MS, encode, hold } from './push-wave.ts'
+import { turnOpen } from './turn-open.mts'
 import { commitPushQ } from './push-guard.ts'
 import { asText, field } from './narrow.mts'
 
@@ -10,8 +11,9 @@ const PROJ = `/home/.claude/projects/${encode('C:/work/app')}`
 // The engine hands a hook the path as Windows spells it: compared without the drive and with forward slashes.
 const n = (p: string): string => p.replaceAll('\\', '/').replace(/^[A-Za-z]:/u, '')
 // The repo C:/work/app on branch `branch` with its upstream, `commits` not pushed (newest first, `age` ms old each), and
-// `others` transcripts of other chats written `fresh` ms ago (one in a worktree folder). Files live in `files`.
-type World = { cwd?: string; branch?: string; commits?: { hash: string; age: number; subject: string }[]; others?: number; fresh?: number; files?: Map<string, string>; env?: Record<string, string> }
+// `others` transcripts of other chats written `fresh` ms ago (one in a worktree folder), of which `ended` have ended their turn
+// (what turn-open.mts reads from their tails). Files live in `files`.
+type World = { cwd?: string; branch?: string; commits?: { hash: string; age: number; subject: string }[]; others?: number; fresh?: number; ended?: number; files?: Map<string, string>; env?: Record<string, string> }
 function world(on: On, o: World = {}) {
   const files = o.files ?? new Map<string, string>([['/work/app/.claude/worktrees/x/.git', 'gitdir: C:/work/app/.git/worktrees/x\n']])
   mock.env(on, { USERPROFILE: '/home', MAKARASTY_SCREEN: 'off', MAKARASTY_PACE: 'off', MAKARASTY_ASK_GUARD: 'off', MAKARASTY_PUSH_GUARD: 'off', ...o.env })
@@ -34,6 +36,7 @@ function world(on: On, o: World = {}) {
   const done = (stdout: string, exitCode = 0) => ({ value: { exitCode, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } })
   on('process.run', (_$, e) => {
     const a = e.argv.join(' ')
+    if (/turn-tail\.mts$/u.test(e.argv[1] ?? '')) return done(`${e.argv.length - 2 - (o.ended ?? 0)}\n`)
     if (a.includes('--abbrev-ref HEAD @{u}')) return done(`${o.branch ?? 'feature'}\norigin/${o.branch ?? 'feature'}\n`)
     if (a.includes('@{u}..HEAD')) return done((o.commits ?? []).map((c) => `${c.hash}\t${Math.round((NOW - c.age) / 1000)}\t${c.subject}`).join('\n'))
     return done('')
@@ -130,6 +133,31 @@ test('on master with a commit over 2 h old while another chat works: the note sa
   expect(note).toContain('A push to master needs the person\'s word')
   expect(denied(await $.tool.call(ask('Запушить 2 коммита в master?')))).toBe('')
   expect(denied(await $.tool.call(box('Запушить 2 коммита в master?')))).toBe('')
+})
+
+const line = (o: Record<string, unknown>): string => JSON.stringify(o)
+const user = line({ type: 'user', message: { role: 'user', content: 'сделай' } })
+const tool = line({ type: 'assistant', message: { stop_reason: 'tool_use', content: [] } })
+const result = line({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result' }] } })
+const end = line({ type: 'assistant', message: { stop_reason: 'end_turn', content: [] } })
+const meta = [line({ type: 'system', subtype: 'stop_hook_summary' }), line({ type: 'custom-title', customTitle: '🔵 x' }), line({ type: 'cost-state' })]
+
+test('a turn is open from a user entry until an assistant entry ends it; title and cost lines after the end change nothing', () => {
+  expect(turnOpen([user, tool, result].join('\n'))).toBe(true)
+  expect(turnOpen([user, tool, result, end, ...meta].join('\n'))).toBe(false)
+  expect(turnOpen([`partial":"x"}`, end, line({ type: 'user', isMeta: true, message: {} })].join('\n'))).toBe(false)
+  expect(turnOpen([end, user].join('\n'))).toBe(true)
+  expect(turnOpen(meta.join('\n'))).toBe(true) // nothing to read: counted as working
+})
+
+test('12:00 chat B commits and ends its turn; 12:03 chat A commits and ends: A is the last one working and gets the push note', async ($, on) => {
+  const o: World = { others: 1, ended: 1, fresh: 3 * 60_000, commits: [C1, C2] } // B's transcript was written 3 min ago, its turn closed
+  world(on, o)
+  await $.tool.call({ tool: 'Bash', command: 'git commit -m "fix(a): one" -- a.ts' })
+  const note = await stop($)
+  expect(note).toContain('this chat is the last one working')
+  expect(note).toContain('bbbbbbbb feat(b): two (another chat)')
+  expect(denied(await $.tool.call(ask('Запушить 2 коммита в feature?')))).toBe('') // no one holds the question either
 })
 
 test('nothing unpushed: no note', async ($, on) => {
