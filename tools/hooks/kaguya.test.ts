@@ -34,6 +34,7 @@ function world(on: On, o: World = {}) {
   on('prompt.submit', (_$, e) => ({ text: e.text }))
   on('turn.start', (_$, e) => ({ turnId: e.turnId }))
   on('turn.complete', (_$, e) => ({ text: e.answer }))
+  on('command.run', () => ({ text: '' }))
   const disk = new Map<string, string>(Object.entries(o.files ?? {}))
   const plain = (p: string) => p.replaceAll('\\', '/').replace(/^[A-Za-z]:/u, '')
   on('fs.exists', (_$, e) => ({ value: disk.has(plain(e.path)) || (o.exists ?? []).includes(plain(e.path)) }))
@@ -283,6 +284,18 @@ test('fail open: an offline model holds nothing and throws nothing', async ($, o
   const w = world(on, { fail: true })
   expect(await turn($)).toEqual({ text: REPORT })
   expect(w.logs('work', 'triggers')[0]?.['label']).toBe('clf_fail')
+})
+
+test('a typed /kaguya (command.run) reads the turn before and hands the verdict to the chat in the same turn; why lists it', async ($, on) => {
+  const w = world(on, { label: 'TALK', verdicts: [SEND_BACK('остальные записал в findings')] })
+  await turn($)
+  expect(w.opus()).toHaveLength(0) // the turn end did not judge it (TALK): only the person's call does
+  const r = await $.command.run({ command: 'makarasty-tools:kaguya', args: 'check', origin: { kind: 'composer' }, presentation: { isFullscreen: false, columns: 120 } })
+  expect(w.opus()).toHaveLength(1)
+  expect(JSON.stringify(r.context ?? [])).toContain("Kaguya's verdict on the report before the person's call: SEND_BACK")
+  expect(w.logs('work', 'manual')).toHaveLength(1)
+  const why = await $.command.run({ command: 'kaguya', args: 'why', origin: { kind: 'composer' }, presentation: { isFullscreen: false, columns: 120 } })
+  expect(JSON.stringify(why.context ?? [])).toContain('SEND_BACK (manual)')
 })
 
 test('his doubt after a turn re-reads that turn, in any language', async ($, on) => {

@@ -332,13 +332,38 @@ async function atPrompt($: D, text: string): Promise<void> {
   if (label === 'DOUBT') await judge($, prev, 'D', 'DOUBT', 'doubt', 'his doubt')
 }
 
-/** The skill: `kaguya` / `kaguya check` re-reads the turn before; `off` and `on` switch this chat. */
-async function manual($: D, args: string): Promise<void> {
+// The verdict as a note the chat reads in the same turn: the person asked for it, so it must reach him.
+const noteOf = (v: Verdict | undefined): string => v === undefined
+  ? 'Kaguya: no verdict (the model call failed or the budget is spent; it never holds the chat). The shadow log has the reason.'
+  : [`Kaguya's verdict on the report before the person's call: ${v.verdict}. ${v.why}`,
+    ...v.demands.map((d, i) => `${i + 1}. ${d.do} (proof wanted: ${d.proof})`),
+    ...(v.question ? [`Question for the person: ${v.question}`] : []), ...(v.offer ? [`Offer: ${v.offer}`] : []),
+    'Give this to the person as it is; for each demand say in one line whether this chat does it now or disputes it with a fact.'].join('\n')
+async function lastVerdicts($: D): Promise<string> {
+  const b = await base($), repo = await repoOf($).catch((): Repo => ({ top: '', main: '' })), sid = (await $.session.id().catch(() => '')).slice(0, 8)
+  const dir = `${b ?? ''}/makarasty/kaguya/${projectName(repo.main)}/verdicts`
+  const mine = (await $.fs.list(dir).catch(() => [])).map((f) => f.name).filter((n) => n.includes(`-${sid}-`)).sort().slice(-3)
+  const lines: string[] = []
+  for (const n of mine) {
+    try { const o = fieldsOf(JSON.parse(await $.fs.read(`${dir}/${n}`))); lines.push(`${asText(o['ts'])} ${asText(o['verdict'])} (${asText(o['trigger'])}): ${asText(o['why']) || asText(o['fail'])}`) } catch { /* skipped */ }
+  }
+  return lines.length ? `Kaguya's last verdicts in this chat:\n${lines.join('\n')}` : 'Kaguya: no verdict in this chat yet.'
+}
+// One by-hand reading at a time per chat: a typed /kaguya arrives as command.run and may also show as a Skill call.
+let manualSince = 0
+/** The skill: `kaguya` / `kaguya check` re-reads the turn before and answers with the verdict; `why` lists the last
+ *  verdicts; `off` and `on` switch this chat. The answer is a note for the chat, or undefined when there is none. */
+async function manual($: D, args: string): Promise<string | undefined> {
   const a = args.trim().toLowerCase()
-  if (/^(off|выкл|вимк)/u.test(a)) { sessionOff = true; return }
-  if (/^(on|вкл|увімк)/u.test(a)) { sessionOff = false; return }
-  if (/^why/u.test(a) || previous === undefined || (await $.env.get('MAKARASTY_KAGUYA')) === 'off') return
-  await judge($, previous, 'D', 'MANUAL', 'manual', 'by hand')
+  if (/^(off|выкл|вимк)/u.test(a)) { sessionOff = true; return 'Kaguya is off for this chat.' }
+  if (/^(on|вкл|увімк)/u.test(a)) { sessionOff = false; return 'Kaguya is on for this chat.' }
+  if (/^why/u.test(a)) return lastVerdicts($)
+  if ((await $.env.get('MAKARASTY_KAGUYA')) === 'off') return 'Kaguya is off (MAKARASTY_KAGUYA=off).'
+  if (previous === undefined) return 'Kaguya: there is no finished turn in this chat to read yet.'
+  const now = await $.clock.now()
+  if (now - manualSince < 300000) return undefined
+  manualSince = now
+  try { return noteOf(await judge($, previous, 'D', 'MANUAL', 'manual', 'by hand')) } finally { manualSince = 0 }
 }
 
 export const register: Register = (on) => {
@@ -355,6 +380,7 @@ export const register: Register = (on) => {
       if (ownerOrigin(kind)) task.owner.push({ at, text: ownWords(e.text).slice(0, 8000), origin: kind })
       else if (e.turnId === undefined) task.other.push({ at, text: e.text.slice(0, 300), origin: kind })
       if (e.turnId === undefined) turnOrigin = kind
+      // a typed /kaguya is answered by its command.run hook below; this path is for a prompt that carries the markup only
       if (cmd !== undefined) void manual($, cmd).catch(() => undefined)
       else if (ownerOrigin(kind) && e.turnId === undefined) void atPrompt($, e.text).catch(() => undefined)
     }
@@ -380,8 +406,21 @@ export const register: Register = (on) => {
     if (task.calls.length > 600) task.calls = task.calls.slice(-600)
     if (ok && /^(Agent|Task)$/u.test(e.tool)) task.handbacks.push(out.slice(0, 1200))
     if (ok && e.tool === 'mcp__ccd_turn__update_plan' && Array.isArray(input['items'])) task.plan = input['items'].map(fieldsOf).filter((i) => i['status'] !== 'completed').map((i) => asText(i['content'])).slice(0, 12)
-    if (ok && e.tool === 'Skill' && /kaguya$/u.test(asText(input['skill']))) void manual($, asText(input['args'])).catch(() => undefined)
+    // the model called the skill: the reading's verdict rides back on the call's result, for the chat to show
+    if (ok && e.tool === 'Skill' && /kaguya$/u.test(asText(input['skill']))) {
+      const note = await manual($, asText(input['args'])).catch(() => undefined)
+      if (note !== undefined) return { ...r, context: [...(r.context ?? []), note] }
+    }
     return r
+  }).catch((_$, e, next) => next(e))
+
+  // A typed /kaguya (or /makarasty-tools:kaguya) reaches hooks as command.run, not as a prompt or a tool call (an end-to-end
+  // run of 2026-12-07 found the by-hand check never started). The person asked for the reading, so the command waits for
+  // it and hands the verdict to the chat as a note: no command for the chat to run, so no permission prompt either.
+  on('command.run', { command: /(^|:)kaguya$/u }, async ($, e, next) => {
+    const r = await next(e)
+    const note = await manual($, e.args).catch(() => undefined)
+    return note === undefined ? r : { ...r, context: [...(r.context ?? []), note] }
   }).catch((_$, e, next) => next(e))
 
   // The end of an answered main turn. The judgement starts after the turn is over and is never awaited.
