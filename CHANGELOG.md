@@ -24,18 +24,25 @@ name Kaguya; then «Я хочу, чтобы Fable перепроверил ди�
   back, main complaint 23 of 26, 0 false demands [M103].
 - **Shadow log**, one JSON file per entry under `<config>/makarasty/kaguya/<project>/`: `triggers/` (class, label) apart
   from `verdicts/` (verdict, masked demands and quotes, dropped quotes, look-ups, tokens, seconds, failure reason), and
-  `rulings/` (only owner-sourced). Strings are masked (keys, tokens, e-mail, phone, SSN, Medicare id, member/patient
-  values, long ids) without breaking the JSON. Nothing reaches the chat.
+  `rulings/` (kept only with the owner's words quoted word for word from the section they cite, and the quote is what is
+  read back). Strings are masked (keys and prefixed tokens, client secrets, e-mail, US/RU/UA phones, SSN, СНИЛС, policy
+  numbers, Medicare MBI, a name or birth date after its label in RU/UK/EN, long ids) without breaking the JSON. Files
+  older than 30 days go once a day. Nothing reaches the chat.
 - **His doubt** (a short prompt after a turn with work, any language, Sonnet DOUBT / COMPLAINT / OTHER) re-reads that
   turn; a complaint is logged as the recall signal.
 - **Skill `kaguya`** («кагуя», `check | off | on | why`), read by the hook; `kaguya-cli.mts wait|why` shows the verdict.
-- **The first build's headless agent** (`agents/kaguya.md`, `kaguya-headless.mts`) stays behind
-  `MAKARASTY_KAGUYA_RUNNER=headless` for comparison; on the same cases it made 2 false demands, sent back 6 of 10 good
-  reports and cost twice as much [M103]. `MAKARASTY_KAGUYA=off` drops all of it.
-- Tests: `kaguya.test.ts` (the never list, labels, the whole Stop path through the engine with quotes checked, label
-  says no, fail open, not his chat, off, dedupe, a look-up round, his doubt in Ukrainian, the budget, earlier reports in
-  the dossier), `kaguya-selftest.mts` (dossier caps, verdict JSON, quote check, look-up list, masking, masked JSON),
-  measurement `kaguya-measure.mts sample|classify|score`.
+- **The first build's headless agent is gone** (`agents/kaguya.md`, its runner): on the same cases it made 2 false
+  demands, sent back 6 of 10 good reports and cost twice as much [M103]. `MAKARASTY_KAGUYA=off` drops all of Kaguya.
+- **Review fixes (an independent review of the first push, 13 items):** the masks above; a ruling needs his verbatim
+  quote; a look-up's own request is shown but never quotable; wrap_up's question is recorded and reaches the label and
+  the dossier; a worktree chat's git and READ run in its own checkout (the log stays per repository); only a built .js
+  beside its .ts is left out of the diff; the budget counts every model call (Opus readings 150/250/12, labels
+  1500/200); at most 2 look-up processes at once over the box (slot files, 10 s wait, else "not available"); TURN
+  searches plain words, never a regex from the judge; long log fields capped.
+- Tests: `kaguya.test.ts` (the never list, labels, the whole turn path through the engine, a judge that never answers
+  does not hold the turn, a subagent's turn in his chat, each review item with a case that failed on the first push),
+  `kaguya-selftest.mts` (dossier caps, verdict JSON, quote check, look-up list, the review's leaking samples, masked
+  JSON), measurement `kaguya-measure.mts sample|classify|score`.
 
 ## makarasty-tools 1.20.93 — 2026-12-07
 
@@ -4082,6 +4089,7 @@ leaks two conditional lines into core. Worktrees take the path gate with them, w
 keep both. The browser half cannot be cut by deleting files, and does not need to be: every pane document
 is behind a branch pointer, so a paneless project pays only for prose sitting on a shelf, not for turns in a run.
 
+
 ## 1.4.0 — 2026-09-08
 
 Worktrees get a lifecycle. A run that writes code left one worktree and one branch per worker on the disk
@@ -4281,6 +4289,7 @@ a blind pane.
   we do, what we get, the question" in place of a proposal, and the exit "maybe we do it wrong".
   Distilled from a vendor call script of 2026-08-21 and the two corrections that produced it. `unslop`
   gains one cut, the word the reader would have to look up, and points at `say` for the spoken case.
+
 
 ## 1.1.1 — 2026-09-02
 

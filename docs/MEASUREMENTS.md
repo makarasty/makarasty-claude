@@ -2257,5 +2257,5 @@ shared-dev-server cause in the Pulse project is that project's setup, recorded t
   needed three fixes found on these turns: earlier reports in the dossier (without them it demanded a re-measure plan the
   previous report held), output tails kept (a test summary sits at the end), and the TURN look-up shown around its
   match.
-- **Choice:** in-process is the default: no false demand and no process on the box (one HTTP call from the chat's own
+- **Choice:** in-process is the default, and the headless agent was removed after this A/B: no false demand and no process on the box (one HTTP call from the chat's own
   process), against 2 false demands, 6 of 10 good reports sent back and 250-485 MB per run for the agent.

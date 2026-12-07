@@ -81,6 +81,28 @@ ok('mask: keys, personal data shapes, member and patient values, long ids; dates
   for (const kept of ['2026-12-07', '2d304e7c', '782 tests', 'TypeScript']) assert.ok(m.includes(kept), `${kept} masked: ${m}`)
 })
 
+ok('mask: the review\'s leaking samples (2026-12-07) all go; patient data never reaches the log', () => {
+  // the token shapes are joined at run time: written whole, the push protection of the host reads them as live keys
+  const j = (...p: string[]): string => p.join('')
+  const samples: [string, string[]][] = [
+    [`stripe ${j('sk', '_live_', '51HabcDEFghiJKLmnoPQRstuVWX')} end`, ['51Habc', 'PQRstuVWX']],
+    [`npm ${j('npm', '_', 'AbCdEfGhIjKlMnOpQrStUvWxYz0123456789')} end`, ['AbCdEfGhIjKl', '0123456789']],
+    [`client_secret=${j('GOCSPX', '-', 'abcDEF123456ghiJKL')}`, ['GOCSPX', 'abcDEF123456']],
+    ['звоните 8 (916) 123-45-67', ['916', '123-45-67']],
+    ['тел 067 123 45 67', ['067 123 45 67']],
+    ['СНИЛС 123-456-789 01', ['123-456-789']],
+    ['пациент: Иванова Мария Петровна, полис 7700 1234 5678 9012, ДР 12.03.1985', ['Иванова', 'Мария', '7700 1234', '12.03.1985']],
+    ['Patient Name: John Smith', ['John', 'Smith']],
+    ['patient: Ivan Petrov', ['Ivan', 'Petrov']],
+    ['MBI 1EG4-TE5-MK73', ['1EG4', 'TE5', 'MK73']],
+    ['пароль: qwerty12345', ['qwerty12345']],
+  ]
+  for (const [s, gone] of samples) { const m = mask(s); for (const g of gone) assert.ok(!m.includes(g), `"${g}" left in: ${m}`) }
+  // and what must stay readable in a verdict
+  const keep = mask('MAKARASTY_KAGUYA_RUNNER on 2026-12-07, commit 2d304e7c, 783 tests pass, step 3 of 7, README.md')
+  for (const k of ['MAKARASTY_KAGUYA_RUNNER', '2026-12-07', '2d304e7c', '783 tests', '3 of 7', 'README.md']) assert.ok(keep.includes(k), `${k} masked: ${keep}`)
+})
+
 ok('entries: his words, the app\'s own turn starters, calls and output; sidechain dropped', () => {
   const u = (text: string, uuid: string): string => JSON.stringify({ type: 'user', uuid, message: { content: text } })
   const e = entries([

@@ -165,8 +165,9 @@ want: nagging, extra questions, checks that change nothing for him.
 
 `[L…]` lines are rulings already made for this part of the project by you or another copy of you. Follow them. If
 you believe one is wrong, you may not demand against it: return ESCALATE and quote both sides. Add a ruling of your
-own (`rulings`) only for a class decision other chats will meet again, and only with a source: the owner's words
-in `[O…]`, a line of OWNER RULES, or a fact of the project (the existing component at its path and line).
+own (`rulings`) only for a class decision other chats will meet again, and only with his words behind it: `src` is
+the `[O…]` section and `quote` his words from it, word for word (12-300 characters). A ruling without that quote is
+not kept.
 
 ## Weighing a demand
 
@@ -245,7 +246,7 @@ the owner's language.
   "pushback_ok": "<one line, or empty>",
   "offer": "<one line, or empty>",
   "question": "<only for ESCALATE>",
-  "rulings": [ { "scope": "<path prefix>", "text": "<the decision>", "src": "O3" } ],
+  "rulings": [ { "scope": "<path prefix>", "text": "<the decision>", "src": "O3", "quote": "<his words, word for word>" } ],
   "notes": [ "<true but not worth a send-back>" ],
   "not_verified": [ "<a suspicion you could not prove>" ]
 }

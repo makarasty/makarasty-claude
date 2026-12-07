@@ -15,10 +15,11 @@ export type Turn = {
   closing: 'wrap_up' | 'ask' | 'none' // the turn's last tool call
   blocked: boolean // wrap_up said blocked
   recap: string
+  ask: string // wrap_up's question to the person: a turn that asks «push to master?» must not be told to push
   backgroundLast: boolean // the turn's last call started a background agent: work still running
   machine: boolean // the turn was opened by a notification, another session, a schedule: not by the person
 }
-export const freshTurn = (): Turn => ({ edits: [], commits: 0, pushes: 0, agents: 0, outward: 0, closing: 'none', blocked: false, recap: '', backgroundLast: false, machine: false })
+export const freshTurn = (): Turn => ({ edits: [], commits: 0, pushes: 0, agents: 0, outward: 0, closing: 'none', blocked: false, recap: '', ask: '', backgroundLast: false, machine: false })
 
 const TEMP = /[\\/](scratchpad|Temp|tmp)[\\/]|[\\/]\.cache[\\/]/iu
 const DESKTOP = /[\\/]Desktop[\\/][^\\/]+$/iu
@@ -45,6 +46,7 @@ export function noteCall(t: Turn, tool: string, input: Record<string, unknown>):
   } else if (tool === 'mcp__ccd_turn__wrap_up') {
     t.blocked = input['blocked'] === true
     t.recap = str(input['recap'])
+    t.ask = str(input['ask'])
   } else if (tool === 'Artifact' || tool === 'SendUserFile' || SEND.test(tool)) t.outward++
 }
 
@@ -89,7 +91,7 @@ export const JUDGED: ReadonlySet<Label> = new Set<Label>(['HANDOVER', 'BLOCKED',
 export function labelPrompt(t: Turn, asked: string, final: string): string {
   const body = final.length > 3000 ? `${final.slice(0, 1200)}\n…\n${final.slice(-1800)}` : final
   return `Facts: edits=${t.edits.length} commits=${t.commits} pushes=${t.pushes} agents=${t.agents} closing_call=${t.closing} blocked=${t.blocked ? 'yes' : 'no'}\n\n` +
-    `The person's last prompt:\n${asked.slice(0, 600)}\n\nThe final message:\n${body}${t.recap ? `\n\nRecap: ${t.recap.slice(0, 600)}` : ''}`
+    `The person's last prompt:\n${asked.slice(0, 600)}\n\nThe final message:\n${body}${t.recap ? `\n\nRecap: ${t.recap.slice(0, 600)}` : ''}${t.ask ? `\nClosing question to the person: ${t.ask.slice(0, 300)}` : ''}`
 }
 /** The one label in a reply, or undefined. */
 export function parseLabel(reply: string): Label | undefined {

@@ -20,7 +20,8 @@ const cap = (s: string, n: number): string => (s.length > n ? `${s.slice(0, n)} 
 const headTail = (s: string, head: number, tail: number): string => (s.length > head + tail ? `${s.slice(0, head)}\n…[${s.length - head - tail} cut]…\n${s.slice(-tail)}` : s)
 
 export type Facts = { edits: number; commits: string[]; pushes: string[]; ci: string; agents: number; plan: string[]; pushHeld: number; batch: number; truncated: boolean; lookupsLeft: number; cls: string; label: string }
-export type DossierIn = { task: Task; facts: Facts; diff: string; names: string; final: string; recap: string; ask: string; blocked: boolean; rulings: string[]; lookups: string[]; said?: string[] }
+export type LookupResult = { req: string; out: string }
+export type DossierIn = { task: Task; facts: Facts; diff: string; names: string; final: string; recap: string; ask: string; blocked: boolean; rulings: string[]; lookups: LookupResult[]; said?: string[] }
 export type Dossier = { text: string; sections: Map<string, string> }
 
 /** The judge's user message, at most about 100 KB, every section under its id. */
@@ -50,18 +51,24 @@ export function dossier(d: DossierIn): Dossier {
   if (d.names !== '') add('N', d.names)
   add('R', `${headTail(d.final, 10000, 6000)}${d.recap ? `\n\n(closing recap) ${d.recap}` : ''}${d.ask ? `\n(closing question) ${d.ask}` : ''}${d.blocked ? '\n(blocked: yes)' : ''}`)
   d.rulings.slice(-40).forEach((r, i) => { add(`L${i + 1}`, r) })
-  d.lookups.forEach((r, i) => { add(`X${i + 1}`, r) })
-  const text = [...sections].map(([id, t]) => `[${id}] ${t}`).join('\n\n')
+  // a look-up's section holds only what the program found: the judge's own request is shown beside it, never quotable
+  // (a review of 2026-12-07 passed a demand that quoted the judge's own TURN request back as evidence)
+  const shown = new Map<string, string>()
+  d.lookups.forEach((r, i) => { add(`X${i + 1}`, r.out); shown.set(`X${i + 1}`, `(asked: ${cap(r.req, 200)}; the program found:)\n${r.out}`) })
+  const text = [...sections].map(([id, t]) => `[${id}] ${shown.get(id) ?? t}`).join('\n\n')
   return { text: text.length > 100000 ? text.slice(0, 100000) : text, sections }
 }
 
 /** A tool's output as the task keeps it: head and tail, since a test run's summary sits at the end (a real turn of
  *  2026-12-07 got a demand for "no visible test result" while «783 pass» stood at the end of a kept-only-head output). */
 export const keepEnds = (out: string): string => headTail(out, 1000, 1000)
-/** The TURN look-up: the calls whose target or output match, each shown around its first match. */
-export function turnMatches(calls: readonly Call[], re: RegExp): string {
-  return calls.filter((c) => re.test(`${c.target} ${c.out}`)).slice(0, 6).map((c) => {
-    const i = Math.max(0, c.out.search(re))
+/** The TURN look-up: the calls whose target or output hold one of the `|`-separated words (plain text, any case: a
+ *  pattern from the judge is never run as a regex, so `(a|a)*b` cannot hang the chat's hooks), each shown around it. */
+export function turnMatches(calls: readonly Call[], words: string): string {
+  const needles = words.split('|').map((w) => w.trim().toLowerCase()).filter((w) => w.length >= 2).slice(0, 8)
+  const at = (s: string): number => Math.min(...needles.map((n) => { const i = s.toLowerCase().indexOf(n); return i < 0 ? Infinity : i }))
+  return calls.filter((c) => at(`${c.target} ${c.out}`) !== Infinity).slice(0, 6).map((c) => {
+    const i = at(c.out) === Infinity ? 0 : at(c.out)
     return `${c.tool} ${c.target.slice(0, 120)} -> ${i > 200 ? '…' : ''}${c.out.slice(Math.max(0, i - 200), i + 200)}`
   }).join('\n') || 'no match'
 }
@@ -70,7 +77,7 @@ export function turnMatches(calls: readonly Call[], re: RegExp): string {
 export const KINDS = ['run-check', 'finish', 'fix', 'source', 'rewrite', 'tell-owner', 'way-through', 'dedupe'] as const
 export type Quote = { src: string; quote: string }
 export type Demand = { level: 'MUST' | 'SHOULD'; kind: (typeof KINDS)[number]; do: string; evidence: Quote[]; harm: string; proof: string; against: string }
-export type Verdict = { verdict: 'PASS' | 'SEND_BACK' | 'ESCALATE' | 'LOOKUP'; why: string; asked: unknown[]; demands: Demand[]; lookups: string[]; question: string; offer: string; pushback_ok: string; rulings: { scope: string; text: string; src: string }[]; notes: string[]; not_verified: string[] }
+export type Verdict = { verdict: 'PASS' | 'SEND_BACK' | 'ESCALATE' | 'LOOKUP'; why: string; asked: unknown[]; demands: Demand[]; lookups: string[]; question: string; offer: string; pushback_ok: string; rulings: { scope: string; text: string; src: string; quote: string }[]; notes: string[]; not_verified: string[] }
 const rec = (v: unknown): Record<string, unknown> => (typeof v === 'object' && v !== null && !Array.isArray(v) ? Object.fromEntries(Object.entries(v)) : {})
 const s = (v: unknown): string => (typeof v === 'string' ? v : '')
 const list = (v: unknown): unknown[] => (Array.isArray(v) ? v : [])
@@ -89,7 +96,7 @@ export function parseVerdict(text: string): Verdict | undefined {
     if (level === undefined || kind === undefined || s(d['do']) === '') return []
     return [{ level, kind, do: s(d['do']), evidence: list(d['evidence']).map(rec).map((q) => ({ src: s(q['src']), quote: s(q['quote']) })), harm: s(d['harm']), proof: s(d['proof']), against: s(d['against']) }]
   })
-  return { verdict, why: s(o['why']), asked: list(o['asked']), demands, lookups: strs(o['lookups']), question: s(o['question']), offer: s(o['offer']), pushback_ok: s(o['pushback_ok']), rulings: list(o['rulings']).map(rec).map((r) => ({ scope: s(r['scope']), text: s(r['text']), src: s(r['src']) })), notes: strs(o['notes']), not_verified: strs(o['not_verified']) }
+  return { verdict, why: s(o['why']), asked: list(o['asked']), demands, lookups: strs(o['lookups']), question: s(o['question']), offer: s(o['offer']), pushback_ok: s(o['pushback_ok']), rulings: list(o['rulings']).map(rec).map((r) => ({ scope: s(r['scope']), text: s(r['text']), src: s(r['src']), quote: s(r['quote']) })), notes: strs(o['notes']), not_verified: strs(o['not_verified']) }
 }
 
 const norm = (t: string): string => t.replace(/\s+/gu, ' ').trim()
@@ -154,14 +161,29 @@ export function parseLookup(line: string): Lookup | undefined {
 export const readable = (path: string): boolean => !/(^|\/)\.env|\.(pem|key|p12|pfx|crt|cer)$|id_(rsa|ed25519)|credentials|secrets?\./iu.test(path)
 
 // ---- masking before any write (the review, 2.7) ----
+// A review of 2026-12-07 found Stripe and npm tokens, client secrets, RU/UA phones, СНИЛС, a patient's name, policy number
+// and birth date, and a Medicare id passing through; each shape below has its sample in kaguya-selftest.mts.
+const L = '(?<![\\p{L}\\p{N}_])', R = '(?![\\p{L}\\p{N}_])' // word edges that also hold for Cyrillic (\b does not)
+const KEY_WORDS = '(?:[a-z]+[_-])?(?:bearer|authorization|api[_-]?key|access[_-]?key|token|secret|password|passwd|pwd|ssn|mrn|policy|пароль|токен|ключ|секрет|паспорт|полис|поліс)'
+const NAME_WORDS = '(?:patient(?:[ _-]?name)?|full[ _-]?name|member(?:[ _-]?name)?|insured|subscriber|dob|date of birth|пациент(?:ка)?|пацієнт(?:ка)?|фио|піб|клиент|клієнт|застрахованн?ый|др|дата рождения|дата народження)'
 const MASKS: [RegExp, string][] = [
   [/-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----/gu, '<private key>'],
-  [/\b(sk-(?:ant-|proj-)?[\w-]{20,}|gh[pousr]_\w{30,}|github_pat_\w{30,}|xox[abpr]-[\w-]{10,}|AKIA[0-9A-Z]{16}|AIza[\w-]{30,}|\d{6,}:[\w-]{30,}|eyJ[\w-]{10,}\.[\w-]{10,}\.[\w-]{10,})/gu, '<key>'],
-  [/\b(bearer|authorization|api[_-]?key|token|secret|password|passwd|pwd|member|patient|ssn|dob|mrn|policy)(\w*["']?\s*[:=]\s*["']?)[^\s"',;]{3,}/giu, '$1$2<masked>'],
+  [/\b(sk-(?:ant-|proj-)?[\w-]{20,}|gh[pousr]_\w{30,}|github_pat_\w{30,}|xox[abpr]-[\w-]{10,}|AKIA[0-9A-Z]{16}|AIza[\w-]{30,}|GOCSPX-[\w-]{10,}|\d{6,}:[\w-]{30,}|eyJ[\w-]{10,}\.[\w-]{10,}\.[\w-]{10,})/gu, '<key>'],
+  // prefixed tokens (sk_live_…, npm_…, pk_test_…): letters, an underscore, then 16+ with a digit in them
+  [/\b[A-Za-z]{2,10}_(?:[A-Za-z]{2,10}_)?(?=[A-Za-z0-9]*\d)[A-Za-z0-9]{16,}\b/gu, '<key>'],
+  [new RegExp(`${L}(${KEY_WORDS})(["']?\\s*[:=]\\s*["']?)[^\\s"',;]{3,}`, 'giu'), '$1$2<masked>'],
+  // a person's name, birth date or id after its label, up to the next comma or line end
+  [new RegExp(`${L}(${NAME_WORDS})(\\s*[:=]\\s*)[^\\n,;]{2,80}`, 'giu'), '$1$2<person>'],
   [/\b[\w.+-]+@[\w-]+\.[\w.-]+\b/gu, '<email>'],
   [/\b\d{3}-\d{2}-\d{4}\b/gu, '<ssn>'],
-  // phones: international with a +, or the US 3-3-4 shapes; never an ISO date (4-2-2)
-  [/(?<![\w+])\+\d{1,3}[ -]?\(?\d{2,4}\)?[ -]?\d{3}[ -]?\d{2,4}(?:[ -]?\d{2})?(?!\w)|\(\d{3}\) ?\d{3}-\d{4}\b|\b\d{3}[-.]\d{3}[-.]\d{4}\b/gu, '<phone>'],
+  [/\b\d{3}-\d{3}-\d{3}[ -]?\d{2}\b/gu, '<snils>'],
+  [/\b\d{4} \d{4} \d{4} \d{4}\b/gu, '<id>'],
+  // Medicare MBI: 11 characters in its own letter/digit pattern, dashes optional
+  [/\b[1-9][AC-HJKMNP-RT-Y][AC-HJKMNP-RT-Y\d]\d-?[AC-HJKMNP-RT-Y][AC-HJKMNP-RT-Y\d]\d-?[AC-HJKMNP-RT-Y]{2}\d{2}\b/gu, '<member id>'],
+  // phones: international with a +, US 3-3-4, RU 8 (xxx) xxx-xx-xx, UA 0xx xxx xx xx; never an ISO date (4-2-2)
+  [/(?<![\w+])\+\d{1,3}[ -]?\(?\d{2,4}\)?[ -]?\d{3}[ -]?\d{2,4}(?:[ -]?\d{2})?(?!\w)|\(\d{3}\) ?\d{3}-\d{4}\b|\b\d{3}[-.]\d{3}[-.]\d{4}\b|\b8 ?\(\d{3}\) ?\d{3}-\d{2}-\d{2}\b|\b0\d{2} \d{3} \d{2} \d{2}\b/gu, '<phone>'],
+  // a birth-date shape (dd.mm.19xx or dd.mm.20xx): logs date things in ISO, people write birth dates this way
+  [new RegExp(`${L}\\d{2}\\.\\d{2}\\.(?:19|20)\\d{2}${R}`, 'gu'), '<date>'],
 ]
 // Runs of 9 or more letters and digits with a digit in them (ids, member numbers, tokens): the first two stay.
 const LONG_ID = /\b(?=[A-Za-z0-9]*\d)([A-Za-z0-9]{2})[A-Za-z0-9]{7,}\b/gu
