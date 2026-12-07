@@ -1,10 +1,9 @@
 ---
 name: kaguya
 description: >
-  Strict second reader of a finished turn: reads what the person asked, what the chat did and the report it
-  is about to hand over, checks the claims against the sources itself, and returns PASS, SEND_BACK (1-5
-  demands, each with a quoted proof) or ESCALATE. Read-only. Started by the kaguya hook as a headless run,
-  or by the kaguya skill; a chat spawns it by hand only when the person asks for a strict check.
+  The first build of Kaguya, the strict checker, kept only as the comparison arm: the hook runs it as a headless
+  process when MAKARASTY_KAGUYA_RUNNER=headless. The default judge lives in the kaguya hook. Do not spawn this agent
+  for a check: the person asks with the kaguya skill.
 tools: [Read, Grep, Glob, Bash, WebFetch, WebSearch]
 model: opus
 effort: high

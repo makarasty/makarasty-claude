@@ -169,7 +169,7 @@ test('his doubt after a turn re-reads that turn, in any language', async ($, on)
   await settle()
   const v = w.logs('verdicts')
   expect(v.map((x) => x['trigger'])).toEqual(['stop', 'doubt'])
-  expect(w.calls.filter((c) => c.model === 'haiku').at(-1)?.prompt).toBe('ти впевнений?')
+  expect(w.calls.filter((c) => c.model === 'sonnet').at(-1)?.prompt).toBe('ти впевнений?')
 })
 
 test('the daily budget: past the hard line a judgement is a logged skip', async ($, on) => {

@@ -2,35 +2,40 @@
 
 ## makarasty-tools 1.20.94 — 2026-12-07
 
-Owner, 2026-12-07: a strict checker that pushes chats to finish: refuses «не проверено» when the check can run, demands
-the unfixed review findings, argues with facts (with him too), escalates only hard calls; shadow for a week first; name
-Kaguya. Design and offline test: `.cache/research-2026-12-07/H-strict.md` [M101].
-- **Kaguya (new agent `agents/kaguya.md`):** the tested v2 judge prompt on Opus high, read-only (Read, Grep, Glob,
-  WebFetch, WebSearch, Bash for git and gh). New against the test's one blind spot: every domain fact the owner will act
-  on is checked against the primary source by the judge itself; and an area ledger it reads first, where a verdict that
-  contradicts an earlier one is an ESCALATE, not a silent flip.
-- **Shadow trigger, any language (new `kaguya-trigger.mts`, hook `kaguya.ts`, called unawaited from the Stop and
-  UserPromptSubmit hooks in `gates.ts`; owner: «может идти чат на всех языках… и от ложных срабатываний»):** no word
-  lists. A turn of his own chat with work that matters (an edit outside temp, a commit or push, a working subagent, a send
-  tool) asks Haiku whether its last message hands the work over as finished; a short prompt of his (≤200 characters)
-  asks Haiku whether he doubts the turn before. Measured on 191 real turns and 148 prompts in RU, UK and EN, labelled
-  blind [M102]: trigger precision 0.97, recall 0.65, 2 false triggers on 39 turns that handed nothing over; doubt
-  precision 0.94, recall 0.45, 1 false trigger on 115. The hand-over acts (end-of-turn box, push, send) were measured as a
-  trigger and rejected (they fired on 14 of 14 such negatives); they stay as ledger signals. A failed or offline model
-  call starts nothing and never holds the chat.
-- **Run (`kaguya.mts`):** one detached headless `claude -p --safe-mode` (his plugins and hooks stay out, so no
-  recursion), at most 3 at once over the box; a burst past that waits up to 30 min, then is dropped with a ledger line;
-  20 min cap per run. The verdict goes to `<config>/makarasty/kaguya/<project>/ledger.md` (worktrees share the main
-  checkout's ledger) with the trigger signals and Kaguya's own «TURN CLAIMS DONE» (so a week shows a wrong trigger apart
-  from a wrong verdict); nothing reaches the chat. Keys, tokens, e-mails, phones, SSNs and Medicare ids are masked in the
-  ledger and the material; the judge quotes at most ~200 characters per demand and writes `<person>` for anyone's data.
-  `MAKARASTY_KAGUYA=off` drops it all.
-- **Skill `kaguya` («кагуя», «Кагуя-тян, проверь»):** runs the same judge on the turn before his call and shows him the
-  verdict; the chat answers each demand (do it, or dispute it with a fact).
-- Tests: `kaguya.test.ts` (weight without words, the real Stop hook end to end, a no from the model, fail open, not his
-  chat, off switch, doubt in Ukrainian cut at his words), `kaguya-selftest.mts` (transcript parse, judged span, material,
-  verdict parse, masking, a failed model call, busy slots, five turns at once with at most three runs). Measurement:
-  `kaguya-measure.mts sample|classify|score`.
+Owner, 2026-12-07: a strict checker that pushes chats to finish (refuses «не проверено» when the check can run, demands
+the unfixed findings, argues with facts, also with him), any language, few false triggers, shadow for a week first;
+name Kaguya; then «Я хочу, чтобы Fable перепроверил дизайн Кагуи и исправил». Built on the Fable review
+(`.cache/research-2026-12-07/kaguya-fable-review.md`) and measured [M101] [M102] [M103].
+- **Kaguya is a hook (`kaguya.ts`), not an agent.** At an answered main turn's end of his own chat, after `next(e)` and
+  never awaited (a probe showed un-awaited work in `turn.complete` finishes after the handler returns [M103]): stage A,
+  the turn's tool calls only (`kaguya-trigger.mts`: a question, work still running, a wake relay or no work are never
+  judged); stage B, one Sonnet label of the final message (HANDOVER / BLOCKED / OUTWARD are judged); then one in-process
+  Opus call (`$.model.complete`, effort high) on a dossier the hook builds (`kaguya-dossier.mts`, ≤100 KB: his words, other
+  sessions' prompts with their origin, facts with push hold and CI, this chat's tool calls with output head and tail,
+  hand-backs, the chat's earlier reports, the diff of its own paths and commits only, new names with look-alikes, the
+  report, earlier rulings). The judge has no shell: it may ask for typed look-ups (READ, GREP, GLOB, fixed GIT forms, CI,
+  TURN, FETCH of a URL already in the material) that the hook runs, at most 2 rounds. Every demand quote is checked word
+  for word against the section it cites; a demand that fails is dropped and counted. Kinds outside the list (send,
+  delete, pay…) never become demands. Fail open everywhere; a daily budget (150 reader calls, 250 hard, 12 a chat);
+  dedupe by the report's hash.
+- **Prompt v3.1** (`kaguya/prompt.md`, the review's v3 plus five measured fixes: another session's STOP is never the
+  owner's word; every fact of outward text is sourced, not only the ones the worker checked; an unmeasured pushback is the
+  item not done; SHOULD and form go to notes; valid JSON). On the 18 old cases, 2 runs: 26 of 26 bad-report runs sent
+  back, main complaint 23 of 26, 0 false demands [M103].
+- **Shadow log**, one JSON file per entry under `<config>/makarasty/kaguya/<project>/`: `triggers/` (class, label) apart
+  from `verdicts/` (verdict, masked demands and quotes, dropped quotes, look-ups, tokens, seconds, failure reason), and
+  `rulings/` (only owner-sourced). Strings are masked (keys, tokens, e-mail, phone, SSN, Medicare id, member/patient
+  values, long ids) without breaking the JSON. Nothing reaches the chat.
+- **His doubt** (a short prompt after a turn with work, any language, Sonnet DOUBT / COMPLAINT / OTHER) re-reads that
+  turn; a complaint is logged as the recall signal.
+- **Skill `kaguya`** («кагуя», `check | off | on | why`), read by the hook; `kaguya-cli.mts wait|why` shows the verdict.
+- **The first build's headless agent** (`agents/kaguya.md`, `kaguya-headless.mts`) stays behind
+  `MAKARASTY_KAGUYA_RUNNER=headless` for comparison; on the same cases it made 2 false demands, sent back 6 of 10 good
+  reports and cost twice as much [M103]. `MAKARASTY_KAGUYA=off` drops all of it.
+- Tests: `kaguya.test.ts` (the never list, labels, the whole Stop path through the engine with quotes checked, label
+  says no, fail open, not his chat, off, dedupe, a look-up round, his doubt in Ukrainian, the budget, earlier reports in
+  the dossier), `kaguya-selftest.mts` (dossier caps, verdict JSON, quote check, look-up list, masking, masked JSON),
+  measurement `kaguya-measure.mts sample|classify|score`.
 
 ## makarasty-tools 1.20.93 — 2026-12-07
 

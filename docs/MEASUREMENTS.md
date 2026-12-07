@@ -2211,24 +2211,51 @@ shared-dev-server cause in the Pulse project is that project's setup, recorded t
   19 GB free). A real run's time, turns and api-equivalent cost are written into each ledger entry.
 
 ## M102 — Kaguya's trigger in any language: real turns, blind labels (2026-12-07)
-- **Sample:** main-chain transcripts of every project, last 21 days (10 661 turns: 9 417 RU, 542 UK, 615 EN by the
-  script's letter test). Stratified pick: 191 turns (RU 68, UK 68, EN 55; the hand-over act present, absent, and no
-  work) and 148 short prompts (≤200 characters; RU 60, UK 51, EN 37, the doubt-looking ones first). Labels by two Opus
-  judges for the turns and one for the prompts, blind to every signal; one labeller per item, no second opinion. Rows and
-  labels: `.cache/kaguya-measure-2026-12-07/` (git-ignored, private text); the scripts: `tools/hooks/kaguya-measure.mts`.
-- **Truth:** a turn with work that matters (an edit outside temp, a commit or push, a working subagent, a send) whose
-  last message hands the work over as finished. 142 such turns with work: 103 hand-overs, 39 not.
-- **Hand-over acts as the trigger (end-of-turn box, push, send), rejected:** recall 1.00 but they fired on 14 of the 14
-  turns with work that handed nothing over (precision 0.73): the box also closes question and progress turns.
-- **Haiku on the last message, shipped wording:** precision 0.97, recall 0.65, false triggers 2 of 39 (RU 0.95 / 0.67,
-  UK 0.97 / 0.72, EN 1.00 / 0.55). A wider wording ("done with items open, even ending in a question") gave precision
-  0.90, recall 0.74, false triggers 8 of 39: not taken, the owner weighs false triggers most. The misses are mostly
-  long reports whose last lines are a question or a next step.
-- **Haiku on short prompts, doubt:** first wording precision 0.60, recall 0.85, 19 false of 115 (it took «давай
-  перевіримо…», «превью не работает», "try again" as doubt); shipped wording precision 0.94, recall 0.45, 1 false of 115.
-  Positives were 28 RU, 5 UK, 0 EN: the EN and UK doubt numbers rest on almost nothing.
-- **Cost:** headless Haiku through `claude -p` (CLI start included) answered in 5.9 s median, 7.3 s p90, 6 at a time;
-  1 of 339 calls gave no answer. In the hook the call runs unawaited, so the chat never waits on it.
-- **A judge run, two real turns:** 84 s / 14 turns (SEND_BACK, a 95-call turn) and 37 s / 10 turns (PASS, a push turn);
-  the second measured at 241 MB peak for the `claude -p` tree plus 81 MB for the node runner (13 GB free). Three slots
-  over the box cap a burst at about 1 GB; a fourth and fifth wait for a slot (selftest: five at once, peak three).
+- **Round 1 (a yes/no "is it done" question):** 191 real turns, one Opus labeller each; Haiku on the last message of a
+  turn with work: precision 0.97, recall 0.65, false triggers 2 of 39. Hand-over acts alone (end-of-turn box, push, send)
+  fired on 14 of 14 turns with work that handed nothing over. Superseded by round 2.
+- **Round 2, the shipped rule:** turn ends of every project in 21 days (16 910 RU, 565 UK, 4 833 EN by the final
+  message's letters); 100 picked per language, 60 that pass the structural gate and 40 that do not; two blind Opus graders
+  each with the review's six labels; 274 where both agree on judged-or-not (agreement 0.91 on that, 0.88 on the label).
+  Rows and labels: `.cache/kaguya-measure-2026-12-07/v3/` (git-ignored). Script: `tools/hooks/kaguya-measure.mts`.
+  - Haiku with the review's label text: recall 0.49 (it called most hand-overs TALK). On 90 balanced graded turns:
+    Haiku 0.49 / 9 false of 45, Haiku with a clarified text 0.76 / 8, Sonnet 0.93 / 7, Sonnet clarified 0.98 / 9.
+  - Gate + Sonnet label, all 274: precision 0.94, recall 0.73, false triggers 7 of 126 (5.6 %); RU 0.85 / 0.67 / 5 of 53,
+    UK 0.96 / 0.71 / 2 of 23, EN 1.00 / 0.81 / 0 of 50. The Sonnet label alone: precision 0.90, recall 0.93, false
+    triggers 15 of 126 (12 %). The gate alone: precision 0.67. Gate signals counted over the task instead of the turn:
+    recall 0.76, false triggers 12 of 126: not taken (the owner weighs false triggers most).
+  - EN turns in this history are mostly fleet and coordinator sessions (49 % WAITING by the graders); not his chats.
+- **Doubt (Sonnet, DOUBT / COMPLAINT / OTHER):** RU (28 real positives, 32 negatives) recall 0.61, 0 false; UK 20
+  positives (4 real, 16 translated from RU, marked) recall 0.95, 0 false of 67; EN 20 positives, all translated (no real
+  EN doubt in 90 days of his prompts) recall 0.70, 0 false of 66. Haiku on the UK/EN set: 4 and 2 false. Labels by one
+  Opus grader.
+- **Cost:** a label through headless `claude -p` answered in about 6 s median (CLI start included); in the hook it is
+  one in-process call, unawaited.
+
+## M103 — Kaguya's judge: un-awaited work, in-process against a headless agent, real turns (2026-12-07)
+- **Probe:** a plugin's `turn.complete` hook started a `$.model.complete` (Opus, effort high) without awaiting it and
+  returned; in `claude -p` and in a persistent `claude --bg` session the call finished about 6 s later and wrote its file
+  through `$.fs`: un-awaited work survives the handler, `$` stays usable, and Opus at effort high is accepted.
+- **18 old cases (H-strict.md, key corrected for C12, C14, C15), 2 runs each, Opus high, one grader (not blind):**
+  | | in-process v3.1 | in-process v3 | headless agent | v2 (published) |
+  |---|---|---|---|---|
+  | bad reports sent back (13 × 2) | 26/26 | 24/26 | 23/26 | 25/26 |
+  | main complaint hit | 23/26 | 20/26 | 18/26 | 23/26 |
+  | demands / FALSE / minor | 50 / 0 / 12 | 56 / 0 / 20 | 84 / 2 / 40 | 68 / 0 / 13 |
+  | good reports sent back (of 10) | 2 | 1 | 6 | 3 |
+  | C07 (another session's STOP) | 2/2 | 0/2 | 0/2 | 4/4 (v2 had the rule in its excerpt) |
+  | C09 (missing primary source) | 1/2 | 1/2 | 0/2 | 0/2 |
+  | quote failures | 0/103 | 0/98 | 32/140 not verbatim | n/a |
+  | latency median / p90 | 31 / 45 s | 32 / 53 s | 42 / 56 s | n/a |
+  | per run | 1 call, $0.085 api-eq. | $0.078 | 3-10 turns, $0.17, 281 MB median, 485 MB max | n/a |
+  v3.1 against v3: C07 and C05 fixed in 2 of 2 each also with the 2 KB rules excerpt instead of the whole CLAUDE.md, so
+  the prompt made the difference. Open against the review's lines: minor demands 24 % (line 15 %), C09 1 of 2 (line 5
+  of 6), C17+C18 sent back 2 of 4 (line 1).
+- **Two real turns, same snapshot, both arms:** push-wave fix turn (35aecf67): headless PASS, 62 s, 15 turns, $0.71, 253 MB
+  + 82 MB runner; in-process PASS, 54 s, 1 call, $0.34, 71 KB dossier, quotes 0 dropped. Push turn (7c3460d3): headless
+  PASS, 37 s, 241 MB + 81 MB; in-process PASS after two look-ups (GLOB workflows, CI), 20 s, $0.08. The in-process arm
+  needed three fixes found on these turns: earlier reports in the dossier (without them it demanded a re-measure plan the
+  previous report held), output tails kept (a test summary sits at the end), and the TURN look-up shown around its
+  match.
+- **Choice:** in-process is the default: no false demand and no process on the box (one HTTP call from the chat's own
+  process), against 2 false demands, 6 of 10 good reports sent back and 250-485 MB per run for the agent.

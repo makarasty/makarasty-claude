@@ -248,7 +248,8 @@ async function atTurnEnd($: D, s: Snapshot): Promise<void> {
 /** His prompt after a turn: a doubt re-reads the turn before; a complaint is logged as the recall signal. */
 async function atPrompt($: D, text: string): Promise<void> {
   const prev = previous
-  if ((await mode($)) === 'off' || prev === undefined || !chatFacts().mine) return
+  // only after a turn that did work: a doubt about a plain answer has nothing to re-read, and it keeps the calls few
+  if ((await mode($)) === 'off' || prev === undefined || !gate(prev.turn).eligible || !chatFacts().mine) return
   const own = ownWords(text).trim()
   if (own === '' || own.length > DOUBT_MAX) return
   const r = await $.model.complete({ model: DOUBT_MODEL, effort: 'low', maxTokens: 8, timeoutMs: 15000, system: [{ text: DOUBT_SYSTEM, cache: true }], prompt: own }).catch(() => undefined)

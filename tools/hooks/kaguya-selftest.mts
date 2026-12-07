@@ -94,11 +94,10 @@ ok('entries: his words, the app\'s own turn starters, calls and output; sidechai
 })
 
 ok('maskedJson: strings masked, long numbers kept, the JSON stays valid', () => {
-  const o = JSON.parse(maskedJson({ cost: 0.0412345678, ts: 1800000000000, why: 'token=abcdefgh12345 sent', n: [{ q: 'mail a@b.co' }] }))
-  assert.equal(o.cost, 0.0412345678)
-  assert.equal(o.ts, 1800000000000)
-  assert.match(o.why, /<masked>/u)
-  assert.equal(o.n[0].q, 'mail <email>')
+  const text = maskedJson({ cost: 0.0412345678, ts: 1800000000000, why: 'token=abcdefgh12345 sent', n: [{ q: 'mail a@b.co' }] })
+  assert.doesNotThrow(() => { JSON.parse(text) })
+  assert.ok(text.includes('"cost":0.0412345678') && text.includes('"ts":1800000000000'), text)
+  assert.ok(text.includes('<masked>') && text.includes('"q":"mail <email>"'), text)
 })
 
 console.log(`${n} passed, 0 failed`)

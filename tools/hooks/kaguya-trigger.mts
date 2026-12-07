@@ -113,4 +113,6 @@ export function parseDoubt(reply: string): DoubtLabel | undefined {
   return DOUBT_LABELS.find((l) => l === w)
 }
 export const DOUBT_MAX = 400
-export const DOUBT_MODEL = 'haiku'
+// Sonnet here too: on the UK and EN set (20 positives each, most translated) Haiku took 4 and 2 non-doubts for doubts,
+// Sonnet none [M102].
+export const DOUBT_MODEL = 'sonnet'
