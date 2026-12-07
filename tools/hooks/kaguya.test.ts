@@ -31,7 +31,7 @@ function world(on: On, o: World = {}) {
   on('session.cwd', () => ({ value: cwd }))
   on('session.messages', () => ({ value: [] }))
   on('tool.call', () => ({ result: 'ok' }))
-  on('prompt.submit', (_$, e) => ({ text: e.text }))
+  on('prompt.submit', (_$, e) => ({ text: e.text, ...(e.context ? { context: e.context } : {}) }))
   on('turn.start', (_$, e) => ({ turnId: e.turnId }))
   on('turn.complete', (_$, e) => ({ text: e.answer }))
   on('command.run', () => ({ text: '' }))
@@ -286,16 +286,34 @@ test('fail open: an offline model holds nothing and throws nothing', async ($, o
   expect(w.logs('work', 'triggers')[0]?.['label']).toBe('clf_fail')
 })
 
-test('a typed /kaguya (command.run) reads the turn before and hands the verdict to the chat in the same turn; why lists it', async ($, on) => {
+const typed = (args: string) => `<command-message>makarasty-tools:kaguya</command-message>\n<command-name>/makarasty-tools:kaguya</command-name>\n<command-args>${args}</command-args>`
+const run = (args: string) => ({ command: 'makarasty-tools:kaguya', args, origin: { kind: 'composer' as const }, presentation: { isFullscreen: false, columns: 120 } })
+
+test('a typed /kaguya (command.run, then its prompt): the prompt hook reads the turn before and the note enters with it; why lists it', async ($, on) => {
   const w = world(on, { label: 'TALK', verdicts: [SEND_BACK('остальные записал в findings')] })
   await turn($)
   expect(w.opus()).toHaveLength(0) // the turn end did not judge it (TALK): only the person's call does
-  const r = await $.command.run({ command: 'makarasty-tools:kaguya', args: 'check', origin: { kind: 'composer' }, presentation: { isFullscreen: false, columns: 120 } })
+  await $.command.run(run('check'))
+  await new Promise((ok) => { setTimeout(ok, 50) })
+  // the prompt hook must start the reading itself: waiting on one another dispatch started runs on its 10 s budget
+  expect(w.opus()).toHaveLength(0)
+  const r = await $.prompt.submit(promptInput({ text: typed('check'), origin: { kind: 'composer' } }))
   expect(w.opus()).toHaveLength(1)
-  expect(JSON.stringify(r.context ?? [])).toContain("Kaguya's verdict on the report before the person's call: SEND_BACK")
+  expect(JSON.stringify('context' in r ? r.context ?? [] : [])).toContain("Kaguya's verdict on the report before the person's call: SEND_BACK")
   expect(w.logs('work', 'manual')).toHaveLength(1)
-  const why = await $.command.run({ command: 'kaguya', args: 'why', origin: { kind: 'composer' }, presentation: { isFullscreen: false, columns: 120 } })
-  expect(JSON.stringify(why.context ?? [])).toContain('SEND_BACK (manual)')
+  const why = await $.prompt.submit(promptInput({ text: '/kaguya why', origin: { kind: 'composer' } }))
+  expect(JSON.stringify('context' in why ? why.context ?? [] : [])).toContain('SEND_BACK (manual)')
+})
+
+test('a typed /kaguya seen as prompt markup, command.run and a Skill call: one reading, its note rides in with the prompt once', async ($, on) => {
+  const w = world(on, { label: 'TALK', verdicts: [SEND_BACK('остальные записал в findings')] })
+  await turn($)
+  const p = await $.prompt.submit(promptInput({ text: typed('check'), origin: { kind: 'composer' } }))
+  await $.command.run(run('check'))
+  const skill = await $.tool.call({ tool: 'Skill', skill: 'makarasty-tools:kaguya', args: 'check' })
+  expect(w.opus()).toHaveLength(1)
+  expect(JSON.stringify('context' in p ? p.context ?? [] : [])).toContain("Kaguya's verdict on the report before the person's call: SEND_BACK")
+  expect(JSON.stringify(skill)).not.toContain("Kaguya's verdict")
 })
 
 test('his doubt after a turn re-reads that turn, in any language', async ($, on) => {

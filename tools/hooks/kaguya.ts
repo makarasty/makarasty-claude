@@ -349,8 +349,9 @@ async function lastVerdicts($: D): Promise<string> {
   }
   return lines.length ? `Kaguya's last verdicts in this chat:\n${lines.join('\n')}` : 'Kaguya: no verdict in this chat yet.'
 }
-// One by-hand reading at a time per chat: a typed /kaguya arrives as command.run and may also show as a Skill call.
-let manualSince = 0
+// One by-hand reading per finished turn: a typed /kaguya enters as a prompt and the model may also call the Skill. They
+// share one reading and its note is handed over once, so the chat never reads the same verdict twice.
+let reading: { snap: Snapshot, p: Promise<string>, handed: boolean } | undefined
 /** The skill: `kaguya` / `kaguya check` re-reads the turn before and answers with the verdict; `why` lists the last
  *  verdicts; `off` and `on` switch this chat. The answer is a note for the chat, or undefined when there is none. */
 async function manual($: D, args: string): Promise<string | undefined> {
@@ -360,29 +361,36 @@ async function manual($: D, args: string): Promise<string | undefined> {
   if (/^why/u.test(a)) return lastVerdicts($)
   if ((await $.env.get('MAKARASTY_KAGUYA')) === 'off') return 'Kaguya is off (MAKARASTY_KAGUYA=off).'
   if (previous === undefined) return 'Kaguya: there is no finished turn in this chat to read yet.'
-  const now = await $.clock.now()
-  if (now - manualSince < 300000) return undefined
-  manualSince = now
-  try { return noteOf(await judge($, previous, 'D', 'MANUAL', 'manual', 'by hand')) } finally { manualSince = 0 }
+  if (reading?.snap !== previous) reading = { snap: previous, p: judge($, previous, 'D', 'MANUAL', 'manual', 'by hand').then(noteOf, () => noteOf(undefined)), handed: false }
+  const r = reading
+  const note = await r.p
+  if (r.handed) return undefined
+  r.handed = true
+  return note
 }
 
 export const register: Register = (on) => {
-  task = freshTask(); turn = freshTurn(); previous = undefined; said = []; firstSeen = false; sessionOff = false; prunedDay = ''; judged.clear()
+  task = freshTask(); turn = freshTurn(); previous = undefined; said = []; firstSeen = false; sessionOff = false; prunedDay = ''; judged.clear(); reading = undefined
 
   // Who opened the turn: only composer and bridge prompts are his words; the rest is data about the turn.
   on('prompt.submit', { text: /[\s\S]?/u }, async ($, e, next) => {
-    const out = await next(e)
+    const cmd = /<command-name>\/?(?:makarasty-tools:)?kaguya<\/command-name>/u.test(e.text) ? /<command-args>([\s\S]*?)<\/command-args>/u.exec(e.text)?.[1] ?? ''
+      : /^\s*\/(?:makarasty-tools:)?kaguya(?:\s+([\s\S]*))?$/u.exec(e.text)?.[1] ?? (/^\s*\/(?:makarasty-tools:)?kaguya\s*$/u.test(e.text) ? '' : undefined)
+    // A typed /kaguya: the note can only ride in with the prompt, so the reading is awaited before it enters (e2e runs of
+    // 2026-12-07: the engine drops a skill command's command.run context). This hook must start the reading itself: a hook
+    // has 10 s of its own time and the clock stops only in its own $ calls, so waiting on a reading another dispatch
+    // started (command.run, run first) cut it off at 10 s. The look-up slot wait sleeps on that clock: a reading that
+    // waits 10 s for a slot loses its note (fail open, the verdict is still logged).
+    const note = cmd === undefined ? undefined : await manual($, cmd).catch(() => undefined)
+    const out = await next(note === undefined ? e : { ...e, context: [...(e.context ?? []), note] })
     if (!('deny' in out)) {
       const kind = e.origin?.kind ?? 'unclassified'
       const at = await $.clock.now()
-      const cmd = /<command-name>\/?(?:makarasty-tools:)?kaguya<\/command-name>/u.test(e.text) ? /<command-args>([\s\S]*?)<\/command-args>/u.exec(e.text)?.[1] ?? '' : undefined
       if (!firstSeen) { firstSeen = true; task.first = { at, text: ownWords(e.text).slice(0, 8000), origin: kind } }
       if (ownerOrigin(kind)) task.owner.push({ at, text: ownWords(e.text).slice(0, 8000), origin: kind })
       else if (e.turnId === undefined) task.other.push({ at, text: e.text.slice(0, 300), origin: kind })
       if (e.turnId === undefined) turnOrigin = kind
-      // a typed /kaguya is answered by its command.run hook below; this path is for a prompt that carries the markup only
-      if (cmd !== undefined) void manual($, cmd).catch(() => undefined)
-      else if (ownerOrigin(kind) && e.turnId === undefined) void atPrompt($, e.text).catch(() => undefined)
+      if (cmd === undefined && ownerOrigin(kind) && e.turnId === undefined) void atPrompt($, e.text).catch(() => undefined)
     }
     return out
   }).catch((_$, e, next) => next(e))
@@ -412,15 +420,6 @@ export const register: Register = (on) => {
       if (note !== undefined) return { ...r, context: [...(r.context ?? []), note] }
     }
     return r
-  }).catch((_$, e, next) => next(e))
-
-  // A typed /kaguya (or /makarasty-tools:kaguya) reaches hooks as command.run, not as a prompt or a tool call (an end-to-end
-  // run of 2026-12-07 found the by-hand check never started). The person asked for the reading, so the command waits for
-  // it and hands the verdict to the chat as a note: no command for the chat to run, so no permission prompt either.
-  on('command.run', { command: /(^|:)kaguya$/u }, async ($, e, next) => {
-    const r = await next(e)
-    const note = await manual($, e.args).catch(() => undefined)
-    return note === undefined ? r : { ...r, context: [...(r.context ?? []), note] }
   }).catch((_$, e, next) => next(e))
 
   // The end of an answered main turn. The judgement starts after the turn is over and is never awaited.
