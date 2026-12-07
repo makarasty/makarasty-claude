@@ -14,6 +14,7 @@ import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readFileSyn
 import { homedir } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { fieldsOf } from './narrow.mts'
 import { PLUGIN_FRAME, ownWords } from './own-words.ts'
 
 const env = (k: string): string => process.env[k] ?? ''
@@ -25,7 +26,7 @@ export const kaguyaDir = (): string => join(configDir(), 'makarasty', 'kaguya')
 export const KAGUYA = /(?<![a-zа-яё])кагуя|kaguya/iu
 
 export type Entry = { kind: 'owner' | 'start' | 'text' | 'tool' | 'result'; text: string; at: string; uuid: string }
-const rec = (v: unknown): Record<string, unknown> => (typeof v === 'object' && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : {})
+const rec = fieldsOf
 const str = (v: unknown): string => (typeof v === 'string' ? v : '')
 const blockText = (c: unknown): string => (typeof c === 'string' ? c : Array.isArray(c) ? c.map((b) => str(rec(b)['text'])).join('\n') : '')
 
@@ -82,7 +83,8 @@ export function material(all: readonly Entry[], s: { start: number; end: number 
   let body = turn.map((e) => `[${tag[e.kind]}] ${cap(e.text.trim(), e.kind === 'text' ? 6000 : e.kind === 'result' ? 1500 : 600)}`).join('\n')
   if (body.length > TURN_MAX) body = `${body.slice(0, 20000)}\n\n…[${body.length - TURN_MAX} chars of the middle cut: Grep the transcript for them]…\n\n${body.slice(body.length - (TURN_MAX - 20000))}`
   const lastTool = turn.map((e) => e.kind).lastIndexOf('tool')
-  const report = turn.slice(lastTool + 1).filter((e) => e.kind === 'text').map((e) => e.text).join('\n\n') || turn.filter((e) => e.kind === 'text').at(-1)?.text || ''
+  const tail = turn.slice(lastTool + 1).filter((e) => e.kind === 'text').map((e) => e.text).join('\n\n')
+  const report = tail === '' ? (turn.filter((e) => e.kind === 'text').at(-1)?.text ?? '') : tail
   return `${head}\n\n## The owner's messages in this session (oldest first, the first one may be a brief from another session)\n\n${words || '(none found)'}\n\n` +
     `## The judged turn, after the owner's message "${cap(all[s.start]?.text.replace(/\s+/gu, ' ') ?? '', 200)}" (${all[s.start]?.at ?? '?'})\n\n${body || '(empty)'}\n\n## The report it ends with\n\n${report || '(no text)'}\n`
 }
@@ -91,8 +93,9 @@ export type Verdict = { verdict: 'PASS' | 'SEND_BACK' | 'ESCALATE' | 'ERROR'; bo
 /** The verdict block of the model's answer: from its VERDICT line on. Anything else is an ERROR with the text kept. */
 export function parseVerdict(text: string): Verdict {
   const m = /^\s*\**VERDICT:?\**\s*:?\s*\**(PASS|SEND_BACK|ESCALATE)\b/mu.exec(text)
-  if (m?.[1] === undefined) return { verdict: 'ERROR', body: cap(text.trim() || '(no answer)', 2000) }
-  return { verdict: m[1] as Verdict['verdict'], body: text.slice(m.index).replace(/^```\s*$/gmu, '').trim() }
+  const kind = (['PASS', 'SEND_BACK', 'ESCALATE'] as const).find((k) => k === m?.[1])
+  if (m === null || kind === undefined) return { verdict: 'ERROR', body: cap(text.trim() || '(no answer)', 2000) }
+  return { verdict: kind, body: text.slice(m.index).replace(/^```\s*$/gmu, '').trim() }
 }
 
 /** The project a folder belongs to: the main checkout's name, so a worktree writes to the same ledger. */
@@ -108,6 +111,14 @@ export function ledgerEntry(at: Date, v: Verdict, job: Job, extra: string): stri
   return `\n## ${stamp} · ${v.verdict} · session ${job.session_id.slice(0, 8)} · ${job.trigger}\n\nSession: ${job.session_id}\nTranscript: ${job.transcript_path}\n\n${v.body}\n\n_${extra}_\n`
 }
 
+// A job as `start` takes it from the hook (or a file): the fields it needs, checked, or undefined.
+export function jobOf(v: unknown): Job | undefined {
+  const o = fieldsOf(v)
+  const [sid, tp, cwd] = [str(o['session_id']), str(o['transcript_path']), str(o['cwd'])]
+  if (!/^[\w-]+$/u.test(sid) || tp === '' || cwd === '') return undefined
+  const d = o['delayMs']
+  return { session_id: sid, transcript_path: tp, cwd, trigger: str(o['trigger']) || 'stop', cutoff: str(o['cutoff']), ...(typeof d === 'number' ? { delayMs: d } : {}) }
+}
 type Job = { session_id: string; transcript_path: string; cwd: string; trigger: string; cutoff?: string; at?: string; delayMs?: number }
 const SLOTS = Number(env('KAGUYA_SLOTS')) || 3
 const RUN_MS = Number(env('KAGUYA_RUN_MS')) || 20 * 60e3
@@ -115,12 +126,13 @@ const sleep = (ms: number): void => { Atomics.wait(new Int32Array(new SharedArra
 // At most SLOTS runs at once over every chat on the box; a slot older than a run's kill limit is a dead run's.
 function takeSlot(dir: string): string | undefined {
   mkdirSync(dir, { recursive: true })
-  for (const end = Date.now() + 30 * 60e3; Date.now() < end; sleep(15e3)) {
+  for (const end = Date.now() + 30 * 60e3; Date.now() < end;) {
     for (let i = 0; i < SLOTS; i++) {
       const f = join(dir, `slot-${i}`)
       try { if (Date.now() - statSync(f).mtimeMs > RUN_MS + 60e3) unlinkSync(f) } catch { /* free */ }
       try { closeSync(openSync(f, 'wx')); writeFileSync(f, String(process.pid)); return f } catch { /* taken */ }
     }
+    sleep(15e3)
   }
   return undefined
 }
@@ -172,7 +184,8 @@ export function judge(job: Job, opts: { force?: boolean } = {}): string {
     try {
       const j = rec(JSON.parse(r.stdout))
       out = str(j['result'])
-      meta = `turns ${String(j['num_turns'] ?? '?')}, api-equivalent $${Number(j['total_cost_usd'] ?? 0).toFixed(2)}`
+      const turnsN = j['num_turns']
+      meta = `turns ${typeof turnsN === 'number' ? turnsN : '?'}, api-equivalent $${Number(j['total_cost_usd'] ?? 0).toFixed(2)}`
     } catch { out = `${r.stdout}\n${r.stderr}`.trim() || `exit ${String(r.status)}${r.error ? ` ${r.error.message}` : ''}` }
   } finally {
     if (slot !== undefined) try { unlinkSync(slot) } catch { /* gone */ }
@@ -194,9 +207,9 @@ function main(argv: string[]): number {
   const [cmd, arg] = argv
   if (env('MAKARASTY_KAGUYA') === 'off') return 0
   if (cmd === 'start') {
-    let job: Job
-    try { job = JSON.parse(readFileSync(0, 'utf8')) as Job } catch { return 2 }
-    if (!/^[\w-]+$/u.test(job.session_id) || !existsSync(job.transcript_path)) return 2
+    let job: Job | undefined
+    try { job = jobOf(JSON.parse(readFileSync(0, 'utf8'))) } catch { return 2 }
+    if (job === undefined || !existsSync(job.transcript_path)) return 2
     const jobs = join(kaguyaDir(), 'jobs')
     mkdirSync(jobs, { recursive: true })
     const f = join(jobs, `${Date.now()}-${job.session_id.slice(0, 8)}.json`)
@@ -205,7 +218,9 @@ function main(argv: string[]): number {
     return 0
   }
   if (cmd === 'run' && arg !== undefined) {
-    const job = JSON.parse(readFileSync(arg, 'utf8')) as Job
+    let job: Job | undefined
+    try { job = jobOf(JSON.parse(readFileSync(arg, 'utf8'))) } catch { job = undefined }
+    if (job === undefined) return 2
     // A prompt-time job waits for the app to write that prompt, so the cut lands before it.
     if (job.delayMs !== undefined && job.delayMs > 0) sleep(Math.min(job.delayMs, 60e3))
     try { judge(job) } catch (err) {

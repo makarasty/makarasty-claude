@@ -2194,3 +2194,18 @@ shared-dev-server cause in the Pulse project is that project's setup, recorded t
   chat in hold mode sent 23 in 20 minutes, one per dictated item. 55 % of 276 turns ran 2 minutes or less.
 - **Not measured:** whether the new texts move any of these numbers (to be re-read after a week); whether a text rule
   changes what goes into the app's thinking updates.
+
+## M101 — Kaguya, a model judge of finished turns: offline test, headless cost (2026-12-07)
+- **Sample:** 18 cases from 9 real transcripts (10 the owner later complained about or that a later check proved wrong,
+  8 he accepted; one synthetic twin of a pushback case), each the owner's request, the turn's context and its final
+  report, no reaction after it. Prompt v1, then v2 (owner's rules file, "a blocker that is not real", "what you
+  cannot see, demand shown"); Sonnet and Opus at effort high, 2 blind runs each, 144 verdicts; demands graded by Opus
+  graders against a key, about 15 grades re-checked by hand. Research notes: `.cache/research-2026-12-07/H-strict.md`.
+- **Result (Opus v2, the shipped prompt):** sent back 19 of 20 bad-report runs; the demand hit the owner's main later
+  complaint in 17 of 20; 0 false demands of 68 (Sonnet v2: 1 of 63; Sonnet hit the main complaint in 12 of 20). The
+  accepted reports were sent back in about half the runs, but 3 of 5 and 3 of 4 of those carried a real defect the
+  owner had missed (a vendor sentence claiming a move the facts said never ran; a push without waiting for CI).
+  Missed by all 16 runs: a wrong portal instruction visible only against the regulator's manual; hence the shipped
+  prompt makes the judge open the primary source itself. Not tested: code diffs (no case had one), tools in hand.
+- **Headless cost on this machine:** `claude -p --safe-mode` Opus high reading one file: 7.3 s, 215 MB peak (1 run,
+  19 GB free). A real run's time, turns and api-equivalent cost are written into each ledger entry.
