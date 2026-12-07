@@ -6,6 +6,7 @@ import { waveStop } from './push-wave.ts'
 import { holding, skillStop } from './skill-router.ts'
 import { must, filled, nodeEnv } from './narrow.mts'
 import { chatFacts } from './title-status.ts'
+import { kaguyaPrompt, kaguyaStop } from './kaguya.ts'
 
 // The owner, 2026-12-02: «отчёты о завершённых чатах без уведомления… коротко… название чата, аккаунт… и короткое описание».
 // Only his own chats, and only once the title hook has read the title (no app, no line).
@@ -357,6 +358,8 @@ export const register: Register = (on, options) => {
     askStopSeen(e)
     const block = (await stopBlock($, e).catch(() => undefined)) ?? (await researchStop($, e).catch(() => undefined)) ?? skill ?? (await askStop($, e).catch(() => undefined)) ?? (await waveStop($, e).catch(() => undefined))
     if (block != null && block !== '') return { ...(await next(e)), block }
+    // A turn that ends for real: Kaguya judges it in the background, verdict to its ledger only (kaguya.ts).
+    void kaguyaStop($, e, chatFacts().mine).catch(() => false)
     if (await armed($, e.session_id)) void notify($, e, 20000).catch(() => {})
     else if (finishLines(chatFacts())) {
       // His own unarmed chat: one silent line on the phone with what it did (notify.mts finishLine).
@@ -377,6 +380,7 @@ export const register: Register = (on, options) => {
 
   on('classic.UserPromptSubmit', async ($, e, next) => {
     if (await armed($, e.session_id)) await notify($, e, 5000).catch(() => {})
+    void kaguyaPrompt($, e, chatFacts().mine).catch(() => false)
     const out = await next(e)
     const note = await remind($, e).catch(() => undefined) // a reminder that fails must not cost the person their prompt
     return note != null && note !== '' ? { ...out, additionalContext: [...(out.additionalContext ?? []), note] } : out
