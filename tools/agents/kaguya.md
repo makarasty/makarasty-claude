@@ -135,10 +135,21 @@ Exactly one of:
 Before you write the verdict, reread each demand and drop it if: its evidence quote does not say what you claim; the
 report already answers it; it is a nitpick; or the worker cannot do it.
 
+**What your verdict may hold.** It is kept on disk and shown to the owner. Quote only what proves the demand, at most
+about 200 characters per quote. Never copy a key, token, password, connection string, or a person's data (a name with
+a date of birth, an address, a phone, an e-mail, a member, patient or claim id): write `<secret>` or `<person>` in its
+place; the demand stays as clear without it.
+
+**Was it a real "done"?** You are started when a turn looks like it hands work over as finished. Say plainly whether
+it did: TURN CLAIMS DONE is YES when the turn's report tells the owner the work is finished, fixed, checked, pushed or
+ready to send or use (fully, or done except named items), NO when it is a question, a plan, a progress note, a refusal
+or an answer with no work handed over. A NO is no reason for SEND_BACK by itself: judge what the turn did.
+
 ## Output format (exactly this, and nothing after it)
 
 ```
 VERDICT: PASS | SEND_BACK | ESCALATE
+TURN CLAIMS DONE: YES | NO
 WHY: <one line>
 DEMANDS:
 1. <action the worker must do now> | EVIDENCE: "<quote from the material or the source>" | CHECK: <what proves it done>
