@@ -1,70 +1,328 @@
-import type { Register } from 'claude-code'
-import { fieldsOf, has, nodeEnv } from './narrow.mts'
+import type { EngineInterface, Register } from 'claude-code'
+import { asText, field, fieldsOf, filled } from './narrow.mts'
 import { ownWords } from './own-words.ts'
-import { DONE_SYSTEM, DOUBT_MAX, DOUBT_SYSTEM, decide, fresh, lastPart, noteCall, yes, type Weight } from './kaguya-trigger.mts'
+import { chatFacts } from './title-status.ts'
+import { encode, liveChats } from './push-wave.ts'
+import { DOUBT_MAX, DOUBT_MODEL, DOUBT_SYSTEM, JUDGED, LABEL_MODEL, LABEL_SYSTEM, freshTurn, gate, labelPrompt, noteCall, parseDoubt, parseLabel, type Turn } from './kaguya-trigger.mts'
+import { dossier, freshTask, keepEnds, maskedJson, parseLookup, turnMatches, parseVerdict, readable, verify, type Lookup, type Task, type Verdict } from './kaguya-dossier.mts'
 
-// Kaguya, the strict second reader (agents/kaguya.md), in shadow for its first week (owner, 2026-12-07): a turn of his
-// own chat that hands finished work over, and the turn before his doubt («все ок?», "are you sure?"), get one headless
-// Kaguya run (kaguya.mts) whose verdict goes to the area ledger only. Nothing reaches the chat, and nothing here waits:
-// both entry points are fired by gates.ts and never awaited, so a slow or failed model call costs the chat nothing.
-// When a turn counts, in any language, is kaguya-trigger.mts [M102].
-// Why a judge and not one more regex: the regex guards (verify-guard, routes) take «не проверено» and «записал в
-// findings» as an answer, the two exits behind most of his «не доделал» complaints (91 of 2,553 prompts in 45 days);
-// on 18 real reports the v2 prompt on Opus sent back 19 of 20 bad-report runs with 0 false demands of 68 [M101].
-// MAKARASTY_KAGUYA=off drops it.
+// Kaguya, the strict second reader of a hand-over (owner, 2026-12-07: a checker that refuses «не проверено» when the
+// check can run, demands the unfixed findings, argues with facts, also with him). Shape from the Fable review of that day
+// (.cache/research-2026-12-07/kaguya-fable-review.md): a hook, not an agent. At a turn's end it decides by the turn's
+// tool calls and one Haiku label whether the turn hands work over (kaguya-trigger.mts), builds a bounded dossier from
+// what this hook recorded (kaguya-dossier.mts), and asks Opus once, in process, through $.model.complete; the judge has no
+// shell, only a closed list of look-ups the hook runs, at most 2 rounds. Every quote is checked word for word before a
+// demand counts. Shadow (the default until he rates a week): the verdict is written to the log and nothing reaches the
+// chat. Everything is started after `next(e)` and never awaited; a failure of any kind is a log line, never a held turn
+// (a probe of 2026-12-07: un-awaited work in turn.complete finishes after the handler returns, $ still usable [M103]).
+// MAKARASTY_KAGUYA=off drops it; `kaguya off` (the skill) drops it for one chat.
 
-// What the two entry points use of the engine: spelled out, so a test can hand in a stand-in.
-type Dollar = {
-  env: { get(k: string): Promise<string | undefined> }
-  plugin: { root: string }
-  process: { run(argv: [string, ...string[]], init: { stdin: string; timeoutMs: number; env: Record<string, string> }): Promise<unknown> }
-  model: { complete(r: { model: string; system: string; prompt: string; maxTokens: number; effort: 'low'; timeoutMs: number }): Promise<{ isAnswered: boolean; text?: string }> }
+type D = Pick<EngineInterface, 'env' | 'fs' | 'process' | 'plugin' | 'session' | 'clock' | 'model'>
+
+// ---- per-session state, as this module instance holds it (a reload starts empty: the next turn is judged without history)
+let task: Task = freshTask()
+let turn: Turn = freshTurn()
+let firstSeen = false
+let sessionOff = false
+const judged = new Set<string>()
+type Snapshot = { turn: Turn; task: Task; final: string; asked: string; at: number; said: string[] }
+// The answers of this session's earlier main turns: the dossier's [S] (what was already reported).
+let said: string[] = []
+let previous: Snapshot | undefined
+let turnOrigin = 'composer'
+
+const hash = (s: string): string => { let h = 5381; for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) | 0; return (h >>> 0).toString(36) }
+const ownerOrigin = (k: string): boolean => k === 'composer' || k === 'bridge'
+
+async function base($: Pick<D, 'env'>): Promise<string | undefined> {
+  const cfg = await $.env.get('CLAUDE_CONFIG_DIR')
+  if (cfg != null && cfg !== '') return cfg
+  const home = filled(await $.env.get('USERPROFILE')) ?? (await $.env.get('HOME'))
+  return home != null && home !== '' ? `${home}/.claude` : undefined
+}
+async function mode($: Pick<D, 'env'>): Promise<'off' | 'shadow'> {
+  // live is not built yet: it is the owner's call after the shadow week (review 2.5); until then live reads as shadow
+  return (await $.env.get('MAKARASTY_KAGUYA')) === 'off' || sessionOff ? 'off' : 'shadow'
+}
+async function git($: Pick<D, 'process'>, root: string, args: string[], ms = 5000): Promise<string> {
+  const r = await $.process.run(['git', '-C', root, ...args], { timeoutMs: ms, env: { GIT_OPTIONAL_LOCKS: '0' } }).catch(() => undefined)
+  return r?.exitCode === 0 ? r.stdout : ''
+}
+// The main checkout (a worktree's too), so every chat of a repository writes one log.
+async function repoRoot($: Pick<D, 'process' | 'session'>): Promise<string> {
+  const cwd = await $.session.cwd().catch(() => '')
+  const common = (await git($, cwd, ['rev-parse', '--path-format=absolute', '--git-common-dir'])).trim().replaceAll('\\', '/')
+  return /\/\.git$/u.test(common) ? common.slice(0, -5) : cwd.replaceAll('\\', '/')
+}
+const projectName = (root: string): string => (root.split('/').filter(Boolean).at(-1) ?? 'unknown').replace(/[^\w.-]/gu, '_')
+
+// ---- the log: one file per entry, so two chats never write the same file
+async function logEntry($: D, root: string, kind: 'triggers' | 'verdicts' | 'rulings' | 'manual', entry: Record<string, unknown>): Promise<void> {
+  const b = await base($)
+  if (b === undefined) return
+  const now = await $.clock.now()
+  const sid = (await $.session.id().catch(() => 'x')).slice(0, 8)
+  const name = kind === 'manual' ? `${sid}.json` : `${new Date(now).toISOString().replace(/[:.]/gu, '-')}-${sid}-${hash(JSON.stringify(entry)).slice(0, 6)}.json`
+  await $.fs.write(`${b}/makarasty/kaguya/${projectName(root)}/${kind}/${name}`, maskedJson({ ts: new Date(now).toISOString(), session: await $.session.id().catch(() => ''), ...entry })).catch(() => undefined)
 }
 
-let weight = fresh()
-
-// Function declarations, not arrows: the engine follows $ past a module only into a declaration.
-async function off($: Pick<Dollar, 'env'>): Promise<boolean> { return (await $.env.get('MAKARASTY_KAGUYA')) === 'off' }
-
-// One yes/no from the small model; no answer (offline, a refusal, a time-out) is a no: the chat never waits on it.
-async function smallYes($: Pick<Dollar, 'model'>, system: string, text: string): Promise<boolean> {
-  const r = await $.model.complete({ model: 'haiku', system, prompt: text, maxTokens: 5, effort: 'low', timeoutMs: 20000 }).catch(() => undefined)
-  return r?.isAnswered === true && yes(r.text ?? '') === true
+// ---- the daily budget, machine-wide (review 2.4): 150 reader calls, then only the outward class and doubts, 250 hard,
+// 12 per session. A read-modify-write without a lock: two chats at the same second may both pass, which costs one call.
+async function spend($: D, cls: string): Promise<string | undefined> {
+  const b = await base($)
+  if (b === undefined) return undefined
+  const day = new Date(await $.clock.now()).toISOString().slice(0, 10)
+  const f = `${b}/makarasty/kaguya/budget/${day}.json`
+  const sid = await $.session.id().catch(() => '')
+  let o: Record<string, unknown> = {}
+  try { o = fieldsOf(JSON.parse(await $.fs.read(f))) } catch { /* the day's first call */ }
+  const total = Number(o['total']) || 0, per = fieldsOf(o['sessions']), mine = Number(per[sid]) || 0
+  const soft = Number(await $.env.get('MAKARASTY_KAGUYA_BUDGET')) || 150
+  if (total >= Math.max(soft, 250) || mine >= 12) return `budget: ${total} today, ${mine} this chat`
+  if (total >= soft && cls !== 'A' && cls !== 'D') return `budget: past ${soft}, only outward and doubt`
+  await $.fs.write(f, JSON.stringify({ total: total + 1, sessions: { ...per, [sid]: mine + 1 } })).catch(() => undefined)
+  return undefined
 }
 
-// kaguya.mts start queues the run detached and exits at once.
-async function start($: Pick<Dollar, 'process' | 'plugin'>, job: Record<string, unknown>): Promise<void> {
-  await $.process.run(['node', `${$.plugin.root}/hooks/kaguya.mts`, 'start'], { stdin: JSON.stringify(job), timeoutMs: 10000, env: nodeEnv($.plugin.root) }).catch(() => undefined)
+// ---- the look-ups the judge may ask for: the hook runs them, read-only, bounded
+async function runLookup($: D, root: string, l: Lookup, t: Task, allowedUrls: string): Promise<string> {
+  if (l.op === 'READ') {
+    if (!readable(l.path)) return 'refused: a secret-bearing file'
+    const text = await $.fs.read(`${root}/${l.path}`).catch(() => undefined)
+    return text === undefined ? 'no such file' : text.split('\n').slice(l.from - 1, l.to).map((x, i) => `${l.from + i}: ${x}`).join('\n').slice(0, 12000)
+  }
+  if (l.op === 'GREP') return (await git($, root, ['grep', '-n', '-I', '-E', l.re, ...(l.glob ? ['--', l.glob] : [])])).split('\n').slice(0, 40).join('\n') || 'no match'
+  if (l.op === 'GLOB') return (await git($, root, ['ls-files', '--', l.pattern])).split('\n').slice(0, 100).join('\n') || 'no match'
+  if (l.op === 'GIT') return (await git($, root, l.args)).slice(0, 8000) || 'no output'
+  if (l.op === 'CI') {
+    const r = await $.process.run(['gh', 'run', 'list', '--commit', l.sha, '--json', 'status,conclusion,name,url', '-L', '5'], { timeoutMs: 10000, cwd: root }).catch(() => undefined)
+    return r?.exitCode === 0 ? r.stdout.slice(0, 4000) : 'CI not available'
+  }
+  if (l.op === 'TURN') {
+    let re: RegExp
+    try { re = new RegExp(l.re, 'iu') } catch { return 'bad pattern' }
+    return turnMatches(t.calls, re)
+  }
+  // FETCH: only a URL that stands in the dossier word for word; the judge never composes one
+  if (!allowedUrls.includes(l.url)) return 'refused: the URL is not in the material'
+  const r = await $.process.run(['node', '-e', 'fetch(process.argv[1]).then(r=>r.text()).then(t=>{const i=t.indexOf(process.argv[2]);process.stdout.write(i<0?"not found on the page":t.slice(Math.max(0,i-4000),i+4000))}).catch(e=>process.stdout.write("fetch failed: "+e.message))', l.url, l.find], { timeoutMs: 15000 }).catch(() => undefined)
+  return (r?.stdout ?? 'fetch failed').slice(0, 8000)
 }
 
-const signals = (w: Weight): string => Object.entries(w).filter(([, v]) => v).map(([k]) => k).join(', ')
+// ---- the dossier's program-measured parts: this chat's own diff and new names, CI, the push hold
+async function measured($: D, root: string, s: Snapshot): Promise<{ diff: string; names: string; ci: string; pushHeld: number; commits: string[]; pushes: string[] }> {
+  const rel = s.turn.edits.map((p) => p.replaceAll('\\', '/')).filter((p) => p.toLowerCase().startsWith(`${root.toLowerCase()}/`)).map((p) => p.slice(root.length + 1)).filter((p) => !/(^|\/)(package-lock\.json|bun\.lockb?|pnpm-lock\.yaml|yarn\.lock)$|\.js$/u.test(p))
+  const commits = s.task.calls.flatMap((c) => (c.tool === 'Bash' || c.tool === 'PowerShell') ? [...c.out.matchAll(/^\[[^\]\s]+ ([0-9a-f]{7,40})\]/gmu)].map((m) => m[1] ?? '') : []).filter(Boolean)
+  const pushes = s.task.calls.flatMap((c) => [...c.out.matchAll(/\b[0-9a-f]{7,40}\.\.([0-9a-f]{7,40})\s+\S+\s+->\s+\S+/gu)].map((m) => m[1] ?? '')).filter(Boolean)
+  let diff = ''
+  for (const sha of commits.slice(-6)) diff += await git($, root, ['show', '--format=commit %h %s', '--stat', '--patch', sha, '--', ...(rel.length ? rel : ['.'])])
+  if (rel.length) diff += await git($, root, ['diff', 'HEAD', '--', ...rel])
+  if (diff.length > 40000) diff = `${(await git($, root, ['diff', '--stat', 'HEAD', '--', ...rel])).slice(0, 4000)}\n${diff.slice(0, 36000)}\ndiff_truncated: yes`
+  // new files and exported names, each with up to 3 look-alike paths the project already has
+  const added = [...diff.matchAll(/^\+\s*export\s+(?:default\s+)?(?:async\s+)?(?:function|const|class|interface|type)\s+([A-Za-z_]\w{3,})/gmu)].map((m) => m[1] ?? '')
+  const newFiles = [...diff.matchAll(/^--- \/dev\/null\n\+\+\+ b\/(\S+)/gmu)].map((m) => m[1] ?? '')
+  const lines: string[] = []
+  for (const n of [...new Set([...added, ...newFiles.map((f) => (f.split('/').at(-1) ?? '').replace(/\.\w+$/u, ''))])].filter((n) => n.length > 3).slice(0, 8)) {
+    const stem = n.replace(/([a-z])([A-Z])/gu, '$1.?$2').slice(0, 40)
+    const like = (await git($, root, ['grep', '--untracked', '-l', '-i', '-E', stem])).split('\n').filter((p) => p !== '' && !rel.includes(p)).slice(0, 3)
+    lines.push(`${n}: ${like.length ? like.join(', ') : 'no look-alike'}`)
+  }
+  let ci = ''
+  const head = pushes.at(-1)
+  if (head !== undefined) {
+    const r = await $.process.run(['gh', 'run', 'list', '--commit', head, '--json', 'status,conclusion,name', '-L', '5'], { timeoutMs: 10000, cwd: root }).catch(() => undefined)
+    ci = r?.exitCode === 0 ? `${head}: ${r.stdout.trim().slice(0, 600) || 'no run'}` : `${head}: not available`
+  }
+  const pushHeld = await liveChats($, root, await $.session.id().catch(() => '')).catch(() => 0)
+  return { diff, names: lines.join('\n'), ci, pushHeld, commits, pushes }
+}
 
-/** The end of a main turn: gates.ts owns the one Stop hook and calls this, unawaited, once no guard sent the turn back. */
-export async function kaguyaStop($: Dollar, e: { session_id?: string; transcript_path?: string; cwd?: string; last_assistant_message?: string }, mine: boolean): Promise<boolean> {
-  const w = weight
-  weight = fresh()
-  if (!mine || (await off($)) || !has(e.session_id) || !has(e.transcript_path)) return false
-  if (decide(w) === 'skip' || !(await smallYes($, DONE_SYSTEM, lastPart(e.last_assistant_message ?? '')))) return false
-  await start($, { session_id: e.session_id, transcript_path: e.transcript_path, cwd: e.cwd ?? '', trigger: 'stop', signals: `${signals(w)}, small model: done` })
+async function rules($: D, root: string): Promise<string> {
+  const b = await base($)
+  const global = b === undefined ? '' : await $.fs.read(`${b}/CLAUDE.md`).catch(() => '')
+  const project = (await $.fs.read(`${root}/CLAUDE.md`).catch(() => '')).slice(0, 12000)
+  return `OWNER RULES\n\n${global}\n\n--- project CLAUDE.md ---\n${project}`
+}
+async function rulingsFor($: D, root: string, paths: string[]): Promise<string[]> {
+  const b = await base($)
+  if (b === undefined) return []
+  const dir = `${b}/makarasty/kaguya/${projectName(root)}/rulings`
+  const out: string[] = []
+  for (const f of (await $.fs.list(dir).catch(() => [])).slice(-200)) {
+    try {
+      const r = fieldsOf(JSON.parse(await $.fs.read(`${dir}/${f.name}`)))
+      const scope = asText(r['scope'])
+      if (scope === '' || paths.length === 0 || paths.some((p) => p.startsWith(scope))) out.push(`(${scope || 'project'}) ${asText(r['text'])} [source: ${asText(r['source'])}]`)
+    } catch { /* a broken line is skipped */ }
+  }
+  return out.slice(-40)
+}
+
+/** One judgement, start to log. Never throws; every way out is a log line. */
+async function judge($: D, s: Snapshot, cls: string, label: string, trigger: 'stop' | 'doubt' | 'manual', signals: string): Promise<Verdict | undefined> {
+  const t0 = await $.clock.now()
+  const root = await repoRoot($).catch(() => '')
+  const line: Record<string, unknown> = { trigger, cls, label, signals }
+  try {
+    const over = await spend($, trigger === 'stop' ? cls : 'D')
+    if (over !== undefined) { await logEntry($, root, 'verdicts', { ...line, verdict: 'SKIPPED', fail: over }); return undefined }
+    const m = await measured($, root, s)
+    const rel = s.turn.edits.map((p) => p.replaceAll('\\', '/').replace(`${root}/`, ''))
+    const rulingLines = await rulingsFor($, root, rel)
+    const system = [{ text: await $.fs.read(`${$.plugin.root}/hooks/kaguya/prompt.md`), cache: true as const }, { text: await rules($, root), cache: true as const }]
+    const lookups: string[] = []
+    const rounds = trigger === 'stop' ? 2 : 3
+    let v: Verdict | undefined, usage = 0, dropped = 0, against = 0, calls = 0
+    let built = dossier({ task: s.task, facts: { edits: s.turn.edits.length, commits: m.commits, pushes: m.pushes, ci: m.ci, agents: s.turn.agents, plan: s.task.plan, pushHeld: m.pushHeld, batch: 0, truncated: false, lookupsLeft: rounds, cls, label }, diff: m.diff, names: m.names, final: s.final, recap: s.turn.recap, ask: '', blocked: s.turn.blocked, rulings: rulingLines, lookups, said: s.said })
+    for (let round = 0; round <= rounds; round++) {
+      if ((await $.clock.now()) - t0 > 240000) { line['fail'] = 'time: 240 s'; break }
+      calls++
+      const r = await $.model.complete({ model: 'opus', effort: 'high', maxTokens: 8000, timeoutMs: 150000, system, prompt: built.text }).catch((err: unknown) => ({ isAnswered: false as const, reason: String(err) }))
+      if ('usage' in r && r.usage !== undefined) usage += (r.usage.input_tokens ?? 0) + (r.usage.output_tokens ?? 0) + (r.usage.cache_creation_input_tokens ?? 0)
+      if (!r.isAnswered) { line['fail'] = `model: ${'reason' in r ? String(r.reason).slice(0, 200) : 'no answer'}`; break }
+      v = parseVerdict(r.text ?? '')
+      if (v === undefined) { line['fail'] = 'unparseable answer'; break }
+      if (v.verdict !== 'LOOKUP') break
+      if (round === rounds) { line['fail'] = 'still asking for look-ups after the last round'; v = undefined; break }
+      for (const req of v.lookups.slice(0, 6)) {
+        const l = parseLookup(req)
+        lookups.push(`${req}\n${l === undefined ? 'refused: not a look-up this program runs' : await runLookup($, root, l, s.task, built.text).catch(() => 'failed')}`)
+      }
+      built = dossier({ task: s.task, facts: { edits: s.turn.edits.length, commits: m.commits, pushes: m.pushes, ci: m.ci, agents: s.turn.agents, plan: s.task.plan, pushHeld: m.pushHeld, batch: 0, truncated: false, lookupsLeft: rounds - round - 1, cls, label }, diff: m.diff, names: m.names, final: s.final, recap: s.turn.recap, ask: '', blocked: s.turn.blocked, rulings: rulingLines, lookups, said: s.said })
+    }
+    if (v !== undefined) {
+      const checked = verify(v, built.sections)
+      v = checked.verdict; dropped = checked.dropped; against = checked.against
+      // a ruling is kept only with the owner's words behind it (an [O] section): unsourced opinion is how copies diverge
+      for (const r of v.rulings.filter((x) => /^O\d+$/u.test(x.src) && built.sections.has(x.src))) {
+        await logEntry($, root, 'rulings', { scope: r.scope, text: r.text.slice(0, 400), source: `owner: ${(built.sections.get(r.src) ?? '').slice(0, 200)}` })
+      }
+    }
+    Object.assign(line, {
+      verdict: v?.verdict ?? 'FAILED', why: v?.why.slice(0, 400) ?? '', question: v?.question ?? '', offer: v?.offer ?? '',
+      claimsDone: label === 'HANDOVER' || label === 'OUTWARD',
+      demands: (v?.demands ?? []).map((d) => ({ level: d.level, kind: d.kind, do: d.do.slice(0, 400), proof: d.proof.slice(0, 200), quotes: d.evidence.map((q) => ({ src: q.src, quote: q.quote.slice(0, 200) })) })),
+      droppedQuotes: dropped, againstRulings: against, lookups: lookups.map((x) => x.split('\n')[0]), notVerified: (v?.not_verified ?? []).slice(0, 5),
+      tokens: usage, calls, seconds: Math.round(((await $.clock.now()) - t0) / 1000), dossierKB: Math.round(built.text.length / 1024),
+    })
+    await logEntry($, root, 'verdicts', line)
+    if (trigger === 'manual') await logEntry($, root, 'manual', line)
+    return v
+  } catch (err) {
+    await logEntry($, root, 'verdicts', { ...line, verdict: 'FAILED', fail: String(err).slice(0, 300) }).catch(() => undefined)
+    return undefined
+  }
+}
+
+// MAKARASTY_KAGUYA_RUNNER=headless: the first build's judge instead (kaguya-headless.mts: a detached `claude -p` agent
+// with read-only tools, agents/kaguya.md), kept for the A/B of 2026-12-07 [M103]; the in-process reading is the default.
+async function headless($: D, trigger: string, cutoffText: string, signals: string): Promise<boolean> {
+  if ((await $.env.get('MAKARASTY_KAGUYA_RUNNER')) !== 'headless') return false
+  const b = await base($), sid = await $.session.id().catch(() => ''), cwd = await $.session.cwd().catch(() => '')
+  const tp = `${b ?? ''}/projects/${encode(cwd)}/${sid}.jsonl`
+  if (b === undefined || !(await $.fs.exists(tp).catch(() => false))) return true // fail open: no transcript, no run
+  await $.process.run(['node', `${$.plugin.root}/hooks/kaguya-headless.mts`, 'start'], { stdin: JSON.stringify({ session_id: sid, transcript_path: tp, cwd, trigger, cutoffText, signals }), timeoutMs: 10000 }).catch(() => undefined)
   return true
 }
 
-/** His prompt: a short one that doubts the turn before starts a run on that turn, cut at this prompt. */
-export async function kaguyaPrompt($: Dollar, e: { prompt?: string; session_id?: string; transcript_path?: string; cwd?: string }, mine: boolean): Promise<boolean> {
-  weight = fresh()
-  const own = ownWords(e.prompt ?? '').trim()
-  if (!mine || own === '' || own.length > DOUBT_MAX || (await off($)) || !has(e.session_id) || !has(e.transcript_path)) return false
-  if (!(await smallYes($, DOUBT_SYSTEM, own))) return false
-  await start($, { session_id: e.session_id, transcript_path: e.transcript_path, cwd: e.cwd ?? '', trigger: 'doubt', cutoffText: own, signals: 'small model: doubt', delayMs: 5000 })
-  return true
+/** A turn of his chat ended with an answer: the gate, the label, and the judge, all after the turn is over. */
+async function atTurnEnd($: D, s: Snapshot): Promise<void> {
+  if ((await mode($)) === 'off' || !chatFacts().mine) return
+  const g = gate(s.turn)
+  if (!g.eligible) return
+  const key = hash(s.final)
+  if (judged.has(key)) return
+  const root = await repoRoot($).catch(() => '')
+  const signals = `edits ${s.turn.edits.length}, commits ${s.turn.commits}, pushes ${s.turn.pushes}, agents ${s.turn.agents}, outward ${s.turn.outward}, closing ${s.turn.closing}`
+  const r = await $.model.complete({ model: LABEL_MODEL, effort: 'low', maxTokens: 8, timeoutMs: 15000, system: [{ text: LABEL_SYSTEM, cache: true }], prompt: labelPrompt(s.turn, s.asked, s.final) }).catch(() => undefined)
+  const label = r?.isAnswered === true ? parseLabel(r.text ?? '') : undefined
+  // a label that failed: the outward class is judged anyway, the rest is a counted skip (fail open, visible in the numbers)
+  const go = label === undefined ? g.cls === 'A' : JUDGED.has(label)
+  await logEntry($, root, 'triggers', { cls: g.cls, label: label ?? 'clf_fail', judged: go, signals, finalHash: key })
+  if (!go) return
+  judged.add(key)
+  if (await headless($, 'stop', '', `${signals}, label ${label ?? 'clf_fail'}`)) return
+  await judge($, s, g.cls, label ?? 'clf_fail', 'stop', signals)
+}
+
+/** His prompt after a turn: a doubt re-reads the turn before; a complaint is logged as the recall signal. */
+async function atPrompt($: D, text: string): Promise<void> {
+  const prev = previous
+  if ((await mode($)) === 'off' || prev === undefined || !chatFacts().mine) return
+  const own = ownWords(text).trim()
+  if (own === '' || own.length > DOUBT_MAX) return
+  const r = await $.model.complete({ model: DOUBT_MODEL, effort: 'low', maxTokens: 8, timeoutMs: 15000, system: [{ text: DOUBT_SYSTEM, cache: true }], prompt: own }).catch(() => undefined)
+  const label = r?.isAnswered === true ? parseDoubt(r.text ?? '') : undefined
+  if (label === undefined || label === 'OTHER') return
+  const root = await repoRoot($).catch(() => '')
+  const wasJudged = judged.has(hash(prev.final))
+  await logEntry($, root, 'triggers', { cls: 'D', label, judged: label === 'DOUBT', previousJudged: wasJudged, finalHash: hash(prev.final) })
+  if (label === 'DOUBT' && !(await headless($, 'doubt', own, 'his doubt'))) await judge($, prev, 'D', 'DOUBT', 'doubt', 'his doubt')
+}
+
+/** The skill: `kaguya` / `kaguya check` re-reads the turn before; `off` and `on` switch this chat. */
+async function manual($: D, args: string): Promise<void> {
+  const a = args.trim().toLowerCase()
+  if (/^(off|выкл|вимк)/u.test(a)) { sessionOff = true; return }
+  if (/^(on|вкл|увімк)/u.test(a)) { sessionOff = false; return }
+  if (/^why/u.test(a) || previous === undefined || (await $.env.get('MAKARASTY_KAGUYA')) === 'off') return
+  await judge($, previous, 'D', 'MANUAL', 'manual', 'by hand')
 }
 
 export const register: Register = (on) => {
-  weight = fresh()
-  // The engine allows one matcher-less tool.call hook per plugin (loop-guard's): name the tools that can add weight.
-  on('tool.call', { tool: /^(Edit|Write|MultiEdit|NotebookEdit|Bash|PowerShell|Agent|Task|Workflow|SendUserFile|mcp__.*)$/u }, async (_$, e, next) => {
+  task = freshTask(); turn = freshTurn(); previous = undefined; said = []; firstSeen = false; sessionOff = false; judged.clear()
+
+  // Who opened the turn: only composer and bridge prompts are his words; the rest is data about the turn.
+  on('prompt.submit', { text: /[\s\S]?/u }, async ($, e, next) => {
+    const out = await next(e)
+    if (!('deny' in out)) {
+      const kind = e.origin?.kind ?? 'unclassified'
+      const at = await $.clock.now()
+      const cmd = /<command-name>\/?(?:makarasty-tools:)?kaguya<\/command-name>/u.test(e.text) ? /<command-args>([\s\S]*?)<\/command-args>/u.exec(e.text)?.[1] ?? '' : undefined
+      if (!firstSeen) { firstSeen = true; task.first = { at, text: ownWords(e.text).slice(0, 8000), origin: kind } }
+      if (ownerOrigin(kind)) task.owner.push({ at, text: ownWords(e.text).slice(0, 8000), origin: kind })
+      else if (e.turnId === undefined) task.other.push({ at, text: e.text.slice(0, 300), origin: kind })
+      if (e.turnId === undefined) turnOrigin = kind
+      if (cmd !== undefined) void manual($, cmd).catch(() => undefined)
+      else if (ownerOrigin(kind) && e.turnId === undefined) void atPrompt($, e.text).catch(() => undefined)
+    }
+    return out
+  }).catch((_$, e, next) => next(e))
+
+  on('turn.start', { text: /[\s\S]?/u }, async (_$, e, next) => {
+    turn = freshTurn()
+    turn.machine = !ownerOrigin(turnOrigin)
+    return next(e)
+  }).catch((_$, e, next) => next(e))
+
+  // Every call of the main loop: the turn's facts, and one line of the task's record the judge reads.
+  on('tool.call', { tool: /[\s\S]+/u }, async ($, e, next) => {
     const r = await next(e)
-    if (!('deny' in r) && !r.isError) noteCall(weight, e.tool, fieldsOf(e))
+    if (asText(field(e, 'agentId')) !== '') return r
+    const input = fieldsOf(e)
+    const ok = !('deny' in r) && r.isError !== true
+    if (ok) noteCall(turn, e.tool, input)
+    const target = asText(input['command'] ?? input['file_path'] ?? input['pattern'] ?? input['description'] ?? input['skill'] ?? input['url'] ?? input['recap'] ?? '')
+    const out = 'deny' in r ? `refused: ${asText(r.deny)}` : asText(r.text ?? r.result ?? '')
+    task.calls.push({ tool: e.tool, target: target.slice(0, 300), ok, out: keepEnds(out) })
+    if (task.calls.length > 600) task.calls = task.calls.slice(-600)
+    if (ok && /^(Agent|Task)$/u.test(e.tool)) task.handbacks.push(out.slice(0, 1200))
+    if (ok && e.tool === 'mcp__ccd_turn__update_plan' && Array.isArray(input['items'])) task.plan = input['items'].map(fieldsOf).filter((i) => i['status'] !== 'completed').map((i) => asText(i['content'])).slice(0, 12)
+    if (ok && e.tool === 'Skill' && /kaguya$/u.test(asText(input['skill']))) void manual($, asText(input['args'])).catch(() => undefined)
+    return r
+  }).catch((_$, e, next) => next(e))
+
+  // The end of an answered main turn. The judgement starts after the turn is over and is never awaited.
+  on('turn.complete', { reason: 'answer' }, async ($, e, next) => {
+    const r = await next(e)
+    if (e.agentId !== undefined) return r
+    const snap: Snapshot = { turn, task, final: e.answer, asked: task.owner.at(-1)?.text ?? task.first?.text ?? '', at: await $.clock.now().catch(() => 0), said: said.slice(-4) }
+    if (e.answer.trim() !== '') said = [...said.slice(-5), e.answer.slice(0, 8000)]
+    previous = snap
+    turn = freshTurn()
+    // a judged hand-over closes the task: the next one starts from the person's next words
+    if (gate(snap.turn).eligible) task = { ...freshTask(), ...(task.first === undefined ? {} : { first: task.first }) }
+    void atTurnEnd($, snap).catch(() => undefined)
     return r
   }).catch((_$, e, next) => next(e))
 }

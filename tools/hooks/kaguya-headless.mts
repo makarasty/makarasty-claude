@@ -1,9 +1,12 @@
-// kaguya.mts - runs the Kaguya check (agents/kaguya.md) on one finished turn as a headless `claude -p` and writes the
-// verdict to the area ledger, <config>/makarasty/kaguya/<project>/ledger.md. Shadow mode: nothing goes back to the chat.
+// kaguya-headless.mts - the first build's Kaguya judge, behind MAKARASTY_KAGUYA_RUNNER=headless (the default is the
+// in-process reading in kaguya.ts; the A/B of 2026-12-07 is [M103]): the agent agents/kaguya.md as a detached headless
+// `claude -p` with read-only tools, verdict to <config>/makarasty/kaguya/<project>/ledger.md. Nothing reaches the chat.
 //
-//   node kaguya.mts start            stdin {session_id, transcript_path, cwd, trigger, cutoff?}: queue the run detached, exit
-//   node kaguya.mts run <job.json>   the detached run itself
-//   node kaguya.mts now              the turn before this chat's last «кагуя» prompt, in the foreground; prints the verdict
+//   node kaguya-headless.mts start          stdin {session_id, transcript_path, cwd, trigger, cutoffText?}: queue, exit
+//   node kaguya-headless.mts run <job.json> the detached run itself
+//   node kaguya-headless.mts now            the turn before this chat's last «кагуя» prompt, in the foreground
+//   node kaguya-headless.mts case <file>    the A/B arm: one case file as the material, no transcript or repository;
+//                                           prints {seconds, peakMB, turns, cost, result} (peak working set of the CLI)
 //
 // Why headless and not a subagent: a subagent's result wakes the chat that owns it, and shadow must not reach the chat.
 // Measured 2026-12-07 on the owner's box: a `claude -p --safe-mode` Opus high run that reads one file takes 7 s and
@@ -232,6 +235,35 @@ export function judge(job: Job, opts: { force?: boolean } = {}): string {
   return `${mask(v.body)}\n\n(${v.verdict}; ledger: ${ledger})`
 }
 
+// The A/B arm on a prepared case: the same agent, flags and prompt as judge(), the case file as its only material.
+async function runCase(file: string): Promise<void> {
+  const agent = readFileSync(join(dirname(self), '..', 'agents', 'kaguya.md'), 'utf8').replace(/^---[\s\S]*?\n---\s*\n/u, '')
+  const sys = join(dirname(file), '.kaguya-agent-prompt.md')
+  writeFileSync(sys, agent)
+  const brief = `Judge this turn.\nMaterial (read it whole first): ${file}\nThere is no session transcript and no repository in this run: judge from the material.\n` +
+    `Owner's rule files: ${join(configDir(), 'CLAUDE.md')}\nArea ledger: none.\nEnd with the output format of your instructions.`
+  const [bin, ...pre] = claudeArgv()
+  const t0 = Date.now()
+  const p = spawn(bin, [...pre, '-p', '--model', 'opus', '--effort', 'high', '--safe-mode', '--no-session-persistence', '--strict-mcp-config',
+    '--append-system-prompt-file', sys, '--add-dir', configDir(), '--tools', 'Read,Grep,Glob,Bash,WebFetch,WebSearch',
+    '--allowedTools', 'Read', 'Grep', 'Glob', 'WebFetch', 'WebSearch', 'Bash(git:*)', 'Bash(gh:*)', '--output-format', 'json'],
+  { cwd: dirname(file), windowsHide: true, env: { ...process.env, MAKARASTY_KAGUYA: 'off', CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: '1' } })
+  let out = '', peak = 0
+  p.stdout.on('data', (d: Buffer) => { out += d.toString() })
+  p.stdin.end(brief)
+  const poll = setInterval(() => {
+    const r = spawnSync('tasklist', ['/FI', `PID eq ${String(p.pid)}`, '/FO', 'CSV', '/NH'], { encoding: 'utf8', windowsHide: true })
+    const kb = Number((/"([\d,. ]+) K"/u.exec(r.stdout)?.[1] ?? '0').replace(/\D/gu, ''))
+    if (kb > peak) peak = kb
+  }, 1000)
+  const killer = setTimeout(() => { p.kill() }, RUN_MS)
+  await new Promise((res) => { p.on('close', res) })
+  clearInterval(poll); clearTimeout(killer)
+  let j: Record<string, unknown> = {}
+  try { j = rec(JSON.parse(out)) } catch { /* the raw text is reported */ }
+  console.log(JSON.stringify({ seconds: Math.round((Date.now() - t0) / 1000), peakMB: Math.round(peak / 1024), turns: j['num_turns'], cost: j['total_cost_usd'], usage: j['usage'], result: str(j['result']) || out.slice(0, 3000) }))
+}
+
 function findTranscript(sid: string): string | undefined {
   const root = join(configDir(), 'projects')
   try { for (const d of readdirSync(root)) { const f = join(root, d, `${sid}.jsonl`); if (existsSync(f)) return f } } catch { /* none */ }
@@ -272,8 +304,11 @@ function main(argv: string[]): number {
     console.log(judge({ session_id: sid, transcript_path: tp, cwd: process.cwd(), trigger: 'manual', cutoff: KAGUYA.source }, { force: true }))
     return 0
   }
-  console.error('usage: kaguya.mts start < job.json | run <job.json> | now')
+  console.error('usage: kaguya-headless.mts start < job.json | run <job.json> | now | case <file>')
   return 2
 }
 
-if (process.argv[1] !== undefined && resolve(process.argv[1]) === self) process.exitCode = main(process.argv.slice(2))
+if (process.argv[1] !== undefined && resolve(process.argv[1]) === self) {
+  if (process.argv[2] === 'case' && process.argv[3] !== undefined) await runCase(resolve(process.argv[3]))
+  else process.exitCode = main(process.argv.slice(2))
+}

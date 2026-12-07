@@ -1,66 +1,116 @@
-// kaguya-trigger.mts - when a turn gets the Kaguya judge, in any language. Shared by the hook (kaguya.ts), the runner
-// and the trigger measurement (kaguya-measure.mts), so the measured rule is the shipped rule.
+// kaguya-trigger.mts - which turn ends get the Kaguya judge, in any language. Pure: shared by the hook (kaguya.ts), the
+// trigger measurement (kaguya-measure.mts) and the tests, so the measured rule is the shipped rule.
 //
-// Owner, 2026-12-07: «может идти чат на всех языках, не только на одном, и от ложных срабатываний». So the trigger leans
-// on what the turn did, not on words: work that matters (an edit outside temp, a commit or push, a working subagent,
-// something sent out) plus an act that hands it over (the end-of-turn box, a push, a send). A turn with work and no such
-// act asks a small model, in the chat's own language, whether its last message tells the person the work is finished.
-// The person's doubt («все ок?», "are you sure", «ти впевнений») is asked of the same small model, only for a short
-// prompt. Measured on real turns in RU, UK and EN [M102].
+// Owner, 2026-12-07: «может идти чат на всех языках, не только на одном, и от ложных срабатываний». Design: the Fable
+// review of that day (.cache/research-2026-12-07/kaguya-fable-review.md, section 2.1). Stage A reads only the turn's tool
+// calls (no words): a "never" list, then the signal classes. Stage B is one Haiku label of the final message, because
+// structure cannot tell "done" from "here is my plan" when both follow edits. Measured on real turns [M102].
 
-export type Weight = { edited: boolean; git: boolean; pushed: boolean; agents: boolean; sent: boolean; wrapped: boolean }
-export const fresh = (): Weight => ({ edited: false, git: false, pushed: false, agents: false, sent: false, wrapped: false })
-export const weighty = (w: Weight): boolean => w.edited || w.git || w.agents || w.sent
+export type Turn = {
+  edits: string[] // paths of Edit / Write / NotebookEdit calls outside temp
+  commits: number
+  pushes: number // a push, a PR create or merge, a deploy
+  agents: number // subagents that ran (not a read-only search)
+  outward: number // a message sent by a tool, a file handed to the person, a page published, a file on the Desktop
+  closing: 'wrap_up' | 'ask' | 'none' // the turn's last tool call
+  blocked: boolean // wrap_up said blocked
+  recap: string
+  backgroundLast: boolean // the turn's last call started a background agent: work still running
+  machine: boolean // the turn was opened by a notification, another session, a schedule: not by the person
+}
+export const freshTurn = (): Turn => ({ edits: [], commits: 0, pushes: 0, agents: 0, outward: 0, closing: 'none', blocked: false, recap: '', backgroundLast: false, machine: false })
 
-const TEMP = /[\\/](scratchpad|Temp|tmp)[\\/]/iu
-const GIT = /\bgit\s+(commit|push|merge|rebase|cherry-pick|tag)\b|\bgh\s+(pr|release|issue)\s+(create|merge|comment|edit)\b/u
-const PUSH = /\bgit\s+push\b|\bgh\s+pr\s+(create|merge)\b/u
+const TEMP = /[\\/](scratchpad|Temp|tmp)[\\/]|[\\/]\.cache[\\/]/iu
+const DESKTOP = /[\\/]Desktop[\\/][^\\/]+$/iu
+const COMMIT = /\bgit\s+(?:-C\s+\S+\s+)?commit\b/u
+const PUSH = /\bgit\s+(?:-C\s+\S+\s+)?push\b|\bgh\s+pr\s+(create|merge)\b|\b(deploy|firebase\s+deploy|gcloud\s+run\s+deploy|vercel\s+--prod)\b/u
 const SEND = /^mcp__.*(send|post|reply|create_draft|publish|comment)/iu
 const str = (v: unknown): string => (typeof v === 'string' ? v : '')
 
-/** What one tool call adds to the turn: the tool's name and its own input fields. */
-export function noteCall(w: Weight, tool: string, input: Record<string, unknown>): void {
-  if (/^(Edit|Write|MultiEdit|NotebookEdit)$/u.test(tool)) { if (!TEMP.test(str(input['file_path']) || str(input['notebook_path']))) w.edited = true }
-  else if (/^(Bash|PowerShell|mcp__terminal__run_in_terminal)$/u.test(tool)) {
+/** What one tool call adds to the turn: its name and its own input fields. */
+export function noteCall(t: Turn, tool: string, input: Record<string, unknown>): void {
+  t.backgroundLast = false
+  t.closing = tool === 'mcp__ccd_turn__wrap_up' ? 'wrap_up' : tool === 'AskUserQuestion' ? 'ask' : 'none'
+  if (/^(Edit|Write|MultiEdit|NotebookEdit)$/u.test(tool)) {
+    const p = str(input['file_path']) || str(input['notebook_path'])
+    if (DESKTOP.test(p)) t.outward++
+    else if (p !== '' && !TEMP.test(p) && !t.edits.includes(p)) t.edits.push(p)
+  } else if (/^(Bash|PowerShell|mcp__terminal__run_in_terminal)$/u.test(tool)) {
     const c = str(input['command'])
-    if (GIT.test(c)) w.git = true
-    if (PUSH.test(c)) w.pushed = true
-  } else if (/^(Agent|Task|Workflow)$/u.test(tool)) { if (!/^(Explore|claude-code-guide)$/u.test(str(input['subagent_type']))) w.agents = true }
-  else if (tool === 'mcp__ccd_turn__wrap_up') w.wrapped = true
-  else if (SEND.test(tool) || tool === 'SendUserFile') w.sent = true
+    if (COMMIT.test(c)) t.commits++
+    if (PUSH.test(c)) t.pushes++
+  } else if (/^(Agent|Task|Workflow)$/u.test(tool)) {
+    if (!/^(Explore|claude-code-guide)$/u.test(str(input['subagent_type']))) t.agents++
+    if (input['run_in_background'] === true) t.backgroundLast = true
+  } else if (tool === 'mcp__ccd_turn__wrap_up') {
+    t.blocked = input['blocked'] === true
+    t.recap = str(input['recap'])
+  } else if (tool === 'Artifact' || tool === 'SendUserFile' || SEND.test(tool)) t.outward++
 }
 
-/** 'skip' (no work that matters) or 'ask' (the small model reads the last message). The hand-over acts are signals in the
- *  ledger, not a trigger: on 52 real turns they fired on 14 of 14 that handed nothing over (the end-of-turn box closes a
- *  question turn too), against 2 of 39 for the small model [M102]. */
-export function decide(w: Weight): 'skip' | 'ask' {
-  return weighty(w) ? 'ask' : 'skip'
+export type Gate = { eligible: boolean; cls: 'A' | 'B' | 'C' | ''; why: string }
+/** Stage A, no model: the "never" list first, then the strongest signal class. */
+export function gate(t: Turn): Gate {
+  const a = t.pushes + t.outward > 0
+  const b = t.edits.length + t.commits > 0
+  const c = (t.closing === 'wrap_up' && (b || t.agents > 0)) || t.agents > 0
+  if (t.backgroundLast) return { eligible: false, cls: '', why: 'work still running' }
+  if (!a && (t.closing === 'ask' || t.blocked)) return { eligible: false, cls: '', why: 'a question to the person' }
+  if (t.machine && !a && !b) return { eligible: false, cls: '', why: 'a wake relay' }
+  if (!a && !b && !c) return { eligible: false, cls: '', why: 'no work: talk, a plan, a note' }
+  return { eligible: true, cls: a ? 'A' : b ? 'B' : 'C', why: '' }
 }
 
-// The two small-model questions. Plain, language-free in what they ask for; the answer is one word.
-// A wider wording ("done with items open, even when it ends with a question") caught 9 more real hand-overs of 103 and
-// fired on 6 more of 39 turns that handed nothing over; the owner weighs false triggers most, so this one stays [M102].
-export const DONE_SYSTEM =
-  'You read the last message an AI coding assistant wrote to its user at the end of a turn, in any language. ' +
-  'Answer YES when the message tells the user that the requested work is finished, fixed, working, checked, pushed, ' +
-  'deployed or ready to send or use (fully or "done except" a few named items). Answer NO when it is a question, a plan, ' +
-  'a progress note while work continues, a refusal, an acknowledgement that it is collecting items, a relay of another ' +
-  'session\'s note, an answer to a question with no work handed over, or a report that the work failed or is blocked. ' +
-  'Reply with exactly one word: YES or NO.'
-export const DOUBT_SYSTEM =
-  'You read one short message a user wrote to an AI coding assistant, in any language. Answer YES only when the user ' +
-  'doubts that the assistant\'s last report is true or complete: asks whether it is really done, correct or checked ' +
-  '("are you sure?", "is everything ok?", "really all of it?"), or asks it to re-check the work it just reported ' +
-  '("double-check what you did", "перепроверь"). Answer NO when the user asks to check or look into something else ' +
-  '(data, a server, a migration, a file, a log), reports a new bug, gives an order (fix, commit, retry, "yes, fix it"), ' +
-  'answers a question, or writes anything else. Reply with exactly one word: YES or NO.'
-/** The small model's word, or undefined when it said neither. */
-export const yes = (reply: string): boolean | undefined => {
-  const w = /\b(YES|NO)\b/u.exec(reply.trim().toUpperCase())?.[1]
-  return w === undefined ? undefined : w === 'YES'
+// Stage B. The review's label text, word for word: it is the measured one.
+export const LABEL_SYSTEM = `You label the last message of a coding assistant's turn. The message can be in any language or a mix
+(Russian, Ukrainian, English, voice dictation). Judge what it does, not which words it uses.
+Answer with exactly one label and nothing else.
+
+HANDOVER  It tells the person that work, or part of it, is finished, fixed, checked, sent, pushed or ready
+          to use, send or deploy. A list of what was changed with nothing left to do counts. "Done except ..."
+          counts.
+BLOCKED   It says it stopped or could not go on because of an obstacle (another chat or session, a failing
+          test, a refused command, missing access, waiting for something) and the work is not finished.
+OUTWARD   It contains a text meant for someone else (an email, a message, a post, an issue, a reply to a
+          vendor) or steps the person must carry out himself outside this computer (a portal, production, a
+          payment). Use this label even when the message also says work is finished.
+QUESTION  It mainly asks the person to choose or approve before more work happens, and reports no finished
+          work beyond what was needed to ask.
+WAITING   It says work continues in the background and it will report later.
+TALK      An answer, an explanation, a plan, a proposal, a status note or an acknowledgement. It does not
+          claim that work changed anything.`
+// Sonnet, not Haiku: on 90 turns two graders agreed on, Haiku with this text found 49 % of the hand-overs (it called most
+// of them TALK), Sonnet 93 %, false triggers 9 and 7 of 45 [M102]. The label is about 1-2K tokens a turn end.
+export const LABEL_MODEL = 'sonnet'
+export const LABELS = ['HANDOVER', 'BLOCKED', 'OUTWARD', 'QUESTION', 'WAITING', 'TALK'] as const
+export type Label = (typeof LABELS)[number]
+export const JUDGED: ReadonlySet<Label> = new Set<Label>(['HANDOVER', 'BLOCKED', 'OUTWARD'])
+/** The label's user message: the measured facts, the person's last prompt, the final message's head and tail, the recap. */
+export function labelPrompt(t: Turn, asked: string, final: string): string {
+  const body = final.length > 3000 ? `${final.slice(0, 1200)}\n…\n${final.slice(-1800)}` : final
+  return `Facts: edits=${t.edits.length} commits=${t.commits} pushes=${t.pushes} agents=${t.agents} closing_call=${t.closing} blocked=${t.blocked ? 'yes' : 'no'}\n\n` +
+    `The person's last prompt:\n${asked.slice(0, 600)}\n\nThe final message:\n${body}${t.recap ? `\n\nRecap: ${t.recap.slice(0, 600)}` : ''}`
 }
-// Longer prompts are tasks, not doubts; the cap also keeps the per-prompt cost near zero.
-export const DOUBT_MAX = 200
-export const LAST_MAX = 4000
-/** The text the done question reads: the turn's last message, its end kept when long (the verdict line sits there). */
-export const lastPart = (text: string): string => (text.length > LAST_MAX ? text.slice(-LAST_MAX) : text)
+/** The one label in a reply, or undefined. */
+export function parseLabel(reply: string): Label | undefined {
+  const w = /[A-Z]{4,}/u.exec(reply.trim().toUpperCase())?.[0]
+  return LABELS.find((l) => l === w)
+}
+
+// Class D: a short prompt of the person's after a turn. DOUBT re-reads the turn before; COMPLAINT is logged as the free
+// recall signal (was the complained-about turn judged?); OTHER is nothing.
+export const DOUBT_SYSTEM = `You label one short message a person wrote to a coding assistant, in any language or a mix. Judge what
+it does, not which words it uses. Answer with exactly one label and nothing else.
+
+DOUBT      It asks whether the assistant's previous result is really right, complete or checked ("are you sure?",
+           "is everything ok?", "really all of it?"), or asks it to re-check the work it just reported.
+COMPLAINT  It says the previous result is wrong, unfinished, broken or unchecked.
+OTHER      Anything else: a new task, an order, checking something new, an answer, thanks, a plain yes or ok.`
+export const DOUBT_LABELS = ['DOUBT', 'COMPLAINT', 'OTHER'] as const
+export type DoubtLabel = (typeof DOUBT_LABELS)[number]
+export function parseDoubt(reply: string): DoubtLabel | undefined {
+  const w = /[A-Z]{4,}/u.exec(reply.trim().toUpperCase())?.[0]
+  return DOUBT_LABELS.find((l) => l === w)
+}
+export const DOUBT_MAX = 400
+export const DOUBT_MODEL = 'haiku'

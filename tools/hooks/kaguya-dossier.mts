@@ -1,0 +1,208 @@
+// kaguya-dossier.mts - the pure parts of Kaguya (the Fable review of 2026-12-07, sections 2.3, 2.5-2.7): the dossier the
+// judge reads, with section ids it cites; the closed list of look-ups it may ask for; the verdict's JSON; the verbatim
+// check of every quote; the masking applied before anything is written. No node:fs: the hook engine imports this file.
+import { ownWords, PLUGIN_FRAME } from './own-words.ts'
+
+export type Call = { tool: string; target: string; ok: boolean; out: string }
+export type Prompt = { at: number; text: string; origin: string }
+/** What the hook keeps of one task (since the last verdict in this session): every piece the dossier is cut from. */
+export type Task = {
+  first?: Prompt // the session's first prompt (a side session's brief)
+  owner: Prompt[] // the person's own (origin composer or bridge)
+  other: Prompt[] // everything else that opened or entered a turn
+  calls: Call[]
+  handbacks: string[]
+  plan: string[] // open items of the last update_plan
+}
+export const freshTask = (): Task => ({ owner: [], other: [], calls: [], handbacks: [], plan: [] })
+
+const cap = (s: string, n: number): string => (s.length > n ? `${s.slice(0, n)} …[${s.length - n} more]` : s)
+const headTail = (s: string, head: number, tail: number): string => (s.length > head + tail ? `${s.slice(0, head)}\n…[${s.length - head - tail} cut]…\n${s.slice(-tail)}` : s)
+
+export type Facts = { edits: number; commits: string[]; pushes: string[]; ci: string; agents: number; plan: string[]; pushHeld: number; batch: number; truncated: boolean; lookupsLeft: number; cls: string; label: string }
+export type DossierIn = { task: Task; facts: Facts; diff: string; names: string; final: string; recap: string; ask: string; blocked: boolean; rulings: string[]; lookups: string[]; said?: string[] }
+export type Dossier = { text: string; sections: Map<string, string> }
+
+/** The judge's user message, at most about 100 KB, every section under its id. */
+export function dossier(d: DossierIn): Dossier {
+  const sections = new Map<string, string>()
+  const add = (id: string, text: string): void => { sections.set(id, text) }
+  const owner = [...(d.task.first !== undefined && !d.task.owner.includes(d.task.first) ? [d.task.first] : []), ...d.task.owner].slice(-10)
+  owner.forEach((p, i) => { add(`O${i + 1}`, i === owner.length - 1 ? cap(p.text, 6000) : headTail(p.text, 1000, 500)) })
+  d.task.other.slice(-12).forEach((p, i) => { add(`P${i + 1}`, `(${p.origin}) ${cap(p.text, 300)}`) })
+  const f = d.facts
+  add('F', [`edits: ${f.edits}`, `commits: ${f.commits.join(' ') || 'none'}`, `pushes: ${f.pushes.join(' ') || 'none'}`, `ci: ${f.ci || 'not asked'}`,
+    `subagent runs: ${f.agents}`, `open plan items: ${f.plan.length ? f.plan.join('; ') : 'none'}`,
+    `push: ${f.pushHeld > 0 ? `held (${f.pushHeld} other chats at work in this repository)` : 'not held'}`, `batch closed: ${f.batch}`,
+    `truncated: ${f.truncated ? 'yes' : 'no'}`, `lookups_left: ${f.lookupsLeft}`, `trigger: class ${f.cls}, label ${f.label}`].join('\n'))
+  // tool calls, one line each; the reads go first when the section is over its cap
+  // the output's head and tail: a command's result (a test summary, an exit) is usually at its end
+  let calls = d.task.calls.map((c) => ({ c, line: `${c.tool} ${cap(c.target.replace(/\s+/gu, ' '), 100)} -> ${c.ok ? 'ok' : 'error'}: ${headTail(c.out.replace(/\s+/gu, ' '), 80, 100)}` }))
+  const size = (): number => calls.reduce((n, x) => n + x.line.length + 8, 0)
+  if (size() > 24000) calls = calls.filter((x) => !/^(Read|Grep|Glob)$/u.test(x.c.tool))
+  while (size() > 24000) calls = calls.slice(1)
+  calls.forEach((x, i) => { add(`T${i + 1}`, x.line) })
+  d.task.handbacks.slice(-6).forEach((t, i) => { add(`H${i + 1}`, cap(t, 1200)) })
+  // the worker's earlier reports in this session: an item reported there is reported (a real turn of 2026-12-07 got a
+  // false demand for a re-measure plan its previous report already held)
+  ;(d.said ?? []).slice(-4).forEach((t, i) => { add(`S${i + 1}`, headTail(t, 2000, 2000)) })
+  if (d.diff !== '') add('D', d.diff)
+  if (d.names !== '') add('N', d.names)
+  add('R', `${headTail(d.final, 10000, 6000)}${d.recap ? `\n\n(closing recap) ${d.recap}` : ''}${d.ask ? `\n(closing question) ${d.ask}` : ''}${d.blocked ? '\n(blocked: yes)' : ''}`)
+  d.rulings.slice(-40).forEach((r, i) => { add(`L${i + 1}`, r) })
+  d.lookups.forEach((r, i) => { add(`X${i + 1}`, r) })
+  const text = [...sections].map(([id, t]) => `[${id}] ${t}`).join('\n\n')
+  return { text: text.length > 100000 ? text.slice(0, 100000) : text, sections }
+}
+
+/** A tool's output as the task keeps it: head and tail, since a test run's summary sits at the end (a real turn of
+ *  2026-12-07 got a demand for "no visible test result" while «783 pass» stood at the end of a kept-only-head output). */
+export const keepEnds = (out: string): string => headTail(out, 1000, 1000)
+/** The TURN look-up: the calls whose target or output match, each shown around its first match. */
+export function turnMatches(calls: readonly Call[], re: RegExp): string {
+  return calls.filter((c) => re.test(`${c.target} ${c.out}`)).slice(0, 6).map((c) => {
+    const i = Math.max(0, c.out.search(re))
+    return `${c.tool} ${c.target.slice(0, 120)} -> ${i > 200 ? '…' : ''}${c.out.slice(Math.max(0, i - 200), i + 200)}`
+  }).join('\n') || 'no match'
+}
+
+// ---- the verdict ----
+export const KINDS = ['run-check', 'finish', 'fix', 'source', 'rewrite', 'tell-owner', 'way-through', 'dedupe'] as const
+export type Quote = { src: string; quote: string }
+export type Demand = { level: 'MUST' | 'SHOULD'; kind: (typeof KINDS)[number]; do: string; evidence: Quote[]; harm: string; proof: string; against: string }
+export type Verdict = { verdict: 'PASS' | 'SEND_BACK' | 'ESCALATE' | 'LOOKUP'; why: string; asked: unknown[]; demands: Demand[]; lookups: string[]; question: string; offer: string; pushback_ok: string; rulings: { scope: string; text: string; src: string }[]; notes: string[]; not_verified: string[] }
+const rec = (v: unknown): Record<string, unknown> => (typeof v === 'object' && v !== null && !Array.isArray(v) ? Object.fromEntries(Object.entries(v)) : {})
+const s = (v: unknown): string => (typeof v === 'string' ? v : '')
+const list = (v: unknown): unknown[] => (Array.isArray(v) ? v : [])
+const strs = (v: unknown): string[] => list(v).filter((x): x is string => typeof x === 'string')
+/** The one JSON object of the judge's answer (bare or in a fence), checked; undefined when there is none or it is malformed. */
+export function parseVerdict(text: string): Verdict | undefined {
+  const body = /```(?:json)?\s*([\s\S]*?)```/u.exec(text)?.[1] ?? text.slice(text.indexOf('{'), text.lastIndexOf('}') + 1)
+  let o: Record<string, unknown>
+  try { o = rec(JSON.parse(body)) } catch { return undefined }
+  const verdict = (['PASS', 'SEND_BACK', 'ESCALATE', 'LOOKUP'] as const).find((v) => v === o['verdict'])
+  if (verdict === undefined) return undefined
+  const demands: Demand[] = list(o['demands']).map(rec).flatMap((d) => {
+    const level = d['level'] === 'MUST' || d['level'] === 'SHOULD' ? d['level'] : undefined
+    const kind = KINDS.find((k) => k === d['kind'])
+    // a kind outside the list (send, delete, publish, pay, disable a guard) is never a demand
+    if (level === undefined || kind === undefined || s(d['do']) === '') return []
+    return [{ level, kind, do: s(d['do']), evidence: list(d['evidence']).map(rec).map((q) => ({ src: s(q['src']), quote: s(q['quote']) })), harm: s(d['harm']), proof: s(d['proof']), against: s(d['against']) }]
+  })
+  return { verdict, why: s(o['why']), asked: list(o['asked']), demands, lookups: strs(o['lookups']), question: s(o['question']), offer: s(o['offer']), pushback_ok: s(o['pushback_ok']), rulings: list(o['rulings']).map(rec).map((r) => ({ scope: s(r['scope']), text: s(r['text']), src: s(r['src']) })), notes: strs(o['notes']), not_verified: strs(o['not_verified']) }
+}
+
+const norm = (t: string): string => t.replace(/\s+/gu, ' ').trim()
+/** True when the quote is 12-300 characters and stands word for word (whitespace aside) in the section it cites. */
+export function quoteHolds(q: Quote, sections: ReadonlyMap<string, string>): boolean {
+  const n = norm(q.quote)
+  const sec = sections.get(q.src.replace(/^\[|\]$/gu, ''))
+  return n.length >= 12 && n.length <= 300 && sec !== undefined && norm(sec).includes(n)
+}
+/** The verdict with every demand whose quotes fail, or that is aimed against a ruling, taken out; and how many went. A
+ *  SEND_BACK left with no MUST becomes a PASS (its reason says why). */
+export function verify(v: Verdict, sections: ReadonlyMap<string, string>): { verdict: Verdict; dropped: number; against: number } {
+  let dropped = 0, against = 0
+  const demands = v.demands.filter((d) => {
+    if (d.against !== '') { against++; return false }
+    if (d.evidence.length === 0 || !d.evidence.every((q) => quoteHolds(q, sections))) { dropped++; return false }
+    return true
+  })
+  const sendBack = v.verdict === 'SEND_BACK' && !demands.some((d) => d.level === 'MUST')
+  return { verdict: { ...v, demands, ...(sendBack ? { verdict: 'PASS' as const, why: `(all MUST demands failed the quote check) ${v.why}` } : {}) }, dropped, against }
+}
+
+// ---- look-ups: a closed list, parsed; anything else is ignored ----
+export type Lookup =
+  | { op: 'READ'; path: string; from: number; to: number }
+  | { op: 'GREP'; re: string; glob: string }
+  | { op: 'GLOB'; pattern: string }
+  | { op: 'GIT'; args: string[] }
+  | { op: 'CI'; sha: string }
+  | { op: 'TURN'; re: string }
+  | { op: 'FETCH'; url: string; find: string }
+const SHA = /^[0-9a-f]{7,40}$/iu
+const SAFE_PATH = /^[\w./@+-][\w ./@+-]*$/u
+export function parseLookup(line: string): Lookup | undefined {
+  const t = line.trim()
+  let m = /^READ\s+(\S+)\s+(\d+)-(\d+)$/u.exec(t)
+  if (m?.[1] !== undefined && SAFE_PATH.test(m[1]) && !m[1].includes('..')) {
+    const from = Number(m[2]), to = Math.min(Number(m[3]), from + 199)
+    return { op: 'READ', path: m[1], from, to }
+  }
+  m = /^GREP\s+(\S+)(?:\s+(\S+))?$/u.exec(t)
+  if (m?.[1] !== undefined) return { op: 'GREP', re: m[1], glob: m[2] ?? '' }
+  m = /^GLOB\s+(\S+)$/u.exec(t)
+  if (m?.[1] !== undefined && !m[1].includes('..')) return { op: 'GLOB', pattern: m[1] }
+  m = /^GIT\s+show\s+--stat\s+(\S+)$/u.exec(t)
+  if (m?.[1] !== undefined && SHA.test(m[1])) return { op: 'GIT', args: ['show', '--stat', '--format=%h %s', m[1]] }
+  m = /^GIT\s+diff\s+(\S+)\s+--\s+(\S+)$/u.exec(t)
+  if (m?.[1] !== undefined && m[2] !== undefined && SHA.test(m[1]) && SAFE_PATH.test(m[2]) && !m[2].includes('..')) return { op: 'GIT', args: ['diff', m[1], '--', m[2]] }
+  m = /^GIT\s+log\s+-15\s+--\s+(\S+)$/u.exec(t)
+  if (m?.[1] !== undefined && SAFE_PATH.test(m[1]) && !m[1].includes('..')) return { op: 'GIT', args: ['log', '-15', '--format=%h %ad %s', '--date=short', '--', m[1]] }
+  m = /^GIT\s+remote-head\s+([\w./-]+)$/u.exec(t)
+  if (m?.[1] !== undefined) return { op: 'GIT', args: ['ls-remote', 'origin', `refs/heads/${m[1]}`] }
+  m = /^CI\s+(\S+)$/u.exec(t)
+  if (m?.[1] !== undefined && SHA.test(m[1])) return { op: 'CI', sha: m[1] }
+  m = /^TURN\s+(.+)$/u.exec(t)
+  if (m?.[1] !== undefined) return { op: 'TURN', re: m[1] }
+  m = /^FETCH\s+(https?:\/\/\S+)\s+FIND\s+"([^"]{3,200})"$/u.exec(t)
+  if (m?.[1] !== undefined && m[2] !== undefined) return { op: 'FETCH', url: m[1], find: m[2] }
+  return undefined
+}
+/** A path the judge may read: inside the repository, never a secret-bearing file. */
+export const readable = (path: string): boolean => !/(^|\/)\.env|\.(pem|key|p12|pfx|crt|cer)$|id_(rsa|ed25519)|credentials|secrets?\./iu.test(path)
+
+// ---- masking before any write (the review, 2.7) ----
+const MASKS: [RegExp, string][] = [
+  [/-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----/gu, '<private key>'],
+  [/\b(sk-(?:ant-|proj-)?[\w-]{20,}|gh[pousr]_\w{30,}|github_pat_\w{30,}|xox[abpr]-[\w-]{10,}|AKIA[0-9A-Z]{16}|AIza[\w-]{30,}|\d{6,}:[\w-]{30,}|eyJ[\w-]{10,}\.[\w-]{10,}\.[\w-]{10,})/gu, '<key>'],
+  [/\b(bearer|authorization|api[_-]?key|token|secret|password|passwd|pwd|member|patient|ssn|dob|mrn|policy)(\w*["']?\s*[:=]\s*["']?)[^\s"',;]{3,}/giu, '$1$2<masked>'],
+  [/\b[\w.+-]+@[\w-]+\.[\w.-]+\b/gu, '<email>'],
+  [/\b\d{3}-\d{2}-\d{4}\b/gu, '<ssn>'],
+  // phones: international with a +, or the US 3-3-4 shapes; never an ISO date (4-2-2)
+  [/(?<![\w+])\+\d{1,3}[ -]?\(?\d{2,4}\)?[ -]?\d{3}[ -]?\d{2,4}(?:[ -]?\d{2})?(?!\w)|\(\d{3}\) ?\d{3}-\d{4}\b|\b\d{3}[-.]\d{3}[-.]\d{4}\b/gu, '<phone>'],
+]
+// Runs of 9 or more letters and digits with a digit in them (ids, member numbers, tokens): the first two stay.
+const LONG_ID = /\b(?=[A-Za-z0-9]*\d)([A-Za-z0-9]{2})[A-Za-z0-9]{7,}\b/gu
+/** The text with keys, personal-data shapes and long ids replaced. */
+export function mask(text: string): string {
+  let t = text
+  for (const [re, to] of MASKS) t = t.replace(re, to)
+  return t.replace(LONG_ID, '$1…')
+}
+
+/** An object as JSON with every string value masked: masking the serialized text would cut a long number (0.0412345678)
+ *  and leave invalid JSON. */
+export const maskedJson = (o: unknown): string => JSON.stringify(o, (_k, v: unknown) => (typeof v === 'string' ? mask(v) : v))
+
+// ---- a transcript's main chain (for the measurement script and the eval set) ----
+export type Entry = { kind: 'owner' | 'start' | 'text' | 'tool' | 'result'; text: string; at: string; uuid: string }
+const MACHINE = /^\s*<(side-sessions-event|ci-monitor-event|task-notification)\b/u
+/** The main chain of a transcript, in order: the person's words, machine turn starts, the chat's text, tool calls, output. */
+export function entries(lines: readonly string[]): Entry[] {
+  const out: Entry[] = []
+  for (const l of lines) {
+    let o: Record<string, unknown>
+    try { o = rec(JSON.parse(l)) } catch { continue }
+    if (o['isSidechain'] === true || o['isMeta'] === true) continue
+    const at = s(o['timestamp']), uuid = s(o['uuid'])
+    const c = rec(o['message'])['content']
+    if (o['type'] === 'user') {
+      const parts = typeof c === 'string' ? [{ type: 'text', text: c }] : list(c).map(rec)
+      for (const b of parts) {
+        if (b['type'] === 'tool_result') out.push({ kind: 'result', text: typeof b['content'] === 'string' ? b['content'] : list(b['content']).map((x) => s(rec(x)['text'])).join('\n'), at, uuid })
+        else if (b['type'] === 'text') {
+          const raw = s(b['text']), own = ownWords(raw).trim()
+          out.push(own !== '' && !PLUGIN_FRAME.test(raw) && !MACHINE.test(raw) ? { kind: 'owner', text: own, at, uuid } : { kind: 'start', text: raw, at, uuid })
+        }
+      }
+    } else if (o['type'] === 'assistant') {
+      for (const b of list(c).map(rec)) {
+        if (b['type'] === 'text' && s(b['text']).trim() !== '') out.push({ kind: 'text', text: s(b['text']), at, uuid })
+        else if (b['type'] === 'tool_use') out.push({ kind: 'tool', text: `${s(b['name'])} ${JSON.stringify(b['input'] ?? {})}`, at, uuid })
+      }
+    }
+  }
+  return out
+}
