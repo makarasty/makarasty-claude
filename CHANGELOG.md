@@ -1,5 +1,15 @@
 # Changelog
 
+## makarasty-tools 1.20.88 — 2026-12-07
+
+Owner, 2026-12-07, after `/reload-plugins` in two finished chats («Stedi vs Pverify замена», «Слияние веток и разрешение
+конфликтов»): «чаты не работают но показывают». An idle chat has no turn to end after a reload, so the clear at
+session.start was its only chance, and it gave up after one try.
+- **title-status, the load clears a stale 🟡 for sure:** taking a mark off no longer asks whether the chat is his (only this
+  hook puts a mark there, and a reloaded module remembers no typed prompt); a read or rename that fails at the load is
+  tried again every 15 s, up to 4 more times, and stops once a turn begins. Tests: a chat another session started loses
+  its stale mark at the load; two failed reads, then the mark comes off on the third try and nothing more is written.
+
 ## makarasty-tools 1.20.87 — 2026-12-07
 
 Owner, 2026-12-07, after 23 UI complaints in one sitting: «экранов у нас сотни ... Это нужно более как-то автономно и

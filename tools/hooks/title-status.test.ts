@@ -15,12 +15,13 @@ const settle = async (): Promise<void> => { for (let i = 0; i < 300; i++) await 
 
 // The desktop app beneath the hooks: one title, renamed as set_session_title asks; get_session answers like the app.
 // agents: what $.agent.list() answers (a function, so a test can change it between turns), or 'deny' when the list fails.
-function app(on: On, o: { parent?: string; pinned?: boolean; decline?: boolean; env?: Record<string, string>; agents?: () => AgentInfo[] | 'deny' } = {}) {
-  let title = 'Chats: status icon'
+function app(on: On, o: { parent?: string; pinned?: boolean; decline?: boolean; env?: Record<string, string>; agents?: () => AgentInfo[] | 'deny'; title?: string; failGets?: number } = {}) {
+  let title = o.title ?? 'Chats: status icon'
+  let failGets = o.failGets ?? 0
   const titles: string[] = []
   let sets = 0
   mock.env(on, { CLAUDE_CODE_HOST_SESSION_ID: 'local_me', ...o.env })
-  mock.clock(on, { now: 1_000_000 })
+  const clock = mock.clock(on, { now: 1_000_000 })
   on('session.id', () => ({ value: 'me' }))
   on('session.cwd', () => ({ value: 'C:\\work' }))
   on('fs.exists', () => ({ value: false }))
@@ -30,6 +31,7 @@ function app(on: On, o: { parent?: string; pinned?: boolean; decline?: boolean; 
   on('tool.call', async (_$, e) => {
     const c = fieldsOf(e)
     // The fields get_session answered with on 2026-12-02 for a relaunched chat: parentSessionId, detached, pinned.
+    if (c['tool'] === 'mcp__ccd_session_mgmt__get_session' && failGets > 0) { failGets--; return { deny: 'the app is busy' } }
     if (c['tool'] === 'mcp__ccd_session_mgmt__get_session') return { result: JSON.stringify({ sessionId: 'local_me', title, pinned: o.pinned === true, ...(o.parent === undefined ? {} : { parentSessionId: o.parent, detached: true }) }) }
     if (c['tool'] === 'mcp__ccd_session_mgmt__set_session_title') {
       sets++
@@ -47,7 +49,7 @@ function app(on: On, o: { parent?: string; pinned?: boolean; decline?: boolean; 
   on('turn.complete', (_$, e) => ({ text: e.answer }))
   on('session.messages', () => ({ value: [] }))
   on('agent.list', () => { const rows = o.agents?.() ?? []; return rows === 'deny' ? { deny: 'agent list unavailable' } : { value: rows } })
-  return { titles, title: () => title, sets: () => sets }
+  return { titles, title: () => title, sets: () => sets, clock }
 }
 
 test('the mark replaces any old mark and keeps the title', () => {
@@ -204,6 +206,32 @@ test('a chat another session started is left alone until he writes in it', async
   await $.turn.start({ text: 'а что с тестами?', turnId: 't2' })
   await settle()
   expect(kid.title()).toBe('🟡 Chats: status icon')
+})
+
+// 2026-12-07: after /reload-plugins two finished chats kept 🟡; the reloaded module remembers no typed prompt.
+test('a load or reload takes off a stale mark, even in a chat another session started', async ($, on) => {
+  on('session.start', (_$, e) => ({ cwd: e.cwd }))
+  const kid = app(on, { parent: 'local_parent', title: '🟡 Слияние веток' })
+  await $.session.start({ cwd: 'C:\\work', surface: null, isInteractive: true })
+  await settle()
+  expect(kid.title()).toBe('Слияние веток')
+})
+
+test('a read that fails at the load is tried again until the mark is off, and stops once a turn begins', async ($, on) => {
+  on('session.start', (_$, e) => ({ cwd: e.cwd }))
+  const a = app(on, { title: '🟡 Stedi vs Pverify', failGets: 2 })
+  await $.session.start({ cwd: 'C:\\work', surface: null, isInteractive: true })
+  await settle()
+  expect(a.title()).toBe('🟡 Stedi vs Pverify')
+  await a.clock.advance(15_000)
+  await settle()
+  expect(a.title()).toBe('🟡 Stedi vs Pverify')
+  await a.clock.advance(15_000)
+  await settle()
+  expect(a.title()).toBe('Stedi vs Pverify')
+  await a.clock.advance(60_000)
+  await settle()
+  expect(a.sets()).toBe(1)
 })
 
 test('a relaunched chat he pinned is his', async ($, on) => {

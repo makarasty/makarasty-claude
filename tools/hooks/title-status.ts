@@ -58,6 +58,7 @@ let queue: Promise<void> = Promise.resolve()
 let wroteAt = 0
 let bareTitle = '' // the title as last read, without the mark
 let recap = '' // this turn's end-of-turn recap: the finish line on his phone says what the chat did with it
+let landed = false // the last write left the title as wished (read back or renamed)
 
 // What the phone's finish line needs (gates.ts, at the Stop): whose chat, its name, what it did, whether it waits on him, how long the turn ran.
 export const chatFacts = (): { mine: boolean; title: string; recap: string; waits: boolean; ms: number | undefined } => ({ mine: mine === true || typed, title: bareTitle, recap, waits, ms: turnMs })
@@ -78,9 +79,17 @@ async function enabled($: Dollar): Promise<boolean> {
 }
 
 // The title is read every time, never remembered: the chat's own rename and the app's auto-titler both drop the mark.
+// Taking a mark off needs no "his chat" check: only this hook puts one there. After /reload-plugins the module starts
+// with nothing remembered (no typed prompt yet), and two chats he had finished kept 🟡 (owner, 2026-12-07).
+async function allowed($: Dollar, want: Mark): Promise<boolean> {
+  if (want !== '') return enabled($)
+  return !off && (await $.env.get('MAKARASTY_TITLE_STATUS')) !== 'off' && has(await $.env.get('CLAUDE_CODE_HOST_SESSION_ID'))
+}
+
 async function write($: Dollar): Promise<void> {
-  if (!(await enabled($))) return
-  const want = wish
+  landed = false
+  if (!(await allowed($, wish))) return
+  const want = wish // read after the await: a newer wish set meanwhile is the one to write
   wroteAt = await $.clock.now().catch(() => 0)
   const r = await $.tool.call({ tool: 'mcp__ccd_session_mgmt__get_session', session_id: 'self' }).catch(failed)
   let title = ''
@@ -88,12 +97,22 @@ async function write($: Dollar): Promise<void> {
   if (title.trim() === '') return
   bareTitle = titled(title, '')
   const next = titled(title, want)
-  if (next === title) return
+  if (next === title) { landed = true; return }
   const w = await $.tool.call({ tool: 'mcp__ccd_session_mgmt__set_session_title', session_id: 'self', title: next }).catch(() => undefined)
   if (w === undefined) return // a call that threw (the app busy or gone) is tried again at the next write
   // The app answers a rename with «Renamed this session to "…"» (seen 2026-12-02); anything else is a refusal or a
   // decline, and asking again each turn would put its consent dialog in front of him every time.
   if (!passed(w) || !textOf(w).startsWith('Renamed')) off = true
+  else landed = true
+}
+
+// A load or reload of the plugin in an idle chat has no turn to end, so the clear at session.start is its only chance: a
+// read or rename that fails then (the app still busy with the reload) is tried again a few times, while no turn has begun.
+export const CLEAR_RETRY_MS = 15_000
+async function clearAtStart($: Pick<EngineInterface, 'env' | 'tool' | 'clock'>, left: number): Promise<void> {
+  await show($, '')
+  if (landed || wish !== '' || left <= 0) return
+  $.clock.after(CLEAR_RETRY_MS, () => { if (wish === '') void clearAtStart($, left - 1) })
 }
 
 // One queue: each write applies the latest wish, so a late event never wins over a newer one.
@@ -108,8 +127,8 @@ function show($: Dollar, mark: Mark): Promise<void> {
 
 export const register: Register = (on) => {
   on('session.start', { cwd: ANY }, async ($, e, next) => {
-    // A chat reopened after a crash or a closed app may still carry the mark of a turn that never ended.
-    void show($, '')
+    // A chat reopened after a crash or a closed app, or reloaded idle, may still carry the mark of a turn that never ended.
+    void clearAtStart($, 4)
     return next(e)
   }).catch((_$, e, next) => next(e))
 
