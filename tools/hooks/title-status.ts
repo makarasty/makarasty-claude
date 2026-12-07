@@ -54,6 +54,9 @@ let writing = false // this hook's own get/set calls pass through its own tool.c
 let waits = false // this turn asked or showed a page
 let unreported = false // fallback only: a background agent was launched and no task notification has come since
 let turnMs: number | undefined // how long the turn that just ended ran, for the phone's finish line; unknown until the turn ends
+// When this turn began. The Stop that sends the finish line runs before turn.complete reports turnMs, so without it every
+// short turn read as "length unknown" and was sent (2026-12-07: three lines of 20-40 s turns reached his phone after the fix).
+let startedAt: number | undefined
 let queue: Promise<void> = Promise.resolve()
 let wroteAt = 0
 let bareTitle = '' // the title as last read, without the mark
@@ -65,7 +68,7 @@ let pagePending = false
 export const PAGE_ANSWERS = /мои ответы со страницы|my answers from the page/u
 
 // What the phone's finish line needs (gates.ts, at the Stop): whose chat, its name, what it did, whether it waits on him, how long the turn ran.
-export const chatFacts = (): { mine: boolean; title: string; recap: string; waits: boolean; ms: number | undefined } => ({ mine: mine === true || typed, title: bareTitle, recap, waits, ms: turnMs })
+export const chatFacts = (): { mine: boolean; title: string; recap: string; waits: boolean; ms: number | undefined; startedAt: number | undefined } => ({ mine: mine === true || typed, title: bareTitle, recap, waits, ms: turnMs, startedAt })
 
 async function enabled($: Dollar): Promise<boolean> {
   if (off || (await $.env.get('MAKARASTY_TITLE_STATUS')) === 'off') return false
@@ -140,6 +143,7 @@ export const register: Register = (on) => {
     waits = false
     recap = ''
     turnMs = undefined
+    startedAt = await $.clock.now().catch(() => undefined)
     void show($, WORK)
     return next(e)
   }).catch((_$, e, next) => next(e))

@@ -35,7 +35,7 @@ function world(on: On, o: World = {}) {
   // The engine's own end of each classic chain: no settings hook, nothing to say.
   for (const ev of ['Stop', 'StopFailure', 'Notification', 'UserPromptSubmit', 'SessionStart', 'SessionEnd', 'SubagentStart'] as const) on(`classic.${ev}`, () => ({}))
   mock.env(on, { CLAUDE_CONFIG_DIR: '/cfg', ...o.env })
-  mock.clock(on, { now: 10 * DAY })
+  const clock = mock.clock(on, { now: 10 * DAY })
   on('session.usage', () => ({ value: { startedAt: 0, context: { window: 1000000, ...(o.tokens === undefined ? {} : { tokens: o.tokens }) }, rateLimits: [] } }))
   on('fs.read', (_$, e) => {
     if (plain(e.path) === '/cfg/makarasty/context/s1' && o.level !== undefined) return { value: o.level }
@@ -67,7 +67,7 @@ function world(on: On, o: World = {}) {
     if (o.run === 'fail') return { deny: 'spawn node ENOENT' }
     return { value: { exitCode: 0, stdout: says, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
   })
-  return { writes, lists, runs, say: (s: string) => { says = s }, events: () => runs.map(r => parsed(r.stdin ?? '{}')['hook_event_name']) }
+  return { writes, lists, runs, clock, say: (s: string) => { says = s }, events: () => runs.map(r => parsed(r.stdin ?? '{}')['hook_event_name']) }
 }
 const prompt = (text = 'go on') => ({ prompt: text, session_id: 's1', transcript_path: '/t.jsonl' })
 
@@ -98,6 +98,21 @@ test('the texts are the ones context.mts printed', () => {
 })
 
 // ---- notify ----
+
+// 2026-12-07: the Stop runs before turn.complete reports the turn's length, so every short turn went out as "length
+// unknown" and reached his phone; the length is now taken from the turn's start.
+test('his own chat: the finish line carries the turn length from its start, short or long', async ($, on) => {
+  const w = world(on, { env: { CLAUDE_CODE_HOST_SESSION_ID: 'local_me' } })
+  on('tool.call', (_$, e) => (e.tool === 'mcp__ccd_session_mgmt__get_session' ? { result: JSON.stringify({ sessionId: 'local_me', title: 'Rules: x' }) } : { result: 'Renamed this session' }))
+  on('turn.start', (_$, e) => ({ turnId: e.turnId }))
+  await $.turn.start({ text: 'Да, пушь', turnId: 't1' })
+  for (let i = 0; i < 300; i++) await Promise.resolve()
+  await w.clock.advance(30_000)
+  await $.classic.Stop({ session_id: 's1', stop_hook_active: false })
+  for (let i = 0; i < 300; i++) await Promise.resolve()
+  const sent = w.runs.map(r => parsed(r.stdin ?? '{}')).filter(p => p['chat_title'] === 'Rules: x')
+  expect(sent.map(p => p['turn_ms'])).toEqual([30_000])
+})
 
 test('nothing armed: no node is started on any notify event', async ($, on) => {
   const w = world(on, { markers: ['readme.txt'] })

@@ -360,7 +360,8 @@ export const register: Register = (on, options) => {
     else if (finishLines(chatFacts())) {
       // His own unarmed chat: one silent line on the phone with what it did (notify.mts finishLine).
       const f = chatFacts()
-      void notify($, { ...e, chat_title: f.title, recap: f.recap, ...(f.waits ? { waits: '1' } : {}), ...(f.ms === undefined ? {} : { turn_ms: f.ms }) }, 20000).catch(() => {})
+      const ms = f.ms ?? (f.startedAt === undefined ? undefined : (await $.clock.now().catch(() => f.startedAt ?? 0)) - f.startedAt)
+      void notify($, { ...e, chat_title: f.title, recap: f.recap, ...(f.waits ? { waits: '1' } : {}), ...(ms === undefined ? {} : { turn_ms: ms }) }, 20000).catch(() => {})
     }
     return next(e)
   })

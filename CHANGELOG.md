@@ -1,5 +1,13 @@
 # Changelog
 
+## makarasty-tools 1.20.91 — 2026-12-07
+
+A re-count of the phone log after 1.20.84: this chat still sent a finish line for 20-40 s turns with no question
+(«Да, пушь» twice, a wake turn), 10 lines in 3 hours. The Stop that sends the line runs before turn.complete reports
+the turn's length, so the length was always unknown and the 2-minute floor never applied.
+- **notify, the 2-minute floor works:** the turn's start time is recorded at turn.start, and the finish line takes its
+  length from there when turn.complete has not reported one yet. Test: a 30 s turn sends `turn_ms` 30000 (before: none).
+
 ## makarasty-tools 1.20.89 — 2026-12-07
 
 Owner, 2026-12-07: «значок пропал, хотя я обязан был посмотреть HTML-документ, и он должен напоминать». The page with
