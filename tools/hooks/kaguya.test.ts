@@ -2,21 +2,24 @@ import { expect, mock, test } from 'claude-code/testing'
 import type { On } from 'claude-code'
 import { CLAIM, doubts, kaguyaPrompt, kaguyaStop, noteCall, shouldJudge, weighty } from './kaguya.ts'
 import { must } from './narrow.mts'
-import { parsed } from './test-events.ts'
+import { parsed, promptInput } from './test-events.ts'
 
-// The world beneath: the turn's messages, and every node start recorded (none is real).
-function world(on: On, said: string, env: Record<string, string> = {}) {
-  const runs: { argv: readonly string[]; stdin?: string | undefined }[] = []
-  mock.env(on, { CLAUDE_CONFIG_DIR: '/cfg', ...env })
+// The engine answers the tool calls (they feed the turn's weight); the stand-in $ the Stop and prompt entry points get
+// holds the turn's messages and records every node start (none is real).
+function world(on: On, said: string, vars: Record<string, string> = {}) {
+  mock.env(on, { CLAUDE_CONFIG_DIR: '/cfg', MAKARASTY_SCREEN: 'off' })
   on('tool.call', () => ({ result: 'ok' }))
-  on('session.messages', () => ({ value: [{ role: 'user' as const, text: 'исправь находки и запушь', toolUses: [] }, { role: 'assistant' as const, text: said, toolUses: [] }] }))
-  on('process.run', (_$, e) => {
-    runs.push({ argv: e.argv, stdin: e.init?.stdin })
-    return { value: { exitCode: 0, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
-  })
-  return runs
+  const runs: { argv: readonly string[]; stdin: string }[] = []
+  const d = {
+    env: { get: async (k: string) => vars[k] },
+    plugin: { root: '/plug' },
+    process: { run: async (argv: [string, ...string[]], init: { stdin: string }) => { runs.push({ argv, stdin: init.stdin }); return { exitCode: 0 } } },
+    session: { messages: async () => [{ role: 'user', text: 'исправь находки и запушь' }, { role: 'assistant', text: said }] },
+  }
+  return { d, runs }
 }
 const stop = { session_id: 's1', transcript_path: '/t.jsonl', cwd: '/work' }
+const edit = { tool: 'Edit' as const, file_path: '/work/a.ts', old_string: 'a', new_string: 'b' }
 
 test('weight: a real edit, a commit or push, a working subagent, text sent out; scratch edits and reads are none', () => {
   const w = { edited: false, git: false, agents: false, sent: false }
@@ -46,40 +49,62 @@ test('doubt: his short «все ок?», «ты уверен», «перепро
   expect(doubts('<task-notification>ты уверен</task-notification>')).toBe(false)
 })
 
-test('a weighty turn that claims done starts one detached run; nothing goes back to the chat', async ($, on) => {
-  const runs = world(on, 'Исправил 5 из 7, остальное записал. Запушено.')
-  await $.tool.call({ tool: 'Edit', file_path: '/work/a.ts', old_string: 'a', new_string: 'b' })
-  expect(await kaguyaStop($, stop, true)).toBe(true)
-  expect(runs).toHaveLength(1)
-  expect(must(runs[0]).argv.slice(-2)).toEqual([expect.stringMatching(/hooks\/kaguya\.mts$/u), 'start'])
-  expect(parsed(must(must(runs[0]).stdin))).toEqual({ session_id: 's1', transcript_path: '/t.jsonl', cwd: '/work', trigger: 'stop' })
+test('his chat, an edit, a turn that ends «Запушено»: the Stop hook starts one detached run and still ends the turn', async ($, on) => {
+  for (const ev of ['Stop', 'UserPromptSubmit'] as const) on(`classic.${ev}`, () => ({}))
+  mock.env(on, { CLAUDE_CONFIG_DIR: '/cfg', MAKARASTY_SCREEN: 'off', MAKARASTY_VERIFY_GUARD: 'off', MAKARASTY_ROUTES: 'off', MAKARASTY_ASK_GUARD: 'off', MAKARASTY_PUSH_WAVE: 'off' })
+  on('tool.call', () => ({ result: 'ok' }))
+  on('prompt.submit', (_$, e) => ({ text: e.text }))
+  on('fs.exists', () => ({ value: false }))
+  on('fs.read', () => ({ deny: 'ENOENT' }))
+  on('session.messages', () => ({ value: [{ role: 'user' as const, text: 'исправь находки и запушь', toolUses: [] }, { role: 'assistant' as const, text: 'Исправил 5 из 7, остальное записал. Запушено.', toolUses: [] }] }))
+  const runs: { argv: readonly string[]; stdin: string }[] = []
+  on('process.run', (_$, e) => {
+    runs.push({ argv: e.argv, stdin: e.init?.stdin ?? '' })
+    return { value: { exitCode: 0, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
+  })
+  await $.prompt.submit(promptInput({ text: 'исправь находки и запушь', origin: { kind: 'composer' } }))
+  await $.tool.call(edit)
+  const out = await $.classic.Stop({ stop_hook_active: false, ...stop })
+  expect(JSON.stringify(out)).not.toContain('block')
+  await new Promise((r) => setTimeout(r, 50)) // the run is fired, not awaited
+  const mine = runs.filter((r) => r.argv.some((a) => a.endsWith('hooks/kaguya.mts')))
+  expect(mine).toHaveLength(1)
+  expect(must(mine[0]).argv.at(-1)).toBe('start')
+  expect(parsed(must(mine[0]).stdin)).toEqual({ session_id: 's1', transcript_path: '/t.jsonl', cwd: '/work', trigger: 'stop' })
   // the weight is per turn: the next turn end with no work is not judged
-  expect(await kaguyaStop($, stop, true)).toBe(false)
-  expect(runs).toHaveLength(1)
+  await $.classic.Stop({ stop_hook_active: false, ...stop })
+  await new Promise((r) => setTimeout(r, 50))
+  expect(runs.filter((r) => r.argv.some((a) => a.endsWith('hooks/kaguya.mts')))).toHaveLength(1)
 })
 
-test('not judged: no work, no claim, another\'s chat, or MAKARASTY_KAGUYA=off', async ($, on) => {
-  const runs = world(on, 'Вот что я нашёл.')
-  await $.tool.call({ tool: 'Edit', file_path: '/work/a.ts', old_string: 'a', new_string: 'b' })
-  expect(await kaguyaStop($, stop, true)).toBe(false)
-  await $.tool.call({ tool: 'Edit', file_path: '/work/a.ts', old_string: 'a', new_string: 'b' })
-  expect(await kaguyaStop($, stop, false)).toBe(false)
-  expect(runs).toHaveLength(0)
+test('a claim with no work this turn is not judged', async (_$, on) => {
+  const w = world(on, 'Готово.')
+  expect(await kaguyaStop(w.d, stop, true)).toBe(false) // no work this turn
+  expect(w.runs).toHaveLength(0)
 })
 
-test('off switch', async ($, on) => {
-  const runs = world(on, 'Готово.', { MAKARASTY_KAGUYA: 'off' })
-  await $.tool.call({ tool: 'Edit', file_path: '/work/a.ts', old_string: 'a', new_string: 'b' })
-  expect(await kaguyaStop($, stop, true)).toBe(false)
-  expect(await kaguyaPrompt($, { ...stop, prompt: 'все ок?' }, true)).toBe(false)
-  expect(runs).toHaveLength(0)
+test('not judged: no claim, or another\'s chat', async ($, on) => {
+  const w = world(on, 'Вот что я нашёл.')
+  await $.tool.call(edit)
+  expect(await kaguyaStop(w.d, stop, true)).toBe(false)
+  await $.tool.call(edit)
+  expect(await kaguyaStop({ ...w.d, session: { messages: async () => [{ role: 'assistant', text: 'Готово.' }] } }, stop, false)).toBe(false)
+  expect(w.runs).toHaveLength(0)
 })
 
-test('his doubt starts a run on the turn before it, cut at his prompt', async ($, on) => {
-  const runs = world(on, '')
-  expect(await kaguyaPrompt($, { ...stop, prompt: 'сделай отчёт' }, true)).toBe(false)
-  expect(await kaguyaPrompt($, { ...stop, prompt: 'ты уверен?' }, true)).toBe(true)
-  const job = parsed(must(must(runs[0]).stdin))
+test('MAKARASTY_KAGUYA=off drops both entry points', async ($, on) => {
+  const w = world(on, 'Готово.', { MAKARASTY_KAGUYA: 'off' })
+  await $.tool.call(edit)
+  expect(await kaguyaStop(w.d, stop, true)).toBe(false)
+  expect(await kaguyaPrompt(w.d, { ...stop, prompt: 'все ок?' }, true)).toBe(false)
+  expect(w.runs).toHaveLength(0)
+})
+
+test('his doubt starts a run on the turn before it, cut at his prompt', async (_$, on) => {
+  const w = world(on, '')
+  expect(await kaguyaPrompt(w.d, { ...stop, prompt: 'сделай отчёт' }, true)).toBe(false)
+  expect(await kaguyaPrompt(w.d, { ...stop, prompt: 'ты уверен?' }, true)).toBe(true)
+  const job = parsed(must(w.runs[0]).stdin)
   expect(job['trigger']).toBe('doubt')
   expect(new RegExp(String(job['cutoff']), 'iu').test('ты уверен?')).toBe(true)
 })

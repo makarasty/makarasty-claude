@@ -3671,6 +3671,46 @@
     "regex": "дублир|дубликат|(уже|это) есть (у|в) |не наш(а|е|и)?\b|костыл|не dry|без повторени",
     "since": "2026-11-25"
    }
+  },
+  {
+   "id": "R150",
+   "rule": "A turn of his own chat that ends saying done, pushed or ready after real work (edits, a commit or push, subagents, text sent out), and the turn before his «все ок?» / «ты уверен» / «перепроверь», get a strict model judge (Kaguya, Opus high, read-only, checks the primary sources itself): PASS, SEND_BACK with 1-5 quoted demands, or ESCALATE. Shadow until he rates a week of verdicts: the verdict goes to the area ledger only.",
+   "ru": "Ход моего чата, который кончается словами «готово / запушено / можно отправлять» после настоящей работы, и ход перед моим «все ок?», проверяет строгий судья Кагуя (Opus, только чтение, сам сверяет с первоисточником): PASS, возврат с 1-5 требованиями с цитатой или вопрос мне. Первую неделю в тени: вердикт только в журнал области.",
+   "layer": "plugin",
+   "enforced": "hook",
+   "enforcer": "tools/hooks/kaguya.ts",
+   "complaints": [
+    "owner 2026-11-11 (9a265734): «Непроверено означает не доведено до конца»",
+    "owner, 120+ chats: «Ты уверен? перепроверь»",
+    "owner 2026-12-07: a strict checker that refuses «не проверено» when the check can run and demands the unfixed review findings; name picked: Kaguya"
+   ],
+   "complaintChats": 3,
+   "complaintNote": "2026-12-07: 91 of 2,553 prompts in 45 days were «не доделал / продолжи / перепроверь» [M100]; offline test of the judge [M101]",
+   "conflicts": [],
+   "status": "active",
+   "sources": [
+    {
+     "file": "tools/hooks/kaguya.ts",
+     "anchor": "Kaguya, the strict second reader",
+     "date": "2026-12-07"
+    },
+    {
+     "file": "tools/agents/kaguya.md",
+     "anchor": "How to judge, in this order",
+     "date": "2026-12-07"
+    }
+   ],
+   "inForce": [
+    {
+     "text": "tools:hooks/kaguya.ts",
+     "has": "Kaguya, the strict second reader"
+    }
+   ],
+   "field": {
+    "regex": "(не доделал|не довел|перепровер|ты уверен|непроверено означает)",
+    "since": "2026-12-07"
+   },
+   "measured": "2026-12-07 [M101]: offline, 18 real cases, Opus v2: 19 of 20 bad reports sent back, 0 false demands of 68; in production: shadow ledger, rated by the owner after a week"
   }
  ],
  "industry": [

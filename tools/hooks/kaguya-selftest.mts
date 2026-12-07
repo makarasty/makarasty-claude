@@ -8,7 +8,8 @@ import { join } from 'node:path'
 const tmp = mkdtempSync(join(tmpdir(), 'kaguya-'))
 process.env['CLAUDE_CONFIG_DIR'] = join(tmp, 'cfg')
 const { KAGUYA, entries, judge, material, parseVerdict, span } = await import('./kaguya.mts')
-const { DOUBT } = await import('./kaguya.ts')
+// The hook's own doubt words are tested in kaguya.test.ts; here any cut pattern will do.
+const DOUBT = /вс[её]\s+ок/iu
 let n = 0
 const ok = (name: string, f: () => void): void => { f(); n++; console.log(`ok ${name}`) }
 

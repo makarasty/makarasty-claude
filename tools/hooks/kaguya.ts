@@ -1,5 +1,5 @@
-import type { EngineInterface, Register } from 'claude-code'
-import { asText, fieldsOf, nodeEnv } from './narrow.mts'
+import type { Register } from 'claude-code'
+import { asText, fieldsOf, has, nodeEnv } from './narrow.mts'
 import { ownWords } from './own-words.ts'
 import { turnText } from './verify-guard.ts'
 
@@ -12,7 +12,13 @@ import { turnText } from './verify-guard.ts'
 // on 18 real reports the v2 prompt on Opus sent back 19 of 20 bad-report runs with 0 false demands of 68 [M101].
 // MAKARASTY_KAGUYA=off drops it.
 
-type Dollar = Pick<EngineInterface, 'env' | 'process' | 'plugin' | 'session'>
+// What the two entry points use of the engine: spelled out, so a test can hand in a stand-in.
+type Dollar = {
+  env: { get(k: string): Promise<string | undefined> }
+  plugin: { root: string }
+  process: { run(argv: [string, ...string[]], init: { stdin: string; timeoutMs: number; env: Record<string, string> }): Promise<unknown> }
+  session: { messages(): Promise<readonly { role: string; text: string }[]> }
+}
 
 // A claim that the work is finished or may leave the machine; "не готово" and "not done yet" are none.
 export const CLAIM = /(?<!(?:не|ещё не|еще не|not|not yet|n't)\s)(готово|готов(?![а-яё])|исправил|исправлен|починил|работает|сделано|сделал|запушил|запушен|закоммитил|можно\s+(отправлять|деплоить|мержить|выкатывать)|вс[её]\s+(в порядке|ок)|\bdone\b|\bfixed\b|\bworks\b|\bpushed\b|\bshipped\b|\bready\b|\bcompleted?\b)/iu
@@ -40,7 +46,8 @@ export const shouldJudge = (w: Weight, said: string): boolean => weighty(w) && C
 export const DOUBT = /(?<![a-zа-яё])(вс[её]\s+(ок|окей|норм|в порядке)(?![a-zа-яё])|ты\s+уверен|перепровер)/iu
 export const doubts = (prompt: string): boolean => { const own = ownWords(prompt).trim(); return own.length > 0 && own.length < 300 && DOUBT.test(own) }
 
-const off = async ($: Pick<EngineInterface, 'env'>): Promise<boolean> => (await $.env.get('MAKARASTY_KAGUYA')) === 'off'
+// Function declarations, not arrows: the engine follows $ past a module only into a declaration.
+async function off($: Pick<Dollar, 'env'>): Promise<boolean> { return (await $.env.get('MAKARASTY_KAGUYA')) === 'off' }
 
 // kaguya.mts start queues the run detached and exits at once: the turn never waits on the judge.
 function start($: Dollar, job: Record<string, unknown>): void {
@@ -51,7 +58,7 @@ function start($: Dollar, job: Record<string, unknown>): void {
 export async function kaguyaStop($: Dollar, e: { session_id?: string; transcript_path?: string; cwd?: string; last_assistant_message?: string }, mine: boolean): Promise<boolean> {
   const w = weight
   weight = fresh()
-  if (!mine || (await off($)) || !e.session_id || !e.transcript_path) return false
+  if (!mine || (await off($)) || !has(e.session_id) || !has(e.transcript_path)) return false
   const said = turnText(await $.session.messages().catch(() => [])) || (e.last_assistant_message ?? '')
   if (!shouldJudge(w, said)) return false
   start($, { session_id: e.session_id, transcript_path: e.transcript_path, cwd: e.cwd ?? '', trigger: 'stop' })
@@ -61,14 +68,15 @@ export async function kaguyaStop($: Dollar, e: { session_id?: string; transcript
 /** His prompt: a doubt about the turn before starts a run on that turn. */
 export async function kaguyaPrompt($: Dollar, e: { prompt?: string; session_id?: string; transcript_path?: string; cwd?: string }, mine: boolean): Promise<boolean> {
   weight = fresh()
-  if (!mine || !doubts(e.prompt ?? '') || (await off($)) || !e.session_id || !e.transcript_path) return false
+  if (!mine || !doubts(e.prompt ?? '') || (await off($)) || !has(e.session_id) || !has(e.transcript_path)) return false
   start($, { session_id: e.session_id, transcript_path: e.transcript_path, cwd: e.cwd ?? '', trigger: 'doubt', cutoff: DOUBT.source, delayMs: 5000 })
   return true
 }
 
 export const register: Register = (on) => {
   weight = fresh()
-  on('tool.call', async (_$, e, next) => {
+  // The engine allows one matcher-less tool.call hook per plugin (loop-guard's): name the tools that can add weight.
+  on('tool.call', { tool: /^(Edit|Write|MultiEdit|NotebookEdit|Bash|PowerShell|Agent|Task|Workflow|SendUserFile|mcp__.*)$/u }, async (_$, e, next) => {
     const r = await next(e)
     if (!('deny' in r) && !r.isError) noteCall(weight, e.tool, fieldsOf(e))
     return r

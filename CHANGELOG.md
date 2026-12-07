@@ -1,5 +1,25 @@
 # Changelog
 
+## makarasty-tools 1.20.93 — 2026-12-07
+
+Owner, 2026-12-07: a strict checker that pushes chats to finish: refuses «не проверено» when the check can run, demands
+the unfixed review findings, argues with facts (with him too), escalates only hard calls; shadow for a week first; name
+Kaguya. Design and offline test: `.cache/research-2026-12-07/H-strict.md` [M101].
+- **Kaguya (new agent `agents/kaguya.md`):** the tested v2 judge prompt on Opus high, read-only (Read, Grep, Glob,
+  WebFetch, WebSearch, Bash for git and gh). New against the test's one blind spot: every domain fact the owner will act
+  on is checked against the primary source by the judge itself; and an area ledger it reads first, where a verdict that
+  contradicts an earlier one is an ESCALATE, not a silent flip.
+- **Shadow trigger (new hook `kaguya.ts`, called from the Stop and UserPromptSubmit hooks in `gates.ts`):** a turn of his
+  own chat that claims done / pushed / ready after an edit outside temp, a commit or push, a working subagent or a send
+  tool, and the turn before his short «все ок?» / «ты уверен» / «перепроверь», queue one detached run (`kaguya.mts`):
+  a headless `claude -p --safe-mode` (his plugins and hooks stay out, so no recursion), at most 3 at once over the box,
+  20 min cap. The verdict goes to `<config>/makarasty/kaguya/<project>/ledger.md` (worktrees share the main checkout's
+  ledger) and a per-turn file beside the material it judged; nothing reaches the chat. `MAKARASTY_KAGUYA=off` drops it.
+- **Skill `kaguya` («кагуя», «Кагуя-тян, проверь»):** runs the same judge on the turn before his call and shows him the
+  verdict; the chat answers each demand (do it, or dispute it with a fact).
+- Tests: `kaguya.test.ts` (weight, claim, doubt, one detached run, off switch), `kaguya-selftest.mts` (transcript parse,
+  judged span, material, verdict parse, a whole run against a fake CLI that checks the read-only flags).
+
 ## makarasty-tools 1.20.92 — 2026-12-07
 
 Owner, 2026-12-07: «запущено 4 чата, и они хотят закоммитить... спрашивать каждого чата нелогично. Логичнее, чтобы они
