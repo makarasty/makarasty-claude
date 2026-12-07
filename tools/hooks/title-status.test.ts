@@ -96,6 +96,27 @@ test('a wrap_up question or a page turns it blue until the person writes again',
   expect(a.title()).toBe('🔵 Chats: status icon')
 })
 
+// 2026-12-07: the report page's four questions were still open when his «Да, пушь» turn ended, and the mark went white.
+test('a page stays blue over his other turns until his answers from it come back', async ($, on) => {
+  const a = app(on)
+  await $.turn.start({ text: 'дай отчёт', turnId: 't1' })
+  await $.tool.call({ tool: 'PowerShell', command: 'node "C:/x/tools/skills/report/report.mts" r.md "C:/Users/me/Desktop/Правила.html"' })
+  await $.turn.complete(turnInput('Отчёт на рабочем столе.', { turnId: 't1' }))
+  await settle()
+  expect(a.title()).toBe('🔵 Chats: status icon')
+  await $.prompt.submit(promptInput({ text: 'Да, пушь', origin: { kind: 'composer' } }))
+  await $.turn.start({ text: 'Да, пушь', turnId: 't2' })
+  await $.turn.complete(turnInput('Запушено.', { turnId: 't2' }))
+  await settle()
+  expect(a.title()).toBe('🔵 Chats: status icon')
+  const answers = 'Чат «Rules» (аккаунт main): мои ответы со страницы «Чаты чаще доделывают работу»\n1. Отправить? — Да'
+  await $.prompt.submit(promptInput({ text: answers, origin: { kind: 'composer' } }))
+  await $.turn.start({ text: answers, turnId: 't3' })
+  await $.turn.complete(turnInput('Принял ответы.', { turnId: 't3' }))
+  await settle()
+  expect(a.title()).toBe('Chats: status icon')
+})
+
 test('an open dialog is blue while it waits and yellow once answered', async ($, on) => {
   const a = app(on)
   await $.turn.start({ text: 'сделай', turnId: 't1' })

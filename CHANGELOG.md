@@ -1,5 +1,14 @@
 # Changelog
 
+## makarasty-tools 1.20.89 — 2026-12-07
+
+Owner, 2026-12-07: «значок пропал, хотя я обязан был посмотреть HTML-документ, и он должен напоминать». The page with
+four questions was on his Desktop, and the mark went white as soon as his next «Да, пушь» turn ended.
+- **title-status, a page keeps 🔵 until his answers from it come back:** a report page built, a file sent or an artifact
+  published keeps the chat blue over his later turns, until he pastes the page's copied answers («мои ответы со
+  страницы» / "my answers from the page"). A reload still clears it. Test: a page, then a «Да, пушь» turn (still blue),
+  then his answers (cleared).
+
 ## makarasty-tools 1.20.88 — 2026-12-07
 
 Owner, 2026-12-07, after `/reload-plugins` in two finished chats («Stedi vs Pverify замена», «Слияние веток и разрешение

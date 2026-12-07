@@ -59,6 +59,10 @@ let wroteAt = 0
 let bareTitle = '' // the title as last read, without the mark
 let recap = '' // this turn's end-of-turn recap: the finish line on his phone says what the chat did with it
 let landed = false // the last write left the title as wished (read back or renamed)
+// A page or file made for him to read keeps 🔵 over later turns until his answers from it come back: 2026-12-07 a report
+// page with four questions went white after his next «Да, пушь» turn («я обязан был посмотреть HTML-документ»).
+let pagePending = false
+export const PAGE_ANSWERS = /мои ответы со страницы|my answers from the page/u
 
 // What the phone's finish line needs (gates.ts, at the Stop): whose chat, its name, what it did, whether it waits on him, how long the turn ran.
 export const chatFacts = (): { mine: boolean; title: string; recap: string; waits: boolean; ms: number | undefined } => ({ mine: mine === true || typed, title: bareTitle, recap, waits, ms: turnMs })
@@ -159,14 +163,14 @@ export const register: Register = (on) => {
     if (e.tool === 'mcp__ccd_session_mgmt__set_session_title' && i['session_id'] === 'self') void show($, wish)
     if (e.tool === 'mcp__ccd_turn__wrap_up') recap = asText(i['recap'] ?? '').trim()
     if (e.tool === 'mcp__ccd_turn__wrap_up' && asText(i['ask'] ?? '').trim() !== '') waits = true
-    if (e.tool === 'SendUserFile' || (e.tool === 'Artifact' && (i['action'] === undefined || i['action'] === 'publish'))) waits = true
-    if ((e.tool === 'Bash' || e.tool === 'PowerShell') && PAGE.test(asText(i['command'] ?? ''))) waits = true
+    if (e.tool === 'SendUserFile' || (e.tool === 'Artifact' && (i['action'] === undefined || i['action'] === 'publish'))) waits = pagePending = true
+    if ((e.tool === 'Bash' || e.tool === 'PowerShell') && PAGE.test(asText(i['command'] ?? ''))) waits = pagePending = true
     return r
   }).catch((_$, e, next) => next(e))
 
   on('prompt.submit', { text: ANY }, async (_$, e, next) => {
     if (e.origin.kind === 'task-notification') unreported = false
-    if (e.origin.kind === 'composer' || e.origin.kind === 'bridge') typed = true
+    if (e.origin.kind === 'composer' || e.origin.kind === 'bridge') { typed = true; if (PAGE_ANSWERS.test(e.text)) pagePending = false }
     return next(e)
   }).catch((_$, e, next) => next(e))
 
@@ -177,7 +181,7 @@ export const register: Register = (on) => {
     // A Stop check that sends the chat back keeps it working.
     if (field(r, 'block') !== undefined) { void show($, WORK); return r }
     if (e.isAborted) { void show($, ''); return r }
-    if (e.reason !== 'answer' || waits || endsOnQuestion(e.answer)) { void show($, WAIT); return r }
+    if (e.reason !== 'answer' || waits || pagePending || endsOnQuestion(e.answer)) { void show($, WAIT); return r }
     const busy = await $.agent.list().then((rows) => rows.some((a) => a.parentId === undefined && BUSY.has(a.status)), () => undefined)
     void show($, (busy ?? unreported) ? WORK : '')
     return r
