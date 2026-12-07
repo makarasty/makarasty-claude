@@ -29,7 +29,7 @@ another session's message started) and you PushNotification the operator to star
 longer the only address: `mcp__ccd_session_mgmt__list_sessions {linked:true}` returns each session this chat started, with its
 `name` and `startedBy`, and `SendMessage` takes that name; `{linked:true}` is only this chat's own. A fleet chat this chat did not start (after a relaunch) is found by a title
 match on the unfiltered list, `limit` raised until its oldest row predates the run; the list changes between calls
-and reaches other accounts on the same machine, so match `fleet <run-id> NN` exactly. The prompt carries the run's absolute path, because a chip session can start
+and shows this account's chats only (2026-12-07: an unfiltered list of 50 held none of 5 live chats of another account), so match `fleet <run-id> NN` exactly. The prompt carries the run's absolute path, because a chip session can start
 in its own worktree where the gitignored `.fleet/` does not exist, and the path of the `fleet-run` that is
 actually installed. Start chips for every worker the run needs now, never paste lines in their place.
 

@@ -121,6 +121,17 @@ test('while other chats work, the chat that committed is not sent to push, unles
   expect(await stop($)).toContain('over 2 h old')
 })
 
+test('on master with a commit over 2 h old while another chat works: the note says ask, and that ask reaches the person', async ($, on) => {
+  world(on, { branch: 'master', others: 1, commits: [C1, { ...C2, age: OLD_MS + 1 }] })
+  expect(denied(await $.tool.call(ask('Запушить 2 коммита в master?')))).toContain('1 other chat is working') // before the note: held
+  await $.tool.call({ tool: 'Bash', command: 'git commit -m x -- a.ts' })
+  const note = await stop($)
+  expect(note).toContain('over 2 h old')
+  expect(note).toContain('A push to master needs the person\'s word')
+  expect(denied(await $.tool.call(ask('Запушить 2 коммита в master?')))).toBe('')
+  expect(denied(await $.tool.call(box('Запушить 2 коммита в master?')))).toBe('')
+})
+
 test('nothing unpushed: no note', async ($, on) => {
   world(on, { commits: [] })
   await $.tool.call({ tool: 'Bash', command: 'git commit -m x' })

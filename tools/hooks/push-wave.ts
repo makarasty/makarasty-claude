@@ -102,6 +102,10 @@ export function waveNote(branch: string, upstream: string, commits: readonly Unp
 
 // Sessions that committed: only they are sent to push at their end (a chat that only read the repo is not).
 const committed = new Set<string>()
+// Sessions this hook sent to push: their push question is the wave's one question, so it is asked even while others work
+// (the 2 h way out on master, the only branch some repos have: Kaguya review of 2d304e7c, 2026-12-07).
+const waved = new Set<string>()
+const sentToPush = async ($: Dollar): Promise<boolean> => waved.has(await $.session.id().catch(() => ''))
 const COMMIT = /(?:^|[;&|]\s*|\s)git(?:\s+-C\s+\S+)?\s+commit\b/u
 
 // At a Stop of a chat that committed: the push note when it is the last one, once per wave (the wave file in .git holds the
@@ -116,13 +120,14 @@ export async function waveStop($: Dollar, e: { session_id?: string }): Promise<s
   if (branch === undefined || upstream === undefined || upstream === '') return undefined // no upstream: nothing to compare with
   const commits = parseLog((await git($, cwd, 'log', '--format=%H%x09%ct%x09%s', '@{u}..HEAD')) ?? '')
   const head = commits[0]
-  if (head === undefined) { committed.delete(sid); return undefined }
+  if (head === undefined) { committed.delete(sid); waved.delete(sid); return undefined }
   const others = await liveChats($, repo.root, sid)
   const now = await $.clock.now()
   if (others > 0 && now - (commits.at(-1)?.at ?? now) < OLD_MS) return undefined
   const wave = `${repo.common}/makarasty-push-wave`
   if ((await $.fs.read(wave).catch(() => '')).trim() === head.hash) return undefined
   await $.fs.write(wave, head.hash)
+  waved.add(sid)
   return waveNote(branch, upstream, commits, others)
 }
 
@@ -135,9 +140,10 @@ export const busy = (s: number): string =>
 
 export const register: Register = (on) => {
   committed.clear() // fresh on every load, as push-guard's word: a reload forgets, at worst one push note less
+  waved.clear()
   on('tool.call', { tool: 'AskUserQuestion' }, async ($, e, next) => {
     if (asText(field(e, 'agentId')) !== '' || /^inbox/u.test(sourceOf(field(e, 'metadata')))) return next(e)
-    if (!questionsOf(field(e, 'questions')).some(commitPushQ) || (await $.env.get('MAKARASTY_PUSH_WAVE')) === 'off') return next(e)
+    if (!questionsOf(field(e, 'questions')).some(commitPushQ) || (await $.env.get('MAKARASTY_PUSH_WAVE')) === 'off' || (await sentToPush($))) return next(e)
     const n = await othersHere($)
     return n > 0 ? { deny: hold(n, ASK_TAIL) } : next(e)
   }).catch((_$, e, next) => next(e))
@@ -145,7 +151,7 @@ export const register: Register = (on) => {
   on('tool.call', { tool: 'mcp__ccd_turn__wrap_up' }, async ($, e, next) => {
     const i = fieldsOf(e)
     const commitButton = (isList(i['actions']) ? i['actions'] : []).some((a) => isRecord(a) && a['action'] === 'commit')
-    if (asText(i['agentId']) !== '' || !(commitButton || commitPushQ(asText(i['ask']))) || (await $.env.get('MAKARASTY_PUSH_WAVE')) === 'off') return next(e)
+    if (asText(i['agentId']) !== '' || !(commitButton || commitPushQ(asText(i['ask']))) || (await $.env.get('MAKARASTY_PUSH_WAVE')) === 'off' || (await sentToPush($))) return next(e)
     const n = await othersHere($)
     return n > 0 ? { deny: hold(n, BOX_TAIL) } : next(e)
   }).catch((_$, e, next) => next(e))

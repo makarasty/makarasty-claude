@@ -1,5 +1,15 @@
 # Changelog
 
+## makarasty-tools 1.20.93 — 2026-12-07
+
+Review of 1.20.92 (the strict checker in shadow): on master, the only branch here, the 2-hour way out was a dead end.
+The Stop note told the chat to ask for the push while another chat worked, and the same hook refused that question.
+- **push-wave, the chat sent to push may ask:** after the Stop note, this session's push or commit question reaches the
+  person even while other chats work; it is the wave's one question. Test: master, one other chat, a commit over 2 h old:
+  held before the note, asked after it.
+- **docs/CHATS.md, ship step 0:** `list_sessions` lists this account's chats only (an unfiltered list of 50 held none
+  of 5 live chats of another account), not "other accounts on the same machine".
+
 ## makarasty-tools 1.20.92 — 2026-12-07
 
 Owner, 2026-12-07: «запущено 4 чата, и они хотят закоммитить... спрашивать каждого чата нелогично. Логичнее, чтобы они

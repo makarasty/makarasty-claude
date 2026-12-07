@@ -84,7 +84,7 @@ ones whose `cwd` is this checkout and that were active in the last day. Give tho
 `model: "sonnet"`, `effort: "high"`: it reads each one's last 20 events with `list_events` and returns one line per chat -
 the files it edited, and whether its last turn reported the work complete. Chats of other accounts: a
 `*.jsonl` under `~/.claude/projects/<this repo's folder>/` written in the last 5 min is a live chat too
-(every account writes transcripts there; whether `list_sessions` lists other accounts' chats is not settled).
+(every account writes transcripts there; `list_sessions` lists this account's chats only, checked 2026-12-07).
 
 - A chat is finished only when it is not running and its last turn reported completion. One that stopped
   on a question or mid-task is in progress.
