@@ -1,7 +1,7 @@
 // kaguya-dossier.mts - the pure parts of Kaguya (the Fable review of 2026-12-07, sections 2.3, 2.5-2.7): the dossier the
 // judge reads, with section ids it cites; the closed list of look-ups it may ask for; the verdict's JSON; the verbatim
 // check of every quote; the masking applied before anything is written. No node:fs: the hook engine imports this file.
-import { ownWords, PLUGIN_FRAME } from './own-words.ts'
+import { ownWords, PLUGIN_FRAME } from './own-words.mts'
 
 export type Call = { tool: string; target: string; ok: boolean; out: string }
 export type Prompt = { at: number; text: string; origin: string }

@@ -3,7 +3,7 @@ import { PUSH_AFTER_MS, STALE_MS, body, clean, contextOf, continueAnswer, delive
 import { find as secretIn } from './secret-guard.ts'
 import { deliveredYes, heardYes, notePrompt, noteTurnStart } from './push-guard.ts'
 import { configDir as claudeDir, deliveredPairs, readHeard, unframe, writeHeard, type Pair } from './consent.ts'
-import { PLUGIN_FRAME, ownWords } from './own-words.ts'
+import { PLUGIN_FRAME, ownWords } from './own-words.mts'
 import { LATER, bot, isTelegramPrompt, startTelegram, stopTelegram, telegramTick, telegramWords } from './telegram.ts'
 import { noteSkillPrompt } from './skill-router.ts'
 import { filled, has, nodeEnv } from './narrow.mts'

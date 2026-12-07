@@ -822,7 +822,7 @@
    "ru": "Пуш только по моему слову в этом ходе. С 16.11 обычный пуш рабочей ветки можно без спроса; main/master, force, delete, теги, mirror - только с моим словом.",
    "layer": "plugin",
    "enforced": "hook+text",
-   "enforcer": "tools/hooks/push-guard.ts (+ consent.ts, own-words.ts)",
+   "enforcer": "tools/hooks/push-guard.ts (+ consent.ts, own-words.mts)",
    "complaints": [
     "C13",
     "cl1",
@@ -2515,7 +2515,7 @@
      "date": "2026-11-12"
     },
     {
-     "file": "tools/hooks/own-words.ts",
+     "file": "tools/hooks/own-words.mts",
      "anchor": "top comment"
     },
     {

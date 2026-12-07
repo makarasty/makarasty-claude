@@ -1,6 +1,6 @@
 import type { EngineInterface, Register } from 'claude-code'
 import { asText, field, fieldsOf, filled } from './narrow.mts'
-import { ownWords } from './own-words.ts'
+import { ownWords } from './own-words.mts'
 import { chatFacts } from './title-status.ts'
 import { liveChats } from './push-wave.ts'
 import { DOUBT_MAX, DOUBT_MODEL, DOUBT_SYSTEM, JUDGED, LABEL_MODEL, LABEL_SYSTEM, freshTurn, gate, labelPrompt, noteCall, parseDoubt, parseLabel, type Turn } from './kaguya-trigger.mts'

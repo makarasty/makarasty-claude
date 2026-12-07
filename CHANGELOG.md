@@ -1,5 +1,13 @@
 # Changelog
 
+## makarasty-tools 1.20.97 — 2026-12-07
+
+Kaguya v1 merged into master in shadow mode (the owner's word, 2026-12-07): it reads his finished turns and writes its
+verdicts to `~/.claude/makarasty/kaguya/<project>/`; nothing reaches the chats. Live in new chats, and in open ones after
+`/reload-plugins`.
+- `own-words` is now `own-words.mts`: `kaguya-dossier.mts` imports it, and under `tsconfig.tools.json` a `.ts` file is a
+  CommonJS module, so its exports failed with TS1287. The five importers and the rule registry name the new file.
+
 ## makarasty-tools 1.20.96 — 2026-12-07
 
 Two defects of Kaguya found on 2026-12-07 by an end-to-end run in the real engine and by a read of the look-up code.

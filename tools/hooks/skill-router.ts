@@ -1,5 +1,5 @@
 import type { EngineInterface, Register } from 'claude-code'
-import { PLUGIN_FRAME, ownWords } from './own-words.ts'
+import { PLUGIN_FRAME, ownWords } from './own-words.mts'
 import { configDir } from './consent.ts'
 import { must, asText, field, isRecord } from './narrow.mts'
 

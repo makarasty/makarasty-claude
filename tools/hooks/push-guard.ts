@@ -1,6 +1,6 @@
 import type { EngineInterface, Register } from 'claude-code'
 import { gitSubs } from './git-guard.ts'
-import { PLUGIN_FRAME, ownWords } from './own-words.ts'
+import { PLUGIN_FRAME, ownWords } from './own-words.mts'
 import { flat, stripMarks } from './shell-words.ts'
 import { isTelegramPrompt, telegramWords } from './telegram.ts'
 import { deliveredPairs, inboxAnswer, type Heard } from './consent.ts'
