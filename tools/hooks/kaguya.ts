@@ -122,7 +122,17 @@ async function withSlot<T>($: D, fallback: T, run: (slot: Slot) => Promise<T>): 
   const dir = `${b}/makarasty/kaguya/slots`
   const me = `${await $.session.id().catch(() => 'x')}-${hash(`${await $.clock.now()}-${Math.random()}`)}`
   const node = async (args: string[]): Promise<string> => (await $.process.run(['node', '-e', SLOT_SCRIPT, ...args], { timeoutMs: 5000 }).catch(() => undefined))?.stdout.trim() ?? ''
-  for (const end = (await $.clock.now()) + 10000; (await $.clock.now()) < end; await sleep(300)) {
+  // a wait looks at the lock files through the engine first: a node start only when a slot looks free or stale, at most
+  // one try every 1.5 s (20 waiting chats starting node every 300 ms was ~5 starts a second, a review found)
+  const looksOpen = async (): Promise<boolean> => {
+    for (const k of [0, 1]) {
+      const st = await $.fs.stat(`${dir}/lookup-${k}.lock`).catch(() => undefined)
+      if (st === undefined || (await $.clock.now()) - st.mtimeMs > 30000) return true
+    }
+    return false
+  }
+  for (const end = (await $.clock.now()) + 10000; (await $.clock.now()) < end; await sleep(1500)) {
+    if (!(await looksOpen())) continue
     const i = await node(['claim', dir, me, '30000'])
     // only "-1" (both slots busy) is worth waiting on; no answer at all means the script cannot run: no look-up then
     if (i === '-1') continue
@@ -176,7 +186,9 @@ async function measured($: D, repo: Repo, s: Snapshot): Promise<{ diff: string; 
   }
   const commits = s.task.calls.flatMap((c) => (c.tool === 'Bash' || c.tool === 'PowerShell') ? [...c.out.matchAll(/^\[[^\]\s]+ ([0-9a-f]{7,40})\]/gmu)].map((m) => m[1] ?? '') : []).filter(Boolean)
   const pushes = s.task.calls.flatMap((c) => [...c.out.matchAll(/\b[0-9a-f]{7,40}\.\.([0-9a-f]{7,40})\s+\S+\s+->\s+\S+/gu)].map((m) => m[1] ?? '')).filter(Boolean)
-  return withSlot<{ diff: string; names: string; ci: string; pushHeld: number; commits: string[]; pushes: string[]; diffState: string | undefined }>($, { diff: '', names: '', ci: '', pushHeld: 0, commits, pushes, diffState: 'not available (no look-up slot in 10 s): do not demand what the diff would show' }, async (slot) => {
+  // the push hold needs no slot (push-wave's own check): read it first, so no slot never reads as "not held"
+  const pushHeld = await liveChats($, repo.main, await $.session.id().catch(() => '')).catch(() => 0)
+  return withSlot<{ diff: string; names: string; ci: string; pushHeld: number; commits: string[]; pushes: string[]; diffState: string | undefined }>($, { diff: '', names: '', ci: '', pushHeld, commits, pushes, diffState: 'not available (no look-up slot in 10 s): do not demand what the diff would show' }, async (slot) => {
     const g = async (args: string[]): Promise<string> => { await slot.touch(); return git($, top, args) }
     let diff = ''
     for (const sha of commits.slice(-6)) diff += await g(['show', '--format=commit %h %s', '--stat', '--patch', sha, '--', ...(rel.length ? rel : ['.'])])
@@ -198,7 +210,6 @@ async function measured($: D, repo: Repo, s: Snapshot): Promise<{ diff: string; 
       const r = await $.process.run(['gh', 'run', 'list', '--commit', head, '--json', 'status,conclusion,name', '-L', '5'], { timeoutMs: 10000, cwd: top }).catch(() => undefined)
       ci = r?.exitCode === 0 ? `${head}: ${r.stdout.trim().slice(0, 600) || 'no run'}` : `${head}: not available`
     }
-    const pushHeld = await liveChats($, repo.main, await $.session.id().catch(() => '')).catch(() => 0)
     return { diff, names: lines.join('\n'), ci, pushHeld, commits, pushes, diffState: undefined }
   })
 }

@@ -38,9 +38,12 @@ function world(on: On, o: World = {}) {
   const plain = (p: string) => p.replaceAll('\\', '/').replace(/^[A-Za-z]:/u, '')
   on('fs.exists', (_$, e) => ({ value: disk.has(plain(e.path)) || (o.exists ?? []).includes(plain(e.path)) }))
   const entry = (f: string, mtimeMs: number) => ({ name: f.split('/').at(-1) ?? '', kind: 'file' as const, size: 1, mtimeMs, isLink: false })
+  // files on the in-memory disk look written just now; folders are the ones their paths go through
+  on('fs.stat', (_$, e) => (disk.has(plain(e.path)) ? { value: { kind: 'file' as const, size: 1, mtimeMs: t, isLink: false } } : { deny: 'ENOENT' }))
   on('fs.list', (_$, e) => {
     const dir = `${plain(e.path)}/`, direct = (f: string) => f.startsWith(dir) && !f.slice(dir.length).includes('/')
-    return { value: [...(o.old ?? []).filter(direct).map((f) => entry(f, 0)), ...[...disk.keys()].filter(direct).map((f) => entry(f, 1_800_000_000_000))] }
+    const subdirs = [...new Set([...disk.keys()].filter((f) => f.startsWith(dir) && f.slice(dir.length).includes('/')).map((f) => f.slice(dir.length).split('/')[0] ?? ''))]
+    return { value: [...(o.old ?? []).filter(direct).map((f) => entry(f, 0)), ...[...disk.keys()].filter(direct).map((f) => entry(f, t)), ...subdirs.map((d) => ({ name: d, kind: 'dir' as const, size: 0, mtimeMs: t, isLink: false }))] }
   })
   const writes: string[] = []
   on('fs.write', (_$, e) => { writes.push(plain(e.path)); disk.set(plain(e.path), e.text); return { value: undefined } })
@@ -57,6 +60,8 @@ function world(on: On, o: World = {}) {
     runs.push([...e.argv])
     const [, , , op, dir, me, n] = e.argv
     let out = e.argv.includes('--git-common-dir') ? '/work/.git\n' : e.argv.includes('--show-toplevel') ? `${o.top ?? cwd}\n` : ''
+    // push-wave's turn-tail.mts: how many of the fresh transcripts have a turn still open (here: all of them)
+    if ((e.argv[1] ?? '').endsWith('turn-tail.mts')) out = String(e.argv.length - 2)
     // the slot script: an exclusive create of lookup-<i>.lock holding the claimer's token, a release only of its own
     if (e.argv[1] === '-e' && op === 'claim') {
       const free = o.slotsHeld === true ? undefined : [0, 1].find((i) => !disk.has(`${plain(dir ?? '')}/lookup-${i}.lock`))
@@ -212,13 +217,18 @@ test('#7 past the hard line a reading is a logged skip', async ($, on) => {
 })
 
 test('#8 + B: both look-up slots held: a git look-up is "not available" and starts nothing, and the facts say the diff is not available', async ($, on) => {
-  const w = world(on, { tick: 2000, slotsHeld: true, verdicts: [json({ verdict: 'LOOKUP', lookups: ['GREP foo'] }), '{"verdict":"PASS","why":"ok"}'] })
+  // both locks are on disk and fresh; another chat of this repository is at work (a fresh transcript in its folder)
+  const w = world(on, { tick: 5000, slotsHeld: true, files: { '/cfg/makarasty/kaguya/slots/lookup-0.lock': 'x', '/cfg/makarasty/kaguya/slots/lookup-1.lock': 'y', '/cfg/projects/-work/other.jsonl': '{}' }, verdicts: [json({ verdict: 'LOOKUP', lookups: ['GREP foo'] }), '{"verdict":"PASS","why":"ok"}'] })
   await turn($)
-  // each slot wait sleeps 300 ms a round (the clock here runs 2 s a read, so 10 s pass in a few rounds)
-  for (let i = 0; i < 50 && w.opus().length < 2; i++) await new Promise((r) => setTimeout(r, 100))
+  // each slot wait sleeps 1.5 s a round (the clock here runs 5 s a read, so 10 s pass in one round)
+  for (let i = 0; i < 80 && w.opus().length < 2; i++) await new Promise((r) => setTimeout(r, 100))
   expect(w.runs.some((a) => a.includes('grep') && a.includes('foo'))).toBe(false)
   expect(w.opus()[0]?.prompt).toContain('diff: not available')
   expect(w.opus()[1]?.prompt).toContain('not available: two look-ups')
+  // round 3: no slot is no reason to say the push is not held (the hold needs no slot)
+  expect(w.opus()[0]?.prompt).toContain('push: held (1 other chats')
+  // round 3: while both locks look fresh the wait reads them and starts no claim process at all
+  expect(w.runs.filter((a) => a[1] === '-e' && a[3] === 'claim')).toHaveLength(0)
 })
 
 test('A: the slot is taken by the slot script, its token rewritten before each process, and released only by its holder', async ($, on) => {

@@ -134,6 +134,23 @@ ok('slots: the claim is an exclusive create; a stale one is taken over; a releas
   rmSync(dir, { recursive: true, force: true })
 })
 
+ok('slots, round 3: a takeover that finds a fresh lock behind the stale check puts it back; a stale one goes', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'kaguya-slot3-'))
+  const run = (args: string[]): string => spawnSync(process.execPath, ['-e', SLOT_SCRIPT, ...args], { encoding: 'utf8' }).stdout.trim()
+  // chat A has just made a fresh lock; chat B, whose age check ran on the old one a moment earlier, now takes over
+  assert.equal(run(['claim', dir, 'A', '30000']), '0')
+  assert.equal(run(['takeover', dir, 'B', '30000', '0', '-1']), 'kept')
+  assert.equal(readFileSync(join(dir, 'lookup-0.lock'), 'utf8'), 'A')
+  utimesSync(join(dir, 'lookup-0.lock'), new Date(Date.now() - 60000), new Date(Date.now() - 60000))
+  assert.equal(run(['takeover', dir, 'B', '30000', '0', '-1']), 'removed')
+  rmSync(dir, { recursive: true, force: true })
+})
+
+ok('mask, round 3: no mask on «Patient List updated» or a version number; names and phones still go', () => {
+  for (const k of ['Patient List updated', 'version 8 100 200 30 40']) assert.equal(mask(k), k)
+  for (const [s, g] of [['Пациентка Иванова Мария пришла', 'Иванова'], ['звонить 8-916-123-45-67', '916'], ['8 (916) 123-45-67', '916']] as const) assert.ok(!mask(s).includes(g), mask(s))
+})
+
 ok('entries: his words, the app\'s own turn starters, calls and output; sidechain dropped', () => {
   const u = (text: string, uuid: string): string => JSON.stringify({ type: 'user', uuid, message: { content: text } })
   const e = entries([

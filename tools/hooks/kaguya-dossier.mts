@@ -182,23 +182,33 @@ const MASKS: [RegExp, string][] = [
   [/\b[1-9][AC-HJKMNP-RT-Y][AC-HJKMNP-RT-Y\d]\d-?[AC-HJKMNP-RT-Y][AC-HJKMNP-RT-Y\d]\d-?[AC-HJKMNP-RT-Y]{2}\d{2}\b/gu, '<member id>'],
   // phones: international with a +, US 3-3-4, RU 8 (xxx) xxx-xx-xx and 8-xxx-xxx-xx-xx, UA 0xx xxx xx xx; never an ISO
   // date (4-2-2)
-  [/(?<![\w+])\+\d{1,3}[ -]?\(?\d{2,4}\)?[ -]?\d{3}[ -]?\d{2,4}(?:[ -]?\d{2})?(?!\w)|\(\d{3}\) ?\d{3}-\d{4}\b|\b\d{3}[-.]\d{3}[-.]\d{4}\b|\b[78][ -]?\(?\d{3}\)?[ -]?\d{3}[ -]\d{2}[ -]\d{2}\b|\b0\d{2} \d{3} \d{2} \d{2}\b/gu, '<phone>'],
+  [/(?<![\w+])\+\d{1,3}[ -]?\(?\d{2,4}\)?[ -]?\d{3}[ -]?\d{2,4}(?:[ -]?\d{2})?(?!\w)|\(\d{3}\) ?\d{3}-\d{4}\b|\b\d{3}[-.]\d{3}[-.]\d{4}\b|\b[78](?: ?\(\d{3}\) ?|-\d{3}-)\d{3}-\d{2}-\d{2}\b|\b0\d{2} \d{3} \d{2} \d{2}\b/gu, '<phone>'],
   // a birth date after its label, with or without a colon (ДР 12.03.1985); a date alone is left: logs date things too
   [new RegExp(`${L}((?:др|д\\.р\\.|дата рождения|дата народження|dob|date of birth|born|родил\\p{L}*|народи\\p{L}*)\\s*[:=]?\\s*)\\d{1,2}[./-]\\d{1,2}[./-]\\d{2,4}`, 'giu'), '$1<date>'],
-  // a name right after the word for a patient, in any case form, no label needed (Пациентка Иванова Мария пришла)
-  [new RegExp(`${L}((?:[Пп]ациент|[Пп]ацієнт|[Бб]ольн|[Хх]вор)\\p{Ll}*|[Pp]atient)(\\s+)\\p{Lu}\\p{Ll}+(?:\\s+\\p{Lu}\\p{Ll}+){0,2}`, 'gu'), '$1$2<person>'],
+  // a name right after the word for a patient, in any case form, no label needed (Пациентка Иванова Мария пришла): two or
+  // three capitalised words, so "Patient List updated" stays
+  [new RegExp(`${L}((?:[Пп]ациент|[Пп]ацієнт|[Бб]ольн|[Хх]вор)\\p{Ll}*|[Pp]atient)(\\s+)\\p{Lu}\\p{Ll}+(?:\\s+\\p{Lu}\\p{Ll}+){1,2}`, 'gu'), '$1$2<person>'],
 ]
 // Runs of 9 or more letters and digits with a digit in them (ids, member numbers, tokens): the first two stay. A full
 // 40-hex commit id and the parts of a uuid are names of things in the repository, not a person's data: they stay.
 const LONG_ID = /\b(?![0-9a-f]{40}\b)(?<![0-9a-f]{8}-(?:[0-9a-f]{4}-){0,3})(?![0-9a-f]{8}-[0-9a-f]{4}-)(?=[A-Za-z0-9]*\d)([A-Za-z0-9]{2})[A-Za-z0-9]{7,}\b/gu
 // The look-up slots (kaguya.ts withSlot): one lock file per slot, taken by an exclusive create, so two chats can never
 // both hold one; a lock older than the stale line is a dead run's and is taken over; a release removes only its own.
-//   node -e SLOT_SCRIPT claim <dir> <token> <staleMs>   prints the slot taken, or -1
-//   node -e SLOT_SCRIPT release <dir> <token> <slot>    removes that slot's lock if it still holds <token>
+//   node -e SLOT_SCRIPT claim <dir> <token> <staleMs>          prints the slot taken, or -1
+//   node -e SLOT_SCRIPT release <dir> <token> <slot>           removes that slot's lock if it still holds <token>
+//   node -e SLOT_SCRIPT takeover <dir> <token> <staleMs> <i> [<ageCheckMs>]  the stale step alone: kept|removed|none
+//     (<ageCheckMs> -1 stands for an age check that already ran on an older lock: the test of the race)
+// A stale lock is taken over by renaming it to a name of this run's own, then checking what was renamed: between an
+// age check and a remove, another chat may have replaced the old lock with its fresh one (a review found both then held
+// slot 0). A fresh lock caught that way is linked back (a link fails if the name was taken meanwhile) and left alone.
 export const SLOT_SCRIPT = [
-  'const fs = require("fs"), p = require("path"); const [op, dir, me, n] = process.argv.slice(1);',
-  'if (op === "claim") { fs.mkdirSync(dir, { recursive: true }); for (const i of [0, 1]) { const f = p.join(dir, `lookup-${i}.lock`);',
-  '  try { if (Date.now() - fs.statSync(f).mtimeMs > Number(n)) fs.rmSync(f, { force: true }) } catch {}',
+  'const fs = require("fs"), p = require("path"); const [op, dir, me, n, k, pre] = process.argv.slice(1);',
+  'const takeover = (i, before) => { const f = p.join(dir, `lookup-${i}.lock`), t = `${f}.${me}.${process.pid}`;',
+  '  try { if (Date.now() - fs.statSync(f).mtimeMs <= before) return "none"; fs.renameSync(f, t) } catch { return "none" }',
+  '  try { if (Date.now() - fs.statSync(t).mtimeMs <= Number(n)) { try { fs.linkSync(t, f) } catch {} fs.rmSync(t, { force: true }); return "kept" } } catch {}',
+  '  fs.rmSync(t, { force: true }); return "removed" };',
+  'if (op === "takeover") process.stdout.write(takeover(Number(k), Number(pre ?? n)));',
+  'if (op === "claim") { fs.mkdirSync(dir, { recursive: true }); for (const i of [0, 1]) { const f = p.join(dir, `lookup-${i}.lock`); takeover(i, Number(n));',
   '  try { fs.writeFileSync(f, me, { flag: "wx" }); process.stdout.write(String(i)); process.exit(0) } catch {} } process.stdout.write("-1") }',
   'if (op === "release") { const f = p.join(dir, `lookup-${n}.lock`); try { if (fs.readFileSync(f, "utf8") === me) fs.rmSync(f, { force: true }) } catch {} }',
 ].join('\n')
