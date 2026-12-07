@@ -1,5 +1,32 @@
 # Changelog
 
+## makarasty-tools 1.20.84 — 2026-12-07
+
+Owner, 2026-12-07: agents stop half way, fill the chat with text he never reads, the 🟡 mark stays on finished chats,
+and Telegram «спамит ... даже когда я просил его молчать». Measured first [M100], then red-teamed by four agents
+(misfires, lost clauses, recount, can it be built); their findings shaped every line below.
+- **title-status, 🟡 cleared when the agents are done:** the busy check at turn end asks the host's agent list
+  (`$.agent.list()`, pending/running/waiting) instead of parsing end notices, which missed a notice delivered inside a
+  running turn or as a hand-back (91 of 175 such turn ends kept 🟡). If the list cannot be read, a task notice clears the
+  flag. The turn's length is recorded for the phone line.
+- **notify, fewer phone lines:** no finish line while the chat collects in hold mode, and none for a turn under 2
+  minutes unless it asks him something (a hold-mode chat sent 23 in 20 minutes; 35 % of 124 lines came within 3 minutes
+  of the same chat's last). An unknown turn length still sends; the armed message is unchanged.
+- **habits:** check what this machine can check before writing «не проверено»; before the final report stop the check
+  servers and background runs this chat started that nothing links to, and clear its own temp files; the app's "say
+  what you're doing" reminder gets one «›» line; a push of one's own work branch is not "sent off this machine", and
+  another chat's red test does not hold it. Cap 2200 → 2900.
+- **parallel:** on new ground (a vendor or API, an integration, a library new to the project) read its docs, changelog,
+  closed issues and git history before building, findings in the chat; a red team on them before an integration, money
+  or data change. Cap 1700 → 2200.
+- **pace, notes on events instead of more start-up text:** a wake after a subagent's report or a task notice gets "do
+  not retell it, one «›» line, a failure now"; the person's message delivered mid-turn gets "walk it before the final
+  answer" (once per turn; a go, a code or a lone screenshot is not walked; hold mode excepted); a push that went through
+  gets "watch CI in the background if the repo has a run, one rerun for an infra failure, «CI нет» otherwise".
+  `MAKARASTY_PACE=off` drops all three.
+- Not changed: the thinking summaries the app shows as updates (the lines of his 12-07 screenshot) — no text rule was
+  seen to reach them [M100].
+
 ## makarasty-tools 1.20.83 — 2026-12-04
 
 check.mts failed the avatars decision page at 1440x900 only: «Tab into the comment of block 1 leaves it under the

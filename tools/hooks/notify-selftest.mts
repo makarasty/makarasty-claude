@@ -15,7 +15,7 @@
 
 import { spawn, spawnSync } from 'node:child_process';
 import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { pathToFileURL } from 'node:url';
 import { must, asText, field, isList, isRecord } from './narrow.mts';
@@ -920,6 +920,32 @@ section('his own unarmed chat: one silent finish line with what it did (owner, 2
   writeFileSync(conf, JSON.stringify({ ...jsonOf(confExcerpt), finishes: false }));
   own({});
   count('"finishes": false in notify.json turns the lines off', sent);
+  writeFileSync(conf, confExcerpt);
+  // Quiet turns (2026-12-07): a hold list being collected, and a turn under two minutes that asks nothing.
+  const holdIndex = `${tmp}/makarasty/hold/s9/index.md`;
+  mkdirSync(dirname(holdIndex), { recursive: true });
+  writeFileSync(holdIndex, 'collecting хута');
+  const quiet = lines();
+  own({});
+  count('a chat that is collecting a hold list sends nothing', quiet);
+  writeFileSync(holdIndex, 'released хута');
+  own({});
+  count('the same chat once the list is released sends', quiet + 1);
+  writeFileSync(holdIndex, 'collecting хута');
+  ago(holdIndex, 90000);
+  own({});
+  count('a list untouched for a day no longer holds the line back', quiet + 2);
+  rmSync(dirname(holdIndex), { recursive: true, force: true });
+  own({ turn_ms: 30_000 });
+  count('a 30 s turn sends nothing', quiet + 2);
+  own({ turn_ms: 300_000 });
+  count('a 300 s turn sends', quiet + 3);
+  own({ turn_ms: 30_000, waits: '1' });
+  count('a 30 s turn that asked him sends', quiet + 4);
+  own({ turn_ms: 30_000, last_assistant_message: 'Готово. Удалить лог?' });
+  count('a 30 s turn that ends on a question sends', quiet + 5);
+  own({});
+  count('a turn of unknown length sends', quiet + 6);
   writeFileSync(conf, confExcerpt);
   rmSync(profile, { force: true });
 }

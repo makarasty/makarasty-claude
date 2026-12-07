@@ -59,7 +59,7 @@ function world(on: On, reply: string | undefined, env: Record<string, string> = 
   on('session.messages', () => ({ value: said.map((m) => ({ ...m, toolUses: [] })) }))
   on('tool.call', (_$, e) => { ran.push(e.tool); return { result: 'ok' } })
   on('prompt.submit', (_$, e) => ({ text: e.text }))
-  mock.env(on, { CLAUDE_CONFIG_DIR: '/cfg', MAKARASTY_SCREEN: 'off', ...env })
+  mock.env(on, { CLAUDE_CONFIG_DIR: '/cfg', MAKARASTY_SCREEN: 'off', MAKARASTY_PACE: 'off', ...env }) // pace's CI note after a push is pace.test's
   const clock = mock.clock(on, { now: 1_000_000 })
   on('session.id', () => ({ value: 's1' }))
   on('session.cwd', () => ({ value: '/work' }))

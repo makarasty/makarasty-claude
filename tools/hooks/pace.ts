@@ -30,6 +30,43 @@ export const NEW_FILE =
   'A new source file: before filling it out, find what this codebase already has for the same job (Grep the ' +
   'neighbours for the helper, component or pattern: formatting, validation, data access, UI controls) and reuse or ' +
   'extend it; write new code only for what nothing covers, and name the pieces you reused in the final report, not in chat between steps.'
+// 2026-12-07: wake turns retold each subagent's report (2 992 text-only messages in 7 days), while a failure in a
+// hand-back still has to reach the person at once [M99] [M100]. The note rides on the wake itself.
+export const WAKE =
+  'A background task or agent just reported. If work remains, do not retell its report: go to the next step, with at most ' +
+  'one «›» line; a failure or blocker gets that line now (what failed, what happens next). The turn that finishes the work ' +
+  'gives the full final answer.'
+
+// 2026-12-07: 24 % of what the person asked for mid-turn was not done by the turn's end; updating the plan list did not
+// change it [M100]. The note rides on the message itself, once per turn.
+export const MID_TURN =
+  'The person wrote while you work. If it asks for something to be done or answered, it joins this task: before the final ' +
+  'answer say it is done (with its check) or open (why, next step). A go, a code, thanks or a lone screenshot is not walked; ' +
+  'in hold mode the hold list is the walk. A message that changes the whole job gets one line on what happens to the original request.'
+
+const midNoted = new Map<string, string>()
+// The note for a prompt that reaches a session: a wake (a task notice or another session's hand-back) or the person's
+// message delivered into a running turn. Undefined for a prompt that starts a turn of its own.
+export const promptNote = (e: { origin?: { kind: string } | undefined; turnId?: string | undefined }, sid: string): string | undefined => {
+  const kind = e.origin?.kind
+  if (kind === 'task-notification' || kind === 'peer') return WAKE
+  if ((kind === 'composer' || kind === 'bridge') && e.turnId !== undefined) {
+    if (midNoted.get(sid) === e.turnId) return undefined
+    midNoted.set(sid, e.turnId)
+    if (midNoted.size > 50) midNoted.delete(must(midNoted.keys().next().value))
+    return MID_TURN
+  }
+  return undefined
+}
+
+// 2026-12-07: a push reported done while CI was red (11-25), and a chat sat 78 minutes re-running a macOS runner that was
+// never acquired; the main repo has no CI at all [M100]. The note rides on a push that went through.
+export const PUSHED =
+  'After this push: if the repo has CI for it (`gh run list -L 3` shows a run for this commit), run `gh run watch <id> ' +
+  '--exit-status` in the background with a kill-after limit and act on its notice, never a polling loop. Red in your change: ' +
+  'fix it in this task. A runner or network failure: one rerun, then one line. No run: write «CI нет» and move on.'
+export const isPush = (cmd: string): boolean => /(?:^|[;&|]\s*|\s)git(?:\s+-C\s+\S+)?\s+push\b/u.test(cmd)
+
 const SOURCE = /\.(?:[cm]?[jt]sx?|vue|svelte|py|go|rs|java|kt|swift|cs|rb|php)$/iu
 const NOT_SOURCE = /(?:^|[\\/])(?:tests?|__tests__|spec|docs?|scratchpad|node_modules|dist|build|\.claude|fixtures?)(?:[\\/]|$)|\.(?:test|spec)\.[a-z]+$|[\\/](?:Temp|tmp)[\\/]/iu
 export const isNewSourcePath = (p: string): boolean => SOURCE.test(p) && !NOT_SOURCE.test(p)
@@ -54,6 +91,19 @@ export const register: Register = on => {
     noted.set(sid, turn)
     if (noted.size > 50) noted.delete(must(noted.keys().next().value))
     return { ...ran, context: [...(ran.context ?? []), NEW_FILE] }
+  }).catch((_$, e, next) => next(e))
+
+  on('prompt.submit', { text: /[\s\S]*/u }, async ($, e, next) => {
+    const note = promptNote(e, await $.session.id().catch(() => ''))
+    if (note === undefined || (await $.env.get('MAKARASTY_PACE')) === 'off') return next(e)
+    return next({ ...e, context: [...(e.context ?? []), note] })
+  }).catch((_$, e, next) => next(e))
+
+  on('tool.call', { tool: /^(Bash|PowerShell)$/u }, async ($, e, next) => {
+    const ran = await next(e)
+    if (e.agentId !== undefined || ran.deny !== undefined || ran.isError || !isPush(asText(field(e, 'command')))) return ran
+    if ((await $.env.get('MAKARASTY_PACE')) === 'off') return ran
+    return { ...ran, context: [...(ran.context ?? []), PUSHED] }
   }).catch((_$, e, next) => next(e))
 
   on('tool.call', { tool: 'ScheduleWakeup' }, async ($, e, next) => {

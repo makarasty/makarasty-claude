@@ -394,7 +394,12 @@ test('token economy: once on startup, clear, resume and compact; MAKARASTY_ECONO
   // +120 on 11-20 for bare git: 96 guard refusals of a piped commit/push in 14 days.
   // +220 on 12-02 for the one-line-per-phase narration rule: text between tool calls was 62% of what chats showed him in 14 days [M99].
   expect(habits).toMatch(/one short line only when the phase changes, starting with «›», in the same message as the next tool call/u)
-  expect(habits.length).toBeLessThan(2200)
+  // +700 on 12-07: check what can be checked, clean up, one line for the app's reminder, a shared-branch push [M100].
+  expect(habits).toMatch(/«не проверено» is for what it cannot/u)
+  expect(habits).toMatch(/stop the check servers and background runs you started/u)
+  expect(habits).toMatch(/reminder gets one such line/u)
+  expect(habits).toMatch(/Another chat's red test does not hold your push/u)
+  expect(habits.length).toBeLessThan(2900)
 })
 
 test('habits: names each standing rule, under its budget', () => {
@@ -493,7 +498,9 @@ test('parallel: size from the code, shape picked unasked, long parts keep one ag
   // 1000 until 2026-11-24; the pipeline and wait lines [M89] cost about 130 tokens a session.
   // +180 on 12-02: the owner wants every chat to know it may spawn agents, start or message a chat, or research («зачем ограничивать?»).
   expect(parallel).toMatch(/Any chat may spawn agents, start or message a chat it started, or run research/u)
-  expect(parallel.length).toBeLessThan(1700)
+  // +470 on 12-07: read the docs, changelog, closed issues and git history before building on new ground [M100].
+  expect(parallel).toMatch(/closed issues and PRs on the error or feature/u)
+  expect(parallel.length).toBeLessThan(2200)
 })
 
 // 2026-11-23: answers in chat with links, a file only on ask or when it cannot fit, scope as named [M88].

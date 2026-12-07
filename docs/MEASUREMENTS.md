@@ -2162,3 +2162,35 @@ shared-dev-server cause in the Pulse project is that project's setup, recorded t
   late event overwriting a newer state, an auto-titler or the app overwriting a hook's title (a CLI hook's
   sessionTitle is ignored by the desktop sidebar, claude-code issue 55951). The app's own rename tool renamed this chat
   twice with no consent dialog.
+
+## M100 — Unfinished work, narration, mid-turn messages, the title mark and phone lines (2026-12-07)
+- **Sample:** the owner's typed prompts of every account, 2026-10-23..12-07 (2 553 in 622 chats, read by hand after
+  regex families in RU/UK/EN); main-chat transcripts of the last 7 days (192 sessions; a 40-session subsample by hand);
+  2 165 turns of 30 days for mid-turn messages, judged blind by model judges against 181 turns of the same length.
+- **Unfinished work:** 46 of 2 553 prompts (1.8 %) were strict or soft «не доделал / перепроверь»; 45 more were a bare
+  «продолжи», mostly after a pause, an overnight idle (18 of 38 in a recount came 9 h or more later) or an expired login,
+  which no text rule reaches (the recount confirms 6-9 of the 14 "answered the chat's own pause text"). About 18 of 28 strict
+  complaints followed a report that named a checkable item «не проверено» (CI, server tests, a browser look). 8 «откуда
+  ты взял» complaints and about 10 admitted guesses came from a source in hand not read. No shipped rule said to stop what
+  a chat started or to clear its temp files (grep of the hook texts).
+- **Narration:** the «›» one-line rule (12-02) was kept in 1.4-2 % of between-tool blocks (60 of ~4 200 in 134 sessions
+  that had it, 0 in 86 without; median 97 characters with it, 90 without), but bimodally: about 1 session in 10 follows
+  it (one, 12 of 19 blocks), the rest never. The lines of the owner's 12-07 screenshot are thinking summaries the app
+  shows as updates (cc963c3c lines 3203 and 3219), and no text rule was seen to change those (0 of 6 543 start with «›»).
+  The app's reminder "say in a few words what you're doing" fired 1 443 times in 178 of 192 sessions; it mostly raises
+  thinking summaries (57 % of next messages vs 19 % baseline in 3 sessions) and drew 23 of the 38 «›» lines in the
+  sessions that obey. Wake turns retelling a subagent's report: 2 992 text-only messages in 7 days (a lower bound).
+  Narration was about 3 % of output tokens: a reading cost, not a token cost.
+- **Mid-turn messages:** 228 in 175 of 2 165 turns (8 %). The original request was hurt in about 5 % of them (no
+  difference in follow-up complaints: 13 % vs 16 %), but 24 % of what the message asked for was not done by the turn's
+  end, judged from the final text by model judges (19 cases read by hand); about 45 % of those turns were the owner's
+  hold mode, a pause or a planned wait for agents, so the defect-like share is about 13 %. Without wrap_up 40 %, with it
+  15 % (a marker of a turn that ended normally, not a cause). The rise with more messages (18, 36, 56 %) is what
+  independent items give. Updating the plan list made no difference (78 % vs 75 % done).
+- **Title mark:** of 469 turn ends of marked chats since 12-02, in 175 every background agent the hook counted had
+  already ended; 91 of those (52 %) kept 🟡, because an end notice that arrives inside a running turn or as a hand-back
+  was not seen.
+- **Phone lines:** 124 finish lines 12-02..12-07 from 25 chats; 44 (35 %) within 3 minutes of the same chat's last one; a
+  chat in hold mode sent 23 in 20 minutes, one per dictated item. 55 % of 276 turns ran 2 minutes or less.
+- **Not measured:** whether the new texts move any of these numbers (to be re-read after a week); whether a text rule
+  changes what goes into the app's thinking updates.

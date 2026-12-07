@@ -18,7 +18,7 @@ function world(on: On, o: Git = {}) {
     return { result: 'ok' }
   })
   on('prompt.submit', (_$, e) => ({ text: e.text }))
-  mock.env(on, { CLAUDE_CONFIG_DIR: '/cfg', MAKARASTY_SCREEN: 'off', ...o.env })
+  mock.env(on, { CLAUDE_CONFIG_DIR: '/cfg', MAKARASTY_SCREEN: 'off', MAKARASTY_PACE: 'off', ...o.env }) // pace's CI note after a push is pace.test's
   mock.clock(on, { now: 1_000_000 })
   on('session.id', () => ({ value: 's1' }))
   on('session.cwd', () => ({ value: '/work' }))

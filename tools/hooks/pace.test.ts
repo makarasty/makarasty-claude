@@ -1,7 +1,8 @@
 import { expect, mock, test } from 'claude-code/testing'
 import type { On } from 'claude-code'
-import { NEW_FILE, PLAN, WAIT, isNewSourcePath } from './pace.ts'
+import { MID_TURN, NEW_FILE, PLAN, PUSHED, WAIT, WAKE, isNewSourcePath, isPush, promptNote } from './pace.ts'
 import { field, isList } from './narrow.mts'
+import { promptInput } from './test-events.ts'
 
 // The app beneath the hooks: a wakeup is scheduled, or refused.
 function app(on: On, o: { refuse?: boolean; env?: Record<string, string> } = {}) {
@@ -90,4 +91,68 @@ test('a refused wakeup gets no note', async ($, on) => {
 test('MAKARASTY_PACE=off drops the note', async ($, on) => {
   app(on, { env: { MAKARASTY_PACE: 'off' } })
   expect(ctx(await $.tool.call(wake()))).not.toContain(WAIT)
+})
+
+test('a wake gets the no-retelling note; a mid-turn message from the person gets the walk note once per turn; a new turn gets none', () => {
+  expect(promptNote({ origin: { kind: 'task-notification' } }, 'w1')).toBe(WAKE)
+  expect(promptNote({ origin: { kind: 'peer' }, turnId: 't0' }, 'w1')).toBe(WAKE)
+  expect(promptNote({ origin: { kind: 'composer' } }, 'w1')).toBeUndefined()
+  expect(promptNote({ origin: { kind: 'composer' }, turnId: 't1' }, 'w1')).toBe(MID_TURN)
+  expect(promptNote({ origin: { kind: 'bridge' }, turnId: 't1' }, 'w1')).toBeUndefined()
+  expect(promptNote({ origin: { kind: 'composer' }, turnId: 't2' }, 'w1')).toBe(MID_TURN)
+  expect(promptNote({ origin: { kind: 'plugin' }, turnId: 't3' }, 'w1')).toBeUndefined()
+  expect(promptNote({}, 'w1')).toBeUndefined()
+})
+
+test('the prompt hook puts the wake note beside a task notice and the walk note beside a mid-turn message; a new prompt and the switch get none', async ($, on) => {
+  const seen: unknown[] = []
+  mock.env(on, {})
+  on('session.id', () => ({ value: 's7' }))
+  on('prompt.submit', (_$, e) => { seen.push(e.context ?? []); return { text: e.text } })
+  await $.prompt.submit(promptInput({ text: 'task finished', origin: { kind: 'task-notification' } }))
+  await $.prompt.submit(promptInput({ text: 'и ещё вот это', turnId: 't9', origin: { kind: 'composer' } }))
+  await $.prompt.submit(promptInput({ text: 'новая задача', origin: { kind: 'composer' } }))
+  expect(seen).toEqual([[WAKE], [MID_TURN], []])
+})
+
+test('MAKARASTY_PACE=off drops the prompt notes', async ($, on) => {
+  const seen: unknown[] = []
+  mock.env(on, { MAKARASTY_PACE: 'off' })
+  on('session.id', () => ({ value: 's8' }))
+  on('prompt.submit', (_$, e) => { seen.push(e.context ?? []); return { text: e.text } })
+  await $.prompt.submit(promptInput({ text: 'task finished', origin: { kind: 'task-notification' } }))
+  expect(seen).toEqual([[]])
+})
+
+test('which commands are a push', () => {
+  for (const c of ['git push', 'git push origin Max', 'git -C /r push', 'cd /r && git push -u origin x', 'npm test; git push']) expect(isPush(c)).toBe(true)
+  for (const c of ['git pull', 'git log --grep push', 'echo "push"', 'git commit -m "push it"', 'gitpush']) expect(isPush(c)).toBe(false)
+})
+
+test('a push that went through carries the CI note; a refused or failed push, a subagent push, another command and the switch do not', async ($, on) => {
+  let deny = false, err = false
+  mock.env(on, { MAKARASTY_PUSH_GUARD: 'off' }) // its own word on a push is push-guard.test's
+  mock.clock(on, { now: 1_000_000 })
+  on('session.id', () => ({ value: 's1' }))
+  on('session.turns', () => ({ value: 1 }))
+  on('fs.exists', () => ({ value: false }))
+  on('fs.read', () => ({ deny: 'ENOENT' }))
+  on('fs.write', () => ({ value: undefined }))
+  on('tool.call', () => (deny ? { deny: 'guard' } : err ? { result: 'rejected', isError: true } : { result: 'ok' }))
+  expect(ctx(await $.tool.call({ tool: 'Bash', command: 'git push' })).at(-1)).toBe(PUSHED)
+  expect(ctx(await $.tool.call({ tool: 'PowerShell', command: 'git push origin Max' })).at(-1)).toBe(PUSHED)
+  expect(ctx(await $.tool.call({ tool: 'Bash', command: 'git status' }))).not.toContain(PUSHED)
+  const sub = { tool: 'Bash' as const, command: 'git push', agentId: 'a1' } // the envelope field a subagent's call carries
+  expect(ctx(await $.tool.call(sub))).not.toContain(PUSHED)
+  err = true
+  expect(ctx(await $.tool.call({ tool: 'Bash', command: 'git push' }))).not.toContain(PUSHED)
+  err = false; deny = true
+  expect(await $.tool.call({ tool: 'Bash', command: 'git push' })).toEqual({ deny: 'guard' })
+})
+
+test('MAKARASTY_PACE=off drops the push note', async ($, on) => {
+  mock.env(on, { MAKARASTY_PACE: 'off' })
+  on('session.id', () => ({ value: 's1' }))
+  on('tool.call', () => ({ result: 'ok' }))
+  expect(ctx(await $.tool.call({ tool: 'Bash', command: 'git push' }))).not.toContain(PUSHED)
 })

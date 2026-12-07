@@ -1,6 +1,7 @@
 import { expect, mock, test } from 'claude-code/testing'
-import type { On } from 'claude-code'
-import { WAIT, WORK, endedIn, endsOnQuestion, launchedIn, titled } from './title-status.ts'
+import type { AgentInfo, On } from 'claude-code'
+import type { Engine } from 'claude-code/testing'
+import { WAIT, WORK, endsOnQuestion, launchedAsync, titled } from './title-status.ts'
 import { promptInput, turnInput } from './test-events.ts'
 import { asText, fieldsOf } from './narrow.mts'
 
@@ -13,7 +14,8 @@ const ENDED = '<task-notification>\n<task-id>a873b2eaf68736590</task-id>\n<tool-
 const settle = async (): Promise<void> => { for (let i = 0; i < 300; i++) await Promise.resolve() }
 
 // The desktop app beneath the hooks: one title, renamed as set_session_title asks; get_session answers like the app.
-function app(on: On, o: { parent?: string; pinned?: boolean; decline?: boolean; env?: Record<string, string> } = {}) {
+// agents: what $.agent.list() answers (a function, so a test can change it between turns), or 'deny' when the list fails.
+function app(on: On, o: { parent?: string; pinned?: boolean; decline?: boolean; env?: Record<string, string>; agents?: () => AgentInfo[] | 'deny' } = {}) {
   let title = 'Chats: status icon'
   const titles: string[] = []
   let sets = 0
@@ -44,6 +46,7 @@ function app(on: On, o: { parent?: string; pinned?: boolean; decline?: boolean; 
   on('turn.start', (_$, e) => ({ turnId: e.turnId }))
   on('turn.complete', (_$, e) => ({ text: e.answer }))
   on('session.messages', () => ({ value: [] }))
+  on('agent.list', () => { const rows = o.agents?.() ?? []; return rows === 'deny' ? { deny: 'agent list unavailable' } : { value: rows } })
   return { titles, title: () => title, sets: () => sets }
 }
 
@@ -54,11 +57,10 @@ test('the mark replaces any old mark and keeps the title', () => {
   expect(titled('Chats: 🟡 in the middle', '')).toBe('Chats: 🟡 in the middle')
 })
 
-test('background launches and their end notices are read from the real texts', () => {
-  expect(launchedIn(LAUNCH)).toEqual(['a873b2eaf68736590'])
-  expect(launchedIn(BASH)).toEqual([]) // a dev server never reports an end: it must not keep the chat yellow
-  expect(endedIn(ENDED)).toEqual(['a873b2eaf68736590'])
-  expect(endedIn(ENDED.replace('completed', 'running'))).toEqual([])
+test('only an Agent result that says it launched in the background counts for the fallback', () => {
+  expect(launchedAsync(LAUNCH)).toBe(true)
+  expect(launchedAsync(BASH)).toBe(false) // a dev server never reports an end: it must not keep the chat yellow
+  expect(launchedAsync('Готово: 3 правки.\nagentId: adf61e5ba59652f97 (use SendMessage with to: adf61e5ba59652f97)\n<usage>x</usage>')).toBe(false)
 })
 
 test('a turn that ends on a question waits on the person; a statement does not', () => {
@@ -101,15 +103,70 @@ test('an open dialog is blue while it waits and yellow once answered', async ($,
   expect(a.title()).toBe('🟡 Chats: status icon')
 })
 
-test('a background agent keeps it yellow after the turn ends, until its end notice arrives', async ($, on) => {
-  const a = app(on)
+const agent = (status: AgentInfo['status'], o: Partial<AgentInfo> = {}): AgentInfo => ({ id: 'a873b2eaf68736590', description: 'Research', type: 'general-purpose', status, ...o })
+
+// The turn that launched a background agent has ended: the chat is yellow while the engine lists it as busy.
+async function launched($: Engine, a: { title: () => string }) {
   await $.turn.start({ text: 'сделай', turnId: 't1' })
   await $.tool.call({ tool: 'Agent', description: 'Research', prompt: 'p', run_in_background: true })
   await $.turn.complete(turnInput('Жду агента.'))
   await settle()
   expect(a.title()).toBe('🟡 Chats: status icon')
+}
+
+test('a background agent keeps it yellow after the turn ends, until the engine says it is done', async ($, on) => {
+  let status: AgentInfo['status'] = 'running'
+  const a = app(on, { agents: () => [agent(status)] })
+  await launched($, a)
+  status = 'completed'
   await $.turn.start({ text: ENDED, turnId: 't2' })
   await $.turn.complete(turnInput('Агент закончил, всё готово.', { turnId: 't2' }))
+  await settle()
+  expect(a.title()).toBe('Chats: status icon')
+})
+
+test('an end notice that reached the chat mid-turn or as a hand-back with no task id still clears it', async ($, on) => {
+  let status: AgentInfo['status'] = 'running'
+  const a = app(on, { agents: () => [agent(status)] })
+  await launched($, a)
+  await $.turn.start({ text: 'как дела?', turnId: 't2' })
+  status = 'completed'
+  await $.prompt.submit(promptInput({ text: ENDED, origin: { kind: 'task-notification' } })) // delivered into the running turn: no turn.start
+  await $.turn.complete(turnInput('Агент закончил, всё готово.', { turnId: 't2' }))
+  await settle()
+  expect(a.title()).toBe('Chats: status icon')
+  await $.turn.start({ text: 'Another Claude session sent a message: <agent-message from="a873b2eaf68736590"> [Subagent hand-back] ...', turnId: 't3' })
+  await $.turn.complete(turnInput('Принял отчёт.', { turnId: 't3' }))
+  await settle()
+  expect(a.title()).toBe('Chats: status icon')
+})
+
+test('one agent of two still running keeps it yellow; waiting counts, idle and a subagent of a subagent do not', async ($, on) => {
+  let rows: AgentInfo[] = [agent('completed'), agent('running', { id: 'b2' })]
+  const a = app(on, { agents: () => rows })
+  await launched($, a)
+  rows = [agent('completed'), agent('waiting', { id: 'b2' })]
+  await $.turn.start({ text: 'ещё', turnId: 't2' })
+  await $.turn.complete(turnInput('Жду.', { turnId: 't2' }))
+  await settle()
+  expect(a.title()).toBe('🟡 Chats: status icon')
+  rows = [agent('idle'), agent('running', { id: 'c3', parentId: 'b2' })]
+  await $.turn.start({ text: 'ещё', turnId: 't3' })
+  await $.turn.complete(turnInput('Готово.', { turnId: 't3' }))
+  await settle()
+  expect(a.title()).toBe('Chats: status icon')
+})
+
+test('with the engine list failing, a background agent keeps it yellow until a task notification, and nothing crashes', async ($, on) => {
+  const a = app(on, { agents: () => 'deny' })
+  await launched($, a)
+  await $.turn.start({ text: 'ещё', turnId: 't2' })
+  await $.turn.complete(turnInput('Жду.', { turnId: 't2' }))
+  await settle()
+  expect(a.title()).toBe('🟡 Chats: status icon')
+  await $.prompt.submit(promptInput({ text: ENDED, origin: { kind: 'task-notification' } }))
+  await $.turn.start({ text: ENDED, turnId: 't3' })
+  await $.turn.complete(turnInput('Агент закончил.', { turnId: 't3' }))
   await settle()
   expect(a.title()).toBe('Chats: status icon')
 })
@@ -167,7 +224,6 @@ test('a declined rename is asked once, never again in this chat', async ($, on) 
 })
 
 test('a foreground agent result and a bold closing question', () => {
-  expect(launchedIn('Готово: 3 правки.\nagentId: adf61e5ba59652f97 (use SendMessage with to: adf61e5ba59652f97)\n<usage>x</usage>')).toEqual([])
   expect(endsOnQuestion('Готово.\n\n**Удалить лог?**')).toBe(true)
   expect(endsOnQuestion('Готово (или оставить?)')).toBe(true)
 })

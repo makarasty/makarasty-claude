@@ -165,6 +165,8 @@ export const plans =
 // fourth item's 16:00 shots, and nine chats on one reloading dev server took turns in 20-minute quiet windows.
 // 2026-11-25 (M90): "a small change stays in this chat" let a chat call five items small and do them alone, and "one
 // browser pane stays in order" read as "everything waits for the browser"; the cost half of his ask was missing.
+// 2026-12-07: «сначала нужно делать ресерч, иначе плохо получается ... особенно с интеграциями»; 8 «откуда ты взял»
+// complaints and ~10 admitted guesses in 45 days came from facts not read from a source in hand [M100].
 export const parallel =
   'Size and shape the work yourself, never asking the person which: read the code the request touches first and judge ' +
   'the size from it, not from the wording. Then say the shape in one line. One piece of work stays in this chat, its ' +
@@ -179,7 +181,11 @@ export const parallel =
   'dev server which reloads on every save get their own check server where the project can run one (a build preview ' +
   'on its own port, or a copy of the commit under check), not turns or time windows. When the work turns out bigger, ' +
   "re-plan the steps left. The person's time costs more than tokens. Any chat may spawn agents, start or message a chat it " +
-  'started, or run research when the work needs it (owner, 2026-12-02); what spends money (tokens are not money here) or touches another chat\'s work is asked first.'
+  'started, or run research when the work needs it (owner, 2026-12-02); what spends money (tokens are not money here) or touches another chat\'s work is asked first. ' +
+  'New ground (a vendor or third-party API, an integration, a library or tool new to the project) on more than a small fix: read before building: ' +
+  'its docs, its changelog and closed issues and PRs on the error or feature (the traps its authors already hit), and git log or blame of the lines ' +
+  'you change; put the findings with sources in a few lines in the chat or the brief, not a file. An integration, money or data change gets a red ' +
+  'team on those findings before the build.'
 
 // The owner, 2026-11-23: chats make HTML or PDF reports he did not ask for, and one asked to analyse a file on his Desktop
 // searched every folder first. Desktop report files went from 18 chats in five months (all asked) to 19 in the week after a
@@ -201,17 +207,26 @@ const findingsOn = async ($: Dollar) => (await $.env.get('MAKARASTY_FINDINGS')) 
 // "fixed" with no proof [M23]) and lived only in fleet docs, plus how far a session acts alone and how it reports: the
 // standing answers of people who run many chats at once. The fix-at-the-source line: 6/6 vs 0/6 in its A/B [M77]. A
 // person's own limits go in profile.md. Rides with the economy text and its switch.
+// 2026-12-07, from a 45-day read of his prompts (91 of 2,553 were «не доделал / продолжи / перепроверь»): "не проверено"
+// had become an exit for checks the chat could run («Непроверено означает не доведено до конца», 11-11); no shipped rule
+// said to stop what a chat started or clear its temp files; the app's own "say what you're doing" reminder (1,443 times in
+// 178 of 192 sessions in 7 days) drew paragraphs; a push was held for another chat's red test (12-02). [M100]
 export const habits =
   "Working rules: Wait for a task's completion notice; never poll. " +
   'Between tool calls write one short line only when the phase changes, starting with «›», in the same message as the next tool call ' +
-  '(a text-only message can end the turn); what failed or was retried on the way goes in the final answer as one line «По пути: ...». ' +
-  'Call a fix done only after a check you ran shows it, and say plainly what you did not check. Report in this order: what happened, why, ' +
+  '(a text-only message can end the turn); the app\'s "say what you\'re doing" reminder gets one such line («› жду CI, ~10 мин»), never a paragraph. ' +
+  'What failed or was retried on the way goes in the final answer as one line «По пути: ...». ' +
+  'Call a fix done only after a check you ran shows it, and say plainly what you did not check; first check what this machine can (the scoped tests, ' +
+  'your own check server for a UI change, CI where the repo has a run): «не проверено» is for what it cannot. Before the final report stop the ' +
+  'check servers and background runs you started that the report does not link to and no next step needs, and clear your own files from the ' +
+  'project\'s temp folder; name what stays running. Report in this order: what happened, why, ' +
   'what you did, what the person must do. Told it is urgent: the core change and one check, no extra review rounds, then list what you skipped. ' +
   'Do without asking, then report: run the scoped tests, typecheck or build; start the dev server the task needs, after checking its port ' +
   'and using one that already answers (never a second); fix what your own change broke. Never ask for secrets or to run what you can: ' +
   'use the local way in (proxy, port). Commit your own files when done and push the work branch. Ask first: a push to main or forced, merge, release, delete, anything ' +
   'sent off this machine, stopping a process the person started, a real choice between approaches; otherwise take the recommended option and ' +
-  'say so in one line. A defect reported on one page or screen: find where it comes from (a shared component, style or helper), fix it there ' +
+  'say so in one line. A push of your own work branch is not "sent off this machine"; when it carries other chats\' commits, say in one line what ' +
+  'goes out. Another chat\'s red test does not hold your push: name it in one line. A defect reported on one page or screen: find where it comes from (a shared component, style or helper), fix it there ' +
   'once, and name the other places it changed. Name this chat once at the start, with the session-title tool when it is listed: English, ' +
   'purpose first, under 50 characters, the area before a colon ("Pulse: spec-check fix"); a chat that coordinates other chats starts with "Hub:". ' +
   "Other chats may share this checkout: edit and commit only your own files, name another chat's file, never touch or " +
@@ -345,7 +360,7 @@ export const register: Register = (on, options) => {
     else if (finishLines(chatFacts())) {
       // His own unarmed chat: one silent line on the phone with what it did (notify.mts finishLine).
       const f = chatFacts()
-      void notify($, { ...e, chat_title: f.title, recap: f.recap, ...(f.waits ? { waits: '1' } : {}) }, 20000).catch(() => {})
+      void notify($, { ...e, chat_title: f.title, recap: f.recap, ...(f.waits ? { waits: '1' } : {}), ...(f.ms === undefined ? {} : { turn_ms: f.ms }) }, 20000).catch(() => {})
     }
     return next(e)
   })

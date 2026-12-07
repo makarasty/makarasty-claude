@@ -17,13 +17,15 @@ export const titled = (title: string, mark: Mark): string => {
   return mark === '' ? bare : `${mark} ${bare}`
 }
 
-// A background agent this chat started, and the notices that say it ended. Only an Agent result that says it launched in
-// the background counts: a foreground agent's result also ends on "agentId: …" and never gets a notice, and a background
-// shell (a dev server, a watcher) never reports an end; either would keep the chat yellow for good.
-const LAUNCHED = /agentId: ([A-Za-z0-9_-]{6,})/gu
-const ENDED = /<task-id>([A-Za-z0-9_-]{6,})<\/task-id>[\s\S]{0,400}?<status>(?:completed|failed|killed|stopped|cancelled|error)<\/status>/gu
-export const launchedIn = (text: string): string[] => (/^Async agent launched/u.test(text.trim()) ? [...text.matchAll(LAUNCHED)].map((m) => m[1] ?? '').filter((id) => id !== '') : [])
-export const endedIn = (text: string): string[] => [...text.matchAll(ENDED)].map((m) => m[1] ?? '').filter((id) => id !== '')
+// Whether a background agent is still working is asked of the engine at the turn's end (`$.agent.list()`), not worked out
+// from notices: an end notice often arrives as a mid-turn attachment or a hand-back message with no task id, and a hook that
+// counted only the notices it read kept 52 % of such chats yellow for good (2026-12-07, 175 turn ends measured in transcripts).
+const BUSY = new Set<string>(['pending', 'running', 'waiting'])
+// Only if the engine's list is unavailable: an Agent result that says it launched in the background (a foreground agent's
+// result also carries "agentId: …" and never reports an end), until a task-notification prompt arrives. One notice clears
+// every agent then, which is the limit of this fallback.
+const LAUNCHED = /^Async agent launched/u
+export const launchedAsync = (text: string): boolean => LAUNCHED.test(text.trim())
 
 // What makes a finished turn wait on the person: a question or a page to look at.
 const PAGE = /\bnode\b[^\n|;&]*[\s"'/\\](?:report|proof)\.mts\b/u
@@ -50,14 +52,15 @@ let off = false // the person declined a rename, or the app refused one: leave t
 let wish: Mark = ''
 let writing = false // this hook's own get/set calls pass through its own tool.call hook (only the calling frame is skipped)
 let waits = false // this turn asked or showed a page
-const running = new Set<string>() // background agents and commands this chat started that have not reported back
+let unreported = false // fallback only: a background agent was launched and no task notification has come since
+let turnMs: number | undefined // how long the turn that just ended ran, for the phone's finish line; unknown until the turn ends
 let queue: Promise<void> = Promise.resolve()
 let wroteAt = 0
 let bareTitle = '' // the title as last read, without the mark
 let recap = '' // this turn's end-of-turn recap: the finish line on his phone says what the chat did with it
 
-// What the phone's finish line needs (gates.ts, at the Stop): whose chat, its name, what it did, whether it waits on him.
-export const chatFacts = (): { mine: boolean; title: string; recap: string; waits: boolean } => ({ mine: mine === true || typed, title: bareTitle, recap, waits })
+// What the phone's finish line needs (gates.ts, at the Stop): whose chat, its name, what it did, whether it waits on him, how long the turn ran.
+export const chatFacts = (): { mine: boolean; title: string; recap: string; waits: boolean; ms: number | undefined } => ({ mine: mine === true || typed, title: bareTitle, recap, waits, ms: turnMs })
 
 async function enabled($: Dollar): Promise<boolean> {
   if (off || (await $.env.get('MAKARASTY_TITLE_STATUS')) === 'off') return false
@@ -113,7 +116,7 @@ export const register: Register = (on) => {
   on('turn.start', { text: ANY }, async ($, e, next) => {
     waits = false
     recap = ''
-    for (const id of endedIn(e.text)) running.delete(id)
+    turnMs = undefined
     void show($, WORK)
     return next(e)
   }).catch((_$, e, next) => next(e))
@@ -132,7 +135,7 @@ export const register: Register = (on) => {
     if (wish !== WORK || (mine === true && (await $.clock.now().catch(() => 0)) - wroteAt > RECHECK_MS)) void show($, WORK)
     const r = await next(e)
     if (!passed(r)) return r
-    if (e.tool === 'Agent') for (const id of launchedIn(textOf(r))) running.add(id)
+    if (e.tool === 'Agent' && launchedAsync(textOf(r))) unreported = true
     const i = fieldsOf(e)
     if (e.tool === 'mcp__ccd_session_mgmt__set_session_title' && i['session_id'] === 'self') void show($, wish)
     if (e.tool === 'mcp__ccd_turn__wrap_up') recap = asText(i['recap'] ?? '').trim()
@@ -143,20 +146,21 @@ export const register: Register = (on) => {
   }).catch((_$, e, next) => next(e))
 
   on('prompt.submit', { text: ANY }, async (_$, e, next) => {
+    if (e.origin.kind === 'task-notification') unreported = false
     if (e.origin.kind === 'composer' || e.origin.kind === 'bridge') typed = true
     return next(e)
   }).catch((_$, e, next) => next(e))
 
   on('turn.complete', { reason: ANY }, async ($, e, next) => {
+    if (has(e.agentId)) return next(e)
+    turnMs = e.durationMs // before next: the Stop checks run under it and read this
     const r = await next(e)
-    if (has(e.agentId)) return r
     // A Stop check that sends the chat back keeps it working.
     if (field(r, 'block') !== undefined) { void show($, WORK); return r }
     if (e.isAborted) { void show($, ''); return r }
     if (e.reason !== 'answer' || waits || endsOnQuestion(e.answer)) { void show($, WAIT); return r }
-    // A notice delivered into the running turn raises no turn.start: read this turn's messages for the ends.
-    if (running.size) for (const m of await $.session.messages().catch(() => [])) for (const id of endedIn(m.text)) running.delete(id)
-    void show($, running.size ? WORK : '')
+    const busy = await $.agent.list().then((rows) => rows.some((a) => a.parentId === undefined && BUSY.has(a.status)), () => undefined)
+    void show($, (busy ?? unreported) ? WORK : '')
     return r
   }).catch((_$, e, next) => next(e))
 }

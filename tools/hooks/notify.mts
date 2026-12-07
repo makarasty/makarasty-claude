@@ -188,12 +188,14 @@ interface HookEvent {
   chat_title?: string;
   recap?: string;
   waits?: string;
+  turn_ms?: number;
 }
 const hookEventOf = (v: unknown): HookEvent => {
   const s = (k: string) => { const x = prop(v, k); return typeof x === 'string' ? { [k]: x } : {}; };
   const jobs = (k: string) => { const x = prop(v, k); return Array.isArray(x) ? { [k]: x.map((j: unknown) => ({ id: prop(j, 'id') })) } : {}; };
   const secs = prop(v, 'seconds_since_last_response');
-  return { ...s('session_id'), ...s('hook_event_name'), ...s('cwd'), ...s('source'), ...s('transcript_path'), ...s('last_assistant_message'), ...s('error'), ...s('notification_type'), ...s('message'), ...s('reason'), ...s('account_uuid'), ...s('chat_title'), ...s('recap'), ...s('waits'), ...jobs('background_tasks'), ...jobs('session_crons'), ...(typeof secs === 'number' ? { seconds_since_last_response: secs } : {}) };
+  const turnMs = prop(v, 'turn_ms');
+  return { ...s('session_id'), ...s('hook_event_name'), ...s('cwd'), ...s('source'), ...s('transcript_path'), ...s('last_assistant_message'), ...s('error'), ...s('notification_type'), ...s('message'), ...s('reason'), ...s('account_uuid'), ...s('chat_title'), ...s('recap'), ...s('waits'), ...jobs('background_tasks'), ...jobs('session_crons'), ...(typeof secs === 'number' ? { seconds_since_last_response: secs } : {}), ...(typeof turnMs === 'number' ? { turn_ms: turnMs } : {}) };
 };
 interface TgMessage {
   message_id: number;
@@ -603,9 +605,25 @@ function report(r: Result, quiet?: boolean) {
 // chat's own end-of-turn recap (already written, so no extra tokens), else the first line of its last message. Nothing
 // while a background job or loop will wake the chat (that later turn is the finish), nothing for a turn another Stop
 // hook sent back, nothing with "finishes": false in notify.json. Not kept on disk: a line Telegram never got is lost.
+// Quiet turns (2026-12-07, after 124 lines in 5 days, 35 % within 3 minutes of the chat's last, 23 for one hold list):
+// nothing while the chat is collecting a hold list (each dictated item is a turn), and nothing for a turn under
+// FINISH_MIN_MS unless it asks him; a turn of unknown length still sends.
+const FINISH_MIN_MS = 120_000;
+// Same rule as holding() in skill-router.ts: hold/<session>/index.md (or the older hold/<session>.md) starts with
+// `collecting` and was touched within a day.
+function holdCollecting(session: string | undefined): boolean {
+  if (session === undefined) return false;
+  for (const f of [join(dir, 'hold', session, 'index.md'), join(dir, 'hold', `${session}.md`)]) {
+    try {
+      if (readFileSync(f, 'utf8').replace(/^\uFEFF/u, '').startsWith('collecting') && Date.now() - statSync(f).mtimeMs < 86400000) return true;
+    } catch { /* no such list */ }
+  }
+  return false;
+}
 async function finishLine(p: HookEvent) {
   const cfg = config();
   if (cfg.finishes === false) return;
+  if (holdCollecting(p.session_id)) return;
   if ((p.background_tasks?.length ?? 0) + (p.session_crons?.length ?? 0) > 0) return;
   deadline = Date.now() + 15000;
   const last = (filled(p.last_assistant_message) ?? filled(lastFromTranscript(p.transcript_path)) ?? '').trim();
@@ -613,6 +631,7 @@ async function finishLine(p: HookEvent) {
   const account = accountName(filled(p.account_uuid) ?? filled(process.env['CLAUDE_CODE_ACCOUNT_UUID']));
   const what = filled(p.recap) ?? filled(last.split('\n').find((l) => l.trim() !== '')?.trim()) ?? '';
   const asks = p.waits === '1' || /[?？][^\p{L}\p{N}]*$/u.test(last);
+  if (!asks && p.turn_ms !== undefined && p.turn_ms < FINISH_MIN_MS) return;
   const head = `<b>${esc(cut(p.chat_title ?? '', 120))}</b>${account === undefined ? '' : ` · ${esc(account)}`} · ${esc(tr(asks ? 'doneQ' : 'done'))}`;
   report(await sendWith(cfg, what ? `${head}\n${esc(cut(redactExcerpt(what), 300))}` : head, '', 'done'), true);
 }
