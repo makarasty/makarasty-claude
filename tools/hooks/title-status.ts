@@ -28,7 +28,7 @@ const LAUNCHED = /^Async agent launched/u
 export const launchedAsync = (text: string): boolean => LAUNCHED.test(text.trim())
 
 // What makes a finished turn wait on the person: a question or a page to look at.
-const PAGE = /\bnode\b[^\n|;&]*[\s"'/\\](?:report|proof)\.mts\b/u
+const PAGE = /\bnode\b[^\n|;&]*[\s"'/\\](?:report|shots)\.mts\b/u
 export const endsOnQuestion = (answer: string): boolean => /\?[\s*_)»"'`]*$/u.test(answer.trim().split('\n').filter((l) => l.trim() !== '').at(-1) ?? '')
 
 // One hook per event may go without a matcher in a module, and the inbox and the loop guard hold those: these match all.

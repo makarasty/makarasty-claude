@@ -1,5 +1,5 @@
 // crop.mts - crops a before/after pair of PNGs to the same rectangle around the changed spot, with no dependency:
-// a PNG is inflated, unfiltered, sliced and deflated again by node:zlib. proof.mts report uses it so a
+// a PNG is inflated, unfiltered, sliced and deflated again by node:zlib. shots.mts report uses it so a
 // 1440-wide viewport is not shown at half the page width with 7 px text.
 import { inflateSync, deflateSync } from 'node:zlib';
 

@@ -139,7 +139,7 @@ export function judgeMedia(blocks: readonly MediaBlock[]): string[] {
   for (const b of blocks) {
     if (b.modes && !b.swiping) out.push(`block ${b.n} opens side by side: a before|after pair opens in swipe («Шторка»)`);
     const word = MOTION.exec(b.text)?.[0];
-    if (word !== undefined && b.stills > 0 && b.moving === 0) out.push(`block ${b.n} says «${word}» but shows only still pictures: record the motion (proof/record.mts) and show the clips in the swipe`);
+    if (word !== undefined && b.stills > 0 && b.moving === 0) out.push(`block ${b.n} says «${word}» but shows only still pictures: record the motion (record.mts) and show the clips in the swipe`);
   }
   return out;
 }

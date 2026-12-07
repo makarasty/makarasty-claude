@@ -1,17 +1,17 @@
 #!/usr/bin/env node
-// proof.mts - before/after screenshots of UI work as a numbered report page (rendered by the report skill), without the images entering
+// shots.mts - before/after screenshots of UI work as a numbered report page (rendered by the report skill), without the images entering
 // the model's context. The browser pane renders the page to PNG with html-to-image and POSTs it to a tiny
 // local receiver; only a small JSON line comes back to the model.
 //
-//   node proof.mts serve <dir> [--port 0]        receiver on 127.0.0.1; prints PORT=<n>, writes <dir>/.port ("<port> <token>")
-//   node proof.mts snippet <dir> <name> [css-selector]   one JS expression for the pane's javascript_tool
-//   node proof.mts block <dir> --title "..." [--what ".."] [--files a,b] [--before n] [--after n]
+//   node shots.mts serve <dir> [--port 0]        receiver on 127.0.0.1; prints PORT=<n>, writes <dir>/.port ("<port> <token>")
+//   node shots.mts snippet <dir> <name> [css-selector]   one JS expression for the pane's javascript_tool
+//   node shots.mts block <dir> --title "..." [--what ".."] [--files a,b] [--before n] [--after n]
 //                              [--viewport WxH] [--theme light|dark] [--note ".."] [--box x1,y1,x2,y2[:label][;..]] [--dim x1,y1,x2,y2:16 px[;..]] [--pad x1,y1,x2,y2[:label][;..]] [--gap x1,y1,x2,y2[:label][;..]] [--scale 2] [--id N]
-//   node proof.mts report <dir> (--chat "<sidebar title>" | --chat-id <session id>) [--title ".."] [--lead "one line"] [--out <dir>/report.html]
+//   node shots.mts report <dir> (--chat "<sidebar title>" | --chat-id <session id>) [--title ".."] [--lead "one line"] [--out <dir>/report.html]
 //                              [--lang en]    (renders <dir>/report.md with the report skill; --inline is a no-op)
-//   node proof.mts baseline <dir> --ref <commit> [--repo <path>] [--at <pw-folder>]   git worktree at the commit before the change; --remove deletes it safely
-//   node proof.mts stop <dir>
-//   node proof.mts --selftest
+//   node shots.mts baseline <dir> --ref <commit> [--repo <path>] [--at <pw-folder>]   git worktree at the commit before the change; --remove deletes it safely
+//   node shots.mts stop <dir>
+//   node shots.mts --selftest
 //
 // Cache of the html-to-image build: %LOCALAPPDATA%\makarasty\cache (Windows), $XDG_CACHE_HOME or
 // ~/.cache/makarasty elsewhere; PROOF_CACHE overrides it (used by the selftest).
@@ -30,7 +30,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import type { SpawnSyncReturns } from 'node:child_process';
 import { unmsys } from '../lib/msys.mts';
-import { build } from '../report/report.mts';
+import { build } from './report.mts';
 import { CROP_MIN_W, crc32 as crc32png, cropPng, cropRect, decodeRaw, encodeRaw, shiftMarks } from './crop.mts';
 import { addBaseline, removeBaseline, removeTree } from './baseline.mts';
 import { deflateSync } from 'node:zlib';
@@ -543,7 +543,7 @@ export function buildReport(dirArg: string, { title, lead, out: outArg, chat, ac
     const warn: string[] = [];
     const blocks = readBlocks(dir);
     if (blocks.length === 0) {
-        throw new Error(`no blocks in ${dir}: add one with proof.mts block first`);
+        throw new Error(`no blocks in ${dir}: add one with shots.mts block first`);
     }
     const hasShot = (name: string | undefined): name is string => {
         if (!nonEmpty(name)) {
@@ -1087,7 +1087,7 @@ async function selftest(): Promise<void> {
         assert.equal(existsSync(join(dir, '.port')), false, '.port removed');
         rmSync(root, { recursive: true, force: true });
     }
-    console.log('proof.mts selftest done');
+    console.log('shots.mts selftest done');
 }
 
 async function main(argv: string[]): Promise<string | undefined> {
@@ -1100,7 +1100,7 @@ async function main(argv: string[]): Promise<string | undefined> {
     const need = (n: number, what: string): string => {
         const v = pos[n];
         if (!nonEmpty(v)) {
-            throw new Error(`usage: proof.mts ${String(cmd)} ${what}`);
+            throw new Error(`usage: shots.mts ${String(cmd)} ${what}`);
         }
         return v;
     };
@@ -1121,7 +1121,7 @@ async function main(argv: string[]): Promise<string | undefined> {
             const name = need(1, '<dir> <name> [css-selector]');
             const { port, token } = readPortFile(dir);
             if (!await alive(port, token)) {
-                throw new Error(`no receiver running for ${dir}; run: proof.mts serve ${dir}`);
+                throw new Error(`no receiver running for ${dir}; run: shots.mts serve ${dir}`);
             }
             console.log(snippet(port, name, unmsys(pos[2]), token));
             return undefined;
@@ -1175,7 +1175,7 @@ async function main(argv: string[]): Promise<string | undefined> {
             const rec = addBaseline(dir, ref, flagText(flags, 'repo'), flagText(flags, 'at'));
             console.log(`BASELINE=${rec.path} (${rec.sha.slice(0, 10)})
 next: install or link the dependencies there, start the project's dev server from that folder on its own port, shoot with the same viewport, theme and data as the after-shot;
-when done: proof.mts baseline ${dir} --remove (it unlinks node_modules junctions first, never rm -rf the folder)`);
+when done: shots.mts baseline ${dir} --remove (it unlinks node_modules junctions first, never rm -rf the folder)`);
             return undefined;
         }
         case 'stop': {
@@ -1183,7 +1183,7 @@ when done: proof.mts baseline ${dir} --remove (it unlinks node_modules junctions
             return undefined;
         }
         default:
-            console.error('usage: node proof.mts serve|snippet|block|report|baseline|stop <dir> ... | --selftest');
+            console.error('usage: node shots.mts serve|snippet|block|report|baseline|stop <dir> ... | --selftest');
             return process.exit(2);
     }
 }

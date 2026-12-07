@@ -1,5 +1,24 @@
 # Changelog
 
+## makarasty-tools 1.20.86 — 2026-12-07
+
+Owner, 2026-12-07, from a review of every tool by its use in 30 days (542 sessions): «Слить proof в report», «Слить
+finish в ship». proof ran 8 times against report's 46, and his CLAUDE.md already asks for one shell for every page he
+reads; finish ran once and only chained review, red team and ship.
+- **report takes proof's before/after screenshots:** section 6 of `report/SKILL.md` holds what proof did (the pane
+  posts PNGs to a local receiver so images stay out of context, numbered before/after blocks with marks, crops of both
+  shots to one rectangle, «блок N переделай» and «Вернуть как было», the reused work dir with `blocks.jsonl`, a baseline
+  worktree for a «было» shot taken after the edit, `record.mts` for clips). `proof.mts` is now `report/shots.mts`
+  ("proof" collided with «Чем проверено»); `crop.mts`, `baseline.mts`, `record.mts` and its selftest moved beside it.
+  The description carries proof's triggers («покажи скриншотами», «как было как стало»). References fixed in the
+  README, COMPLAINTS, fleet-plan, the route cases (gold proof → report) and the blindtest, hold, ship and video skills.
+- **ship takes finish:** a review path, only when review is asked (`review`, «доведи до идеала и запушь», "finish this,
+  wrap it up"): review to zero, red team, narrow tests, then ship's own commit and push. In that path a finding inside the
+  task's scope is fixed and any other is asked, recorded or handed: "recorded" no longer lets the run go past an
+  in-scope finding (the loophole a 12-07 review of the tools found in both skills). A bare push or fix-and-push is
+  unchanged. The six finish route cases are `ship-review-*`.
+- Not changed: the older CHANGELOG entries that name the proof and finish skills.
+
 ## makarasty-tools 1.20.84 — 2026-12-07
 
 Owner, 2026-12-07: agents stop half way, fill the chat with text he never reads, the 🟡 mark stays on finished chats,

@@ -7,7 +7,7 @@ Two Claude Code plugins in one marketplace. Install one or both; they are versio
   queue on disk and spawns a fresh subagent per task. Every finding goes through an evidence gate, a fix is
   refused without a reproduction that failed first, and a browser check counts frames before it trusts
   the page. Separate worker chats are opt-in.
-- **`makarasty-tools`** is twenty-nine everyday skills that need no fleet (commit under your name, ship,
+- **`makarasty-tools`** is twenty-seven everyday skills that need no fleet (commit under your name, ship,
   review, red team, hand off a chat, collect bugs until a codeword, phone notifications, disk cleanup)
   plus guard hooks that refuse commands which lose uncommitted work, kill other chats' processes or
   delete the project.
@@ -196,10 +196,11 @@ never type it; with opt-in separate chats, each worker chat starts it from its c
 `git config user.name` and `user.email`, with a short message and no AI trailer. No push. **Shape:** the
 reply is the subject line, plus one line naming any file left out because another chat is editing it.
 
-**`/makarasty-tools:ship [branches|all] [mine] [tag <name>]`** — "закоммить от моего имени отдельными
+**`/makarasty-tools:ship [branches|all] [mine] [review] [tag <name>]`** — "закоммить от моего имени отдельными
 коммитами и запушь". Splits the tree into separate commits, merges the named branches and resolves
 conflicts, pushes, and tags with notes if asked. **Shape:** the commit subjects, the branches merged and
-skipped, each conflict and its resolution in one line, the notes if made.
+skipped, each conflict and its resolution in one line, the notes if made. With `review` (or "доведи до идеала и запушь", "finish this, wrap it up") it first reviews until a
+round finds nothing (the review loop's eight-round cap), red-teams, fixes what holds in scope (any other finding is asked, recorded or handed, never dropped), runs the narrow tests, then commits and pushes the work branch (the default branch is asked once) and waits for the push's CI; `--no-push`, `--no-redteam`, `--score`. Nothing is committed after a failing test.
 
 **`/makarasty-tools:handoff [focus] | from <chat>`** — "сделай хенд-офф". Writes
 `~/.claude/makarasty/handoff/<yyyy-mm-dd>-<id6>-<slug>.md` plus a patch of the uncommitted files, outside
@@ -238,12 +239,6 @@ path:line: <bug|risk|q> [high|med]: <problem>. breaks on: <the input or sequence
 attackers hit a plan, export, tool or change from different angles; a strong judge keeps only findings with
 evidence. **Shape:** confirmed findings one line each with evidence and whether fixed; refuted ones as a
 count; open ones with what would settle each; what no attacker looked at.
-
-**`/makarasty-tools:finish [--no-push] [--no-redteam]`** — "доведи до идеала и запушь". Review until a
-round finds nothing (the review loop's eight-round cap), red team, fix what holds, run the narrow tests, commit under
-your name and push the work branch (the default branch is asked once), then wait for the push's CI, touching only this chat's files. Nothing is committed after a failing test. **Shape:**
-one block with the review rounds, red-team findings, the test command and result, the commit hash and where
-it was pushed, then what was not run.
 
 **`/makarasty-tools:cleanup [processes|disk|all|deep]`** — "почисти за собой", "что жрёт диск". Finds
 processes that ended chats left running, stale worktrees, caches, old app versions, scratch folders, unused
@@ -410,8 +405,7 @@ screenshot per candidate), `fleet-naive-user` (a first-time user with no code ac
 | Command | What it does |
 |---|---|
 | `commit` | This chat's files, your name, short message, no AI trailer |
-| `ship` | Separate commits, merges, conflicts, push, optional tag with notes |
-| `finish` | Review to zero, red team, narrow tests, commit and push the work branch, wait for CI |
+| `ship` | Separate commits, merges, conflicts, push, optional tag with notes; with `review`: review to zero, red team, narrow tests first |
 | `review` | Bugs with the input that breaks them; `--loop` fixes to zero |
 | `redteam` | Cheap attackers, a strong judge, evidence only; `--fix` |
 | `handoff` | Hands this chat to a fresh one as a card, or takes over another chat |
@@ -423,7 +417,6 @@ screenshot per candidate), `fleet-naive-user` (a first-time user with no code ac
 | `prune` | Merged branches and stale worktrees into an undoable local trash |
 | `scrub` | Masks secrets pasted into this machine's transcripts; dry run first. Does not revoke a key |
 | `blindtest` | First-time-user agents try plain tasks on the live screen; fixes are re-run |
-| `proof` | Before and after screenshots in an HTML report, kept out of the model's context |
 | `walk` | Parallel visual walk of a whole web app in headless windows (shots, probes, hovers, safe clicks, load film), judged by parallel agents; a UI complaint becomes a catalogued defect kind with a detector and an app-wide sweep |
 | `report` | Explains a result, plan or decision to a reader who saw none of the work: the story first, a picture where it helps, numbered questions; chat text or a calm HTML page from Markdown; a blind reader agent is the acceptance |
 | `video` | A short vertical explainer video: local voice (ru, en, uk), a new look each time, burned-in captions, sound checked for dropouts |

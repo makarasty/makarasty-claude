@@ -100,7 +100,7 @@ worktree", "без вопросов") decide the route and are not asked again.
    same verbatim text and screenshot, checks that the named cause, files and tests exist, and for a visual
    item also tries empty, long and error data. The look goes to a `makarasty:fleet-scenario` agent
    (`model: "sonnet"`, `effort: "high"`) after `/makarasty:fleet-login`, in every theme; without a pane a
-   visual fix is reported as not checked. To show the person, `/makarasty-tools:proof`.
+   visual fix is reported as not checked. To show the person, `/makarasty-tools:report`.
 8. Write each verdict: `hold.mts status NN done|partial|not-done|unseen|merged→NN '<evidence>'`. Evidence goes in single quotes (a `;` inside splits the command) and is an
    existing path (`file:line`) or three words or more; `partial` reads `<done part>; left: <rest>`.
    A screen item (it has `img:` or `--visual`) is `done` only with an "after" screenshot saved as
@@ -118,7 +118,7 @@ on the `ask:` line (partial, not-done, unseen, plus anything left or deferred): 
 options in plain words ("починить сейчас / оставить на потом (`hold.mts carry`) / не делать", in his language). No
 single question passes about 700 characters: a long list is split into questions of a few items each, and may add
 "all fix now / all carry / go one by one" as the first question. Say what was not looked at and offer
-`/makarasty-tools:finish`. Folders holding only a `collecting` line: `hold.mts clean`.
+`/makarasty-tools:ship review`. Folders holding only a `collecting` line: `hold.mts clean`.
 
 ## Done when
 

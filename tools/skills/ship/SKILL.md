@@ -1,6 +1,6 @@
 ---
-description: "Ships the working tree: separate commits under your name, merges named branches and fixes conflicts, pushes, optionally tags a release; also a bare push or fix the tests and push. commit and push, merge branches / закоммить и запушь, стяни все ветки, залей. No push asked: commit."
-argument-hint: [branch ... | all] [mine] [tag [<name>]] [notes]
+description: "Ships the working tree: separate commits under your name, merges branches and fixes conflicts, pushes, tags; also fix the tests and push, or finish first (review, red team, fix, tests). commit and push, merge branches, finish this up / закоммить и запушь, стяни все ветки, залей, доведи до конца и запушь. No push asked: commit."
+argument-hint: [branch ... | all] [mine] [tag [<name>]] [notes] [review] [--no-push] [--no-redteam] [--score]
 allowed-tools: Bash(git:*), Bash(gh:*), Bash(grep:*), Bash(awk:*), Monitor, Read, Grep, Glob, Edit, Agent, ToolSearch, mcp__ccd_session_mgmt__list_sessions, mcp__ccd_session_mgmt__list_events
 ---
 
@@ -9,7 +9,7 @@ requested branches in, and pushes everything. Before the first commit, Read `${C
 and apply all of it to every commit: the state check, committing by path in the shared index, the secret
 scan, the message, identity and hook rules, and the check and amend rule for the commit just made.
 
-**Arguments.** `all`, `mine`, `tag`, `tag <name>` and `notes` are keywords only as separate words; every
+**Arguments.** `all`, `mine`, `review`, `tag`, `tag <name>` and `notes` are keywords only as separate words; every
 other word is a branch, with a remote prefix (`origin/x`, any name `git remote` lists) stripped. A word
 that is both a keyword and an existing branch: ask which. Nothing given: commit, then push a work branch; the default branch is asked once (step 4). A request that
 only says to push ("запушь", "залей") skips step 1 unless the uncommitted files are this chat's own.
@@ -29,6 +29,49 @@ The state as this command was invoked, so the first look costs no tool calls:
 !`git remote -v || true`
 
 !`git log --oneline -5 || true`
+
+## Review path (only when review is asked)
+
+Taken when the request says `review`, or asks to review, red-team or bring it to perfection before the push
+("finish this, wrap it up", "финализируй", "доведи до идеала и запушь"). A bare push, fix-and-push or commit is
+not this path: skip it, steps 0 to 5 below stay as they are. The path implies `mine`, so step 0 is skipped.
+
+Keep R1 to R3 and then steps 1 to 5 as a task list and run each skill with the Skill tool
+(`skill: makarasty-tools:review`, `args: --loop`), so the list survives a long nested step. First write down
+the files this chat changed; every step works on that list and nothing else, since other chats may have
+uncommitted work in the same checkout.
+
+- **R1 Review**: `makarasty-tools:review` with `--loop` on the list; with `--score` (or "до 10/10", "до 9+"
+  in the request), `--score` instead, and its last score goes into the report. Its section 10 (gate, ledger,
+  redesign, stop) governs every round, also when this chat writes its own reviewer briefs.
+- **R2 Red team**: `makarasty-tools:redteam` with `--fix` on the list, unless `--no-redteam` or the change is
+  only a typo, a comment, a README line or a version bump. A changed skill or hook is a prompt for a model and
+  gets the red team. When it changed files, run `makarasty-tools:review` once more, without `--loop`, on those files.
+- **R3 Tests**: the test files that cover the changed files, never the whole suite, once, after checking no
+  other test or typecheck is live on the machine, with a hard timeout of about twice their normal time. No
+  covering test (a skill, a doc): say so and run nothing. A failure re-enters R1 for the failing files only,
+  once; a second failure stops here and is reported. Nothing is committed after a failing test.
+
+**Findings.** One inside the task's scope (the changed files and what the request asked for) is fixed in the
+round that found it. Any other takes one destination, named in the report: asked (the turn's one question),
+recorded (the project's findings file, else `~/.claude/makarasty/findings/<project>.md`, path given), or
+handed (which chat, card or person). "Recorded" is never a way to carry on past an in-scope finding, and none
+is dropped. Questions and medium risks that review or the red team leave go into the report and do not stop
+the run; a finding that needs a decision is asked right there, and the steps after it do not run on a
+half-finished change.
+
+**Then** step 1 commits the list under the person's name (no push asked or `--no-push` / "без пуша": step 1 and
+the report only). Before step 4 pushes, `git log --oneline @{u}..HEAD`: commits this run did not make would go
+too, so name them and ask once. A confirmed `bug` still open after R1's last round or the red team's
+re-review means commit only, reported as open: nothing is pushed with a known bug, `--no-redteam` included.
+A red CI run is fixed in this task (step 4). R2 and the push run once per request.
+
+**Report**, in the person's language: a verdict line first (done, or what stopped it), then a small table,
+step | result: review rounds and what they fixed, red-team findings kept and fixed, the test command and its
+result, the commit hash and where it was pushed, the CI result; then one line on what was not run. A change to
+UI files with a pane at hand gets a `/makarasty-tools:report` report of before and after, linked here. Before
+the report walk the task's own goal and every item of its plan: each is done with its check, or named open
+with why and its next step; none is left as a footnote.
 
 ## 0. Other chats in this checkout
 

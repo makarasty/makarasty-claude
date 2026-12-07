@@ -131,7 +131,7 @@ export const register: Register = (on) => {
     return r
   }).catch((_$, e, next) => next(e))
 
-  // A subagent that may have run the checks (not a read-only search), a skill run (review, finish), the browser pane.
+  // A subagent that may have run the checks (not a read-only search), a skill run (review, ship review), the browser pane.
   on('tool.call', { tool: /^(Agent|Task|SendMessage|Skill|mcp__Claude_Browser__.*)$/u }, async (_$, e, next) => {
     const r = await next(e)
     const kind = asText(field(e, 'subagent_type'))

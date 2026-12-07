@@ -325,7 +325,7 @@ check('media check: «скачать» is no motion word; a pair that opens side
 // In a browser, with ffmpeg at hand: video halves at 1920, 1440 and 1280 open in swipe, play in sync, keep playing while the
 // line is dragged, pause and seek together, open large with both; GIF halves draw their frames; the media check fires on a
 // stills-only motion block; then the whole check.mts passes on the video page.
-const { findFfmpeg } = await import('../proof/record.mts');
+const { findFfmpeg } = await import('./record.mts');
 const ff = findFfmpeg();
 if (chromium === null || ff === null) console.log(`skip the moving-halves browser cases: ${chromium === null ? 'Playwright' : 'ffmpeg'} not found`);
 else {

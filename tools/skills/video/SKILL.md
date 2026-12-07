@@ -1,5 +1,5 @@
 ---
-description: "Makes a short vertical explainer video for TikTok, Shorts or Reels: script, voice, animation, captions, MP4 on the Desktop. make a video / сделай видео, сделай ролик, видос про, озвучь и смонтируй. Not screenshot reports (proof)."
+description: "Makes a short vertical explainer video for TikTok, Shorts or Reels: script, voice, animation, captions, MP4 on the Desktop. make a video / сделай видео, сделай ролик, видос про, озвучь и смонтируй. Not screenshot reports (report)."
 argument-hint: [what the video is about, languages]
 ---
 

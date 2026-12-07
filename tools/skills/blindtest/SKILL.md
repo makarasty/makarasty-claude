@@ -82,7 +82,7 @@ changed result on the control task means the difference is noise: say so instead
 
 ## Report
 
-With a pane, `/makarasty-tools:proof` records each task's screen before and after the fix as numbered blocks.
+With a pane, `/makarasty-tools:report` records each task's screen before and after the fix as numbered blocks.
 Per task, before and after: users who finished out of N, median actions, where they got lost. Then the
 changes made, each with its observation; the single observations left alone; the control task's result;
 and what was not checked (a theme, a viewport, a role, first-visit state).
