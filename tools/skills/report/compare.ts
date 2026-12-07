@@ -24,7 +24,12 @@ interface DvBlock { loaded: () => Promise<unknown>; ready: () => DvMeasured; fit
   const blocks = [...D.querySelectorAll<HTMLElement>('[data-dv]')];
   if (blocks.length === 0 && !root.classList.contains('dv-on')) return;
   root.classList.add('dv-pending', 'dv-on');
-  const ru = !/^en/iu.test(root.lang || 'ru');
+  // The page hides itself until measured; a throw before start() (a privacy add-on faking canvas, LifeLines 2026-12-07:
+  // a blank page in the owner's Firefox) must never leave it hidden for good.
+  const unhide = (): void => { root.classList.remove('dv-pending'); };
+  addEventListener('error', unhide, { once: true });
+  setTimeout(unhide, 5000);
+  const ru =!/^en/iu.test(root.lang || 'ru');
   const L = ru
     ? { pick: 'Выбрать этот вариант', pickKey: (k: string) => `Выбрать ${k}`, keep: 'Оставить как сейчас', ref: 'Для сравнения', proof: 'Чем проверено', of: (a: number, b: number) => `${a} из ${b}`, block: (a: number, b: number) => `Блок ${a} из ${b}`, all: 'Все макеты', prev: 'Предыдущий блок', next: 'Следующий блок', prevPage: 'Предыдущий макет', nextPage: 'Следующий макет', side: 'Рядом', stacked: 'Друг под другом', swipe: 'Шторка', modes: 'Как сравнить', which: 'Какой вариант оставить?', marksOn: 'Рамки показаны · нажми, чтобы скрыть', marksOff: 'Рамки скрыты · нажми, чтобы показать', copyName: 'нажми, чтобы скопировать', divider: 'Граница шторки', playPause: 'Пуск или пауза для обеих половин', scrub: 'Время в обеих половинах', time: (t: number, n: number) => `${t.toFixed(1).replace('.', ',')} из ${n.toFixed(1).replace('.', ',')} с` }
     : { pick: 'Take this one', pickKey: (k: string) => `Take ${k}`, keep: 'Keep as it is', ref: 'For comparison', proof: 'How it was checked', of: (a: number, b: number) => `${a} of ${b}`, block: (a: number, b: number) => `Block ${a} of ${b}`, all: 'All mockups', prev: 'Previous block', next: 'Next block', prevPage: 'Previous mockup', nextPage: 'Next mockup', side: 'Side by side', stacked: 'One above the other', swipe: 'Swipe', modes: 'How to compare', which: 'Which one stays?', marksOn: 'Marks shown · click to hide', marksOff: 'Marks hidden · click to show', copyName: 'click to copy', divider: 'Swipe divider', playPause: 'Play or pause both halves', scrub: 'Time in both halves', time: (t: number, n: number) => `${t.toFixed(1)} of ${n.toFixed(1)} s` };

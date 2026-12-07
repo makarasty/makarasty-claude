@@ -117,7 +117,7 @@ describe('filmVerdict', () => {
             ],
         };
         const v = filmVerdict(film, vp);
-        assert.deepEqual(v.mismatches, [{ t: 600, cls: 'div.x-skeleton', sk: [260, 120, 600, 400], content: [260, 120, 600, 180] }]);
+        assert.deepEqual(v.mismatches, [{ t: 600, cls: 'div.x-skeleton', sk: [260, 120, 600, 400], content: [260, 120, 600, 180], why: ['height'] }]);
         assert.equal(v.blankMs, 450);
         assert.equal(v.flashes, 2);
         assert.deepEqual(v.lateShifts, [{ t: 3000, v: 0.05, src: [] }]);

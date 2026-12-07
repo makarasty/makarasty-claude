@@ -17,10 +17,10 @@ import { ACTION_SEGMENT, CONFIG_HOME, VIEW_SKIP, findPlaywright, installedChromi
 import { installGuard } from './guard.mts';
 import { filmRecorder, filmVerdict, motionRecorder, motionVerdict } from './film.mts';
 import type { Film, FilmResult } from './film.mts';
-import { autoBatch, probeDialog, probeFloating, probePage, readRows, slugOf, writeBatches } from './probes.mts';
+import { autoBatch, lookHover, markCharts, markHoverTargets, markLayers, newLayers, probeDialog, probeFloating, probePage, readRow, readRows, restoreScroll, saveScroll, slugOf, watchRow, writeBatches } from './probes.mts';
 import type { ProbeOptions } from './probes.mts';
 import type { PwBrowser, PwContext, PwContextOptions, PwHandle, PwPage, PwRequest, PwScreenshotOptions } from './pw.mts';
-import type { ClickKind, ClickRow, DialogResult, FloatingHit, HoverRow, MovedResult, Opening, TileMove, WalkRow } from './rows.mts';
+import type { BadgeBlink, ChartTip, ClickKind, ClickRow, DialogResult, FloatingHit, HoverMove, HoverRow, MovedResult, Opening, TileMove, WalkRow } from './rows.mts';
 
 // What the page-side callbacks below keep on `window` between two evaluate calls.
 declare global {
@@ -869,6 +869,7 @@ async function safeClicks(page: PwPage, row: WalkRow, shot: Shot, pageSel: strin
         const pinned = await ev(
             page,
             ({ clickId, root, layerSel }: { clickId: string; root: string; layerSel: string }) => {
+                for (const x of document.querySelectorAll('[data-walk-pos]')) x.removeAttribute('data-walk-pos');
                 const skip = document.querySelector(`[data-walk-click="${clickId}"]`);
                 const els = [...document.querySelectorAll(`:is(${root}) *`)]
                     .filter((e) => skip?.contains(e) !== true && e.closest('col, colgroup') === null && e.children.length === 0 && e.getBoundingClientRect().width > 4 && e.getBoundingClientRect().height > 4)
@@ -897,7 +898,11 @@ async function safeClicks(page: PwPage, row: WalkRow, shot: Shot, pageSel: strin
         let layerHits: FloatingHit[] = [];
         let dialog: DialogResult | null = null;
         let moved: MovedResult | undefined;
+        let badgeBlink: BadgeBlink[] | undefined;
         let probes: ClickRow['probes'];
+        // A tab or a side panel changes the page below it; what stands in its own row must not move (V07).
+        const rowWatch = t.kind === 'tab' || t.kind === 'panel';
+        if (rowWatch) await ev(page, watchRow, { clickId: t.id });
         const name = `click${done.length}`;
         const blocked = await guarded(page, async () => {
             await el.click({ timeout: 1500 }).catch(() => {});
@@ -977,6 +982,17 @@ async function safeClicks(page: PwPage, row: WalkRow, shot: Shot, pageSel: strin
                           pinned,
                       )
                     : undefined;
+            if (rowWatch) {
+                const w = await ev(page, readRow).catch(() => null);
+                if (w !== null) {
+                    // A tab's row may not change height (an action button that comes and goes); a panel may grow below it.
+                    const rowMove = t.kind === 'tab' && Math.abs(w.rowChange) > 1 ? [{ el: `row ${w.row}`, dx: 0, dy: w.rowChange }] : [];
+                    // A panel docked beside the content narrows the row: its items sliding sideways is that reflow, not a jump.
+                    const own = t.kind === 'panel' && Math.abs(w.rowWidthChange) > 2 ? w.moved.filter((m) => Math.abs(m.dy) > 2) : w.moved;
+                    moved = { moved: [...rowMove, ...own].slice(0, 5), widthChange: (await ev(page, () => document.documentElement.clientWidth)) - pinned.cw };
+                    badgeBlink = w.blinks.length > 0 ? w.blinks : undefined;
+                }
+            }
             probes = dialog !== null || layerHits.length > 0 ? await ev(page, probePage, probeOpts(pageSel)) : undefined;
         });
         if (left !== '') {
@@ -984,7 +1000,7 @@ async function safeClicks(page: PwPage, row: WalkRow, shot: Shot, pageSel: strin
             await page.goto(ORIGIN + '/', { waitUntil: 'domcontentloaded' }).catch(() => {});
             return false;
         }
-        done.push({ name, ...t, layers: layerHits, dialog, opening, moved, dead, blocked: blocked.length > 0 ? blocked.slice(0, 5) : undefined, probes });
+        done.push({ name, ...t, layers: layerHits, dialog, opening, moved, badgeBlink, dead, blocked: blocked.length > 0 ? blocked.slice(0, 5) : undefined, probes });
         // A side panel is a toggle and its open state outlives the route: press it again rather than trust Escape.
         // Closing can write too (a save-on-close draft): the guard stays on through the re-click, Escape and a settle.
         lastClose = Date.now();
@@ -1100,6 +1116,102 @@ async function tileHover(page: PwPage, pageSel: string): Promise<TileMove[]> {
     return moved;
 }
 
+/** Waits two frames (they start a hover's transitions) and then for the finite animations under `selector`, at most 300 ms. */
+const hoverDone = (page: PwPage, selector: string): Promise<void> =>
+    ev(
+        page,
+        async (sel: string): Promise<void> => {
+            await new Promise<void>((r) => {
+                requestAnimationFrame(() => {
+                    requestAnimationFrame(() => {
+                        r();
+                    });
+                });
+            });
+            const el = document.querySelector(sel);
+            if (el === null) return;
+            const finite = el.getAnimations({ subtree: true }).filter((a) => {
+                const end = a.effect?.getComputedTiming().endTime;
+                return typeof end === 'number' && Number.isFinite(end);
+            });
+            await Promise.race([
+                Promise.allSettled(finite.map((a) => a.finished)),
+                new Promise<void>((r) => {
+                    setTimeout(r, 300);
+                }),
+            ]);
+        },
+        selector,
+    ).catch(() => {});
+
+/** Controls that move or grow while hovered (V58): each control in view, up to 20, its box and its parts' boxes before and after. */
+async function controlHover(page: PwPage, pageSel: string): Promise<HoverMove[]> {
+    const n = await ev(page, markHoverTargets, { root: pageSel, max: 20 }).catch(() => 0);
+    const out: HoverMove[] = [];
+    for (let i = 0; i < n && out.length < 8; i++) {
+        const sel = `[data-walk-hov="${i}"]`;
+        // Scrolled into view first: the hover's own scroll (a wide table, a control below the fold) is not a hover move.
+        await ev(page, (s: string) => document.querySelector(s)?.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' }), sel).catch(() => {});
+        await page.waitForTimeout(60);
+        const before = await ev(page, lookHover, String(i)).catch(() => []);
+        const own = before[0];
+        if (own === undefined || own.x + own.w / 2 < 0 || own.y + own.h / 2 < 0 || own.x + own.w / 2 > WIDE.width || own.y + own.h / 2 > WIDE.height) continue;
+        // The mouse, not a handle hover: Playwright scrolls a handle it thinks is hidden (a wide table under a sticky column),
+        // and that scroll moved boxes by hundreds of px.
+        await page.mouse.move(own.x + own.w / 2, own.y + own.h / 2);
+        await hoverDone(page, sel);
+        const after = await ev(page, lookHover, String(i)).catch(() => []);
+        // Over half a pixel: a scale of 1.05 on a 16 px icon is 0.8 px, and a hover alone never moves a box by layout rounding.
+        const part = before.findIndex((b, k) => {
+            const a = after[k];
+            return a !== undefined && a.part === b.part && [a.x - b.x, a.y - b.y, a.w - b.w, a.h - b.h].some((d) => Math.abs(d) > 0.5);
+        });
+        const b = before[part];
+        const a = after[part];
+        if (b !== undefined && a !== undefined) {
+            const r1 = (v: number): number => Math.round(v * 10) / 10;
+            out.push({ el: before[0]?.part ?? '', part: part === 0 ? 'itself' : b.part, dx: r1(a.x - b.x), dy: r1(a.y - b.y), dw: r1(a.w - b.w), dh: r1(a.h - b.h) });
+        }
+    }
+    await page.mouse.move(1, 1);
+    return out;
+}
+
+/**
+ * Charts whose tooltip stops after a resize (the person opened the sidebar): hover the chart's centre, a positioned
+ * layer with text must come up; narrow the window by 240 px and back; hover again, it must come up again. A chart
+ * with no tooltip before the resize is not this check's.
+ */
+async function chartAfterResize(page: PwPage, pageSel: string): Promise<ChartTip[]> {
+    const charts = await ev(page, markCharts, pageSel).catch((): string[] => []);
+    const out: ChartTip[] = [];
+    const tipAt = async (i: number): Promise<string[]> => {
+        await page.mouse.move(1, 1);
+        await page.waitForTimeout(150);
+        await ev(page, (n: number) => document.querySelector(`[data-walk-chart="${n}"]`)?.scrollIntoView({ block: 'center', behavior: 'instant' }), i);
+        await page.waitForTimeout(150);
+        await ev(page, markLayers);
+        const box = await (await page.$(`[data-walk-chart="${i}"]`))?.boundingBox();
+        if (box == null) return [];
+        await page.mouse.move(box.x + box.width / 2 - 20, box.y + box.height / 2, { steps: 2 });
+        await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps: 3 });
+        await page.waitForTimeout(400);
+        return ev(page, newLayers).catch((): string[] => []);
+    };
+    for (const [i, chart] of charts.entries()) {
+        const tip = (await tipAt(i))[0];
+        if (tip === undefined) continue;
+        await page.mouse.move(1, 1);
+        await page.setViewportSize({ width: WIDE.width - 240, height: WIDE.height });
+        await page.waitForTimeout(700);
+        await page.setViewportSize(WIDE);
+        await page.waitForTimeout(900);
+        if ((await tipAt(i)).length === 0) out.push({ chart, tip, after: false });
+    }
+    await page.mouse.move(1, 1);
+    return out;
+}
+
 /**
  * After a hover: back once a new floating layer is up and still, else after `capMs`. The probe runs only when a node
  * changed: a tooltip behind a show delay changes none until it mounts, and a CSS-only one waits out the cap as before.
@@ -1154,10 +1266,16 @@ async function filmRoute(page: PwPage, route: string, shot: Shot): Promise<FilmR
         await shot(`film-${String(at).padStart(4, '0')}`).catch(() => {});
     }
     let last = '';
+    // Calm counts only once the page has drawn something (a skeleton or text): an app still booting draws neither,
+    // and a film cut there records no skeleton at all.
     for (let calm = 0; calm < 8 && Date.now() - start < 25000; ) {
         await page.waitForTimeout(250);
-        const now = await ev(page, () => (window.walkFilmData?.frames.at(-1)?.sk ?? []).map((s) => s[0]).join(',')).catch(() => '?');
-        calm = now === last ? calm + 1 : 0;
+        const now = await ev(page, () => {
+            const f = window.walkFilmData;
+            const drawn = (f?.frames ?? []).some((fr) => fr.sk.length > 0 || (fr.txt ?? 0) >= 20);
+            return drawn ? (f?.frames.at(-1)?.sk ?? []).map((s) => s[0]).join(',') : '?';
+        }).catch(() => '?');
+        calm = now === last && now !== '?' ? calm + 1 : 0;
         last = now;
     }
     const data = await ev(page, (): Film | null => {
@@ -1269,6 +1387,10 @@ async function walkOne(page: PwPage, route: string, retry = true): Promise<WalkR
             await page.mouse.move(1, 1);
             await settle(page, 100, 200);
             row.tileHover = await tileHover(page, pageSel);
+            await ev(page, saveScroll);
+            row.hoverMoves = await controlHover(page, pageSel);
+            row.chartTooltip = await chartAfterResize(page, pageSel);
+            await ev(page, restoreScroll);
             row.hoverMs = Date.now() - t0 - openMs;
         }
         if (!quick) {
@@ -1379,12 +1501,12 @@ try {
     let active = 0;
     const cap = limit === 0 ? Infinity : limit;
     // A route that wedges (an evaluate that never returns) is cut off so its window can be rebuilt.
-    const routeMs = (film ? 120 : 75) * 1000 + (clicks ? 45000 : 0);
+    const routeMs = (film ? 120 : 75) * 1000 + (clicks ? 45000 : 0) + (hover ? 30000 : 0);
     const newPage = async (): Promise<PwPage> => {
         const ctx = await context(browser, { storageState: STATE });
         await ctx.addInitScript(motionRecorder);
         await ctx.addInitScript(quietRecorder);
-        if (film) await ctx.addInitScript(filmRecorder, { sk: cfg.skeletonSelector, page: (cfg.pageSelector.split(/,(?![^(]*\))/u)[0] ?? '').trim() });
+        if (film) await ctx.addInitScript(filmRecorder, { sk: cfg.skeletonSelector, page: (cfg.pageSelector.split(/,(?![^(]*\))/u)[0] ?? '').trim(), loader: cfg.loaderClass });
         const page = await ctx.newPage();
         watchNet(page);
         await page.goto(ORIGIN + '/', { waitUntil: 'domcontentloaded' }).catch(() => {});

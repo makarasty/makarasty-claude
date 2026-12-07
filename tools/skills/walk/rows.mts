@@ -26,6 +26,14 @@ export interface ProbeResult {
     spill: Array<{ el: string; maxHeight: string; scrollHeight: number; clientHeight: number }>;
     duplicates: Array<{ text: string; n: number }>;
     handmade?: string[];
+    /** Vertical scrollers that stack a second track, keep one for nothing, scroll a few px or draw a track too thin to grab. */
+    doubleScroll?: Array<{ el: string; why: 'nested' | 'idle' | 'nothing' | 'thin'; track: number; range: number; outer?: string }>;
+    /** Blocks stacked in one column on one left edge whose drawn right edges step by a few px (a gutter on one, not the other). */
+    rightSteps?: Array<{ el: string; rights: number[] }>;
+    /** Clickable icons side by side in one row whose glyphs differ in size. */
+    iconSizes?: Array<{ el: string; sizes: number[]; icons: string[] }>;
+    /** Small cards whose content gap at the top differs from the one at the bottom, or whose content the card cuts. */
+    cardFit?: Array<{ el: string; why: 'uneven' | 'padding' | 'clipped'; top: number; bottom: number }>;
 }
 
 /** A floating layer (tooltip, menu, popover) seen after a hover or a click. */
@@ -58,6 +66,30 @@ export interface MovedResult {
     widthChange: number;
 }
 
+/** A tab's count that left for a frame or more while the tabs switched (a number, then a placeholder or nothing). */
+export interface BadgeBlink {
+    tab: string;
+    was: string;
+    frames: number;
+}
+
+/** A control or a part of it that moved or grew while hovered: hover recolours, it never moves. */
+export interface HoverMove {
+    el: string;
+    part: string;
+    dx: number;
+    dy: number;
+    dw: number;
+    dh: number;
+}
+
+/** A chart whose hover tooltip showed before a resize and not after it. */
+export interface ChartTip {
+    chart: string;
+    tip: string;
+    after: boolean;
+}
+
 export interface ClickRow {
     name: string | null;
     kind: ClickKind;
@@ -68,6 +100,7 @@ export interface ClickRow {
     dialog?: DialogResult | null;
     opening?: Opening | null;
     moved?: MovedResult | undefined;
+    badgeBlink?: BadgeBlink[] | undefined;
     dead?: boolean;
     blocked?: string[] | undefined;
     probes?: ProbeResult | undefined;
@@ -101,6 +134,8 @@ export interface WalkRow {
     hover?: HoverRow[];
     hintHosts?: number;
     tileHover?: TileMove[];
+    hoverMoves?: HoverMove[];
+    chartTooltip?: ChartTip[];
     hoverMs?: number;
     probesDark?: ProbeResult;
     probesNarrow?: ProbeResult;

@@ -30,6 +30,26 @@ export interface FilmSwap {
     dy: number;
     sk?: Box;
     content?: Box | null;
+    /** The skeleton's rows as last drawn and the rows of the content in its slot, in the skeleton's height band. */
+    skRows?: RowShape | null;
+    contentRows?: RowShape | null;
+    /** A skeleton block's rows against the content's: no box compared (the block's container may hold more). */
+    rowsOnly?: boolean;
+}
+
+/** A list's shape: rows stacked on one left edge, their pitch (top to next top) and where the first column starts. */
+export interface RowShape {
+    n: number;
+    pitch: number;
+    x: number;
+}
+
+/** A loader (spinner, page loader) drawn over a skeleton in the same frame: the page shows two loading states at once. */
+export interface FilmStack {
+    t: number;
+    loader: string;
+    skeleton: string;
+    box: Box;
 }
 
 /** What the page-side recorder collects: window.walkFilmData. */
@@ -37,6 +57,7 @@ export interface Film {
     frames: FilmFrame[];
     shifts: FilmShift[];
     swaps: FilmSwap[];
+    stacked?: FilmStack[];
     ended: boolean;
 }
 
@@ -64,13 +85,44 @@ interface LayoutShiftEntry extends PerformanceEntry {
 export interface FilmRecorderOptions {
     sk: string;
     page?: string | undefined;
+    /** Class pattern of a loader (spinner, page loader); a spinner is always one. */
+    loader?: string | undefined;
 }
 
 /** In-page. o = { sk: skeleton/loader selector, page: page box selector }. Outermost skeletons per tick, swaps, shifts. */
 export function filmRecorder(o: FilmRecorderOptions): void {
     if (window.walkFilmData !== undefined) return;
     const SK = o.sk;
-    const f: Film = { frames: [], shifts: [], swaps: [], ended: false };
+    // The person's own pattern, compiled as written (no `u` flag), as config patterns are.
+    const compile = (source: string, flags: string): RegExp => new RegExp(source, flags);
+    const loaderRe = compile(`${o.loader === undefined || o.loader === '' ? 'loader' : o.loader}|spinner`, 'i');
+    const stacked: FilmStack[] = [];
+    const f: Film = { frames: [], shifts: [], swaps: [], stacked, ended: false };
+    // The list inside a block: the descendant whose visible children stand top to bottom on one left edge, most rows
+    // wins. Rows count only when their top lies in [y0 - 16, y1] (the skeleton's band); x is the first row's leftmost leaf.
+    const rowsOf = (el: Element, y0: number, y1: number): RowShape | null => {
+        let best: DOMRect[] = [];
+        let bestFirst: Element | null = null;
+        const todo: Array<[Element, number]> = [[el, 0]];
+        let budget = 1500;
+        for (let item = todo.shift(); item !== undefined && budget > 0; item = todo.shift(), budget--) {
+            const [e, depth] = item;
+            const shown = [...e.children].map((c) => ({ c, r: c.getBoundingClientRect() })).filter((k) => k.r.width >= 8 && k.r.height >= 4);
+            const kids = shown.filter((k) => k.r.top >= y0 - 16 && k.r.top <= y1);
+            const first = kids[0];
+            const stackedKids = first !== undefined && kids.every((k, i) => i === 0 || (k.r.top >= (kids[i - 1]?.r.bottom ?? 0) - 1 && Math.abs(k.r.left - first.r.left) <= 4));
+            if (stackedKids && kids.length >= 2 && kids.length > best.length) [best, bestFirst] = [kids.map((k) => k.r), first.c];
+            if (depth < 4) for (const k of shown) todo.push([k.c, depth + 1]);
+        }
+        if (best.length < 2 || bestFirst === null) return null;
+        const pitches = best.slice(1).map((r, i) => r.top - (best[i]?.top ?? r.top)).sort((a, b) => a - b);
+        let x = Infinity;
+        for (const leaf of [bestFirst, ...bestFirst.querySelectorAll('*')]) {
+            const r = leaf.getBoundingClientRect();
+            if (leaf.children.length === 0 && r.width >= 4 && r.height >= 4) x = Math.min(x, r.left);
+        }
+        return { n: best.length, pitch: Math.round(pitches[Math.floor(pitches.length / 2)] ?? 0), x: Number.isFinite(x) ? Math.round(x) : -1 };
+    };
     window.walkFilmData = f;
     const t0 = performance.now();
     const ids = new WeakMap<Element, number>();
@@ -111,15 +163,33 @@ export function filmRecorder(o: FilmRecorderOptions): void {
         cls: string;
         box: Box;
     }
+    // A skeleton block: the nearest ancestor (5 up) with 3 or more children that hold a skeleton, the list a placeholder
+    // draws; a lone skeleton is its own block. Not found by text: early in a load, text that will frame it is not there yet.
+    interface Block {
+        el: Element;
+        anc: Element[];
+        box: Box;
+        rows: RowShape | null;
+        cls: string;
+    }
+    const blockOf = new WeakMap<Element, Element>();
+    let blocks = new Map<number, Block>();
+    // Blocks that left and wait for content: a fade-out or an out-in transition puts it a few frames after the placeholder.
+    let pending: Array<{ key: number; was: Block; since: number }> = [];
     let live = new Map<number, Live>();
+    const seenPairs = new Set<string>();
     const tick = (): void => {
         if (f.ended || performance.now() - t0 > 30000) return;
         const now = new Map<number, Live>();
         const sk: SkeletonRow[] = [];
+        const outer: Array<{ el: Element; r: DOMRect }> = [];
+        const loaders: Array<{ el: Element; r: DOMRect }> = [];
         for (const el of document.querySelectorAll(SK)) {
-            if (el.parentElement?.closest(SK)) continue;
             const r = el.getBoundingClientRect();
             if (r.width < 2 || r.height < 2 || r.bottom < 0 || r.top > innerHeight) continue;
+            if (r.width >= 8 && r.height >= 8 && loaderRe.test(el.getAttribute('class') ?? '') && getComputedStyle(el).visibility !== 'hidden') loaders.push({ el, r });
+            if (el.parentElement?.closest(SK)) continue;
+            outer.push({ el, r });
             const key = id(el);
             const parent = el.parentElement;
             const b = boxOf(r);
@@ -127,7 +197,57 @@ export function filmRecorder(o: FilmRecorderOptions): void {
             sk.push([key, b[0], b[1], b[2], b[3], label(el)]);
         }
         const t = Math.round(performance.now() - t0);
-        // A skeleton that left this tick: how much its container grew or shrank, and the box of what now fills its slot.
+        const nowBlocks = new Map<number, Block>();
+        for (const { el } of outer) {
+            let block = blockOf.get(el);
+            if (block === undefined) {
+                block = el;
+                for (let a = el.parentElement, i = 0; a !== null && a !== document.body && i < 5; a = a.parentElement, i++)
+                    if ([...a.children].filter((c) => c.matches(SK) || c.querySelector(SK) !== null).length >= 3) {
+                        block = a;
+                        break;
+                    }
+                blockOf.set(el, block);
+            }
+            const key = id(block);
+            if (nowBlocks.has(key)) continue;
+            const r = block.getBoundingClientRect();
+            const anc: Element[] = [];
+            for (let p = block.parentElement; p !== null && anc.length < 5; p = p.parentElement) anc.push(p);
+            nowBlocks.set(key, blocks.get(key) ?? { el: block, anc, box: boxOf(r), rows: rowsOf(block, r.top, r.bottom), cls: label(block) });
+        }
+        // A loader whose centre lies on a skeleton or a skeleton list (in it or laid over it), not on one it wraps: two
+        // loading states at once. A block counts when a placeholder stands in it. A placeholder is named so by its class:
+        // a busy button (aria-busy) with its own spinner is one loading state, not two.
+        const isLoader = (el: Element): boolean => loaderRe.test(el.getAttribute('class') ?? '');
+        const isPlaceholder = (el: Element): boolean => !isLoader(el) && !el.matches('button, a, input') && /skeleton|ghost|placeholder|shimmer/iu.test(el.getAttribute('class') ?? '');
+        const areas = [...outer.filter((s) => isPlaceholder(s.el)).map((s) => s.el), ...[...nowBlocks.values()].map((b) => b.el).filter((b) => outer.some((s) => isPlaceholder(s.el) && b.contains(s.el)))];
+        for (const l of loaders) {
+            const cx = l.r.left + l.r.width / 2;
+            const cy = l.r.top + l.r.height / 2;
+            const on = areas.find((a) => {
+                const r = a.getBoundingClientRect();
+                return a !== l.el && !l.el.contains(a) && !isLoader(a) && cx >= r.left && cx <= r.right && cy >= r.top && cy <= r.bottom;
+            });
+            const pair = on === undefined ? '' : `${label(l.el)}|${label(on)}`;
+            if (on === undefined || seenPairs.has(pair) || stacked.length >= 10) continue;
+            seenPairs.add(pair);
+            stacked.push({ t, loader: label(l.el), skeleton: label(on), box: boxOf(l.r) });
+        }
+        // A list placeholder that left: the first rows drawn in its band, in the block or the nearest ancestor that draws
+        // some (the block may stay mounted but hidden while the list mounts beside it).
+        for (const [key, was] of blocks) if (!nowBlocks.has(key) && was.rows !== null && was.rows.n >= 3) pending.push({ key, was, since: t });
+        blocks = nowBlocks;
+        pending = pending.filter(({ key, was, since }) => {
+            for (const host of [was.el, ...was.anc]) {
+                const contentRows = host.isConnected ? rowsOf(host, was.box[1], was.box[1] + was.box[3]) : null;
+                if (contentRows === null) continue;
+                f.swaps.push({ t, id: key, cls: was.cls, parent: label(host), dy: 0, sk: was.box, skRows: was.rows, contentRows, rowsOnly: true });
+                return false;
+            }
+            return t - since < 1500;
+        });
+        // A skeleton that left this tick: how much its container grew or shrank, and the box of what fills its slot.
         for (const [key, was] of live) {
             if (now.has(key) || was.parent?.isConnected !== true) continue;
             const [sx, sy, sw, sh] = was.box;
@@ -142,8 +262,10 @@ export function filmRecorder(o: FilmRecorderOptions): void {
         }
         live = now;
         // Text in the page box tells a blank screen (no text, no skeleton) from a loading or loaded one.
-        const page = (o.page === undefined || o.page === '' ? null : document.querySelector(o.page)) ?? document.body;
-        f.frames.push({ t, sk, txt: (page.textContent ?? '').trim().length });
+        // No page box yet (an app still booting, or no body at document start) counts as no text: the body's own inline
+        // scripts would read as a drawn page.
+        const page = o.page === undefined || o.page === '' ? document.querySelector('body') : document.querySelector(o.page);
+        f.frames.push({ t, sk, txt: (page?.textContent ?? '').trim().length });
         setTimeout(tick, 50);
     };
     tick();
@@ -262,11 +384,13 @@ export interface FilmResult {
     remountKinds: string[];
     lingering: Array<{ cls: string; box: Box; since: number }>;
     jumps: Array<{ t: number; cls: string; parent: string; dy: number }>;
-    mismatches: Array<{ t: number; cls: string; sk: Box | undefined; content: Box | null | undefined }>;
+    mismatches: Array<{ t: number; cls: string; sk: Box | undefined; content: Box | null | undefined; why: string[]; skRows?: RowShape | null; contentRows?: RowShape | null }>;
     blankMs: number;
     flashes: number;
     lateShifts: FilmShift[];
     offCentre: Array<{ cls: string; box: Box }>;
+    /** A loader drawn over a skeleton in one frame. */
+    stacked: FilmStack[];
 }
 
 /**
@@ -309,13 +433,35 @@ export function filmVerdict(film: FilmInput, vp: { width: number; height: number
         .map(({ cls, box }) => ({ cls, box }));
     const lastSkeleton = all.filter((l) => !lingering.some((g) => g.cls === l.cls && g.since === l.first)).reduce((m, l) => Math.max(m, l.last), 0);
     const cls = film.shifts.reduce((s, e) => s + e.v, 0);
+    // What differs between a skeleton and the content in its slot: its box, or the list a skeleton block drew (rows in
+    // its band, their pitch, the first column's left edge).
+    const differs = (s: FilmSwap): string[] => {
+        const { sk, content, skRows, contentRows } = s;
+        const why: string[] = [];
+        if (s.rowsOnly !== true && sk !== undefined && content != null) {
+            if (Math.abs(sk[3] - content[3]) > jumpPx) why.push('height');
+            if (Math.abs(sk[2] - content[2]) > 2 * jumpPx) why.push('width');
+            if (Math.abs(sk[1] - content[1]) > jumpPx) why.push('top');
+        }
+        if (skRows != null && contentRows != null) {
+            if (Math.abs(skRows.n - contentRows.n) > 1) why.push('rows');
+            if (Math.abs(skRows.pitch - contentRows.pitch) > jumpPx) why.push('row height');
+            if (skRows.x >= 0 && contentRows.x >= 0 && Math.abs(skRows.x - contentRows.x) > jumpPx) why.push('first column');
+        }
+        return why;
+    };
+    // One entry per skeleton kind, container and reason: a column of 20 identical nav placeholders is one finding, not 20.
+    const seenMismatch = new Set<string>();
     const mismatches = film.swaps
         .filter((s) => !loader.test(s.cls))
-        .filter((s) => {
-            const { sk, content } = s;
-            return sk !== undefined && content != null && (Math.abs(sk[3] - content[3]) > jumpPx || Math.abs(sk[2] - content[2]) > 2 * jumpPx || Math.abs(sk[1] - content[1]) > jumpPx);
-        })
-        .map(({ t, cls: c, sk, content }) => ({ t, cls: c, sk, content }));
+        .flatMap((s) => {
+            const why = differs(s);
+            const key = `${s.cls}|${s.parent}|${why.join()}`;
+            if (why.length === 0 || seenMismatch.has(key)) return [];
+            seenMismatch.add(key);
+            const rows = s.skRows != null || s.contentRows != null ? { skRows: s.skRows ?? null, contentRows: s.contentRows ?? null } : {};
+            return [{ t: s.t, cls: s.cls, sk: s.sk, content: s.content, why, ...rows }];
+        });
     // The longest run with neither text nor a skeleton in the page box before it settled.
     let blankMs = 0;
     let runStart: number | null = null;
@@ -345,5 +491,6 @@ export function filmVerdict(film: FilmInput, vp: { width: number; height: number
         flashes,
         lateShifts: lateShifts.slice(0, 5),
         offCentre: offCentre.slice(0, 5),
+        stacked: (film.stacked ?? []).slice(0, 5),
     };
 }

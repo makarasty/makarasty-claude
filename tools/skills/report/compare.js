@@ -16,6 +16,11 @@
     if (blocks.length === 0 && !root.classList.contains('dv-on'))
         return;
     root.classList.add('dv-pending', 'dv-on');
+    // The page hides itself until measured; a throw before start() (a privacy add-on faking canvas, LifeLines 2026-12-07:
+    // a blank page in the owner's Firefox) must never leave it hidden for good.
+    const unhide = () => { root.classList.remove('dv-pending'); };
+    addEventListener('error', unhide, { once: true });
+    setTimeout(unhide, 5000);
     const ru = !/^en/iu.test(root.lang || 'ru');
     const L = ru
         ? { pick: 'Выбрать этот вариант', pickKey: (k) => `Выбрать ${k}`, keep: 'Оставить как сейчас', ref: 'Для сравнения', proof: 'Чем проверено', of: (a, b) => `${a} из ${b}`, block: (a, b) => `Блок ${a} из ${b}`, all: 'Все макеты', prev: 'Предыдущий блок', next: 'Следующий блок', prevPage: 'Предыдущий макет', nextPage: 'Следующий макет', side: 'Рядом', stacked: 'Друг под другом', swipe: 'Шторка', modes: 'Как сравнить', which: 'Какой вариант оставить?', marksOn: 'Рамки показаны · нажми, чтобы скрыть', marksOff: 'Рамки скрыты · нажми, чтобы показать', copyName: 'нажми, чтобы скопировать', divider: 'Граница шторки', playPause: 'Пуск или пауза для обеих половин', scrub: 'Время в обеих половинах', time: (t, n) => `${t.toFixed(1).replace('.', ',')} из ${n.toFixed(1).replace('.', ',')} с` }

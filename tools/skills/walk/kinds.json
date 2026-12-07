@@ -10,7 +10,7 @@
         "spec": "When a skeleton leaves, compare its rect with the content now in its parent. Fail if height differs > 8px, width > 16px, top > 4px, or the row/card count differs by more than 1. Also fail if corner radius or border presence differs. Run in light and dark.",
         "cost": "med"
       },
-      "impl": null,
+      "impl": "film.mismatches",
       "judge": "A loading placeholder that is visibly smaller, taller, shorter, differently rounded or with a different row count than the content that replaces it."
     },
     {
@@ -346,7 +346,7 @@
         "spec": "Inside the app layout, the distance from the page content box (pageSelector) edge to the first visible content must equal the app gutter within 2px on left, right and top. Two nested ancestors both with padding-left of 12px or more and no border or background between them fail.",
         "cost": "low"
       },
-      "impl": null,
+      "impl": "probes.rightSteps",
       "judge": "Double or uneven page padding: content set in from the edge by two stacked gutters, or flush to one side"
     },
     {
@@ -418,7 +418,7 @@
         "spec": "For each visible element with overflow-y auto/scroll: scrollHeight minus clientHeight between 1 and 8px fails (scroll for nothing). A scrollable element whose ancestor on the same axis is also scrollable and visible fails, unless one is a table body or popup body.",
         "cost": "low"
       },
-      "impl": null,
+      "impl": "probes.doubleScroll",
       "judge": "A scrollbar on a card or panel that has nothing to scroll, or two nested scrollbars on one axis"
     },
     {
@@ -694,7 +694,7 @@
         "spec": "Hover each card, tile (tileSelector), tooltip host (hover.hostSelector) and chart for 400 ms: a transform differing from rest (translate over 0.5px or scale other than 1), a filter with blur, a box-shadow going from none to a value, or an inner text rect moving over 0.5px fails.",
         "cost": "low"
       },
-      "impl": null,
+      "impl": "hoverMoves",
       "judge": "A card or tooltip that lifts, grows, gains a shadow or blur, or whose text drifts on hover."
     },
     {
@@ -1056,6 +1056,66 @@
       },
       "impl": null,
       "judge": "A tall panel or popup noticeably shorter than its viewport-height limit should allow"
+    },
+    {
+      "id": "V89",
+      "title": "A tab's count badge blanks to a placeholder while the tabs switch, then comes back",
+      "category": "loading-sequence",
+      "detector": {
+        "kind": "CLICK",
+        "spec": "Before each safe tab click read the number in every tab of the tablist; every animation frame until the page is still, a tab that had a number and shows none (a skeleton or nothing) fails, with the frame count.",
+        "cost": "low"
+      },
+      "impl": "clicks.badgeBlink",
+      "judge": null
+    },
+    {
+      "id": "V90",
+      "title": "Icons side by side in one toolbar or card header drawn at different sizes",
+      "category": "sizing",
+      "detector": {
+        "kind": "PROBE",
+        "spec": "Clickable icons (font glyph or svg that is the whole of a button, link, tabindex or pointer element) sharing one flex row, centres within 4px: glyph sizes (font-size, or the svg box) differing by more than 1px fail.",
+        "cost": "low"
+      },
+      "impl": "probes.iconSizes",
+      "judge": null
+    },
+    {
+      "id": "V91",
+      "title": "A small card's content sits off-centre vertically (top gap unlike bottom gap) or is cut by the card",
+      "category": "spacing",
+      "detector": {
+        "kind": "PROBE",
+        "spec": "Painted, rounded cards 120-520 x 60-200 px: the gap from the card's top to its first text or image vs from the last to its bottom differing by more than 6px fails (uneven); padding-top vs padding-bottom differing by more than 4px fails (padding); content past the bottom of a card with overflow hidden fails (clipped).",
+        "cost": "low"
+      },
+      "impl": "probes.cardFit",
+      "judge": null
+    },
+    {
+      "id": "V92",
+      "title": "A chart's hover tooltip stops showing after the chart is resized",
+      "category": "hover",
+      "detector": {
+        "kind": "HOVER",
+        "spec": "For up to two charts (svg or canvas, 200x100 or more) in view: hover the centre, a positioned layer with text must appear; narrow the window by 240px and back; hover again, no layer fails. A chart with no tooltip before the resize is skipped.",
+        "cost": "low"
+      },
+      "impl": "chartTooltip",
+      "judge": null
+    },
+    {
+      "id": "V93",
+      "title": "A spinner or page loader drawn on top of a skeleton: two loading states at once",
+      "category": "loading-sequence",
+      "detector": {
+        "kind": "FILM",
+        "spec": "Every film tick: a loader (loaderClass or spinner) whose centre lies on a non-loader skeleton or on a skeleton list block (inside it or laid over it, not one it wraps) fails, once per loader and skeleton pair.",
+        "cost": "low"
+      },
+      "impl": "film.stacked",
+      "judge": null
     }
   ]
 }

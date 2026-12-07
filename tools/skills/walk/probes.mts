@@ -51,8 +51,10 @@ export function writeBatches(outDir: string, jsonl: string, size: number, maxSho
         film: r.film,
         motion: r.motion,
         tileHover: r.tileHover,
+        hoverMoves: r.hoverMoves,
+        chartTooltip: r.chartTooltip,
         hover: (r.hover ?? []).map(({ name, trigger, text, cut, covered }) => ({ name, trigger, text, cut, covered })),
-        clicks: (r.clicks ?? []).map(({ name, kind, label, layers, dialog, opening, moved, dead, blocked, error }) => ({
+        clicks: (r.clicks ?? []).map(({ name, kind, label, layers, dialog, opening, moved, badgeBlink, dead, blocked, error }) => ({
             name,
             kind,
             label,
@@ -60,6 +62,7 @@ export function writeBatches(outDir: string, jsonl: string, size: number, maxSho
             dialog,
             opening,
             moved,
+            badgeBlink,
             dead,
             blocked,
             error,
@@ -260,6 +263,138 @@ export function probePage(o: ProbeOptions): ProbeResult {
     // Two or three copies of one labelled control; more is a repeated row, and icon-ligature-only labels are not words.
     for (const [text, n] of byText) if (n > 1 && n <= 3 && !/^[a-z_\s]+$/u.test(text) && out.duplicates.length < 6) out.duplicates.push({ text: text.slice(0, 40), n });
 
+    const px = (v: string): number => parseFloat(v) || 0;
+    const clear = (c: string): boolean => c === '' || c === 'transparent' || /rgba\([^)]*,\s*0\)$/u.test(c);
+    // Draws a fill or a border: what a person reads as the edge of a block.
+    const paints = (s: CSSStyleDeclaration): boolean =>
+        !clear(s.backgroundColor) ||
+        s.backgroundImage !== 'none' ||
+        ([[s.borderTopStyle, s.borderTopWidth], [s.borderRightStyle, s.borderRightWidth], [s.borderBottomStyle, s.borderBottomWidth], [s.borderLeftStyle, s.borderLeftWidth]] as const).some(([st, w]) => st !== 'none' && px(w) > 0);
+    const notInRows = (el: Element): boolean => el.closest('tbody, table, [role="row"], [role="dialog"], [role="listbox"], [role="menu"], svg') === null;
+
+    // Scrollers: a second track beside the outer one, a track kept for nothing, a few px of scroll, a track too thin to grab.
+    const doubleScroll: NonNullable<ProbeResult['doubleScroll']> = [];
+    out.doubleScroll = doubleScroll;
+    const scrollers: Array<{ el: Element; r: DOMRect; track: number; range: number }> = [];
+    for (const el of document.querySelectorAll('body *')) {
+        const s = getComputedStyle(el);
+        if (!/auto|scroll/u.test(s.overflowY) || !(el instanceof HTMLElement)) continue;
+        const r = visible(el);
+        // Past the side edges: a closed off-canvas drawer's body, not a scroller anyone sees.
+        if (r === null || r.width < 40 || r.height < 40 || r.left >= W - 1 || r.right <= 1) continue;
+        scrollers.push({ el, r, track: Math.round(el.offsetWidth - el.clientWidth - px(s.borderLeftWidth) - px(s.borderRightWidth)), range: el.scrollHeight - el.clientHeight });
+    }
+    for (const sc of scrollers) {
+        if (doubleScroll.length >= 8) break;
+        if (!pageBox.contains(sc.el) || !notInRows(sc.el)) continue;
+        const base = { el: label(sc.el), track: sc.track, range: sc.range };
+        if (sc.range > 0 && sc.range <= 8) doubleScroll.push({ ...base, why: 'nothing' });
+        else if (sc.track > 0 && sc.range <= 0) doubleScroll.push({ ...base, why: 'idle' });
+        else if (sc.range > 8 && sc.track > 0 && sc.track < 6) doubleScroll.push({ ...base, why: 'thin' });
+        // Both reach the same right side and both scroll or keep a track: two strips stand side by side. A track of 0 is
+        // the headless window's overlay scrollbar; a person on Windows sees a classic one there.
+        const outer = sc.track > 0 || sc.range > 8 ? scrollers.find((up) => up !== sc && up.el.contains(sc.el) && (up.track > 0 || up.range > 8) && sc.r.right >= up.r.right - up.track - 48) : undefined;
+        if (outer !== undefined) doubleScroll.push({ ...base, why: 'nested', outer: label(outer.el) });
+    }
+
+    // The box a block draws: the union of its painted descendants down 3 levels, or null when it draws none.
+    const drawn = (el: Element): { left: number; right: number } | null => {
+        let left = Infinity;
+        let right = -Infinity;
+        let level: Element[] = [el];
+        for (let d = 0; d < 4 && level.length > 0; d++) {
+            const next: Element[] = [];
+            for (const e of level) {
+                const r = visible(e);
+                if (r === null) continue;
+                if (r.width >= 24 && r.height >= 16 && paints(getComputedStyle(e))) {
+                    left = Math.min(left, r.left);
+                    right = Math.max(right, r.right);
+                }
+                if (next.length < 200) next.push(...e.children);
+            }
+            level = next;
+        }
+        return right > left ? { left, right } : null;
+    };
+    const rightSteps: NonNullable<ProbeResult['rightSteps']> = [];
+    out.rightSteps = rightSteps;
+    for (const parent of [pageBox, ...pageBox.querySelectorAll('*')]) {
+        if (rightSteps.length >= 6) break;
+        const pr = visible(parent);
+        // A closed off-canvas drawer sits past the right edge: its blocks are not on screen to step.
+        if (pr === null || pr.width < 300 || pr.left < -1 || pr.right > W + 1 || parent.children.length < 2 || !notInRows(parent)) continue;
+        const kids = [...parent.children].flatMap((c) => {
+            const r = visible(c);
+            return r !== null && r.width >= 200 && r.height >= 24 ? [{ c, r }] : [];
+        });
+        if (kids.length < 2 || kids.some((k, i) => i > 0 && k.r.top < (kids[i - 1]?.r.bottom ?? 0) - 1)) continue;
+        const boxes = kids.flatMap((k) => drawn(k.c) ?? []);
+        if (boxes.length < 2) continue;
+        const lefts = boxes.map((b) => b.left);
+        const rights = boxes.map((b) => Math.round(b.right));
+        const spread = Math.max(...rights) - Math.min(...rights);
+        if (Math.max(...lefts) - Math.min(...lefts) <= 2 && spread >= 3 && spread <= 32) rightSteps.push({ el: label(parent), rights });
+    }
+
+    // Clickable icons in one row (a card header's tools): the glyphs of one row are one size.
+    const iconSizes: NonNullable<ProbeResult['iconSizes']> = [];
+    out.iconSizes = iconSizes;
+    const glyphs: Array<{ host: Element; r: DOMRect; size: number; name: string }> = [];
+    for (const el of pageBox.querySelectorAll('svg, [class]')) {
+        const isFont = icon.test(cls(el));
+        if ((!isFont && el.tagName.toLowerCase() !== 'svg') || el.parentElement?.closest('svg') || !notInRows(el)) continue;
+        const r = visible(el);
+        if (r === null || r.width < 8 || r.width > 48) continue;
+        // Only an icon that is the whole of a clickable thing: an icon beside a word is sized to the word.
+        // A pointer cursor counts only when the icon sets it: one inherited from a clickable row makes every glyph look clickable.
+        const ownPointer = getComputedStyle(el).cursor === 'pointer' && el.parentElement !== null && getComputedStyle(el.parentElement).cursor !== 'pointer';
+        const host = el.closest('button, a[href], [role="button"], [tabindex]') ?? (ownPointer ? el : null);
+        if (host === null || inner(host).replace(inner(el), '').trim() !== '') continue;
+        glyphs.push({ host, r, size: Math.round((isFont ? px(getComputedStyle(el).fontSize) : Math.max(r.width, r.height)) * 2) / 2, name: (isFont ? inner(el) : 'svg').trim().slice(0, 20) });
+    }
+    const iconRows = new Map<Element, typeof glyphs>();
+    for (const g of glyphs)
+        for (let a = g.host.parentElement, d = 0; a !== null && d < 3; a = a.parentElement, d++) {
+            const s = getComputedStyle(a);
+            if (!/flex/u.test(s.display) || s.flexDirection.startsWith('column')) continue;
+            iconRows.set(a, [...(iconRows.get(a) ?? []), g]);
+            break;
+        }
+    for (const [row, list] of iconRows) {
+        const first = list[0];
+        if (first === undefined || list.length < 2 || iconSizes.length >= 6 || list.some((g) => Math.abs(g.r.top + g.r.height / 2 - (first.r.top + first.r.height / 2)) > 4)) continue;
+        const sizes = list.map((g) => g.size);
+        if (Math.max(...sizes) - Math.min(...sizes) > 1) iconSizes.push({ el: label(row), sizes, icons: list.map((g) => g.name) });
+    }
+
+    // Small cards (KPI tiles): the content's top gap matches its bottom gap, and the card cuts nothing.
+    const cardFit: NonNullable<ProbeResult['cardFit']> = [];
+    out.cardFit = cardFit;
+    for (const card of pageBox.querySelectorAll('*')) {
+        if (cardFit.length >= 6) break;
+        const r = visible(card);
+        if (r === null || r.width < 120 || r.width > 520 || r.height < 60 || r.height > 200 || !notInRows(card) || card.matches('button, a, input, select, textarea, label')) continue;
+        const s = getComputedStyle(card);
+        if (!paints(s) || px(s.borderTopLeftRadius) === 0) continue;
+        let top = Infinity;
+        let bottom = -Infinity;
+        for (const e of card.querySelectorAll('*')) {
+            const er = visible(e);
+            const ownText = [...e.childNodes].some((n) => n.nodeType === 3 && (n.textContent ?? '').trim() !== '');
+            if (er === null || !(ownText || e.matches('img, svg, canvas')) || /absolute|fixed/u.test(getComputedStyle(e).position) || e.parentElement?.closest('svg')) continue;
+            top = Math.min(top, er.top);
+            bottom = Math.max(bottom, er.bottom);
+        }
+        if (bottom <= top) continue;
+        const gapTop = Math.round(top - r.top - px(s.borderTopWidth));
+        const gapBottom = Math.round(r.bottom - px(s.borderBottomWidth) - bottom);
+        const base = { el: label(card), top: gapTop, bottom: gapBottom };
+        if (/hidden|clip/u.test(s.overflowY) && gapBottom < -1) cardFit.push({ ...base, why: 'clipped' });
+        else if (Math.abs(px(s.paddingTop) - px(s.paddingBottom)) > 4) cardFit.push({ ...base, why: 'padding' });
+        else if (Math.abs(gapTop - gapBottom) > 6) cardFit.push({ ...base, why: 'uneven' });
+    }
+
     // Controls drawn by hand next to the project's own kit: only when the config names the kit's root classes.
     const kit = o.kitClasses ?? [];
     if (kit.length > 0) {
@@ -360,4 +495,215 @@ export function probeDialog(): DialogResult | null {
         noClose: !closers.some((b) => inside(b.getBoundingClientRect())),
         blackScrim: black,
     };
+}
+
+interface RowWatch {
+    stop: boolean;
+    row: Element;
+    label: string;
+    pins: Element[];
+    at: Array<[number, number]>;
+    max: Array<[number, number]>;
+    rowH: number;
+    rowW: number;
+    rowChange: number;
+    tablist: Element | null;
+    was: Array<string | null>;
+    names: string[];
+    gone: number[];
+}
+
+declare global {
+    interface Window {
+        walkRowWatch?: RowWatch | undefined;
+    }
+}
+
+/**
+ * Before a tab or panel click: the row the clicked control stands in (its tablist, climbed while the parent stays one
+ * row tall) and every leaf in it are pinned, then each animation frame records how far each moved and how tall the row
+ * got, and which tab counts (a number before the click) showed no number. Frames, not one read after: a badge that
+ * blinks to a placeholder or a row that jumps and comes back is gone by the time the page is still.
+ */
+export function watchRow(o: { clickId: string }): void {
+    const clicked = document.querySelector(`[data-walk-click="${o.clickId}"]`);
+    if (clicked === null) return;
+    const start = clicked.closest('[role="tablist"]') ?? clicked;
+    const h0 = start.getBoundingClientRect().height;
+    let row: Element = start;
+    for (let i = 0, p = start.parentElement; p !== null && p !== document.body && i < 4; p = p.parentElement, i++) {
+        if (p.getBoundingClientRect().height > h0 * 2.5 + 8) break;
+        row = p;
+    }
+    // A text-less layer laid over the row (a sliding selection marker, a focus ring) moves by design, and so do the shapes
+    // inside an animated illustration: an svg is pinned as one leaf.
+    const pins = [...row.querySelectorAll('*')]
+        .filter((e) => {
+            const r = e.getBoundingClientRect();
+            const s = getComputedStyle(e);
+            const leaf = e.tagName.toLowerCase() === 'svg' || (e.children.length === 0 && e.parentElement?.closest('svg') == null);
+            return leaf && r.width > 4 && r.height > 4 && s.visibility !== 'hidden' && !(/absolute|fixed/u.test(s.position) && (e.textContent ?? '').trim() === '');
+        })
+        .slice(0, 40);
+    const num = /^\d[\d,.\s]*\+?$/u;
+    const count = (tab: Element): string | null => {
+        const w = document.createTreeWalker(tab, NodeFilter.SHOW_TEXT);
+        for (let n = w.nextNode(); n !== null; n = w.nextNode()) {
+            const t = (n.textContent ?? '').trim();
+            const host = n.parentElement;
+            if (num.test(t) && host !== null && host.getBoundingClientRect().width > 0 && getComputedStyle(host).visibility !== 'hidden') return t;
+        }
+        return null;
+    };
+    const tablist = start.matches('[role="tablist"]') ? start : null;
+    const tabs = tablist === null ? [] : [...tablist.querySelectorAll('[role="tab"]')];
+    const c = (row.getAttribute('class') ?? '').split(/\s+/u).filter(Boolean).slice(0, 2).join('.');
+    const w: RowWatch = {
+        stop: false,
+        row,
+        label: `${row.tagName.toLowerCase()}${c ? '.' + c : ''}`,
+        pins,
+        at: pins.map((e): [number, number] => [e.getBoundingClientRect().x, e.getBoundingClientRect().y]),
+        max: pins.map((): [number, number] => [0, 0]),
+        rowH: row.getBoundingClientRect().height,
+        rowW: row.getBoundingClientRect().width,
+        rowChange: 0,
+        tablist,
+        was: tabs.map(count),
+        names: tabs.map((t) => (t instanceof HTMLElement ? t.innerText : '').replace(/\s+/gu, ' ').trim().slice(0, 30)),
+        gone: tabs.map(() => 0),
+    };
+    window.walkRowWatch = w;
+    const t0 = performance.now();
+    const frame = (): void => {
+        if (w.stop || performance.now() - t0 > 4000) return;
+        w.pins.forEach((e, i) => {
+            const a = w.at[i];
+            const m = w.max[i];
+            if (!e.isConnected || a === undefined || m === undefined) return;
+            const r = e.getBoundingClientRect();
+            if (Math.hypot(r.x - a[0], r.y - a[1]) > Math.hypot(m[0], m[1])) w.max[i] = [r.x - a[0], r.y - a[1]];
+        });
+        if (w.row.isConnected) {
+            const dh = w.row.getBoundingClientRect().height - w.rowH;
+            if (Math.abs(dh) > Math.abs(w.rowChange)) w.rowChange = dh;
+        }
+        if (w.tablist?.isConnected === true)
+            [...w.tablist.querySelectorAll('[role="tab"]')].forEach((t, i) => {
+                if (w.was[i] != null && count(t) === null) w.gone[i] = (w.gone[i] ?? 0) + 1;
+            });
+        requestAnimationFrame(frame);
+    };
+    requestAnimationFrame(frame);
+}
+
+/** Stops watchRow and reports: leaves that moved over 2 px at their furthest, the row's height change, the blinked counts. */
+export function readRow(): { moved: Array<{ el: string; dx: number; dy: number }>; rowChange: number; rowWidthChange: number; row: string; blinks: Array<{ tab: string; was: string; frames: number }> } | null {
+    const w = window.walkRowWatch;
+    if (w === undefined) return null;
+    w.stop = true;
+    window.walkRowWatch = undefined;
+    const moved: Array<{ el: string; dx: number; dy: number }> = [];
+    w.pins.forEach((e, i) => {
+        const m = w.max[i];
+        if (m === undefined || Math.hypot(m[0], m[1]) <= 2 || moved.length >= 10) return;
+        const text = (e.textContent ?? '').trim().slice(0, 30);
+        moved.push({ el: `${e.tagName.toLowerCase()}.${(e.getAttribute('class') ?? '').split(/\s+/u)[0] ?? ''}${text ? ` "${text}"` : ''}`, dx: Math.round(m[0]), dy: Math.round(m[1]) });
+    });
+    const blinks = w.gone.flatMap((n, i) => (n > 0 ? [{ tab: w.names[i] ?? '', was: w.was[i] ?? '', frames: n }] : []));
+    const rowWidthChange = w.row.isConnected ? Math.round(w.row.getBoundingClientRect().width - w.rowW) : 0;
+    return { moved, rowChange: Math.round(w.rowChange), rowWidthChange, row: w.label, blinks };
+}
+
+/**
+ * Marks up to `max` controls inside `root` for a hover each (data-walk-hov), those in view first, then those below the
+ * fold (a card header's tools often sit there), and returns how many.
+ */
+export function markHoverTargets(o: { root: string; max: number }): number {
+    for (const x of document.querySelectorAll('[data-walk-hov]')) x.removeAttribute('data-walk-hov');
+    let n = 0;
+    const all = [...document.querySelectorAll(`:is(${o.root}) :is(button, a[href], [role="button"], [role="tab"], [tabindex]:not([tabindex="-1"]))`)];
+    for (const inView of [true, false])
+        for (const el of all) {
+            if (n >= o.max) return n;
+            const r = el.getBoundingClientRect();
+            const disabled = 'disabled' in el && Boolean(el.disabled);
+            const shown = r.top >= 0 && r.bottom <= innerHeight;
+            if (shown !== inView || disabled || r.width < 8 || r.height < 8 || r.width > 600 || el.closest('[data-walk-hov]') !== null || el.querySelector('[data-walk-hov]') !== null) continue;
+            el.setAttribute('data-walk-hov', String(n++));
+        }
+    return n;
+}
+
+declare global {
+    interface Window {
+        walkScroll?: Array<[Element, number]> | undefined;
+    }
+}
+
+/** Keeps every scroll position, so a hover below the fold does not leave the page scrolled for the clicks after it. */
+export function saveScroll(): void {
+    window.walkScroll = [...document.querySelectorAll('*')].filter((e) => e.scrollHeight > e.clientHeight).map((e): [Element, number] => [e, e.scrollTop]);
+}
+
+export function restoreScroll(): void {
+    for (const [e, top] of window.walkScroll ?? []) e.scrollTop = top;
+    window.walkScroll = undefined;
+}
+
+/** The boxes of a marked control and its first 8 descendants, with names, for a before/after hover comparison. */
+export function lookHover(id: string): Array<{ part: string; x: number; y: number; w: number; h: number }> {
+    const el = document.querySelector(`[data-walk-hov="${id}"]`);
+    if (el === null) return [];
+    return [el, ...[...el.querySelectorAll('*')].slice(0, 8)].map((e, i) => {
+        const r = e.getBoundingClientRect();
+        const c = (e.getAttribute('class') ?? '').split(/\s+/u)[0] ?? '';
+        const text = i === 0 ? ((e instanceof HTMLElement ? e.innerText : '') || (e.getAttribute('aria-label') ?? '')).trim().replace(/\s+/gu, ' ').slice(0, 30) : '';
+        return { part: `${e.tagName.toLowerCase()}${c ? '.' + c : ''}${text ? ` "${text}"` : ''}`, x: r.x, y: r.y, w: r.width, h: r.height };
+    });
+}
+
+/** Marks every positioned layer now painted, so `newLayers` lists only what a later hover put up. */
+export function markLayers(): void {
+    for (const el of document.querySelectorAll('body *')) {
+        el.removeAttribute('data-walk-tipbase');
+        const s = getComputedStyle(el);
+        const r = el.getBoundingClientRect();
+        // Only what is painted now: a tooltip kept mounted but hidden (display none) counts once a hover shows it.
+        if (/fixed|absolute/u.test(s.position) && r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && Number(s.opacity) !== 0) el.setAttribute('data-walk-tipbase', '');
+    }
+}
+
+/** Positioned layers painted now that were not marked: a tooltip, wherever the app mounts it and whatever it is called. */
+export function newLayers(): string[] {
+    const out: string[] = [];
+    for (const el of document.querySelectorAll('body *')) {
+        if (el.hasAttribute('data-walk-tipbase') || el.closest('svg') !== null) continue;
+        const s = getComputedStyle(el);
+        const r = el.getBoundingClientRect();
+        if (!/fixed|absolute/u.test(s.position) || r.width < 30 || r.height < 16 || s.visibility === 'hidden' || Number(s.opacity) === 0 || s.display === 'none') continue;
+        if ((el instanceof HTMLElement ? el.innerText : '').trim() === '') continue;
+        out.push(`${el.tagName.toLowerCase()}.${(el.getAttribute('class') ?? '').split(/\s+/u)[0] ?? ''}`);
+        if (out.length >= 3) break;
+    }
+    return out;
+}
+
+/** Marks the two largest charts of the page (svg or canvas, 200x100 or more, in view or below it) as data-walk-chart; returns their labels. */
+export function markCharts(root: string): string[] {
+    for (const x of document.querySelectorAll('[data-walk-chart]')) x.removeAttribute('data-walk-chart');
+    const found = [...document.querySelectorAll(`:is(${root}) :is(svg, canvas)`)]
+        .filter((el) => {
+            const r = el.getBoundingClientRect();
+            // A loader's or an empty state's drawing is no chart: it has no data marks to hover.
+            const decor = el.closest('[class*="loader"], [class*="spinner"], [class*="skeleton"], [class*="illo"], [aria-busy="true"]') !== null;
+            return !decor && el.parentElement?.closest('svg, button, a') == null && r.width >= 200 && r.height >= 100;
+        })
+        .sort((a, b) => b.getBoundingClientRect().width * b.getBoundingClientRect().height - a.getBoundingClientRect().width * a.getBoundingClientRect().height)
+        .slice(0, 2);
+    return found.map((el, i) => {
+        el.setAttribute('data-walk-chart', String(i));
+        const host = el.parentElement ?? el;
+        return `${el.tagName.toLowerCase()} in ${host.tagName.toLowerCase()}.${(host.getAttribute('class') ?? '').split(/\s+/u)[0] ?? ''}`;
+    });
 }

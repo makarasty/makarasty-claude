@@ -1,5 +1,49 @@
 # Changelog
 
+## makarasty-tools 1.20.87 — 2026-12-07
+
+Owner, 2026-12-07, after 23 UI complaints in one sitting: «экранов у нас сотни ... Это нужно более как-то автономно и
+автоматически делать». Each complaint class of that list is now a walk detector, catalogued (V01, V07, V29, V35, V58
+implemented; V89-V93 new). Swept over the app the complaints came from (356 routes; 300 shot with `--film --clicks`,
+153 with `--clicks --hover`): moves on a tab or panel click 69 routes, tab counts that blink 6, skeleton mismatches 23,
+loader on a skeleton 0, scroll tracks 106, right-edge steps 11, icon sizes 15, card fit 36, hover moves 7, chart
+tooltip lost 0. False positives seen in that sweep and fixed before release: a closed off-canvas drawer (steps and
+idle tracks), a pointer cursor inherited from a clickable row (icon sizes), a loader's svg taken for a chart, shapes
+inside an animated illustration pinned as row leaves, a busy button with its own spinner, a table scrolled by the
+hover itself.
+- **walk, a tab or panel click watches its own row every frame** (`clicks.moved`, `clicks.badgeBlink`): the tablist's
+  row and its leaves are pinned before the click; a leaf that moves over 2 px at any frame, a tab row that changes
+  height, and a tab count that shows no number for a frame are reported. Read once after the page is still, a count
+  that blinked to a placeholder and came back, or a row that jumped and settled, was never seen. A panel docked beside
+  the content narrows the row; its sideways slide is that reflow and is not reported.
+- **walk, hover never moves** (`hoverMoves`, V58): up to 20 controls a route, in view first, then below the fold, each
+  scrolled into view before its rest box is read and hovered by the mouse at its centre (a handle hover let Playwright
+  scroll a wide table and moved boxes by hundreds of px); a box or one of its first 8 parts that moves or grows over
+  0.5 px while hovered is reported. Scroll positions are put back after the hover phase.
+- **walk, a chart's tooltip after a resize** (`chartTooltip`, V92): the two largest charts are hovered, the window
+  narrowed by 240 px and restored, then hovered again; a positioned layer with text that came up before and not after
+  is reported, whatever the app calls its tooltip.
+- **film, skeleton lists against the rows that replace them** (`film.mismatches`, V01): a skeleton block (the nearest
+  ancestor with 3 or more children holding a placeholder) keeps its row count, pitch and first-column edge; the first
+  rows drawn in its band (waiting up to 1.5 s for an out-in transition, in the block or the nearest ancestor that draws
+  some) are compared. Each mismatch now says why (`height`, `width`, `top`, `rows`, `row height`, `first column`), and a
+  column of identical placeholders is one entry, not one per icon.
+- **film, a loader on a skeleton** (`film.stacked`, V93): a loader whose centre lies on a placeholder or a skeleton
+  list, once per pair; a busy button with its own spinner is one loading state.
+- **film fixes:** the recorder threw at document start (no body yet) and recorded nothing; the film ended 2 s after an
+  empty start, before a slow app had drawn anything (calm now counts only once a skeleton or page text appeared); the
+  page text is read from the page box only, since the body's inline scripts read as a drawn page.
+- **probes** (every shot): `doubleScroll` (V35: a scroller inside a scroller on one right side, a track kept for
+  nothing, a few px of scroll, a track under 6 px), `rightSteps` (V29: blocks stacked on one left edge whose drawn right
+  edges step by 3-32 px), `iconSizes` (V90: clickable icons in one row at sizes over 1 px apart), `cardFit` (V91: a
+  small rounded card whose content's top and bottom gaps differ by over 6 px, whose padding is lopsided, or that cuts
+  its content).
+- V11 (old data shown again after a context switch) stays NO: it needs a scripted switch with known data, which a
+  walker on one account with no writes cannot make; the person's quote is recorded on it.
+- Selftest: `kinds.test.mts`, 14 cases (verdicts, sweep fields, each page detector in a real page, scroll put back).
+- **report, a choice page never stays blank:** the page hides itself until measured; an error before that (a privacy
+  add-on faking canvas was suspected in the owner's Firefox, 2026-12-07) or 5 s without a measure now shows it anyway.
+
 ## makarasty-tools 1.20.86 — 2026-12-07
 
 Owner, 2026-12-07, from a review of every tool by its use in 30 days (542 sessions): «Слить proof в report», «Слить

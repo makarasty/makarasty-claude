@@ -1,5 +1,5 @@
 ---
-description: "Turns a UI complaint (this jumps, a screenshot) into a detector, sweeps the whole app for it and fixes the source; runs a parallel visual walk of every page judged by agents. UI bug hunt, fix it everywhere / обойди всё приложение, визуальные баги, жалоба на UI. Not one screen or flow (fleet-design-eye, fleet-scenario), a diff (review), proof, antislop, blindtest."
+description: "Turns a UI complaint (this jumps, a screenshot) into a detector, sweeps the whole app for it and fixes the source; runs a parallel visual walk of every page judged by agents. UI bug hunt, fix it everywhere / обойди всё приложение, визуальные баги, жалоба на UI. Not one screen or flow (fleet-design-eye, fleet-scenario), a diff (review), report with screenshots, antislop, blindtest."
 argument-hint: [walk | a UI complaint, text or screenshot]
 ---
 
@@ -53,9 +53,11 @@ non-local origin unless `--allow-remote` is passed for a test environment the pe
 `node "${CLAUDE_SKILL_DIR}/walk.mts" run <dir> --workers 8` in the background, with `--max-minutes` at about twice the
 expected time (about 6-12 routes a minute with 8 windows, slower with `--film` and on a busy machine [M87]). Per
 route: wide light, dark and narrow shots, tooltip crops, safe clicks (tabs, menus, Filters/Columns/Layouts, Add/New
-popups outside table rows and forms; each shot, probed, closed, writes blocked), the probes, console errors and
-failed calls, one line in `walk.jsonl`. Record routes (`:id`) are filled from links. Flags: `--film` (cold load under a
-50 ms recorder: skeleton cascades, remounts, jumps, mismatches, blank, shifts), `--quick` (light shot and probes only;
+popups outside table rows and forms; each shot, probed, closed, writes blocked; a tab or panel click watches its own row
+frame by frame for moves and tab counts that blink), the probes, hover over controls (a hover that moves or grows one)
+and charts (the tooltip again after a resize), console errors and failed calls, one line in `walk.jsonl`. Record routes
+(`:id`) are filled from links. Flags: `--film` (cold load under a 50 ms recorder: skeleton cascades, remounts, jumps,
+mismatches of box or list rows, loaders over skeletons, blank, shifts), `--quick` (light shot and probes only;
 add `--film`, `--hover` or `--clicks` for a detector that needs them), `--routes /a,/b` (exactly these) or
 `--filter <s>` (only matching routes), `--no-hover`, `--no-clicks`, `--impeccable` (the pinned impeccable detector on
 each route's wide light view, through the walker's own signed-in window, 5-20 s a route; `impeccable` in each row and

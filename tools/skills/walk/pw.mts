@@ -34,6 +34,7 @@ export interface PwHandle {
     evaluate<R>(fn: (el: HTMLElement) => R): Promise<Awaited<R>>;
     click(options?: { timeout?: number }): Promise<void>;
     hover(options?: { timeout?: number }): Promise<void>;
+    boundingBox(): Promise<{ x: number; y: number; width: number; height: number } | null>;
 }
 
 export interface PwClickOptions {
@@ -103,7 +104,7 @@ export interface PwPage {
     unroute(pattern: string, handler: (route: PwRoute) => unknown): Promise<void>;
     keyboard: { press(key: string): Promise<void>; type(text: string): Promise<void> };
     mouse: {
-        move(x: number, y: number): Promise<void>;
+        move(x: number, y: number, options?: { steps?: number }): Promise<void>;
         click(x: number, y: number, options?: PwClickOptions): Promise<void>;
         dblclick(x: number, y: number): Promise<void>;
         down(): Promise<void>;
