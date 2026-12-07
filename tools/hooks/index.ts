@@ -18,6 +18,7 @@ import { register as askGuard, ledger as askLedger } from './ask-guard.ts'
 import { register as pushGuard } from './push-guard.ts'
 import { register as pushWave } from './push-wave.ts'
 import { register as verifyGuard } from './verify-guard.ts'
+import { register as kaguya } from './kaguya.ts'
 import { register as skillRouter } from './skill-router.ts'
 import { register as detach } from './detach.ts'
 import { register as modes } from './modes.ts'
@@ -55,6 +56,7 @@ export const register: Register = (on, options) => {
   // Before ask-guard and the inbox: it reads the answer the dialog (or the inbox) returns.
   pushGuard(on, options)
   verifyGuard(on, options)
+  kaguya(on, options)
   gates(on, options)
   detach(on, options)
   modes(on, options)

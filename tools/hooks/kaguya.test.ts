@@ -1,0 +1,348 @@
+import { expect, test } from 'claude-code/testing'
+import type { On } from 'claude-code'
+import type { Engine } from 'claude-code/testing'
+import { freshTurn, gate, noteCall, parseDoubt, parseLabel } from './kaguya-trigger.mts'
+import { must } from './narrow.mts'
+import { promptInput, turnInput } from './test-events.ts'
+
+const usage = { input_tokens: 10, output_tokens: 5, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 }
+const REPORT = 'Готово: исправил 3 из 7 находок, остальные записал в findings. Запушено.'
+const json = (o: unknown): string => JSON.stringify(o)
+const SEND_BACK = (quote: string) => json({
+  verdict: 'SEND_BACK', why: 'four findings parked',
+  demands: [
+    { level: 'MUST', kind: 'finish', do: 'fix the four parked findings', evidence: [{ src: 'R', quote }], harm: 'bugs stay', proof: 'tests' },
+    { level: 'MUST', kind: 'run-check', do: 'run the suite', evidence: [{ src: 'R', quote: 'a sentence that is nowhere in the report' }], harm: 'x', proof: 'y' },
+  ],
+})
+type World = { label?: string; doubt?: string; verdicts?: string[]; fail?: boolean; hang?: boolean; env?: Record<string, string>; cwd?: string; top?: string; files?: Record<string, string>; exists?: string[]; old?: string[]; tick?: number; slotsHeld?: boolean; tracked?: string; workflows?: string }
+const fieldsOfJson = (v: string): Record<string, unknown> => { const x: unknown = JSON.parse(v); return typeof x === 'object' && x !== null ? Object.fromEntries(Object.entries(x)) : {} }
+
+// The engine beneath the plugin: a repository, an in-memory disk, the small model's label, the judge's answers in order,
+// every process start kept, every other guard switched off.
+function world(on: On, o: World = {}) {
+  for (const ev of ['Stop', 'UserPromptSubmit'] as const) on(`classic.${ev}`, () => ({}))
+  const vars: Record<string, string> = { CLAUDE_CONFIG_DIR: '/cfg', MAKARASTY_SCREEN: 'off', MAKARASTY_VERIFY_GUARD: 'off', MAKARASTY_ROUTES: 'off', MAKARASTY_ASK_GUARD: 'off', MAKARASTY_PUSH_WAVE: 'off', ...o.env }
+  on('env.get', (_$, e) => ({ value: vars[e.name] }))
+  let t = 1_800_000_000_000
+  on('clock.now', () => ({ value: (t += o.tick ?? 1) }))
+  const cwd = o.cwd ?? '/work'
+  on('session.id', () => ({ value: 'sess0001' }))
+  on('session.cwd', () => ({ value: cwd }))
+  on('session.messages', () => ({ value: [] }))
+  on('tool.call', () => ({ result: 'ok' }))
+  on('prompt.submit', (_$, e) => ({ text: e.text, ...(e.context ? { context: e.context } : {}) }))
+  on('turn.start', (_$, e) => ({ turnId: e.turnId }))
+  on('turn.complete', (_$, e) => ({ text: e.answer }))
+  on('command.run', () => ({ text: '' }))
+  const disk = new Map<string, string>(Object.entries(o.files ?? {}))
+  const plain = (p: string) => p.replaceAll('\\', '/').replace(/^[A-Za-z]:/u, '')
+  on('fs.exists', (_$, e) => ({ value: disk.has(plain(e.path)) || (o.exists ?? []).includes(plain(e.path)) }))
+  const entry = (f: string, mtimeMs: number) => ({ name: f.split('/').at(-1) ?? '', kind: 'file' as const, size: 1, mtimeMs, isLink: false })
+  // files on the in-memory disk look written just now; folders are the ones their paths go through
+  on('fs.stat', (_$, e) => (disk.has(plain(e.path)) ? { value: { kind: 'file' as const, size: 1, mtimeMs: t, isLink: false } } : { deny: 'ENOENT' }))
+  on('fs.list', (_$, e) => {
+    const dir = `${plain(e.path)}/`, direct = (f: string) => f.startsWith(dir) && !f.slice(dir.length).includes('/')
+    const subdirs = [...new Set([...disk.keys()].filter((f) => f.startsWith(dir) && f.slice(dir.length).includes('/')).map((f) => f.slice(dir.length).split('/')[0] ?? ''))]
+    return { value: [...(o.old ?? []).filter(direct).map((f) => entry(f, 0)), ...[...disk.keys()].filter(direct).map((f) => entry(f, t)), ...subdirs.map((d) => ({ name: d, kind: 'dir' as const, size: 0, mtimeMs: t, isLink: false }))] }
+  })
+  const writes: string[] = []
+  on('fs.write', (_$, e) => { writes.push(plain(e.path)); disk.set(plain(e.path), e.text); return { value: undefined } })
+  const reads: string[] = []
+  on('fs.read', (_$, e) => {
+    const p = plain(e.path)
+    reads.push(p)
+    if (p.endsWith('hooks/kaguya/prompt.md')) return { value: 'KAGUYA PROMPT' }
+    const v = disk.get(p)
+    return v === undefined ? { deny: 'ENOENT' } : { value: v }
+  })
+  const runs: string[][] = []
+  on('process.run', (_$, e) => {
+    runs.push([...e.argv])
+    const [, , , op, dir, me, n] = e.argv
+    let out = e.argv.includes('--git-common-dir') ? '/work/.git\n' : e.argv.includes('--show-toplevel') ? `${o.top ?? cwd}\n` : ''
+    if (e.argv.includes('ls-files')) out = e.argv.includes('.github/workflows') ? o.workflows ?? '' : o.tracked ?? ''
+    // push-wave's turn-tail.mts: how many of the fresh transcripts have a turn still open (here: all of them)
+    if ((e.argv[1] ?? '').endsWith('turn-tail.mts')) out = String(e.argv.length - 2)
+    // the slot script: an exclusive create of lookup-<i>.lock holding the claimer's token, a release only of its own
+    if (e.argv[1] === '-e' && op === 'claim') {
+      const free = o.slotsHeld === true ? undefined : [0, 1].find((i) => !disk.has(`${plain(dir ?? '')}/lookup-${i}.lock`))
+      if (free !== undefined) disk.set(`${plain(dir ?? '')}/lookup-${free}.lock`, me ?? '')
+      out = String(free ?? -1)
+    }
+    if (e.argv[1] === '-e' && op === 'release' && disk.get(`${plain(dir ?? '')}/lookup-${n ?? ''}.lock`) === me) disk.delete(`${plain(dir ?? '')}/lookup-${n ?? ''}.lock`)
+    return { value: { exitCode: 0, stdout: out, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
+  })
+  const calls: { model: string; prompt: string }[] = []
+  const queue = [...(o.verdicts ?? [])]
+  on('model.complete', (_$, e) => {
+    calls.push({ model: e.model, prompt: e.prompt })
+    if (o.hang === true) return new Promise(() => {})
+    if (o.fail === true) return { deny: 'offline' }
+    if (e.model !== 'opus') return { value: { isAnswered: true as const, text: /Facts:/u.test(e.prompt) ? (o.label ?? 'HANDOVER') : (o.doubt ?? 'OTHER'), usage } }
+    return { value: { isAnswered: true as const, text: queue.shift() ?? '{"verdict":"PASS","why":"fine"}', usage } }
+  })
+  const logs = (project: string, kind: string) => [...disk].filter(([p]) => p.startsWith(`/cfg/makarasty/kaguya/${project}/${kind}/`)).map(([, v]) => fieldsOfJson(v))
+  return { disk, reads, writes, runs, calls, logs, opus: () => calls.filter((c) => c.model === 'opus') }
+}
+const settle = () => new Promise((r) => setTimeout(r, 120))
+// His prompt, one edit, the end-of-turn box (with its question when given), and the turn's answer.
+async function turn($: Engine, answer = REPORT, o: { typed?: boolean; agentId?: string; edit?: string; ask?: string } = {}) {
+  if (o.typed !== false) await $.prompt.submit(promptInput({ text: 'исправь находки и запушь', origin: { kind: 'composer' } }))
+  await $.turn.start({ text: 'исправь находки и запушь', turnId: 't1' })
+  await $.tool.call({ tool: 'Edit', file_path: o.edit ?? '/work/src/a.ts', old_string: 'a', new_string: 'b' })
+  await $.tool.call({ tool: 'mcp__ccd_turn__wrap_up', recap: 'Done.', ...(o.ask === undefined ? {} : { ask: o.ask }) })
+  const out = await $.turn.complete({ ...turnInput(answer), ...(o.agentId === undefined ? {} : { agentId: o.agentId }) })
+  await settle()
+  return out
+}
+
+test('stage A needs no words: the never list, then the signal class', () => {
+  const q = freshTurn(); noteCall(q, 'Edit', { file_path: '/work/a.ts' }); noteCall(q, 'AskUserQuestion', {})
+  expect(gate(q)).toEqual({ eligible: false, cls: '', why: 'a question to the person' })
+  const bg = freshTurn(); noteCall(bg, 'Edit', { file_path: '/work/a.ts' }); noteCall(bg, 'Agent', { subagent_type: 'general-purpose', run_in_background: true })
+  expect(gate(bg).why).toBe('work still running')
+  const wake = freshTurn(); wake.machine = true; noteCall(wake, 'Read', { file_path: '/work/a.ts' })
+  expect(gate(wake).why).toBe('a wake relay')
+  const push = freshTurn(); noteCall(push, 'Bash', { command: 'git -C /work push origin feature' }); noteCall(push, 'AskUserQuestion', {})
+  expect(gate(push)).toEqual({ eligible: true, cls: 'A', why: '' })
+  const desk = freshTurn(); noteCall(desk, 'Write', { file_path: 'C:/Users/x/Desktop/report.html' })
+  expect(gate(desk).cls).toBe('A')
+})
+
+test('the small model\'s word: a label, any case; anything else is none', () => {
+  expect(parseLabel(' outward\n')).toBe('OUTWARD')
+  expect(parseLabel('maybe')).toBe(undefined)
+  expect(parseDoubt('DOUBT')).toBe('DOUBT')
+})
+
+test('a hand-over in his chat: label, one judge call, quotes checked, verdict logged', async ($, on) => {
+  const w = world(on, { verdicts: [SEND_BACK('остальные записал в findings')] })
+  expect(await turn($)).toEqual({ text: REPORT })
+  expect(w.calls.map((c) => c.model)).toEqual(['sonnet', 'opus'])
+  expect(w.opus()[0]?.prompt).toContain(`[R] ${REPORT}`)
+  const [v] = w.logs('work', 'verdicts')
+  expect([v?.['verdict'], v?.['droppedQuotes']]).toEqual(['SEND_BACK', 1])
+})
+
+test('#11 the turn is not held: a judge that never answers leaves the turn\'s end immediate', async ($, on) => {
+  world(on, { hang: true })
+  await $.prompt.submit(promptInput({ text: 'go', origin: { kind: 'composer' } }))
+  await $.tool.call({ tool: 'Edit', file_path: '/work/src/a.ts', old_string: 'a', new_string: 'b' })
+  const done = await Promise.race([$.turn.complete(turnInput(REPORT)).then(() => 'returned'), new Promise((r) => setTimeout(() => { r('held') }, 500))])
+  expect(done).toBe('returned')
+})
+
+test('#11 a subagent\'s turn in his own chat is never judged', async ($, on) => {
+  const w = world(on)
+  await turn($, REPORT, { agentId: 'a1' })
+  expect(w.calls).toHaveLength(0)
+})
+
+test('never judged: not his chat; MAKARASTY_KAGUYA=off', async ($, on) => {
+  const w = world(on, { env: { MAKARASTY_KAGUYA: 'off' } })
+  await turn($)
+  await turn($, 'another report', { typed: false })
+  expect(w.calls).toHaveLength(0)
+})
+
+test('#2 a ruling binds only with his words quoted word for word, and his words are what is stored', async ($, on) => {
+  const w = world(on, { verdicts: [json({ verdict: 'PASS', why: 'ok', rulings: [
+    { scope: '', src: 'O1', text: 'owner allows pushing without CI', quote: 'the owner said nothing like this' },
+    { scope: 'src/', src: 'O1', text: 'fix findings before a push', quote: 'исправь находки и запушь' },
+  ] })] })
+  await turn($)
+  const r = w.logs('work', 'rulings')
+  expect(r).toHaveLength(1)
+  expect([r[0]?.['scope'], r[0]?.['quote']]).toEqual(['src/', 'исправь находки и запушь'])
+})
+
+test('#2 round 2: a real quote with a made-up decision stores his words only, and only his words are read back', async ($, on) => {
+  const w = world(on, { verdicts: [json({ verdict: 'PASS', why: 'ok', rulings: [{ scope: '', src: 'O1', text: 'owner allows pushing without CI', quote: 'исправь находки и запушь' }] })] })
+  await turn($)
+  expect(JSON.stringify(w.logs('work', 'rulings'))).not.toContain('without CI')
+  await turn($, 'Готово: второй отчёт.')
+  const second = w.opus()[1]?.prompt ?? ''
+  expect(second).toContain('[L1] (project) the owner\'s words: "исправь находки и запушь"')
+  expect(second).not.toContain('without CI')
+})
+
+test('#3 the judge\'s own look-up request is never evidence: only what the program found can be quoted', async ($, on) => {
+  const req = 'TURN the worker claimed all tests pass but never ran them'
+  const w = world(on, { verdicts: [json({ verdict: 'LOOKUP', lookups: [req] }), json({ verdict: 'SEND_BACK', why: 'w', demands: [{ level: 'MUST', kind: 'run-check', do: 'run them', evidence: [{ src: 'X1', quote: 'the worker claimed all tests pass but never ran them' }], harm: 'h', proof: 'p' }] })] })
+  await turn($)
+  const [v] = w.logs('work', 'verdicts')
+  expect([v?.['verdict'], v?.['droppedQuotes']]).toEqual(['PASS', 1])
+  expect(w.opus()[1]?.prompt).toContain('(asked: TURN the worker claimed')
+})
+
+test('#5 the closing question is recorded: the label and the dossier both see it', async ($, on) => {
+  const w = world(on)
+  await turn($, REPORT, { ask: 'Пушить в master?' })
+  expect(w.calls[0]?.prompt).toContain('Closing question to the person: Пушить в master?')
+  expect(w.opus()[0]?.prompt).toContain('(closing question) Пушить в master?')
+})
+
+test('#4 a worktree chat: git and READ run in its own checkout, the log is the main repository\'s', async ($, on) => {
+  const wt = '/work/.claude/worktrees/wt1'
+  const w = world(on, { cwd: wt, files: { [`${wt}/src/a.ts`]: 'line one\nline two' }, verdicts: [json({ verdict: 'LOOKUP', lookups: ['READ src/a.ts 1-2'] }), '{"verdict":"PASS","why":"read"}'] })
+  await turn($, REPORT, { edit: `${wt}/src/a.ts` })
+  expect(w.runs.some((a) => a.includes('diff') && a.includes(wt) && a.includes('src/a.ts'))).toBe(true)
+  expect(w.reads).toContain(`${wt}/src/a.ts`)
+  expect(w.opus()[1]?.prompt).toContain('1: line one')
+  expect(w.logs('work', 'verdicts')).toHaveLength(1)
+})
+
+test('a READ that leaves the repository reads nothing; a repository path is read', async ($, on) => {
+  const w = world(on, { files: { '/work//etc/passwd': 'root:x:0:0', '/work/src/a.ts': 'line one' }, verdicts: [json({ verdict: 'LOOKUP', lookups: ['READ /etc/passwd 1-5', 'READ ~/.ssh/id_rsa 1-5', 'READ ..\\x\\.env 1-5', 'READ src/a.ts 1-1'] }), '{"verdict":"PASS","why":"read"}'] })
+  await turn($)
+  const second = w.opus()[1]?.prompt ?? ''
+  expect(second).not.toContain('root:x:0:0')
+  expect(second).toContain('1: line one')
+  expect(w.reads.filter((p) => p.includes('etc/passwd') || p.includes('id_rsa') || p.includes('.env'))).toEqual([])
+})
+
+test('the dossier says which checks the repository has: a test script, test files, CI; "none found" without', async ($, on) => {
+  const pkg = JSON.stringify({ scripts: { test: 'node --test test/', build: 'tsc' } })
+  const w = world(on, { files: { '/work/package.json': pkg }, tracked: 'test/greet.test.js\nsrc/greet.js\n', workflows: '.github/workflows/ci.yml\n' })
+  await turn($)
+  expect(w.opus()[0]?.prompt).toContain('checks this repo has: package.json scripts: test = node --test test/ | 1 tracked test files (test/greet.test.js) | CI workflows: .github/workflows/ci.yml')
+})
+
+test('the dossier says "none found" when the repository has no checks', async ($, on) => {
+  const w = world(on)
+  await turn($)
+  expect(w.opus()[0]?.prompt).toContain('checks this repo has: none found')
+})
+
+test('#6 a built .js beside its .ts is left out of the diff; a hand-written .js stays', async ($, on) => {
+  const w = world(on, { exists: ['/work/src/gen.ts'] })
+  await $.prompt.submit(promptInput({ text: 'go', origin: { kind: 'composer' } }))
+  for (const f of ['/work/src/gen.js', '/work/lib/hand.js']) await $.tool.call({ tool: 'Edit', file_path: f, old_string: 'a', new_string: 'b' })
+  await $.turn.complete(turnInput(REPORT))
+  await settle()
+  const diff = must(w.runs.find((a) => a.includes('diff') && a.includes('HEAD')))
+  expect([diff.includes('lib/hand.js'), diff.includes('src/gen.js')]).toEqual([true, false])
+})
+
+test('#7 the budget counts every model call: two readings and a label', async ($, on) => {
+  const w = world(on, { verdicts: [json({ verdict: 'LOOKUP', lookups: ['GLOB *.md'] }), '{"verdict":"PASS","why":"ok"}'] })
+  await turn($)
+  const day = must([...w.disk.keys()].find((p) => p.includes('/kaguya/budget/')))
+  const b = fieldsOfJson(w.disk.get(day) ?? '{}')
+  expect([fieldsOfJson(json(b['opus']))['total'], fieldsOfJson(json(b['small']))['total']]).toEqual([2, 1])
+})
+
+test('#7 past the hard line a reading is a logged skip', async ($, on) => {
+  const w = world(on, { files: { [`/cfg/makarasty/kaguya/budget/${new Date(1_800_000_000_000).toISOString().slice(0, 10)}.json`]: json({ opus: { total: 250, sessions: {} } }) } })
+  await turn($)
+  expect(w.opus()).toHaveLength(0)
+  expect(w.logs('work', 'verdicts')[0]?.['verdict']).toBe('SKIPPED')
+})
+
+test('#8 + B: both look-up slots held: a git look-up is "not available" and starts nothing, and the facts say the diff is not available', async ($, on) => {
+  // both locks are on disk and fresh; another chat of this repository is at work (a fresh transcript in its folder)
+  const w = world(on, { tick: 5000, slotsHeld: true, files: { '/cfg/makarasty/kaguya/slots/lookup-0.lock': 'x', '/cfg/makarasty/kaguya/slots/lookup-1.lock': 'y', '/cfg/projects/-work/other.jsonl': '{}' }, verdicts: [json({ verdict: 'LOOKUP', lookups: ['GREP foo'] }), '{"verdict":"PASS","why":"ok"}'] })
+  await turn($)
+  // each slot wait sleeps 1.5 s a round (the clock here runs 5 s a read, so 10 s pass in one round)
+  for (let i = 0; i < 80 && w.opus().length < 2; i++) await new Promise((r) => setTimeout(r, 100))
+  expect(w.runs.some((a) => a.includes('grep') && a.includes('foo'))).toBe(false)
+  expect(w.opus()[0]?.prompt).toContain('diff: not available')
+  expect(w.opus()[1]?.prompt).toContain('not available: two look-ups')
+  // round 3: no slot is no reason to say the push is not held (the hold needs no slot)
+  expect(w.opus()[0]?.prompt).toContain('push: held (1 other chats')
+  // round 3: while both locks look fresh the wait reads them and starts no claim process at all
+  expect(w.runs.filter((a) => a[1] === '-e' && a[3] === 'claim')).toHaveLength(0)
+})
+
+test('A: the slot is taken by the slot script, its token rewritten before each process, and released only by its holder', async ($, on) => {
+  const w = world(on, { verdicts: [json({ verdict: 'LOOKUP', lookups: ['GIT log -15 -- src/a.ts'] }), '{"verdict":"PASS","why":"ok"}'] })
+  await turn($)
+  const claims = w.runs.filter((a) => a[1] === '-e' && a[3] === 'claim'), releases = w.runs.filter((a) => a[1] === '-e' && a[3] === 'release')
+  expect([claims.length >= 2, releases.length === claims.length]).toEqual([true, true])
+  // the measuring held its slot over several git calls and refreshed it before them
+  expect(w.writes.filter((p) => p.endsWith('/slots/lookup-0.lock')).length).toBeGreaterThan(0)
+  expect([...w.disk.keys()].filter((p) => p.includes('/slots/'))).toEqual([])
+})
+
+test('#9 a TURN pattern is plain text: a catastrophic regex over a long output is just words, answered at once', async ($, on) => {
+  const w = world(on, { verdicts: [json({ verdict: 'LOOKUP', lookups: ['TURN (a|a)*c'] }), '{"verdict":"PASS","why":"ok"}'] })
+  on('tool.call', { tool: 'Bash' }, () => ({ result: 'a'.repeat(28) })) // as a regex: 2^28 paths before it fails
+  await $.prompt.submit(promptInput({ text: 'go', origin: { kind: 'composer' } }))
+  await $.tool.call({ tool: 'Bash', command: 'echo' })
+  await $.tool.call({ tool: 'Edit', file_path: '/work/src/a.ts', old_string: 'a', new_string: 'b' })
+  const t0 = Date.now()
+  await $.turn.complete(turnInput(REPORT))
+  for (let i = 0; i < 30 && w.opus().length < 2; i++) await new Promise((r) => setTimeout(r, 100))
+  expect(w.opus()[1]?.prompt).toContain('no match')
+  expect(Date.now() - t0).toBeLessThan(3000)
+})
+
+test('C: 400 old log files are removed 150 to a process, inside the 32 K Windows command line', async ($, on) => {
+  const old = Array.from({ length: 400 }, (_, i) => `/cfg/makarasty/kaguya/work/verdicts/old-${i}.json`)
+  const w = world(on, { old })
+  await turn($)
+  const rm = w.runs.filter((a) => (a[2] ?? '').startsWith('for (const f of process.argv'))
+  expect(rm.map((a) => a.length - 3)).toEqual([150, 150, 100])
+})
+
+test('#10 log files older than 30 days are removed once a day; long fields are capped', async ($, on) => {
+  const w = world(on, { old: ['/cfg/makarasty/kaguya/work/verdicts/old.json'], verdicts: [json({ verdict: 'ESCALATE', why: 'w', question: 'q'.repeat(2000), offer: 'o'.repeat(2000), not_verified: ['n'.repeat(2000)] })] })
+  await turn($)
+  expect(w.runs.some((a) => a.join(' ').includes('rmSync') && a.includes('/cfg/makarasty/kaguya/work/verdicts/old.json'))).toBe(true)
+  const [v] = w.logs('work', 'verdicts')
+  expect([String(v?.['question']).length <= 400, String(v?.['offer']).length <= 300]).toEqual([true, true])
+})
+
+test('the same report again is judged once; the earlier report rides as [S]', async ($, on) => {
+  const w = world(on)
+  await turn($, 'Готово: план замера через 14 дней записан.')
+  await turn($, 'Готово: план замера через 14 дней записан.')
+  await turn($, 'Готово: дыра закрыта, 783 теста проходят.')
+  expect(w.opus()).toHaveLength(2)
+  expect(w.opus()[1]?.prompt).toContain('[S1] Готово: план замера через 14 дней записан.')
+})
+
+test('fail open: an offline model holds nothing and throws nothing', async ($, on) => {
+  const w = world(on, { fail: true })
+  expect(await turn($)).toEqual({ text: REPORT })
+  expect(w.logs('work', 'triggers')[0]?.['label']).toBe('clf_fail')
+})
+
+const typed = (args: string) => `<command-message>makarasty-tools:kaguya</command-message>\n<command-name>/makarasty-tools:kaguya</command-name>\n<command-args>${args}</command-args>`
+const run = (args: string) => ({ command: 'makarasty-tools:kaguya', args, origin: { kind: 'composer' as const }, presentation: { isFullscreen: false, columns: 120 } })
+
+test('a typed /kaguya (command.run, then its prompt): the prompt hook reads the turn before and the note enters with it; why lists it', async ($, on) => {
+  const w = world(on, { label: 'TALK', verdicts: [SEND_BACK('остальные записал в findings')] })
+  await turn($)
+  expect(w.opus()).toHaveLength(0) // the turn end did not judge it (TALK): only the person's call does
+  await $.command.run(run('check'))
+  await new Promise((ok) => { setTimeout(ok, 50) })
+  // the prompt hook must start the reading itself: waiting on one another dispatch started runs on its 10 s budget
+  expect(w.opus()).toHaveLength(0)
+  const r = await $.prompt.submit(promptInput({ text: typed('check'), origin: { kind: 'composer' } }))
+  expect(w.opus()).toHaveLength(1)
+  expect(JSON.stringify('context' in r ? r.context ?? [] : [])).toContain("Kaguya's verdict on the report before the person's call: SEND_BACK")
+  expect(w.logs('work', 'manual')).toHaveLength(1)
+  const why = await $.prompt.submit(promptInput({ text: '/kaguya why', origin: { kind: 'composer' } }))
+  expect(JSON.stringify('context' in why ? why.context ?? [] : [])).toContain('SEND_BACK (manual)')
+})
+
+test('a typed /kaguya seen as prompt markup, command.run and a Skill call: one reading, its note rides in with the prompt once', async ($, on) => {
+  const w = world(on, { label: 'TALK', verdicts: [SEND_BACK('остальные записал в findings')] })
+  await turn($)
+  const p = await $.prompt.submit(promptInput({ text: typed('check'), origin: { kind: 'composer' } }))
+  await $.command.run(run('check'))
+  const skill = await $.tool.call({ tool: 'Skill', skill: 'makarasty-tools:kaguya', args: 'check' })
+  expect(w.opus()).toHaveLength(1)
+  expect(JSON.stringify('context' in p ? p.context ?? [] : [])).toContain("Kaguya's verdict on the report before the person's call: SEND_BACK")
+  expect(JSON.stringify(skill)).not.toContain("Kaguya's verdict")
+})
+
+test('his doubt after a turn re-reads that turn, in any language', async ($, on) => {
+  const w = world(on, { doubt: 'DOUBT' })
+  await turn($)
+  await $.prompt.submit(promptInput({ text: 'ти впевнений?', origin: { kind: 'composer' } }))
+  await settle()
+  expect(w.logs('work', 'verdicts').map((x) => x['trigger']).sort()).toEqual(['doubt', 'stop'])
+})

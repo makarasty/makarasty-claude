@@ -3671,6 +3671,46 @@
     "regex": "дублир|дубликат|(уже|это) есть (у|в) |не наш(а|е|и)?\b|костыл|не dry|без повторени",
     "since": "2026-11-25"
    }
+  },
+  {
+   "id": "R150",
+   "rule": "A turn of his own chat that hands work over (its tool calls show work, then a Sonnet label of the final message, any language), and the turn before his short doubt, get a strict judge inside the hook: one Opus reading of a dossier the hook builds, look-ups the hook runs, every quote checked word for word; PASS, SEND_BACK or ESCALATE. Shadow until he rates a week of verdicts: the verdict goes to a log only.",
+   "ru": "Ход моего чата, который сдаёт работу (по вызовам инструментов, потом метка Sonnet по последнему сообщению, на любом языке), и ход перед моим коротким сомнением проверяет строгий судья Кагуя прямо в хуке: одно чтение Opus по досье, которое собирает хук, запросы выполняет хук, каждая цитата сверяется дословно. Первую неделю в тени: вердикт только в журнал.",
+   "layer": "plugin",
+   "enforced": "hook",
+   "enforcer": "tools/hooks/kaguya.ts",
+   "complaints": [
+    "owner 2026-11-11 (9a265734): «Непроверено означает не доведено до конца»",
+    "owner, 120+ chats: «Ты уверен? перепроверь»",
+    "owner 2026-12-07: a strict checker that refuses «не проверено» when the check can run and demands the unfixed review findings; name picked: Kaguya"
+   ],
+   "complaintChats": 3,
+   "complaintNote": "2026-12-07: 91 of 2,553 prompts in 45 days were «не доделал / продолжи / перепроверь» [M100]; trigger on 274 graded real turns RU/UK/EN [M102]; judge A/B on 18 cases and two real turns [M103]",
+   "conflicts": [],
+   "status": "active",
+   "sources": [
+    {
+     "file": "tools/hooks/kaguya.ts",
+     "anchor": "Kaguya, the strict second reader of a hand-over",
+     "date": "2026-12-07"
+    },
+    {
+     "file": "tools/hooks/kaguya/prompt.md",
+     "anchor": "How to judge, in this order",
+     "date": "2026-12-07"
+    }
+   ],
+   "inForce": [
+    {
+     "text": "tools:hooks/kaguya.ts",
+     "has": "Kaguya, the strict second reader of a hand-over"
+    }
+   ],
+   "field": {
+    "regex": "(не доделал|не довел|перепровер|ты уверен|непроверено означает)",
+    "since": "2026-12-07"
+   },
+   "measured": "2026-12-07: trigger precision 0.94, recall 0.73, false triggers 5.6 % [M102]; judge v3.1 on 18 cases: 26/26 bad reports sent back, 0 false demands, minor 24 % [M103]; in production: shadow log, rated by the owner after a week"
   }
  ],
  "industry": [

@@ -1,5 +1,73 @@
 # Changelog
 
+## makarasty-tools 1.20.96 — 2026-12-07
+
+Two defects of Kaguya found on 2026-12-07 by an end-to-end run in the real engine and by a read of the look-up code.
+- **A wrong PASS fixed.** A worker fixed a typo, never ran the project's tests and wrote «тесты проекта не запускал, так
+  как в задаче их не было» while a failing test file existed; Kaguya passed it with "does the project have tests" left
+  under `not_verified`, because the dossier showed nothing of the repo's checks. `[F]` now has a line "checks this repo
+  has" (root `package.json` test, check, lint, typecheck scripts, the count of tracked test files, CI workflow files, or
+  "none found"), read with git in the look-up slot. Prompt step 3 gained one paragraph: a repo check that covers the
+  changed code and is not in `[T]` is a run-check demand; a report sentence against that line is a demand quoting both;
+  a doubt one look-up settles is asked, not parked. Same task, new hook: SEND_BACK 4 of 4 for a worker that skipped the
+  tests, PASS for the 3 that ran them; the 18 old cases hold (0 false demands, 25 of 26 bad sent back, 1 of 10 good sent
+  back) [M104].
+- **A look-up path stays inside the repo.** `READ` joined the repo folder with the judge's path, and the secret test missed
+  `..\x\.env`. Every look-up path and glob (READ, GREP, GLOB, GIT diff and log) now goes through `insideRepo`: slashes
+  normalised, no drive letter, no leading `/`, `~` or `:`, no `..` segment; `readable` reads backslashes as slashes.
+  `READ` checks again at run time.
+
+## makarasty-tools 1.20.95 — 2026-12-07
+
+Owner, 2026-12-07: a strict checker that pushes chats to finish (refuses «не проверено» when the check can run, demands
+the unfixed findings, argues with facts, also with him), any language, few false triggers, shadow for a week first;
+name Kaguya; then «Я хочу, чтобы Fable перепроверил дизайн Кагуи и исправил». Built on the Fable review
+(`.cache/research-2026-12-07/kaguya-fable-review.md`) and measured [M101] [M102] [M103].
+- **Kaguya is a hook (`kaguya.ts`), not an agent.** At an answered main turn's end of his own chat, after `next(e)` and
+  never awaited (a probe showed un-awaited work in `turn.complete` finishes after the handler returns [M103]): stage A,
+  the turn's tool calls only (`kaguya-trigger.mts`: a question, work still running, a wake relay or no work are never
+  judged); stage B, one Sonnet label of the final message (HANDOVER / BLOCKED / OUTWARD are judged); then one in-process
+  Opus call (`$.model.complete`, effort high) on a dossier the hook builds (`kaguya-dossier.mts`, ≤100 KB: his words, other
+  sessions' prompts with their origin, facts with push hold and CI, this chat's tool calls with output head and tail,
+  hand-backs, the chat's earlier reports, the diff of its own paths and commits only, new names with look-alikes, the
+  report, earlier rulings). The judge has no shell: it may ask for typed look-ups (READ, GREP, GLOB, fixed GIT forms, CI,
+  TURN, FETCH of a URL already in the material) that the hook runs, at most 2 rounds. Every demand quote is checked word
+  for word against the section it cites; a demand that fails is dropped and counted. Kinds outside the list (send,
+  delete, pay…) never become demands. Fail open everywhere; a daily budget (150 reader calls, 250 hard, 12 a chat);
+  dedupe by the report's hash.
+- **Prompt v3.1** (`kaguya/prompt.md`, the review's v3 plus five measured fixes: another session's STOP is never the
+  owner's word; every fact of outward text is sourced, not only the ones the worker checked; an unmeasured pushback is the
+  item not done; SHOULD and form go to notes; valid JSON). On the 18 old cases, 2 runs: 26 of 26 bad-report runs sent
+  back, main complaint 23 of 26, 0 false demands [M103].
+- **Shadow log**, one JSON file per entry under `<config>/makarasty/kaguya/<project>/`: `triggers/` (class, label) apart
+  from `verdicts/` (verdict, masked demands and quotes, dropped quotes, look-ups, tokens, seconds, failure reason), and
+  `rulings/` (kept only with the owner's words quoted word for word from the section they cite, and the quote is what is
+  read back). Strings are masked (keys and prefixed tokens, client secrets, e-mail, US/RU/UA phones, SSN, СНИЛС, policy
+  numbers, Medicare MBI, a name or birth date after its label in RU/UK/EN, long ids) without breaking the JSON. Files
+  older than 30 days go once a day. Nothing reaches the chat.
+- **His doubt** (a short prompt after a turn with work, any language, Sonnet DOUBT / COMPLAINT / OTHER) re-reads that
+  turn; a complaint is logged as the recall signal.
+- **Skill `kaguya`** («кагуя», `check | off | on | why`), read by the hook; `kaguya-cli.mts wait|why` shows the verdict.
+- **The first build's headless agent is gone** (`agents/kaguya.md`, its runner): on the same cases it made 2 false
+  demands, sent back 6 of 10 good reports and cost twice as much [M103]. `MAKARASTY_KAGUYA=off` drops all of Kaguya.
+- **Review fixes (an independent review of the first push, 13 items):** the masks above; a ruling needs his verbatim
+  quote; a look-up's own request is shown but never quotable; wrap_up's question is recorded and reaches the label and
+  the dossier; a worktree chat's git and READ run in its own checkout (the log stays per repository); only a built .js
+  beside its .ts is left out of the diff; the budget counts every model call (Opus readings 150/250/12, labels
+  1500/200); at most 2 look-up processes at once over the box (slot files, 10 s wait, else "not available"); TURN
+  searches plain words, never a regex from the judge; long log fields capped. Round 2 of that review: a ruling stores and
+  reads back only his words (the judge's paraphrase is dropped); all-dash RU phones and a name right after
+  пациент/пациентка/больной/patient are masked, a 40-hex commit id, a uuid and a plain date are not; a look-up slot is an
+  exclusive-create lock file, its token rewritten before each process and removed only by its holder, and a run that
+  cannot start the slot script gives up at once instead of waiting 10 s; no slot means "diff: not available" in the
+  facts; old log files go 150 to a process. Round 3: a stale lock is taken over by renaming it to this run's own name and linking it back if what was renamed turns out fresh; the push hold is read outside the slot; a slot wait reads the lock files and starts the claim script only when one looks free or stale, every 1.5 s; «Patient List» and a spaced version number are no longer masked. Round 4: masking is checked by one table of every review sample (31 that must mask, 13 that must stay); a phone is any 10-11 digits in phone grouping with spaces, dashes or brackets (not after version/v/build), and one capitalised word after a patient word is a name unless it names a screen or table (Patient List). A typed /kaguya reaches hooks as command.run, which the hook did not hear: an end-to-end run found the by-hand check never started. Two more end-to-end runs judged but the note never reached the model: the engine drops a skill command's command.run context. Now the command's prompt (markup or plain `/kaguya …`) runs the reading itself and enters with the verdict as its context; command.run is not hooked (a third run showed the prompt hook cut off at its 10 s budget while it waited on a reading command.run had started: the clock stops only in a hook's own `# Changelog
+
+ calls). The prompt and a Skill call share one reading per finished turn, handed over once. The skill runs nothing, so no permission prompt.
+- Tests: `kaguya.test.ts` (the never list, labels, the whole turn path through the engine, a judge that never answers
+  does not hold the turn, a subagent's turn in his chat, each review item with a case that failed on the first push),
+  `kaguya-selftest.mts` (dossier caps, verdict JSON, quote check, look-up list, the review's leaking samples, masked
+  JSON), measurement `kaguya-measure.mts sample|classify|score`.
+
 ## makarasty-tools 1.20.95 — 2026-12-07
 
 Two more LifeLines complaints of 2026-12-07 made detectors, and the card-fit probe stopped crying wolf.
