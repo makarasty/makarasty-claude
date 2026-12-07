@@ -17,6 +17,6 @@ Then, for a SEND_BACK, say per demand in one line whether this chat agrees and w
 ESCALATE is the person's question: ask it as it stands.
 
 The verdict is also in the area ledger, `<config dir>/makarasty/kaguya/<project>/ledger.md`, beside the verdicts
-the automatic shadow runs wrote: turns that ended saying done, pushed or ready after edits, commits, subagents or
-text sent out, and turns before the person's «все ок?», «ты уверен», «перепроверь». Those never reach the chat.
+the automatic shadow runs wrote: turns with real work whose last message hands it over as finished, and turns before a
+short message of the person's that doubts them («все ок?», "are you sure?"), in any language. Those never reach the chat.
 `MAKARASTY_KAGUYA=off` turns every run off.

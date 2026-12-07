@@ -61,10 +61,11 @@ export function entries(lines: readonly string[]): Entry[] {
 }
 
 // The skill's slash command is a machine turn start whose own words may be empty: its command name marks it.
-const asked = (e: Entry | undefined, cutoff: RegExp): boolean =>
-  e !== undefined && ((e.kind === 'owner' && cutoff.test(e.text)) || (e.kind === 'start' && /<command-name>[^<]*kaguya/iu.test(e.text)))
+// The hook's doubt cut is the prompt's own words, exactly as the hook read them (ownWords, trimmed): any language.
+const asked = (e: Entry | undefined, cutoff: RegExp | string): boolean =>
+  e !== undefined && ((e.kind === 'owner' && (typeof cutoff === 'string' ? e.text === cutoff : cutoff.test(e.text))) || (e.kind === 'start' && /<command-name>[^<]*kaguya/iu.test(e.text)))
 /** The turn to judge: from the person's last message to the end, or, with `cutoff`, up to his last message that matches it. */
-export function span(all: readonly Entry[], cutoff?: RegExp): { start: number; end: number } {
+export function span(all: readonly Entry[], cutoff?: RegExp | string): { start: number; end: number } {
   let end = all.length
   if (cutoff !== undefined) for (let i = all.length - 1; i >= 0; i--) if (asked(all[i], cutoff)) { end = i; break }
   let start = 0
@@ -108,7 +109,8 @@ export function projectOf(cwd: string): string {
 
 export function ledgerEntry(at: Date, v: Verdict, job: Job, extra: string): string {
   const stamp = at.toISOString().replace('T', ' ').slice(0, 16)
-  return `\n## ${stamp} · ${v.verdict} · session ${job.session_id.slice(0, 8)} · ${job.trigger}\n\nSession: ${job.session_id}\nTranscript: ${job.transcript_path}\n\n${v.body}\n\n_${extra}_\n`
+  return `\n## ${stamp} · ${v.verdict} · session ${job.session_id.slice(0, 8)} · ${job.trigger} · claims done: ${claimOf(v.body)}\n\n` +
+    `Session: ${job.session_id}\nTranscript: ${job.transcript_path}\nSignals: ${job.signals ?? '-'}\n\n${mask(v.body)}\n\n_${mask(extra)}_\n`
 }
 
 // A job as `start` takes it from the hook (or a file): the fields it needs, checked, or undefined.
@@ -117,22 +119,44 @@ export function jobOf(v: unknown): Job | undefined {
   const [sid, tp, cwd] = [str(o['session_id']), str(o['transcript_path']), str(o['cwd'])]
   if (!/^[\w-]+$/u.test(sid) || tp === '' || cwd === '') return undefined
   const d = o['delayMs']
-  return { session_id: sid, transcript_path: tp, cwd, trigger: str(o['trigger']) || 'stop', cutoff: str(o['cutoff']), ...(typeof d === 'number' ? { delayMs: d } : {}) }
+  return { session_id: sid, transcript_path: tp, cwd, trigger: str(o['trigger']) || 'stop', cutoff: str(o['cutoff']), cutoffText: str(o['cutoffText']), signals: str(o['signals']), ...(typeof d === 'number' ? { delayMs: d } : {}) }
 }
-type Job = { session_id: string; transcript_path: string; cwd: string; trigger: string; cutoff?: string; at?: string; delayMs?: number }
+type Job = { session_id: string; transcript_path: string; cwd: string; trigger: string; cutoff?: string; cutoffText?: string; signals?: string; at?: string; delayMs?: number }
+
+// What may never sit in a ledger or a material file in clear: keys and tokens, and the shapes of a person's data the
+// owner's projects hold (e-mail, phone, US SSN, Medicare MBI). Names cannot be matched; the prompt keeps them out.
+const MASKS: [RegExp, string][] = [
+  [/-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----/gu, '<private key>'],
+  [/\b(sk-(?:ant-|proj-)?[\w-]{20,}|gh[pousr]_\w{30,}|github_pat_\w{30,}|xox[abpr]-[\w-]{10,}|AKIA[0-9A-Z]{16}|AIza[\w-]{30,}|\d{6,}:[\w-]{30,}|eyJ[\w-]{10,}\.[\w-]{10,}\.[\w-]{10,})/gu, '<key>'],
+  [/\b(bearer|authorization|api[_-]?key|token|secret|password|passwd|pwd)(["']?\s*[:=]\s*["']?)[^\s"',;]{8,}/giu, '$1$2<secret>'],
+  [/\b[\w.+-]+@[\w-]+\.[\w.-]+\b/gu, '<email>'],
+  [/\b\d{3}-\d{2}-\d{4}\b/gu, '<ssn>'],
+  [/\b[1-9][AC-HJKMNP-RT-Y][AC-HJKMNP-RT-Y\d]\d-?[AC-HJKMNP-RT-Y][AC-HJKMNP-RT-Y\d]\d-?[AC-HJKMNP-RT-Y]{2}\d{2}\b/gu, '<member id>'],
+  // phones: international with a +, or the US 3-3-4 shapes; never an ISO date (4-2-2) or a hash
+  [/(?<![\w+])\+\d{1,3}[ -]?\(?\d{2,4}\)?[ -]?\d{3}[ -]?\d{2,4}(?:[ -]?\d{2})?(?!\w)|\(\d{3}\) ?\d{3}-\d{4}\b|\b\d{3}[-.]\d{3}[-.]\d{4}\b/gu, '<phone>'],
+]
+/** The text with every key and personal-data shape replaced by its tag. */
+export function mask(text: string): string {
+  let t = text
+  for (const [re, to] of MASKS) t = t.replace(re, to)
+  return t
+}
 const SLOTS = Number(env('KAGUYA_SLOTS')) || 3
 const RUN_MS = Number(env('KAGUYA_RUN_MS')) || 20 * 60e3
 const sleep = (ms: number): void => { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms) }
+const WAIT_MS = Number(env('KAGUYA_WAIT_MS')) || 30 * 60e3
+const POLL_MS = Math.min(15e3, Math.max(100, WAIT_MS / 20))
 // At most SLOTS runs at once over every chat on the box; a slot older than a run's kill limit is a dead run's.
+// A run that finds no slot within WAIT_MS is dropped with a ledger line: a burst never piles up model runs.
 function takeSlot(dir: string): string | undefined {
   mkdirSync(dir, { recursive: true })
-  for (const end = Date.now() + 30 * 60e3; Date.now() < end;) {
+  for (const end = Date.now() + WAIT_MS; Date.now() < end;) {
     for (let i = 0; i < SLOTS; i++) {
       const f = join(dir, `slot-${i}`)
       try { if (Date.now() - statSync(f).mtimeMs > RUN_MS + 60e3) unlinkSync(f) } catch { /* free */ }
       try { closeSync(openSync(f, 'wx')); writeFileSync(f, String(process.pid)); return f } catch { /* taken */ }
     }
-    sleep(15e3)
+    sleep(POLL_MS)
   }
   return undefined
 }
@@ -140,14 +164,20 @@ function takeSlot(dir: string): string | undefined {
 // KAGUYA_CLAUDE stands in for the CLI in the selftest (a .mts run by node); the app's own CLI signs in as the chat's account.
 function claudeArgv(): [string, ...string[]] {
   const exe = env('KAGUYA_CLAUDE') || env('CLAUDE_CODE_EXECPATH') || 'claude'
-  return /.m?[jt]s$/u.test(exe) ? [process.execPath, exe] : [exe]
+  return /\.m?[jt]s$/u.test(exe) ? [process.execPath, exe] : [exe]
+}
+// Whether Kaguya found the turn really handed work over as finished: a week of these tells a wrong trigger from a wrong
+// verdict (owner, 2026-12-07).
+export const claimOf = (body: string): 'yes' | 'no' | '?' => {
+  const m = /^\s*TURN CLAIMS DONE:\s*(YES|NO)\b/imu.exec(body)?.[1]?.toLowerCase()
+  return m === 'yes' || m === 'no' ? m : '?'
 }
 
 /** One judged turn, start to ledger. Returns the verdict text it wrote, or why it skipped. */
 export function judge(job: Job, opts: { force?: boolean } = {}): string {
   if (!existsSync(job.transcript_path)) return `kaguya: no transcript at ${job.transcript_path}`
   const all = entries(readFileSync(job.transcript_path, 'utf8').split('\n'))
-  const s = span(all, job.cutoff !== undefined && job.cutoff !== '' ? new RegExp(job.cutoff, 'iu') : undefined)
+  const s = span(all, job.cutoffText !== undefined && job.cutoffText !== '' ? job.cutoffText : job.cutoff !== undefined && job.cutoff !== '' ? new RegExp(job.cutoff, 'iu') : undefined)
   if (s.end - s.start < 2) return 'kaguya: the turn is empty'
   const project = projectOf(job.cwd)
   const pdir = join(kaguyaDir(), project)
@@ -159,7 +189,7 @@ export function judge(job: Job, opts: { force?: boolean } = {}): string {
   const ledger = join(pdir, 'ledger.md')
   const head = `# Material for Kaguya\n\nSession: ${job.session_id}\nProject: ${project}\nRepository: ${job.cwd}\nTurn started: ${all[s.start]?.at ?? '?'}\nTrigger: ${job.trigger}`
   const mat = join(turns, `${key}.material.md`)
-  writeFileSync(mat, material(all, s, head))
+  writeFileSync(mat, mask(material(all, s, head)))
   const rules = [join(configDir(), 'CLAUDE.md'), join(job.cwd, 'CLAUDE.md')].filter((f) => existsSync(f))
   const brief = `Judge this turn. Today is ${new Date().toISOString().slice(0, 10)}.\n` +
     `Material (read it whole first): ${mat}\n` +
@@ -172,6 +202,11 @@ export function judge(job: Job, opts: { force?: boolean } = {}): string {
   const sys = join(kaguyaDir(), 'prompt.md')
   writeFileSync(sys, agent)
   const slot = takeSlot(join(kaguyaDir(), 'slots'))
+  if (slot === undefined) {
+    const skipped: Verdict = { verdict: 'ERROR', body: `SKIPPED: ${SLOTS} runs were busy for ${Math.round(WAIT_MS / 60e3)} min; this turn was not judged.` }
+    appendFileSync(ledger, ledgerEntry(new Date(), skipped, job, `material ${mat}`))
+    return skipped.body
+  }
   const t0 = Date.now()
   let out = '', meta = ''
   try {
@@ -188,13 +223,13 @@ export function judge(job: Job, opts: { force?: boolean } = {}): string {
       meta = `turns ${typeof turnsN === 'number' ? turnsN : '?'}, api-equivalent $${Number(j['total_cost_usd'] ?? 0).toFixed(2)}`
     } catch { out = `${r.stdout}\n${r.stderr}`.trim() || `exit ${String(r.status)}${r.error ? ` ${r.error.message}` : ''}` }
   } finally {
-    if (slot !== undefined) try { unlinkSync(slot) } catch { /* gone */ }
+    try { unlinkSync(slot) } catch { /* gone */ }
   }
   const v = parseVerdict(out)
-  const extra = `opus high, ${Math.round((Date.now() - t0) / 1000)} s${slot === undefined ? ', no free slot in 30 min: ran anyway' : ''}${meta ? `, ${meta}` : ''}; material ${mat}`
-  writeFileSync(verdictFile, `${v.body}\n\n_${extra}_\n`)
+  const extra = `opus high, ${Math.round((Date.now() - t0) / 1000)} s${meta ? `, ${meta}` : ''}; material ${mat}`
+  writeFileSync(verdictFile, `${mask(v.body)}\n\n_${mask(extra)}_\n`)
   appendFileSync(ledger, ledgerEntry(new Date(), v, job, extra))
-  return `${v.body}\n\n(${v.verdict}; ledger: ${ledger})`
+  return `${mask(v.body)}\n\n(${v.verdict}; ledger: ${ledger})`
 }
 
 function findTranscript(sid: string): string | undefined {
@@ -208,7 +243,8 @@ function main(argv: string[]): number {
   if (env('MAKARASTY_KAGUYA') === 'off') return 0
   if (cmd === 'start') {
     let job: Job | undefined
-    try { job = jobOf(JSON.parse(readFileSync(0, 'utf8'))) } catch { return 2 }
+    // PowerShell 5.1 pipes a BOM
+    try { job = jobOf(JSON.parse(readFileSync(0, 'utf8').replace(/^﻿/u, ''))) } catch { return 2 }
     if (job === undefined || !existsSync(job.transcript_path)) return 2
     const jobs = join(kaguyaDir(), 'jobs')
     mkdirSync(jobs, { recursive: true })

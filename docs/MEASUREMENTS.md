@@ -2209,3 +2209,26 @@ shared-dev-server cause in the Pulse project is that project's setup, recorded t
   prompt makes the judge open the primary source itself. Not tested: code diffs (no case had one), tools in hand.
 - **Headless cost on this machine:** `claude -p --safe-mode` Opus high reading one file: 7.3 s, 215 MB peak (1 run,
   19 GB free). A real run's time, turns and api-equivalent cost are written into each ledger entry.
+
+## M102 — Kaguya's trigger in any language: real turns, blind labels (2026-12-07)
+- **Sample:** main-chain transcripts of every project, last 21 days (10 661 turns: 9 417 RU, 542 UK, 615 EN by the
+  script's letter test). Stratified pick: 191 turns (RU 68, UK 68, EN 55; the hand-over act present, absent, and no
+  work) and 148 short prompts (≤200 characters; RU 60, UK 51, EN 37, the doubt-looking ones first). Labels by two Opus
+  judges for the turns and one for the prompts, blind to every signal; one labeller per item, no second opinion. Rows and
+  labels: `.cache/kaguya-measure-2026-12-07/` (git-ignored, private text); the scripts: `tools/hooks/kaguya-measure.mts`.
+- **Truth:** a turn with work that matters (an edit outside temp, a commit or push, a working subagent, a send) whose
+  last message hands the work over as finished. 142 such turns with work: 103 hand-overs, 39 not.
+- **Hand-over acts as the trigger (end-of-turn box, push, send), rejected:** recall 1.00 but they fired on 14 of the 14
+  turns with work that handed nothing over (precision 0.73): the box also closes question and progress turns.
+- **Haiku on the last message, shipped wording:** precision 0.97, recall 0.65, false triggers 2 of 39 (RU 0.95 / 0.67,
+  UK 0.97 / 0.72, EN 1.00 / 0.55). A wider wording ("done with items open, even ending in a question") gave precision
+  0.90, recall 0.74, false triggers 8 of 39: not taken, the owner weighs false triggers most. The misses are mostly
+  long reports whose last lines are a question or a next step.
+- **Haiku on short prompts, doubt:** first wording precision 0.60, recall 0.85, 19 false of 115 (it took «давай
+  перевіримо…», «превью не работает», "try again" as doubt); shipped wording precision 0.94, recall 0.45, 1 false of 115.
+  Positives were 28 RU, 5 UK, 0 EN: the EN and UK doubt numbers rest on almost nothing.
+- **Cost:** headless Haiku through `claude -p` (CLI start included) answered in 5.9 s median, 7.3 s p90, 6 at a time;
+  1 of 339 calls gave no answer. In the hook the call runs unawaited, so the chat never waits on it.
+- **A judge run, two real turns:** 84 s / 14 turns (SEND_BACK, a 95-call turn) and 37 s / 10 turns (PASS, a push turn);
+  the second measured at 241 MB peak for the `claude -p` tree plus 81 MB for the node runner (13 GB free). Three slots
+  over the box cap a burst at about 1 GB; a fourth and fifth wait for a slot (selftest: five at once, peak three).
