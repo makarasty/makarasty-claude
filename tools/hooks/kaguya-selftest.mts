@@ -82,6 +82,26 @@ ok('look-ups: the closed list only; paths stay inside, secrets refused, no compo
   assert.ok(readable('src/app.ts'))
 })
 
+ok('look-up paths: nothing leaves the repository, in any spelling; a normal path is read', () => {
+  for (const p of ['../x/.env', '..\\x\\.env', 'C:/Users/x/.aws/credentials', 'C:\\Users\\x\\.aws\\credentials', '/etc/passwd', '~/.ssh/id_rsa', 'src/../../x', ':(top)x']) assert.equal(D.insideRepo(p), undefined, p)
+  assert.equal(D.insideRepo('src\\a.ts'), 'src/a.ts')
+  assert.equal(D.insideRepo('src/a.ts'), 'src/a.ts')
+  assert.ok(!readable('..\\x\\.env') && !readable('sub\\.env.local'))
+  // the same refusal for every look-up that takes a path or a glob
+  for (const line of ['READ /etc/passwd 1-5', 'READ ~/.ssh/id_rsa 1-5', 'READ C:/Users/x/.aws/credentials 1-5', 'READ ..\\x\\.env 1-5', 'GREP foo /etc', 'GREP foo ..\\..\\x', 'GREP foo C:/Users/x', 'GLOB /etc/*', 'GLOB ..\\x\\*', 'GIT log -15 -- /etc/passwd', 'GIT diff 2d304e7c -- ../x.ts']) assert.equal(parseLookup(line), undefined, line)
+  assert.deepEqual(parseLookup('READ src\\a.ts 1-5'), { op: 'READ', path: 'src/a.ts', from: 1, to: 5 })
+  assert.deepEqual(parseLookup('GREP foo src/**'), { op: 'GREP', re: 'foo', glob: 'src/**' })
+})
+
+ok('checks this repo has: test scripts, tracked test files, CI workflows; none found when there are none', () => {
+  const pkg = JSON.stringify({ scripts: { test: 'node --test test/', build: 'tsc', lint: 'oxlint', start: 'node x' } })
+  const line = D.checksLine(pkg, ['test/greet.test.js', 'src/greet.js', 'README.md'], ['.github/workflows/ci.yml'])
+  assert.equal(line, 'package.json scripts: test = node --test test/; lint = oxlint | 1 tracked test files (test/greet.test.js) | CI workflows: .github/workflows/ci.yml')
+  assert.equal(D.checksLine('', ['src/a.ts'], []), 'none found')
+  assert.equal(D.checksLine('{not json', [], []), 'none found')
+  assert.ok(dossier(input({ facts: { ...input().facts, checks: line } })).sections.get('F')?.includes(`checks this repo has: ${line}`))
+})
+
 ok('slots: the claim is an exclusive create; a stale one is taken over; a release frees only its own', () => {
   const dir = mkdtempSync(join(tmpdir(), 'kaguya-slot-'))
   const run = (args: string[]): string => spawnSync(process.execPath, ['-e', SLOT_SCRIPT, ...args], { encoding: 'utf8' }).stdout.trim()

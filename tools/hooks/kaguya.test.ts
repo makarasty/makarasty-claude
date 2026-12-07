@@ -15,7 +15,7 @@ const SEND_BACK = (quote: string) => json({
     { level: 'MUST', kind: 'run-check', do: 'run the suite', evidence: [{ src: 'R', quote: 'a sentence that is nowhere in the report' }], harm: 'x', proof: 'y' },
   ],
 })
-type World = { label?: string; doubt?: string; verdicts?: string[]; fail?: boolean; hang?: boolean; env?: Record<string, string>; cwd?: string; top?: string; files?: Record<string, string>; exists?: string[]; old?: string[]; tick?: number; slotsHeld?: boolean }
+type World = { label?: string; doubt?: string; verdicts?: string[]; fail?: boolean; hang?: boolean; env?: Record<string, string>; cwd?: string; top?: string; files?: Record<string, string>; exists?: string[]; old?: string[]; tick?: number; slotsHeld?: boolean; tracked?: string; workflows?: string }
 const fieldsOfJson = (v: string): Record<string, unknown> => { const x: unknown = JSON.parse(v); return typeof x === 'object' && x !== null ? Object.fromEntries(Object.entries(x)) : {} }
 
 // The engine beneath the plugin: a repository, an in-memory disk, the small model's label, the judge's answers in order,
@@ -61,6 +61,7 @@ function world(on: On, o: World = {}) {
     runs.push([...e.argv])
     const [, , , op, dir, me, n] = e.argv
     let out = e.argv.includes('--git-common-dir') ? '/work/.git\n' : e.argv.includes('--show-toplevel') ? `${o.top ?? cwd}\n` : ''
+    if (e.argv.includes('ls-files')) out = e.argv.includes('.github/workflows') ? o.workflows ?? '' : o.tracked ?? ''
     // push-wave's turn-tail.mts: how many of the fresh transcripts have a turn still open (here: all of them)
     if ((e.argv[1] ?? '').endsWith('turn-tail.mts')) out = String(e.argv.length - 2)
     // the slot script: an exclusive create of lookup-<i>.lock holding the claimer's token, a release only of its own
@@ -190,6 +191,28 @@ test('#4 a worktree chat: git and READ run in its own checkout, the log is the m
   expect(w.reads).toContain(`${wt}/src/a.ts`)
   expect(w.opus()[1]?.prompt).toContain('1: line one')
   expect(w.logs('work', 'verdicts')).toHaveLength(1)
+})
+
+test('a READ that leaves the repository reads nothing; a repository path is read', async ($, on) => {
+  const w = world(on, { files: { '/work//etc/passwd': 'root:x:0:0', '/work/src/a.ts': 'line one' }, verdicts: [json({ verdict: 'LOOKUP', lookups: ['READ /etc/passwd 1-5', 'READ ~/.ssh/id_rsa 1-5', 'READ ..\\x\\.env 1-5', 'READ src/a.ts 1-1'] }), '{"verdict":"PASS","why":"read"}'] })
+  await turn($)
+  const second = w.opus()[1]?.prompt ?? ''
+  expect(second).not.toContain('root:x:0:0')
+  expect(second).toContain('1: line one')
+  expect(w.reads.filter((p) => p.includes('etc/passwd') || p.includes('id_rsa') || p.includes('.env'))).toEqual([])
+})
+
+test('the dossier says which checks the repository has: a test script, test files, CI; "none found" without', async ($, on) => {
+  const pkg = JSON.stringify({ scripts: { test: 'node --test test/', build: 'tsc' } })
+  const w = world(on, { files: { '/work/package.json': pkg }, tracked: 'test/greet.test.js\nsrc/greet.js\n', workflows: '.github/workflows/ci.yml\n' })
+  await turn($)
+  expect(w.opus()[0]?.prompt).toContain('checks this repo has: package.json scripts: test = node --test test/ | 1 tracked test files (test/greet.test.js) | CI workflows: .github/workflows/ci.yml')
+})
+
+test('the dossier says "none found" when the repository has no checks', async ($, on) => {
+  const w = world(on)
+  await turn($)
+  expect(w.opus()[0]?.prompt).toContain('checks this repo has: none found')
 })
 
 test('#6 a built .js beside its .ts is left out of the diff; a hand-written .js stays', async ($, on) => {

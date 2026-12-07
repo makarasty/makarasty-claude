@@ -19,7 +19,7 @@ export const freshTask = (): Task => ({ owner: [], other: [], calls: [], handbac
 const cap = (s: string, n: number): string => (s.length > n ? `${s.slice(0, n)} …[${s.length - n} more]` : s)
 const headTail = (s: string, head: number, tail: number): string => (s.length > head + tail ? `${s.slice(0, head)}\n…[${s.length - head - tail} cut]…\n${s.slice(-tail)}` : s)
 
-export type Facts = { edits: number; commits: string[]; pushes: string[]; ci: string; agents: number; plan: string[]; pushHeld: number; batch: number; truncated: boolean; lookupsLeft: number; cls: string; label: string; diffState?: string }
+export type Facts = { edits: number; commits: string[]; pushes: string[]; ci: string; agents: number; plan: string[]; pushHeld: number; batch: number; truncated: boolean; lookupsLeft: number; cls: string; label: string; diffState?: string; checks?: string }
 export type LookupResult = { req: string; out: string }
 export type DossierIn = { task: Task; facts: Facts; diff: string; names: string; final: string; recap: string; ask: string; blocked: boolean; rulings: string[]; lookups: LookupResult[]; said?: string[] }
 export type Dossier = { text: string; sections: Map<string, string> }
@@ -35,7 +35,7 @@ export function dossier(d: DossierIn): Dossier {
   add('F', [`edits: ${f.edits}`, `commits: ${f.commits.join(' ') || 'none'}`, `pushes: ${f.pushes.join(' ') || 'none'}`, `ci: ${f.ci || 'not asked'}`,
     `subagent runs: ${f.agents}`, `open plan items: ${f.plan.length ? f.plan.join('; ') : 'none'}`,
     `push: ${f.pushHeld > 0 ? `held (${f.pushHeld} other chats at work in this repository)` : 'not held'}`, `batch closed: ${f.batch}`,
-    `truncated: ${f.truncated ? 'yes' : 'no'}`, ...(f.diffState === undefined ? [] : [`diff: ${f.diffState}`]), `lookups_left: ${f.lookupsLeft}`, `trigger: class ${f.cls}, label ${f.label}`].join('\n'))
+    `truncated: ${f.truncated ? 'yes' : 'no'}`, ...(f.diffState === undefined ? [] : [`diff: ${f.diffState}`]), ...(f.checks === undefined ? [] : [`checks this repo has: ${f.checks}`]), `lookups_left: ${f.lookupsLeft}`, `trigger: class ${f.cls}, label ${f.label}`].join('\n'))
   // tool calls, one line each; the reads go first when the section is over its cap
   // the output's head and tail: a command's result (a test summary, an exit) is usually at its end
   let calls = d.task.calls.map((c) => ({ c, line: `${c.tool} ${cap(c.target.replace(/\s+/gu, ' '), 100)} -> ${c.ok ? 'ok' : 'error'}: ${headTail(c.out.replace(/\s+/gu, ' '), 80, 100)}` }))
@@ -133,20 +133,22 @@ const SAFE_PATH = /^[\w./@+-][\w ./@+-]*$/u
 export function parseLookup(line: string): Lookup | undefined {
   const t = line.trim()
   let m = /^READ\s+(\S+)\s+(\d+)-(\d+)$/u.exec(t)
-  if (m?.[1] !== undefined && SAFE_PATH.test(m[1]) && !m[1].includes('..')) {
-    const from = Number(m[2]), to = Math.min(Number(m[3]), from + 199)
-    return { op: 'READ', path: m[1], from, to }
+  const rp = m?.[1] === undefined ? undefined : insideRepo(m[1])
+  if (rp !== undefined && SAFE_PATH.test(rp)) {
+    const from = Number(m?.[2]), to = Math.min(Number(m?.[3]), from + 199)
+    return { op: 'READ', path: rp, from, to }
   }
   m = /^GREP\s+(\S+)(?:\s+(\S+))?$/u.exec(t)
-  if (m?.[1] !== undefined) return { op: 'GREP', re: m[1], glob: m[2] ?? '' }
+  const gg = m?.[2] === undefined ? '' : insideRepo(m[2])
+  if (m?.[1] !== undefined && gg !== undefined) return { op: 'GREP', re: m[1], glob: gg }
   m = /^GLOB\s+(\S+)$/u.exec(t)
-  if (m?.[1] !== undefined && !m[1].includes('..')) return { op: 'GLOB', pattern: m[1] }
+  if (m?.[1] !== undefined && insideRepo(m[1]) !== undefined) return { op: 'GLOB', pattern: insideRepo(m[1]) ?? '' }
   m = /^GIT\s+show\s+--stat\s+(\S+)$/u.exec(t)
   if (m?.[1] !== undefined && SHA.test(m[1])) return { op: 'GIT', args: ['show', '--stat', '--format=%h %s', m[1]] }
   m = /^GIT\s+diff\s+(\S+)\s+--\s+(\S+)$/u.exec(t)
-  if (m?.[1] !== undefined && m[2] !== undefined && SHA.test(m[1]) && SAFE_PATH.test(m[2]) && !m[2].includes('..')) return { op: 'GIT', args: ['diff', m[1], '--', m[2]] }
+  if (m?.[1] !== undefined && m[2] !== undefined && SHA.test(m[1]) && SAFE_PATH.test(m[2]) && insideRepo(m[2]) !== undefined) return { op: 'GIT', args: ['diff', m[1], '--', insideRepo(m[2]) ?? ''] }
   m = /^GIT\s+log\s+-15\s+--\s+(\S+)$/u.exec(t)
-  if (m?.[1] !== undefined && SAFE_PATH.test(m[1]) && !m[1].includes('..')) return { op: 'GIT', args: ['log', '-15', '--format=%h %ad %s', '--date=short', '--', m[1]] }
+  if (m?.[1] !== undefined && SAFE_PATH.test(m[1]) && insideRepo(m[1]) !== undefined) return { op: 'GIT', args: ['log', '-15', '--format=%h %ad %s', '--date=short', '--', insideRepo(m[1]) ?? ''] }
   m = /^GIT\s+remote-head\s+([\w./-]+)$/u.exec(t)
   if (m?.[1] !== undefined) return { op: 'GIT', args: ['ls-remote', 'origin', `refs/heads/${m[1]}`] }
   m = /^CI\s+(\S+)$/u.exec(t)
@@ -157,8 +159,35 @@ export function parseLookup(line: string): Lookup | undefined {
   if (m?.[1] !== undefined && m[2] !== undefined) return { op: 'FETCH', url: m[1], find: m[2] }
   return undefined
 }
-/** A path the judge may read: inside the repository, never a secret-bearing file. */
-export const readable = (path: string): boolean => !/(^|\/)\.env|\.(pem|key|p12|pfx|crt|cer)$|id_(rsa|ed25519)|credentials|secrets?\./iu.test(path)
+/** A path the judge may read: inside the repository, never a secret-bearing file. A backslash path is read as a slash
+ *  path (a Windows path `..\x\.env` slipped past the `/\.env` test, 2026-12-07). */
+export const readable = (path: string): boolean => !/(^|\/)\.env|\.(pem|key|p12|pfx|crt|cer)$|id_(rsa|ed25519)|credentials|secrets?\./iu.test(path.replaceAll('\\', '/'))
+/** A repository-relative path or glob from the judge, slashes normalised; undefined when it leaves the repository: an
+ *  absolute path (drive letter, leading `/`, `~`), git pathspec magic (leading `:`) or any `..` segment. The judge's
+ *  path can be steered by text in the dossier, so the hook never trusts it (2026-12-07). */
+export function insideRepo(path: string): string | undefined {
+  const p = path.replaceAll('\\', '/')
+  return p === '' || /^([/~:]|[A-Za-z]:)/u.test(p) || p.split('/').includes('..') ? undefined : p
+}
+
+/** The `[F]` line "checks this repo has": the test-like scripts of the root package.json, how many tracked test files,
+ *  the CI workflow files. A worker once reported «no tests in the task» while the repo had a failing test and the judge
+ *  passed it with the doubt under not_verified [M104]. */
+export function checksLine(packageJson: string, tracked: readonly string[], workflows: readonly string[]): string {
+  let scripts: [string, string][] = []
+  try {
+    const s: unknown = JSON.parse(packageJson)
+    const o = typeof s === 'object' && s !== null && 'scripts' in s && typeof s.scripts === 'object' && s.scripts !== null ? Object.entries(s.scripts) : []
+    scripts = o.flatMap(([k, v]) => (/^(test|tests|check|lint|typecheck|type-check|tsc|verify|ci|e2e)(:|$)/u.test(k) && typeof v === 'string' ? [[k, cap(v, 100)] as [string, string]] : []))
+  } catch { /* no package.json, or not JSON */ }
+  const tests = tracked.filter((p) => /(^|\/)(tests?|__tests__|spec)\/|[._-](test|spec)\.\w+$|(^|\/)test_[^/]*\.py$|_test\.(go|py)$/u.test(p))
+  const parts = [
+    ...(scripts.length ? [`package.json scripts: ${scripts.slice(0, 8).map(([k, v]) => `${k} = ${v}`).join('; ')}`] : []),
+    ...(tests.length ? [`${tests.length} tracked test files (${tests.slice(0, 5).join(', ')}${tests.length > 5 ? ', …' : ''})`] : []),
+    ...(workflows.length ? [`CI workflows: ${workflows.slice(0, 5).join(', ')}`] : []),
+  ]
+  return parts.length ? parts.join(' | ') : 'none found'
+}
 
 // ---- masking before any write (the review, 2.7) ----
 // A review of 2026-12-07 found Stripe and npm tokens, client secrets, RU/UA phones, СНИЛС, a patient's name, policy number

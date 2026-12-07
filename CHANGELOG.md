@@ -1,5 +1,22 @@
 # Changelog
 
+## makarasty-tools 1.20.96 — 2026-12-07
+
+Two defects of Kaguya found on 2026-12-07 by an end-to-end run in the real engine and by a read of the look-up code.
+- **A wrong PASS fixed.** A worker fixed a typo, never ran the project's tests and wrote «тесты проекта не запускал, так
+  как в задаче их не было» while a failing test file existed; Kaguya passed it with "does the project have tests" left
+  under `not_verified`, because the dossier showed nothing of the repo's checks. `[F]` now has a line "checks this repo
+  has" (root `package.json` test, check, lint, typecheck scripts, the count of tracked test files, CI workflow files, or
+  "none found"), read with git in the look-up slot. Prompt step 3 gained one paragraph: a repo check that covers the
+  changed code and is not in `[T]` is a run-check demand; a report sentence against that line is a demand quoting both;
+  a doubt one look-up settles is asked, not parked. Same task, new hook: SEND_BACK 4 of 4 for a worker that skipped the
+  tests, PASS for the 3 that ran them; the 18 old cases hold (0 false demands, 25 of 26 bad sent back, 1 of 10 good sent
+  back) [M104].
+- **A look-up path stays inside the repo.** `READ` joined the repo folder with the judge's path, and the secret test missed
+  `..\x\.env`. Every look-up path and glob (READ, GREP, GLOB, GIT diff and log) now goes through `insideRepo`: slashes
+  normalised, no drive letter, no leading `/`, `~` or `:`, no `..` segment; `readable` reads backslashes as slashes.
+  `READ` checks again at run time.
+
 ## makarasty-tools 1.20.95 — 2026-12-07
 
 Owner, 2026-12-07: a strict checker that pushes chats to finish (refuses «не проверено» when the check can run, demands

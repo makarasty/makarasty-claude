@@ -4,7 +4,7 @@ import { ownWords } from './own-words.ts'
 import { chatFacts } from './title-status.ts'
 import { liveChats } from './push-wave.ts'
 import { DOUBT_MAX, DOUBT_MODEL, DOUBT_SYSTEM, JUDGED, LABEL_MODEL, LABEL_SYSTEM, freshTurn, gate, labelPrompt, noteCall, parseDoubt, parseLabel, type Turn } from './kaguya-trigger.mts'
-import { SLOT_SCRIPT, dossier, freshTask, keepEnds, maskedJson, parseLookup, quoteHolds, turnMatches, parseVerdict, readable, verify, type Lookup, type LookupResult, type Task, type Verdict } from './kaguya-dossier.mts'
+import { SLOT_SCRIPT, checksLine, dossier, insideRepo, freshTask, keepEnds, maskedJson, parseLookup, quoteHolds, turnMatches, parseVerdict, readable, verify, type Lookup, type LookupResult, type Task, type Verdict } from './kaguya-dossier.mts'
 
 // Kaguya, the strict second reader of a hand-over (owner, 2026-12-07: a checker that refuses «не проверено» when the
 // check can run, demands the unfixed findings, argues with facts, also with him). Shape from the Fable review of that day
@@ -147,8 +147,11 @@ async function withSlot<T>($: D, fallback: T, run: (slot: Slot) => Promise<T>): 
 // ---- the look-ups the judge may ask for: the hook runs them, read-only, bounded
 async function runLookup($: D, repo: Repo, l: Lookup, t: Task, allowedUrls: string): Promise<string> {
   if (l.op === 'READ') {
-    if (!readable(l.path)) return 'refused: a secret-bearing file'
-    const text = await $.fs.read(`${repo.top}/${l.path}`).catch(() => undefined)
+    // checked again here, whoever built the look-up: the path leaves the repository or names a secret-bearing file
+    const path = insideRepo(l.path)
+    if (path === undefined) return 'refused: a path outside the repository'
+    if (!readable(path)) return 'refused: a secret-bearing file'
+    const text = await $.fs.read(`${repo.top}/${path}`).catch(() => undefined)
     return text === undefined ? 'no such file' : text.split('\n').slice(l.from - 1, l.to).map((x, i) => `${l.from + i}: ${x}`).join('\n').slice(0, 12000)
   }
   if (l.op === 'TURN') return turnMatches(t.calls, l.re)
@@ -176,7 +179,7 @@ async function generated($: D, top: string, p: string): Promise<boolean> {
 }
 
 // ---- the dossier's program-measured parts: this chat's own diff and new names, CI, the push hold
-async function measured($: D, repo: Repo, s: Snapshot): Promise<{ diff: string; names: string; ci: string; pushHeld: number; commits: string[]; pushes: string[]; diffState: string | undefined }> {
+async function measured($: D, repo: Repo, s: Snapshot): Promise<{ diff: string; names: string; ci: string; pushHeld: number; commits: string[]; pushes: string[]; diffState: string | undefined; checks: string }> {
   const top = repo.top
   const rel: string[] = []
   for (const p of s.turn.edits.map((x) => x.replaceAll('\\', '/'))) {
@@ -188,7 +191,7 @@ async function measured($: D, repo: Repo, s: Snapshot): Promise<{ diff: string; 
   const pushes = s.task.calls.flatMap((c) => [...c.out.matchAll(/\b[0-9a-f]{7,40}\.\.([0-9a-f]{7,40})\s+\S+\s+->\s+\S+/gu)].map((m) => m[1] ?? '')).filter(Boolean)
   // the push hold needs no slot (push-wave's own check): read it first, so no slot never reads as "not held"
   const pushHeld = await liveChats($, repo.main, await $.session.id().catch(() => '')).catch(() => 0)
-  return withSlot<{ diff: string; names: string; ci: string; pushHeld: number; commits: string[]; pushes: string[]; diffState: string | undefined }>($, { diff: '', names: '', ci: '', pushHeld, commits, pushes, diffState: 'not available (no look-up slot in 10 s): do not demand what the diff would show' }, async (slot) => {
+  return withSlot<{ diff: string; names: string; ci: string; pushHeld: number; commits: string[]; pushes: string[]; diffState: string | undefined; checks: string }>($, { diff: '', names: '', ci: '', pushHeld, commits, pushes, diffState: 'not available (no look-up slot in 10 s): do not demand what the diff would show', checks: 'not available (no look-up slot in 10 s)' }, async (slot) => {
     const g = async (args: string[]): Promise<string> => { await slot.touch(); return git($, top, args) }
     let diff = ''
     for (const sha of commits.slice(-6)) diff += await g(['show', '--format=commit %h %s', '--stat', '--patch', sha, '--', ...(rel.length ? rel : ['.'])])
@@ -210,7 +213,11 @@ async function measured($: D, repo: Repo, s: Snapshot): Promise<{ diff: string; 
       const r = await $.process.run(['gh', 'run', 'list', '--commit', head, '--json', 'status,conclusion,name', '-L', '5'], { timeoutMs: 10000, cwd: top }).catch(() => undefined)
       ci = r?.exitCode === 0 ? `${head}: ${r.stdout.trim().slice(0, 600) || 'no run'}` : `${head}: not available`
     }
-    return { diff, names: lines.join('\n'), ci, pushHeld, commits, pushes, diffState: undefined }
+    // the checks the repository has, read-only: the worker's claim "no tests" is read against this line [M104]
+    const manifest = await $.fs.read(`${top}/package.json`).catch(() => '')
+    const tracked = (await g(['ls-files', '--', '*test*', '*spec*', '*Test*'])).split('\n').filter(Boolean)
+    const workflows = (await g(['ls-files', '--', '.github/workflows'])).split('\n').filter(Boolean)
+    return { diff, names: lines.join('\n'), ci, pushHeld, commits, pushes, diffState: undefined, checks: checksLine(manifest, tracked, workflows) }
   })
 }
 
@@ -249,7 +256,7 @@ async function judge($: D, s: Snapshot, cls: string, label: string, trigger: 'st
     const system = [{ text: await $.fs.read(`${$.plugin.root}/hooks/kaguya/prompt.md`), cache: true as const }, { text: await rules($, repo), cache: true as const }]
     const lookups: LookupResult[] = []
     const rounds = trigger === 'stop' ? 2 : 3
-    const build = (left: number) => dossier({ task: s.task, facts: { edits: s.turn.edits.length, commits: m.commits, pushes: m.pushes, ci: m.ci, agents: s.turn.agents, plan: s.task.plan, pushHeld: m.pushHeld, batch: 0, truncated: false, lookupsLeft: left, cls, label, ...(m.diffState === undefined ? {} : { diffState: m.diffState }) }, diff: m.diff, names: m.names, final: s.final, recap: s.turn.recap, ask: s.turn.ask, blocked: s.turn.blocked, rulings: rulingLines, lookups, said: s.said })
+    const build = (left: number) => dossier({ task: s.task, facts: { edits: s.turn.edits.length, commits: m.commits, pushes: m.pushes, ci: m.ci, agents: s.turn.agents, plan: s.task.plan, pushHeld: m.pushHeld, batch: 0, truncated: false, lookupsLeft: left, cls, label, ...(m.diffState === undefined ? {} : { diffState: m.diffState }), checks: m.checks }, diff: m.diff, names: m.names, final: s.final, recap: s.turn.recap, ask: s.turn.ask, blocked: s.turn.blocked, rulings: rulingLines, lookups, said: s.said })
     let v: Verdict | undefined, usage = 0, dropped = 0, against = 0, calls = 0
     let built = build(rounds)
     for (let round = 0; round <= rounds; round++) {
