@@ -82,42 +82,6 @@ ok('look-ups: the closed list only; paths stay inside, secrets refused, no compo
   assert.ok(readable('src/app.ts'))
 })
 
-ok('mask: keys, personal data shapes, member and patient values, long ids; dates, short hashes and words stay', () => {
-  const m = mask('key sk-ant-api03-abcdefghijklmnopqrstuvwxyz012345 password=hunter2hunter2 member_id: W123456789 patient: Ivanova mail a.b@example.com ssn 123-45-6789 phone +1 (555) 123-4567 or 555-123-4567; on 2026-12-07 commit 2d304e7c, 782 tests, TypeScript, NPI 1234567893')
-  for (const gone of ['sk-ant', 'hunter2', 'W123456789', 'Ivanova', 'a.b@example.com', '123-45-6789', '555', '1234567893']) assert.ok(!m.includes(gone), `${gone} left in: ${m}`)
-  for (const kept of ['2026-12-07', '2d304e7c', '782 tests', 'TypeScript']) assert.ok(m.includes(kept), `${kept} masked: ${m}`)
-})
-
-ok('mask: the review\'s leaking samples (2026-12-07) all go; patient data never reaches the log', () => {
-  // the token shapes are joined at run time: written whole, the push protection of the host reads them as live keys
-  const j = (...p: string[]): string => p.join('')
-  const samples: [string, string[]][] = [
-    [`stripe ${j('sk', '_live_', '51HabcDEFghiJKLmnoPQRstuVWX')} end`, ['51Habc', 'PQRstuVWX']],
-    [`npm ${j('npm', '_', 'AbCdEfGhIjKlMnOpQrStUvWxYz0123456789')} end`, ['AbCdEfGhIjKl', '0123456789']],
-    [`client_secret=${j('GOCSPX', '-', 'abcDEF123456ghiJKL')}`, ['GOCSPX', 'abcDEF123456']],
-    ['звоните 8 (916) 123-45-67', ['916', '123-45-67']],
-    ['тел 067 123 45 67', ['067 123 45 67']],
-    ['СНИЛС 123-456-789 01', ['123-456-789']],
-    ['пациент: Иванова Мария Петровна, полис 7700 1234 5678 9012, ДР 12.03.1985', ['Иванова', 'Мария', '7700 1234', '12.03.1985']],
-    ['Patient Name: John Smith', ['John', 'Smith']],
-    ['patient: Ivan Petrov', ['Ivan', 'Petrov']],
-    ['MBI 1EG4-TE5-MK73', ['1EG4', 'TE5', 'MK73']],
-    ['пароль: qwerty12345', ['qwerty12345']],
-  ]
-  for (const [s, gone] of samples) { const m = mask(s); for (const g of gone) assert.ok(!m.includes(g), `"${g}" left in: ${m}`) }
-  // and what must stay readable in a verdict
-  const keep = mask('MAKARASTY_KAGUYA_RUNNER on 2026-12-07, commit 2d304e7c, 783 tests pass, step 3 of 7, README.md')
-  for (const k of ['MAKARASTY_KAGUYA_RUNNER', '2026-12-07', '2d304e7c', '783 tests', '3 of 7', 'README.md']) assert.ok(keep.includes(k), `${k} masked: ${keep}`)
-})
-
-ok('mask, round 2: an all-dash phone and a name after пациентка/patient with no colon go; commit ids, uuids and plain dates stay', () => {
-  for (const [s, gone] of [['звонить 8-916-123-45-67', ['916-123']], ['Пациентка Иванова Мария пришла', ['Иванова', 'Мария']], ['у больного Петрова Ивана', ['Петрова', 'Ивана']], ['the patient John Smith called', ['John', 'Smith']], ['ДР 12.03.1985', ['12.03.1985']]] as const) {
-    const m = mask(s); for (const g of gone) assert.ok(!m.includes(g), `"${g}" left in: ${m}`)
-  }
-  const keep = mask('commit 2d304e7c1f2a3b4c5d6e7f8091a2b3c4d5e6f708 session 6c1eeeb6-5df5-427a-8098-f2ecf94ac991 release on 07.12.2026')
-  for (const k of ['2d304e7c1f2a3b4c5d6e7f8091a2b3c4d5e6f708', '6c1eeeb6-5df5-427a-8098-f2ecf94ac991', '07.12.2026']) assert.ok(keep.includes(k), `${k} masked: ${keep}`)
-})
-
 ok('slots: the claim is an exclusive create; a stale one is taken over; a release frees only its own', () => {
   const dir = mkdtempSync(join(tmpdir(), 'kaguya-slot-'))
   const run = (args: string[]): string => spawnSync(process.execPath, ['-e', SLOT_SCRIPT, ...args], { encoding: 'utf8' }).stdout.trim()
@@ -146,11 +110,6 @@ ok('slots, round 3: a takeover that finds a fresh lock behind the stale check pu
   rmSync(dir, { recursive: true, force: true })
 })
 
-ok('mask, round 3: no mask on «Patient List updated» or a version number; names and phones still go', () => {
-  for (const k of ['Patient List updated', 'version 8 100 200 30 40']) assert.equal(mask(k), k)
-  for (const [s, g] of [['Пациентка Иванова Мария пришла', 'Иванова'], ['звонить 8-916-123-45-67', '916'], ['8 (916) 123-45-67', '916']] as const) assert.ok(!mask(s).includes(g), mask(s))
-})
-
 ok('entries: his words, the app\'s own turn starters, calls and output; sidechain dropped', () => {
   const u = (text: string, uuid: string): string => JSON.stringify({ type: 'user', uuid, message: { content: text } })
   const e = entries([
@@ -161,6 +120,66 @@ ok('entries: his words, the app\'s own turn starters, calls and output; sidechai
     JSON.stringify({ type: 'assistant', uuid: '5', isSidechain: true, message: { content: [{ type: 'text', text: 'noise' }] } }),
   ])
   assert.deepEqual(e.map((x) => x.kind), ['owner', 'tool', 'result', 'start'])
+})
+
+ok('mask table: every review sample (rounds 1-4) is masked, every keep sample stays as it is', () => {
+  // the token shapes are joined at run time: written whole, the push protection of the host reads them as live keys
+  const j = (...p: string[]): string => p.join('')
+  // [text, pieces that must not survive]
+  const MASK: [string, string[]][] = [
+    [`key ${j('sk-ant-api03-', 'abcdefghijklmnopqrstuvwxyz012345')}`, ['abcdefghijklmn']],
+    ['password=hunter2hunter2', ['hunter2']],
+    ['member_id: W123456789', ['W123456789']],
+    ['patient: Ivanova', ['Ivanova']],
+    ['mail a.b@example.com', ['a.b@example.com']],
+    ['ssn 123-45-6789', ['123-45-6789']],
+    ['phone +1 (555) 123-4567', ['123-4567']],
+    ['or 555-123-4567', ['555-123']],
+    ['NPI 1234567893', ['1234567893']],
+    [`stripe ${j('sk', '_live_', '51HabcDEFghiJKLmnoPQRstuVWX')} end`, ['51Habc', 'PQRstuVWX']],
+    [`npm ${j('npm', '_', 'AbCdEfGhIjKlMnOpQrStUvWxYz0123456789')} end`, ['AbCdEfGhIjKl', '0123456789']],
+    [`client_secret=${j('GOCSPX', '-', 'abcDEF123456ghiJKL')}`, ['GOCSPX', 'abcDEF123456']],
+    ['звоните 8 (916) 123-45-67', ['916', '123-45-67']],
+    ['тел 067 123 45 67', ['067 123 45 67']],
+    ['СНИЛС 123-456-789 01', ['123-456-789']],
+    ['пациент: Иванова Мария Петровна, полис 7700 1234 5678 9012, ДР 12.03.1985', ['Иванова', 'Мария', '7700 1234', '12.03.1985']],
+    ['Patient Name: John Smith', ['John', 'Smith']],
+    ['patient: Ivan Petrov', ['Ivan', 'Petrov']],
+    ['MBI 1EG4-TE5-MK73', ['1EG4', 'TE5', 'MK73']],
+    ['пароль: qwerty12345', ['qwerty12345']],
+    ['звонить 8-916-123-45-67', ['916-123']],
+    ['Пациентка Иванова Мария пришла', ['Иванова', 'Мария']],
+    ['у больного Петрова Ивана', ['Петрова', 'Ивана']],
+    ['the patient John Smith called', ['John', 'Smith']],
+    ['ДР 12.03.1985', ['12.03.1985']],
+    ['больной Петров', ['Петров']],
+    ['Пациентка Иванова пришла', ['Иванова']],
+    ['patient Smith was seen', ['Smith']],
+    ['call 7 495 123 45 67', ['495 123']],
+    ['тел 8 916 123-45-67', ['916 123']],
+    ['тел 8 916 123 45 67', ['916 123']],
+  ]
+  // texts that must come out exactly as they went in
+  const KEEP = [
+    'Patient List updated',
+    'Patient Name column added',
+    'version 8 100 200 30 40',
+    'build 7 495 123 45 67',
+    'commit 2d304e7c1f2a3b4c5d6e7f8091a2b3c4d5e6f708',
+    'session 6c1eeeb6-5df5-427a-8098-f2ecf94ac991',
+    'релиз 07.12.2026',
+    '783 tests pass, 0 fail, step 3 of 7',
+    'tools/hooks/kaguya-dossier.mts and README.md',
+    'MAKARASTY_KAGUYA_RUNNER and CLAUDE_CODE_DISABLE_BACKGROUND_TASKS',
+    'on 2026-12-07 at 2026-12-07T17:28:00Z',
+    'commit 2d304e7c, 86a9725',
+    'TypeScript',
+  ]
+  const bad: string[] = []
+  for (const [s, gone] of MASK) { const m = mask(s); for (const g of gone) if (m.includes(g)) bad.push(`leaks "${g}": ${m}`) }
+  for (const k of KEEP) { const m = mask(k); if (m !== k) bad.push(`changed: ${k} -> ${m}`) }
+  assert.deepEqual(bad, [], `${MASK.length} mask / ${KEEP.length} keep samples`)
+  console.log(`  table: ${MASK.length} mask, ${KEEP.length} keep`)
 })
 
 ok('maskedJson: strings masked, long numbers kept, the JSON stays valid', () => {

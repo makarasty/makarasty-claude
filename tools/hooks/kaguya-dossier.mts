@@ -180,14 +180,18 @@ const MASKS: [RegExp, string][] = [
   [/\b\d{4} \d{4} \d{4} \d{4}\b/gu, '<id>'],
   // Medicare MBI: 11 characters in its own letter/digit pattern, dashes optional
   [/\b[1-9][AC-HJKMNP-RT-Y][AC-HJKMNP-RT-Y\d]\d-?[AC-HJKMNP-RT-Y][AC-HJKMNP-RT-Y\d]\d-?[AC-HJKMNP-RT-Y]{2}\d{2}\b/gu, '<member id>'],
-  // phones: international with a +, US 3-3-4, RU 8 (xxx) xxx-xx-xx and 8-xxx-xxx-xx-xx, UA 0xx xxx xx xx; never an ISO
-  // date (4-2-2)
-  [/(?<![\w+])\+\d{1,3}[ -]?\(?\d{2,4}\)?[ -]?\d{3}[ -]?\d{2,4}(?:[ -]?\d{2})?(?!\w)|\(\d{3}\) ?\d{3}-\d{4}\b|\b\d{3}[-.]\d{3}[-.]\d{4}\b|\b[78](?: ?\(\d{3}\) ?|-\d{3}-)\d{3}-\d{2}-\d{2}\b|\b0\d{2} \d{3} \d{2} \d{2}\b/gu, '<phone>'],
+  // phones, by shape: international with a +, US 3-3-4, and any 10-11 digits in phone grouping (an optional 1-digit
+  // country, then 3, 3, 2, 2) with spaces, dashes or brackets between the groups, whatever the mix (RU 8 (916) 123-45-67,
+  // 7 495 123 45 67, 8 916 123-45-67, UA 067 123 45 67); only a number right after version/v/build is let through. Never
+  // an ISO date (4-2-2). The mask table in kaguya-selftest.mts holds every sample: change the rule, never one sample.
+  [/(?<![\w+])\+\d{1,3}[ -]?\(?\d{2,4}\)?[ -]?\d{3}[ -]?\d{2,4}(?:[ -]?\d{2})?(?!\w)|\(\d{3}\) ?\d{3}-\d{4}\b|\b\d{3}[-.]\d{3}[-.]\d{4}\b/gu, '<phone>'],
+  [/(?<!\b(?:version|v|build)\s?(?:\d[ -]?)?)(?<![\w.+])(?:\d[ -]?)?(?:\(\d{3}\)|\d{3})[ -]\d{3}[ -]\d{2}[ -]\d{2}(?![\w.])/giu, '<phone>'],
   // a birth date after its label, with or without a colon (ДР 12.03.1985); a date alone is left: logs date things too
   [new RegExp(`${L}((?:др|д\\.р\\.|дата рождения|дата народження|dob|date of birth|born|родил\\p{L}*|народи\\p{L}*)\\s*[:=]?\\s*)\\d{1,2}[./-]\\d{1,2}[./-]\\d{2,4}`, 'giu'), '$1<date>'],
-  // a name right after the word for a patient, in any case form, no label needed (Пациентка Иванова Мария пришла): two or
-  // three capitalised words, so "Patient List updated" stays
-  [new RegExp(`${L}((?:[Пп]ациент|[Пп]ацієнт|[Бб]ольн|[Хх]вор)\\p{Ll}*|[Pp]atient)(\\s+)\\p{Lu}\\p{Ll}+(?:\\s+\\p{Lu}\\p{Ll}+){1,2}`, 'gu'), '$1$2<person>'],
+  // a name right after the word for a patient, in any case form, no label needed: one to three capitalised words
+  // (больной Петров, Пациентка Иванова Мария пришла, patient Smith was seen), except the words a screen or a table names
+  // after "Patient" (Patient List, Patient Name column): those are the app's, not a person's
+  [new RegExp(`${L}((?:[Пп]ациент|[Пп]ацієнт|[Бб]ольн|[Хх]вор)\\p{Ll}*|[Pp]atient)(\\s+)(?!(?:List|Lists|Name|Names|ID|Id|Portal|Record|Records|Data|Search|Details|Info|Page|Form|Table|Card|Cards|Status|Type|Count|Summary|View|Profile|Chart|Notes|Lookup|Selector|Header|Filter|Panel|Tab|Row|Rows|Column|Columns|Field|Fields|Service|Services|Model|Models|Module)(?![\\p{L}]))\\p{Lu}\\p{Ll}+(?:\\s+\\p{Lu}\\p{Ll}+){0,2}`, 'gu'), '$1$2<person>'],
 ]
 // Runs of 9 or more letters and digits with a digit in them (ids, member numbers, tokens): the first two stay. A full
 // 40-hex commit id and the parts of a uuid are names of things in the repository, not a person's data: they stay.
@@ -201,6 +205,8 @@ const LONG_ID = /\b(?![0-9a-f]{40}\b)(?<![0-9a-f]{8}-(?:[0-9a-f]{4}-){0,3})(?![0
 // A stale lock is taken over by renaming it to a name of this run's own, then checking what was renamed: between an
 // age check and a remove, another chat may have replaced the old lock with its fresh one (a review found both then held
 // slot 0). A fresh lock caught that way is linked back (a link fails if the name was taken meanwhile) and left alone.
+// Known limit, accepted (review of 2026-12-07): three chats inside the same sub-millisecond window can still end with two
+// holding one slot; the worst case is one extra git process for a moment, no data at risk, so it is not redesigned.
 export const SLOT_SCRIPT = [
   'const fs = require("fs"), p = require("path"); const [op, dir, me, n, k, pre] = process.argv.slice(1);',
   'const takeover = (i, before) => { const f = p.join(dir, `lookup-${i}.lock`), t = `${f}.${me}.${process.pid}`;',
