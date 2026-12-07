@@ -1,5 +1,26 @@
 # Changelog
 
+## makarasty-tools 1.20.92 — 2026-12-07
+
+Owner, 2026-12-07: «запущено 4 чата, и они хотят закоммитить... спрашивать каждого чата нелогично. Логичнее, чтобы они
+сами договорились». 30 days of LifeLines: 136 commit/push questions in 74 of 254 chats, 20 windows where 2+ chats asked
+within 30 min (research `.cache/research-2026-12-07/I-coordination.md`, option a + b1).
+- **push-wave (new hook), the last chat of a repo pushes:** a chat at work is a transcript under
+  `~/.claude/projects/<repo folder>/` (or its `.claude/worktrees` folders) written in the last 5 min, any account. While
+  another one works, an AskUserQuestion or wrap_up about a commit or push (or a wrap_up commit button) is refused with
+  "commit your own paths, say «коммиты лежат локально, запушит последний чат», no question". The last chat that committed
+  gets one Stop note listing every unpushed commit (other chats' included): push a work branch now, or ask once for
+  main/master; once per wave (the HEAD it was sent for is kept in `.git/makarasty-push-wave`). Commits over 2 h old go
+  out with the next chat that ends even while others work (a fleet keeps its transcript fresh). A push runs under
+  `.git/makarasty-push.lock` (session and time; ignored after 30 min; let go when the push call returns).
+  `MAKARASTY_PUSH_WAVE=off` turns it off. Test: `push-wave.test.ts` (11 cases).
+- **pace, the reuse note shows what neighbours built:** the NEW_FILE note on the first new source file of a prompt now
+  lists up to 15 source files added to the repo in the last 24 h (`git log --diff-filter=A`) and untracked ones, under the
+  same top folder. Test: `pace.test.ts` (2 cases).
+- **inbox `chats <project> --live`** finds a project by a piece of its folder name, dashes and underscores alike (`chats
+  life --live` answered "no chat matches" while 4 LifeLines chats ran). **ship step 0** also counts a fresh transcript of
+  another account as a live chat.
+
 ## makarasty-tools 1.20.91 — 2026-12-07
 
 A re-count of the phone log after 1.20.84: this chat still sent a finish line for 20-40 s turns with no question

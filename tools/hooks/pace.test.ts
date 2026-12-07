@@ -1,6 +1,6 @@
 import { expect, mock, test } from 'claude-code/testing'
 import type { On } from 'claude-code'
-import { MID_TURN, NEW_FILE, PLAN, PUSHED, WAIT, WAKE, isNewSourcePath, isPush, promptNote } from './pace.ts'
+import { MID_TURN, NEW_FILE, PLAN, PUSHED, WAIT, WAKE, isNewSourcePath, isPush, promptNote, recentFiles } from './pace.ts'
 import { field, isList } from './narrow.mts'
 import { promptInput } from './test-events.ts'
 
@@ -76,6 +76,29 @@ test('the first new source file of a prompt carries the reuse note; an edit of a
   expect(ctx(await $.tool.call(write('/r/src/invoices/due.js')))).not.toContain(NEW_FILE)
   turn.n = 2
   expect(ctx(await $.tool.call(write('/r/src/invoices/more.js'))).at(-1)).toBe(NEW_FILE)
+})
+
+test('the reuse note lists source files added in the last day under the same top folder, uncommitted ones first; tests, other folders and the new file itself stay out', () => {
+  const log = 'frontend/src/utils/eligibility/vendorCompareResult.ts\nserver/src/services/vendorOverrideLog.ts\n\nfrontend/src/utils/cases/useEngineCheckRow.test.ts\nfrontend/docs/x.md\n'
+  const status = ' M frontend/src/App.vue\n?? frontend/src/utils/cases/useEngineCheckRow.ts\n?? frontend/src/new/Thing.vue\n?? server/x.ts\n'
+  expect(recentFiles('frontend/src/new/Thing.vue', log, status)).toEqual(['frontend/src/utils/cases/useEngineCheckRow.ts (uncommitted)', 'frontend/src/utils/eligibility/vendorCompareResult.ts'])
+  expect(recentFiles('main.go', 'server/a.go\n', '')).toEqual(['server/a.go'])
+})
+
+test('the hook reads the repo with git and puts the list under the reuse note; a failed read leaves the note alone', async ($, on) => {
+  files(on, [], { n: 1 })
+  const done = (stdout: string) => ({ value: { exitCode: 0, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } })
+  on('process.run', (_$, e) => {
+    const a = e.argv.join(' ')
+    if (a.includes('--show-toplevel')) return done('C:/r\n')
+    if (a.includes('--diff-filter=A')) return done('src/invoices/total.js\nlib/other.js\n')
+    return done('?? src/invoices/summary.js\n')
+  })
+  const note = String(ctx(await $.tool.call(write('C:\\r\\src\\invoices\\summary.js'))).at(-1))
+  expect(note.startsWith(NEW_FILE)).toBe(true)
+  expect(note).toContain('\n- src/invoices/total.js')
+  expect(note).not.toContain('lib/other.js')
+  expect(note).not.toContain('summary.js (uncommitted)')
 })
 
 test('MAKARASTY_PACE=off drops the reuse note', async ($, on) => {

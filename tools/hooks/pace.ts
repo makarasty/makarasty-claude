@@ -1,4 +1,4 @@
-import type { Register } from 'claude-code'
+import type { EngineInterface, Register } from 'claude-code'
 import { must, asText, field, isList } from './narrow.mts'
 
 // The owner, 2026-11-24: a coordinator held the push and the report of three finished items behind a fourth item's
@@ -72,6 +72,39 @@ const NOT_SOURCE = /(?:^|[\\/])(?:tests?|__tests__|spec|docs?|scratchpad|node_mo
 export const isNewSourcePath = (p: string): boolean => SOURCE.test(p) && !NOT_SOURCE.test(p)
 const noted = new Map<string, number>()
 
+// 2026-12-07: a neighbour chat's helper built an hour earlier is invisible to the reuse note (one cross-chat duplicate in
+// 30 days, caught by chance; 26 source files added in LifeLines in one day, `git log --diff-filter=A` 0.6 s,
+// .cache/research-2026-12-07/I-coordination.md). The note lists the source files added in the last day, committed or not,
+// under the same top folder as the new file.
+export const RECENT_MAX = 15
+export function recentFiles(rel: string, log: string, status: string): string[] {
+  const top = rel.includes('/') ? rel.slice(0, rel.indexOf('/') + 1) : ''
+  const untracked = status.split(/\r?\n/u).filter((l) => l.startsWith('?? ')).map((l) => l.slice(3).replace(/^"|"$/gu, ''))
+  const seen = new Set<string>([rel.toLowerCase()])
+  const out: string[] = []
+  for (const [p, tag] of [...untracked.map((u) => [u, ' (uncommitted)'] as const), ...log.split(/\r?\n/u).map((l) => [l.trim(), ''] as const)]) {
+    if (p === '' || !p.startsWith(top) || !isNewSourcePath(`/${p}`) || seen.has(p.toLowerCase())) continue
+    seen.add(p.toLowerCase())
+    out.push(`${p}${tag}`)
+  }
+  return out
+}
+type Git = Pick<EngineInterface, 'process'>
+async function recentNote($: Git, path: string): Promise<string> {
+  const file = path.replaceAll('\\', '/'), dir = file.slice(0, file.lastIndexOf('/'))
+  const git = async (cwd: string, ...args: string[]): Promise<string> => {
+    const r = await $.process.run(['git', '-C', cwd, '-c', 'core.quotePath=false', ...args], { timeoutMs: 5000, env: { GIT_OPTIONAL_LOCKS: '0' } }).catch(() => undefined)
+    return r?.exitCode === 0 ? r.stdout : ''
+  }
+  const root = (await git(dir, 'rev-parse', '--show-toplevel')).trim().replaceAll('\\', '/')
+  if (root === '' || !file.toLowerCase().startsWith(`${root.toLowerCase()}/`)) return ''
+  const [log, status] = await Promise.all([git(root, 'log', '--since=24.hours', '--diff-filter=A', '--name-only', '--format='), git(root, 'status', '--porcelain', '--untracked-files=all')])
+  const list = recentFiles(file.slice(root.length + 1), log, status)
+  if (!list.length) return ''
+  return `\nSource files added to this repo in the last 24 h${list.length > RECENT_MAX ? ` (${RECENT_MAX} of ${list.length})` : ''}, maybe by another chat; open the ones that sound like this job before writing your own:\n` +
+    list.slice(0, RECENT_MAX).map((p) => `- ${p}`).join('\n')
+}
+
 export const register: Register = on => {
   on('tool.call', { tool: /^(mcp__ccd_turn__update_plan|TodoWrite)$/u }, async ($, e, next) => {
     const ran = await next(e)
@@ -90,7 +123,7 @@ export const register: Register = on => {
     if (noted.get(sid) === turn) return ran
     noted.set(sid, turn)
     if (noted.size > 50) noted.delete(must(noted.keys().next().value))
-    return { ...ran, context: [...(ran.context ?? []), NEW_FILE] }
+    return { ...ran, context: [...(ran.context ?? []), NEW_FILE + (await recentNote($, path).catch(() => ''))] }
   }).catch((_$, e, next) => next(e))
 
   on('prompt.submit', { text: /[\s\S]*/u }, async ($, e, next) => {

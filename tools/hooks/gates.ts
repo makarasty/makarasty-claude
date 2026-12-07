@@ -2,6 +2,7 @@ import type { EngineInterface, Register } from 'claude-code'
 import { register as routes, stopBlock } from './routes.ts'
 import { researchStop } from './verify-guard.ts'
 import { askStop, askStopSeen } from './ask-guard.ts'
+import { waveStop } from './push-wave.ts'
 import { holding, skillStop } from './skill-router.ts'
 import { must, filled, nodeEnv } from './narrow.mts'
 import { chatFacts } from './title-status.ts'
@@ -354,7 +355,7 @@ export const register: Register = (on, options) => {
     // The skill router's turn ends on every Stop, so it runs first.
     const skill = await skillStop($, e).catch(() => undefined)
     askStopSeen(e)
-    const block = (await stopBlock($, e).catch(() => undefined)) ?? (await researchStop($, e).catch(() => undefined)) ?? skill ?? (await askStop($, e).catch(() => undefined))
+    const block = (await stopBlock($, e).catch(() => undefined)) ?? (await researchStop($, e).catch(() => undefined)) ?? skill ?? (await askStop($, e).catch(() => undefined)) ?? (await waveStop($, e).catch(() => undefined))
     if (block != null && block !== '') return { ...(await next(e)), block }
     if (await armed($, e.session_id)) void notify($, e, 20000).catch(() => {})
     else if (finishLines(chatFacts())) {

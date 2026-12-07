@@ -389,6 +389,8 @@ try {
   check("pick: an unknown project is the person's call", r(['pick', 'nothing-here']).stdout.startsWith('ASK: no chat'))
   const live = r(['chats', 'proj-alpha', '--live']).stdout.trim().split('\n')
   check('chats --live lists only the running chats of the project, newest first', live.length === 2 && nth(live, 0).startsWith('acct2\tlocal_4444') && nth(live, 1).startsWith('main\tlocal_5555'), live.join(' / '))
+  const piece = r(['chats', 'proj-alp', '--live']).stdout.trim().split('\n')
+  check('chats --live finds a project by a piece of its folder name', piece.length === 2 && nth(piece, 0).startsWith('acct2\tlocal_4444'), piece.join(' / '))
   check('track, note and tasks keep the handed-out work', r(['track', 'local_4444', 'acct2', 'proj-alpha', 'auto', 'Enter']).status === 0 &&
     r(['note', 'local_4444', 'paused', 'stopped', 'at', 'a', 'safe', 'point']).status === 0 && /^paused\tacct2\tlocal_4444\tproj-alpha\tauto Enter\n\t\tlast: .* stopped at a safe point/u.test(r(['tasks']).stdout), r(['tasks']).stdout)
   check('a note for an untracked chat is refused', r(['note', 'local_9999', 'done']).status === 1)

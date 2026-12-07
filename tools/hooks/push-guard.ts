@@ -81,6 +81,10 @@ const pushQ = (q: string): boolean => sentences(q).some((s) => (PUSH.test(s) || 
 // A question that sends something to a remote without the verb («Отправить на GitHub два коммита?»): an option that itself says
 // the push («Да, пушь») answers it, a bare «Да» does not.
 const sendQ = (q: string): boolean => /(?:отправ|залей|залит|выложи|выкат|send|upload|publish)[^.?!]*(?:github|гитхаб|origin|remote)/iu.test(q) && !NEG.test(q)
+// A question that offers a commit or a push (push-wave.ts holds it while other chats work): the verb, not the noun, so
+// «Откатить коммит abc?» is none; «Закоммитить локально, не пушить?» is one.
+const COMMIT_Q = /(?<![a-zа-яёіїєґ])(?:за)?коммит(?:ить|ити|им|имо|ь|ьте|нуть|ну|ю)(?![a-zа-яёіїєґ])|(?<![a-z-])commit(?:\s+(?:and|&)\s+push|\s+(?:it|this|these|them|the\s+changes|now|locally))(?![a-z-])/iu
+export const commitPushQ = (q: string): boolean => pushQ(q) || sendQ(q) || COMMIT_Q.test(q)
 
 // The text of an inbox-delivered answer says yes to a push (framed by the app or not: consent.ts reads it). Text alone
 // grants nothing: heardYes must hold for the same question.

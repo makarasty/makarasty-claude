@@ -82,7 +82,9 @@ deferred: load them with ToolSearch `select:mcp__ccd_session_mgmt__list_sessions
 and use the fallback below only when that finds nothing. `list_sessions` with `limit: 50`, kept to the
 ones whose `cwd` is this checkout and that were active in the last day. Give those to one `Agent` with
 `model: "sonnet"`, `effort: "high"`: it reads each one's last 20 events with `list_events` and returns one line per chat -
-the files it edited, and whether its last turn reported the work complete.
+the files it edited, and whether its last turn reported the work complete. Chats of other accounts: a
+`*.jsonl` under `~/.claude/projects/<this repo's folder>/` written in the last 5 min is a live chat too
+(every account writes transcripts there; whether `list_sessions` lists other accounts' chats is not settled).
 
 - A chat is finished only when it is not running and its last turn reported completion. One that stopped
   on a question or mid-task is in progress.

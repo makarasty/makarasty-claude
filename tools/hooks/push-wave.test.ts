@@ -1,0 +1,138 @@
+import { expect, mock, test } from 'claude-code/testing'
+import type { Engine } from 'claude-code/testing'
+import type { On } from 'claude-code'
+import { LIVE_MS, OLD_MS, STALE_LOCK_MS, encode, hold } from './push-wave.ts'
+import { commitPushQ } from './push-guard.ts'
+import { asText, field } from './narrow.mts'
+
+const NOW = 10_000_000_000
+const PROJ = `/home/.claude/projects/${encode('C:/work/app')}`
+// The engine hands a hook the path as Windows spells it: compared without the drive and with forward slashes.
+const n = (p: string): string => p.replaceAll('\\', '/').replace(/^[A-Za-z]:/u, '')
+// The repo C:/work/app on branch `branch` with its upstream, `commits` not pushed (newest first, `age` ms old each), and
+// `others` transcripts of other chats written `fresh` ms ago (one in a worktree folder). Files live in `files`.
+type World = { cwd?: string; branch?: string; commits?: { hash: string; age: number; subject: string }[]; others?: number; fresh?: number; files?: Map<string, string>; env?: Record<string, string> }
+function world(on: On, o: World = {}) {
+  const files = o.files ?? new Map<string, string>([['/work/app/.claude/worktrees/x/.git', 'gitdir: C:/work/app/.git/worktrees/x\n']])
+  mock.env(on, { USERPROFILE: '/home', MAKARASTY_SCREEN: 'off', MAKARASTY_PACE: 'off', MAKARASTY_ASK_GUARD: 'off', MAKARASTY_PUSH_GUARD: 'off', ...o.env })
+  mock.clock(on, { now: NOW })
+  on('session.id', () => ({ value: 'me' }))
+  on('session.cwd', () => ({ value: o.cwd ?? 'C:/work/app' }))
+  on('session.messages', () => ({ value: [] }))
+  on('fs.exists', (_$, e) => ({ value: files.has(n(e.path)) }))
+  on('fs.read', (_$, e) => (files.has(n(e.path)) ? { value: files.get(n(e.path)) ?? '' } : { deny: 'ENOENT' }))
+  on('fs.write', (_$, e) => { files.set(n(e.path), e.text); return { value: undefined } })
+  on('fs.stat', (_$, e) => (n(e.path) === '/work/app/.git' || n(e.path) === '/work/app/.claude/worktrees/x/.git' ? { value: { kind: n(e.path).endsWith('x/.git') ? 'file' as const : 'dir' as const, size: 0, mtimeMs: 0, isLink: false } } : { deny: 'ENOENT' }))
+  const entry = (name: string, kind: 'file' | 'dir', mtimeMs: number) => ({ name, kind, size: 1, mtimeMs, isLink: false })
+  on('fs.list', (_$, e) => {
+    if (n(e.path) === '/home/.claude/projects') return { value: [entry(encode('C:/work/app'), 'dir', 0), entry(`${encode('C:/work/app')}--claude-worktrees-x`, 'dir', 0), entry(encode('C:/work/other'), 'dir', 0)] }
+    const fresh = NOW - (o.fresh ?? 1000)
+    if (n(e.path) === PROJ) return { value: [entry('me.jsonl', 'file', NOW), entry('old.jsonl', 'file', NOW - LIVE_MS - 1), entry('me', 'dir', 0), ...((o.others ?? 0) > 0 ? [entry('a.jsonl', 'file', fresh)] : [])] }
+    if (n(e.path) === `${PROJ}--claude-worktrees-x`) return { value: (o.others ?? 0) > 1 ? [entry('b.jsonl', 'file', fresh)] : [] }
+    return { value: [entry('c.jsonl', 'file', NOW)] } // another repo's live chat: never counted
+  })
+  const done = (stdout: string, exitCode = 0) => ({ value: { exitCode, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } })
+  on('process.run', (_$, e) => {
+    const a = e.argv.join(' ')
+    if (a.includes('--abbrev-ref HEAD @{u}')) return done(`${o.branch ?? 'feature'}\norigin/${o.branch ?? 'feature'}\n`)
+    if (a.includes('@{u}..HEAD')) return done((o.commits ?? []).map((c) => `${c.hash}\t${Math.round((NOW - c.age) / 1000)}\t${c.subject}`).join('\n'))
+    return done('')
+  })
+  on('tool.call', (_$, e) => (e.tool === 'AskUserQuestion' ? { result: { questions: e.questions, answers: {} } } : { result: 'ok' }))
+  on('classic.Stop', () => ({}))
+  return files
+}
+const ask = (question: string) => ({ tool: 'AskUserQuestion' as const, questions: [{ question, header: 'Push', multiSelect: false, options: [{ label: 'Да, пушь', description: '' }, { label: 'Нет', description: '' }] }] })
+const box = (text: string, more: Record<string, unknown> = {}) => ({ tool: 'mcp__ccd_turn__wrap_up' as const, recap: 'Готово.', ask: text, actions: [{ label: 'Да' }], ...more })
+const denied = (r: unknown): string => asText(field(r, 'deny'))
+// The whole Stop chain of the plugin (gates.ts): what it sends back, or undefined.
+const stop = async ($: Engine): Promise<string | undefined> => {
+  const b = field(await $.classic.Stop({ stop_hook_active: false, session_id: 'me', transcript_path: '', last_assistant_message: '' }), 'block')
+  return typeof b === 'string' ? b : undefined
+}
+const C1 = { hash: 'aaaaaaaa1111', age: 60_000, subject: 'fix(a): one' }, C2 = { hash: 'bbbbbbbb2222', age: 120_000, subject: 'feat(b): two (another chat)' }
+
+test('the folder name of a cwd, as the app writes it', () => {
+  expect(encode('C:\\Users\\mky\\Desktop\\LiveProjects\\5056_life_lines-app')).toBe('C--Users-mky-Desktop-LiveProjects-5056-life-lines-app')
+  expect(encode('C:/work/app/.claude/worktrees/x')).toBe(`${encode('C:/work/app')}--claude-worktrees-x`)
+})
+
+test('which questions are about a commit or a push; a revert of a commit or a merge is not', () => {
+  for (const q of ['Запушить 3 коммита в master?', 'Закоммитить локально, не пушить?', 'Коммитим и пушим?', 'Отправить на GitHub два коммита?', 'Commit and push the fix?', 'Should I commit these?'])
+    expect([q, commitPushQ(q)]).toEqual([q, true])
+  for (const q of ['Откатить коммит abc123?', 'Слить ветку Max в main?', 'Какой вариант лучше?', 'Включить push notifications?', 'Write the commit message in English?'])
+    expect([q, commitPushQ(q)]).toEqual([q, false])
+})
+
+test('while another chat of this repo works (its own folder or a worktree), a push or commit question is held; alone, it is asked', async ($, on) => {
+  const o: World = { others: 2 }
+  world(on, o)
+  const r = await $.tool.call(ask('Запушить 3 коммита в master?'))
+  expect(denied(r)).toBe(hold(2, 'Ask the other questions again without it, if there are any.'))
+  expect(denied(await $.tool.call(box('Закоммитить и запушить?')))).toContain('Call wrap_up again without the ask.')
+  expect(denied(await $.tool.call(box('', { ask: undefined, actions: [{ action: 'commit' }] })))).toContain('2 other chats are working')
+  expect(denied(await $.tool.call(ask('Какой вариант лучше?')))).toBe('')
+  o.others = 0
+  expect(denied(await $.tool.call(ask('Запушить 3 коммита в master?')))).toBe('')
+  expect(denied(await $.tool.call(box('Закоммитить и запушить?')))).toBe('')
+})
+
+test('a chat in a worktree finds the main checkout and its neighbours through the .git file', async ($, on) => {
+  world(on, { cwd: 'C:\\work\\app\\.claude\\worktrees\\x\\src', others: 1 })
+  expect(denied(await $.tool.call(ask('Запушить в master?')))).toContain('1 other chat is working')
+})
+
+test('a chat whose transcript is older than 5 min, this chat itself and a chat of another repo do not hold it', async ($, on) => {
+  world(on, { others: 1, fresh: LIVE_MS + 1 })
+  expect(denied(await $.tool.call(ask('Запушить в master?')))).toBe('')
+})
+
+test('MAKARASTY_PUSH_WAVE=off asks as before', async ($, on) => {
+  world(on, { others: 2, env: { MAKARASTY_PUSH_WAVE: 'off' } })
+  expect(denied(await $.tool.call(ask('Запушить в master?')))).toBe('')
+})
+
+test('the last chat that committed is sent to push every unpushed commit, once per wave; one that did not commit is not', async ($, on) => {
+  const files = world(on, { commits: [C1, C2] })
+  expect(await stop($)).toBeUndefined() // no commit in this session yet
+  await $.tool.call({ tool: 'Bash', command: 'git commit -m "fix(a): one" -- a.ts' })
+  const note = await stop($)
+  expect(note).toContain('this chat is the last one working')
+  expect(note).toContain('- aaaaaaaa fix(a): one\n- bbbbbbbb feat(b): two (another chat)')
+  expect(note).toContain('`git push origin feature`')
+  expect(files.get('/work/app/.git/makarasty-push-wave')).toBe('aaaaaaaa1111')
+  expect(await stop($)).toBeUndefined() // the same HEAD: the wave was already sent
+})
+
+test('a push to master is asked once, naming the commits', async ($, on) => {
+  world(on, { branch: 'master', commits: [C1] })
+  await $.tool.call({ tool: 'PowerShell', command: 'git commit -m x -- a.ts' })
+  const note = await stop($)
+  expect(note).toContain('A push to master needs the person\'s word: ask once with AskUserQuestion')
+  expect(note).toContain('aaaaaaaa fix(a): one')
+})
+
+test('while other chats work, the chat that committed is not sent to push, unless the oldest unpushed commit is over 2 h old', async ($, on) => {
+  const o: World = { others: 1, commits: [C1, C2] }
+  world(on, o)
+  await $.tool.call({ tool: 'Bash', command: 'git add a.ts && git commit -m x' })
+  expect(await stop($)).toBeUndefined()
+  o.commits = [C1, { ...C2, age: OLD_MS + 1 }]
+  expect(await stop($)).toContain('over 2 h old')
+})
+
+test('nothing unpushed: no note', async ($, on) => {
+  world(on, { commits: [] })
+  await $.tool.call({ tool: 'Bash', command: 'git commit -m x' })
+  expect(await stop($)).toBeUndefined()
+})
+
+test('a push runs under a short lock: another chat\'s fresh lock holds it, a stale one does not, and the lock is let go after', async ($, on) => {
+  const files = new Map<string, string>([['/work/app/.git/makarasty-push.lock', `other\t${NOW - 5000}`]])
+  world(on, { files })
+  expect(denied(await $.tool.call({ tool: 'Bash', command: 'git push origin feature' }))).toContain('another chat started a push of this repo 5 s ago')
+  files.set('/work/app/.git/makarasty-push.lock', `other\t${NOW - STALE_LOCK_MS - 1}`)
+  expect(denied(await $.tool.call({ tool: 'Bash', command: 'git push origin feature' }))).toBe('')
+  expect(files.get('/work/app/.git/makarasty-push.lock')).toBe('')
+  expect(denied(await $.tool.call({ tool: 'Bash', command: 'git status' }))).toBe('')
+})

@@ -253,10 +253,12 @@ function sessionFolders(top: string, name: string): { acc: string; d: string }[]
   return readdirSync(sessions).flatMap((acc) => readdirSync(join(sessions, acc)).map((org) => ({ acc, d: join(sessions, acc, org) })))
 }
 // A chat belongs to a project when its folder is the project's or inside it (worktrees included).
-const inProject = (cwd: string, project: string): boolean => {
+// loose: a piece of a folder name also matches, dashes and underscores alike ("life" finds 5056_life_lines-app; on 2026-12-07 `chats life --live` answered "no chat matches" while 4 ran there).
+const inProject = (cwd: string, project: string, loose = false): boolean => {
   const c = cwd.replace(/\\/gu, '/').toLowerCase()
   const p = project.replace(/\\/gu, '/').replace(/\/+$/u, '').toLowerCase()
-  return c === p || c.startsWith(`${p}/`) || (!p.includes('/') && c.split('/').includes(p))
+  const flat = (x: string): string => x.replace(/[-_ ]/gu, '')
+  return c === p || c.startsWith(`${p}/`) || (!p.includes('/') && (c.split('/').includes(p) || (loose && flat(p) !== '' && c.split('/').some((seg) => flat(seg).includes(flat(p))))))
 }
 const LIVE_MS = 3 * 3600e3
 
@@ -1314,7 +1316,7 @@ function cmdTest(): number {
 function cmdChats({ id, rest }: Args): number {
   const live = rest.includes('--live') || id === '--live'
   const project = has(id) && id !== '--live' ? id : ''
-  const list = chats().filter((c) => !c.archived && (project === '' || inProject(c.cwd, project)) && (!live || Date.now() - c.last < LIVE_MS)).sort((a, b) => b.last - a.last)
+  const list = chats().filter((c) => !c.archived && (project === '' || inProject(c.cwd, project, true)) && (!live || Date.now() - c.last < LIVE_MS)).sort((a, b) => b.last - a.last)
   for (const c of list) say(`${c.profile}\t${c.host}\t${Math.round((Date.now() - c.last) / 60e3)} min\t${c.cwd}`)
   if (list.length === 0) say('inbox: no chat matches')
   return 0

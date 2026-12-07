@@ -1,0 +1,177 @@
+import type { EngineInterface, Register } from 'claude-code'
+import { asText, field, fieldsOf, isList, isRecord } from './narrow.mts'
+import { isPush } from './pace.ts'
+import { commitPushQ } from './push-guard.ts'
+
+// The owner, 2026-12-07: «запущено 4 чата, и они хотят закоммитить... спрашивать каждого чата нелогично». In 30 days
+// LifeLines had 136 commit/push questions in 74 of 254 chats, 20 windows where 2+ chats asked within 30 min, and 33 pushes
+// held by another chat's red test (.cache/research-2026-12-07/I-coordination.md). Chats may not message each other, so the
+// wave is read from what all of them already leave on disk: every account writes its transcript under
+// ~/.claude/projects/<repo folder>/, and a file written in the last 5 min is a chat at work. While others work, a commit
+// or push question is refused (commit your own paths, one line, no question); the last chat to finish gets one Stop note
+// to push everything, or to ask once for main/master naming every commit that goes out. MAKARASTY_PUSH_WAVE=off drops it.
+export const LIVE_MS = 5 * 60_000
+// A push holds the lock only while its own call runs; a lock older than this is from a chat that died mid-push.
+export const STALE_LOCK_MS = 30 * 60_000
+// A fleet or an hours-long eval keeps its transcript fresh: commits older than this go out with the next chat that finishes.
+export const OLD_MS = 2 * 3600_000
+export const LIST_MAX = 15
+
+type Dollar = Pick<EngineInterface, 'process' | 'session' | 'fs' | 'env' | 'clock'>
+
+// The transcript folder name the app derives from a cwd: every character that is not a letter or digit becomes '-'.
+export const encode = (p: string): string => p.replace(/[^A-Za-z0-9]/gu, '-')
+
+async function git($: Dollar, cwd: string, ...args: string[]): Promise<string | undefined> {
+  const r = await $.process.run(['git', '-C', cwd, ...args], { timeoutMs: 5000, env: { GIT_OPTIONAL_LOCKS: '0' } }).catch(() => undefined)
+  return r?.exitCode === 0 ? r.stdout : undefined
+}
+// The main checkout's folder and its .git, the same for every worktree of it. Read from the .git entry above the cwd, not
+// from git: a question passes here, and a process per question would cost every chat ~100 ms.
+async function repoOf($: Dollar, cwd: string): Promise<{ root: string; common: string } | undefined> {
+  let dir = cwd.replaceAll('\\', '/').replace(/\/+$/u, '')
+  for (let i = 0; i < 40 && dir !== ''; i++) {
+    const st = await $.fs.stat(`${dir}/.git`).catch(() => undefined)
+    if (st?.kind === 'dir') return { root: dir, common: `${dir}/.git` }
+    if (st?.kind === 'file') { // a worktree: "gitdir: <main>/.git/worktrees/<name>"
+      const g = /^gitdir:\s*(.+?)\s*$/mu.exec(await $.fs.read(`${dir}/.git`).catch(() => ''))?.[1]?.replaceAll('\\', '/') ?? ''
+      const cut = g.search(/\/\.git\/worktrees\//u)
+      return cut > 0 ? { root: g.slice(0, cut), common: `${g.slice(0, cut)}/.git` } : undefined
+    }
+    if (dir.lastIndexOf('/') <= 0) break
+    dir = dir.slice(0, dir.lastIndexOf('/'))
+  }
+  return undefined
+}
+async function projectsDir($: Dollar): Promise<string | undefined> {
+  const cfg = await $.env.get('CLAUDE_CONFIG_DIR')
+  if (cfg != null && cfg !== '') return `${cfg}/projects`
+  const home = (await $.env.get('USERPROFILE')) ?? (await $.env.get('HOME'))
+  return home != null && home !== '' ? `${home}/.claude/projects` : undefined
+}
+
+// Other chats at work in this repo: a top-level transcript of its folder or of one of its .claude/worktrees, written in the
+// last LIVE_MS, not this session's own. Subagent transcripts live one folder down and are not counted.
+export async function liveChats($: Dollar, root: string, self: string): Promise<number> {
+  const dir = await projectsDir($)
+  if (dir === undefined) return 0
+  const enc = encode(root).toLowerCase(), now = await $.clock.now()
+  let n = 0
+  for (const d of await $.fs.list(dir).catch(() => [])) {
+    const name = d.name.toLowerCase()
+    if (d.kind !== 'dir' || (name !== enc && !name.startsWith(`${enc}--claude-worktrees-`))) continue
+    for (const f of await $.fs.list(`${dir}/${d.name}`).catch(() => [])) {
+      if (f.kind === 'file' && f.name.endsWith('.jsonl') && f.name !== `${self}.jsonl` && now - f.mtimeMs < LIVE_MS) n++
+    }
+  }
+  return n
+}
+async function othersHere($: Dollar): Promise<number> {
+  const cwd = await $.session.cwd().catch(() => '')
+  const repo = cwd === '' ? undefined : await repoOf($, cwd)
+  return repo === undefined ? 0 : liveChats($, repo.root, await $.session.id().catch(() => ''))
+}
+
+export const hold = (n: number, tail: string): string =>
+  `Not asked: ${n} other chat${n === 1 ? ' is' : 's are'} working in this repo right now (a transcript written in the last 5 min), so a commit or push ` +
+  'question is not the person\'s to answer one chat at a time. Commit your own paths (`git commit -- <paths>`), say in one line ' +
+  '«коммиты лежат локально, запушит последний чат», and finish without this question: the last chat to finish pushes everything, ' +
+  `and a push to main/master is asked once then, naming every chat's commits. ${tail}`
+const ASK_TAIL = 'Ask the other questions again without it, if there are any.'
+const BOX_TAIL = 'Call wrap_up again without the ask.'
+
+type Unpushed = { hash: string; at: number; subject: string }
+export function parseLog(out: string): Unpushed[] {
+  return out.split(/\r?\n/u).filter(Boolean).map((l) => {
+    const [hash = '', at = '0', ...rest] = l.split('\t')
+    return { hash, at: Number(at) * 1000, subject: rest.join('\t') }
+  })
+}
+export function waveNote(branch: string, upstream: string, commits: readonly Unpushed[], others: number): string {
+  const cut = upstream.indexOf('/')
+  const remote = cut > 0 ? upstream.slice(0, cut) : 'origin', dst = cut > 0 ? upstream.slice(cut + 1) : branch
+  const list = commits.slice(0, LIST_MAX).map((c) => `- ${c.hash.slice(0, 8)} ${c.subject}`).join('\n') + (commits.length > LIST_MAX ? `\n- and ${commits.length - LIST_MAX} more` : '')
+  const why = others === 0 ? 'this chat is the last one working in this repo (no other transcript written in the last 5 min)' : 'the oldest unpushed commit is over 2 h old while other chats still work'
+  const main = dst === 'main' || dst === 'master'
+  return `Push wave: ${why}, and ${commits.length} commit${commits.length === 1 ? '' : 's'} on ${branch} ${commits.length === 1 ? 'is' : 'are'} not on ${upstream}, other chats' included:\n${list}\n` +
+    (main
+      ? `A push to ${dst} needs the person's word: ask once with AskUserQuestion, naming these commits, options «Да, пушь» / «Нет». Without his yes, do not push; say in one line that they stay local.`
+      : `Push them now with \`git push ${remote} ${branch === 'HEAD' ? `HEAD:${dst}` : branch}\` in its own call (a work branch needs no word) and say in one line what went out.`) +
+    ' Another chat\'s red test does not hold this push: name it in one line.'
+}
+
+// Sessions that committed: only they are sent to push at their end (a chat that only read the repo is not).
+const committed = new Set<string>()
+const COMMIT = /(?:^|[;&|]\s*|\s)git(?:\s+-C\s+\S+)?\s+commit\b/u
+
+// At a Stop of a chat that committed: the push note when it is the last one, once per wave (the wave file in .git holds the
+// HEAD it was given for, so the next chat that ends on the same HEAD is not sent again, whatever the person answered).
+export async function waveStop($: Dollar, e: { session_id?: string }): Promise<string | undefined> {
+  const sid = e.session_id ?? (await $.session.id().catch(() => ''))
+  if (!committed.has(sid) || (await $.env.get('MAKARASTY_PUSH_WAVE')) === 'off') return undefined
+  const cwd = await $.session.cwd().catch(() => '')
+  const repo = cwd === '' ? undefined : await repoOf($, cwd)
+  if (repo === undefined) return undefined
+  const [branch, upstream] = ((await git($, cwd, 'rev-parse', '--abbrev-ref', 'HEAD', '@{u}')) ?? '').trim().split(/\r?\n/u)
+  if (branch === undefined || upstream === undefined || upstream === '') return undefined // no upstream: nothing to compare with
+  const commits = parseLog((await git($, cwd, 'log', '--format=%H%x09%ct%x09%s', '@{u}..HEAD')) ?? '')
+  const head = commits[0]
+  if (head === undefined) { committed.delete(sid); return undefined }
+  const others = await liveChats($, repo.root, sid)
+  const now = await $.clock.now()
+  if (others > 0 && now - (commits.at(-1)?.at ?? now) < OLD_MS) return undefined
+  const wave = `${repo.common}/makarasty-push-wave`
+  if ((await $.fs.read(wave).catch(() => '')).trim() === head.hash) return undefined
+  await $.fs.write(wave, head.hash)
+  return waveNote(branch, upstream, commits, others)
+}
+
+const questionsOf = (qs: unknown): string[] => (isList(qs) ? qs : []).map((q) => (isRecord(q) ? asText(q['question']) : ''))
+const sourceOf = (meta: unknown): string => (isRecord(meta) ? asText(meta['source']) : '')
+
+export const busy = (s: number): string =>
+  `Blocked by makarasty-tools push-wave: another chat started a push of this repo ${s} s ago and has not finished. Do not ask the person: ` +
+  'wait for it (one short wait), then `git status -sb`; if this branch is still ahead, push again. A lock older than 30 min is ignored. MAKARASTY_PUSH_WAVE=off turns this off.'
+
+export const register: Register = (on) => {
+  committed.clear() // fresh on every load, as push-guard's word: a reload forgets, at worst one push note less
+  on('tool.call', { tool: 'AskUserQuestion' }, async ($, e, next) => {
+    if (asText(field(e, 'agentId')) !== '' || /^inbox/u.test(sourceOf(field(e, 'metadata')))) return next(e)
+    if (!questionsOf(field(e, 'questions')).some(commitPushQ) || (await $.env.get('MAKARASTY_PUSH_WAVE')) === 'off') return next(e)
+    const n = await othersHere($)
+    return n > 0 ? { deny: hold(n, ASK_TAIL) } : next(e)
+  }).catch((_$, e, next) => next(e))
+
+  on('tool.call', { tool: 'mcp__ccd_turn__wrap_up' }, async ($, e, next) => {
+    const i = fieldsOf(e)
+    const commitButton = (isList(i['actions']) ? i['actions'] : []).some((a) => isRecord(a) && a['action'] === 'commit')
+    if (asText(i['agentId']) !== '' || !(commitButton || commitPushQ(asText(i['ask']))) || (await $.env.get('MAKARASTY_PUSH_WAVE')) === 'off') return next(e)
+    const n = await othersHere($)
+    return n > 0 ? { deny: hold(n, BOX_TAIL) } : next(e)
+  }).catch((_$, e, next) => next(e))
+
+  // A push runs under a short lock in .git, so two chats that both think they are last do not run the pre-push checks at once.
+  on('tool.call', { tool: /^(Bash|PowerShell)$/u }, async ($, e, next) => {
+    const command = asText(field(e, 'command'))
+    const sid = await $.session.id().catch(() => '')
+    const run = async (): Promise<Awaited<ReturnType<typeof next>>> => {
+      const r = await next(e)
+      if (COMMIT.test(command) && r.deny === undefined && r.isError !== true) committed.add(sid)
+      return r
+    }
+    if (!isPush(command) || (await $.env.get('MAKARASTY_PUSH_WAVE')) === 'off') return run()
+    const cwd = await $.session.cwd().catch(() => '')
+    const repo = cwd === '' ? undefined : await repoOf($, cwd)
+    if (repo === undefined) return run()
+    const lock = `${repo.common}/makarasty-push.lock`
+    const read = async (): Promise<[string, number]> => { const [who = '', at = '0'] = (await $.fs.read(lock).catch(() => '')).trim().split('\t'); return [who, Number(at)] }
+    const now = await $.clock.now()
+    const [who, at] = await read()
+    if (who !== '' && who !== sid && now - at < STALE_LOCK_MS) return { deny: busy(Math.round((now - at) / 1000)) }
+    // A lock that cannot be written holds nothing: the push runs as it would without this hook.
+    if (!(await $.fs.write(lock, `${sid}\t${now}`).then(() => true, () => false))) return run()
+    const [mine] = await read()
+    if (mine !== sid) return { deny: busy(0) } // another chat took it in the same instant
+    try { return await run() } finally { await $.fs.write(lock, '').catch(() => undefined) }
+  }).catch((_$, e, next) => next(e))
+}
