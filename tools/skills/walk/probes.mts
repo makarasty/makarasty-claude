@@ -368,31 +368,91 @@ export function probePage(o: ProbeOptions): ProbeResult {
         if (Math.max(...sizes) - Math.min(...sizes) > 1) iconSizes.push({ el: label(row), sizes, icons: list.map((g) => g.name) });
     }
 
-    // Small cards (KPI tiles): the content's top gap matches its bottom gap, and the card cuts nothing.
+    // Short cards (KPI tiles, at any width: a wide one drew 41px over its title and 25px under): the content's top gap
+    // matches its bottom gap, and the card cuts nothing.
+    // Not content: a control pinned out of flow into the card's padding (a corner ⓘ ⋯ cluster). An out-of-flow layer that
+    // sits inside the content box (a tag editor's chip layer) is still read: a person sees it as part of the block.
+    const pinned = (e: Element, card: Element, cr: DOMRect, cs: CSSStyleDeclaration): boolean => {
+        let a: Element | null = e;
+        while (a !== null && a !== card && !/absolute|fixed/u.test(getComputedStyle(a).position)) a = a.parentElement;
+        if (a === null || a === card) return false;
+        const er = e.getBoundingClientRect();
+        return er.top < cr.top + px(cs.borderTopWidth) + px(cs.paddingTop) - 1 || er.bottom > cr.bottom - px(cs.borderBottomWidth) - px(cs.paddingBottom) + 1;
+    };
+    // A row that stretches its cards to one height on purpose leaves the shorter ones an empty bottom; with the content at
+    // the top edge that is the row's layout, not the card's. Stretched = the card shrinks when it may sit at its own height.
+    const stretched = (card: HTMLElement, height: number): boolean => {
+        const was = card.style.alignSelf;
+        card.style.alignSelf = 'start';
+        const own = card.getBoundingClientRect().height;
+        card.style.alignSelf = was;
+        return own < height - 1;
+    };
     const cardFit: NonNullable<ProbeResult['cardFit']> = [];
     out.cardFit = cardFit;
     for (const card of pageBox.querySelectorAll('*')) {
         if (cardFit.length >= 6) break;
         const r = visible(card);
-        if (r === null || r.width < 120 || r.width > 520 || r.height < 60 || r.height > 200 || !notInRows(card) || card.matches('button, a, input, select, textarea, label')) continue;
+        // A card cut by the fold is read whole or not at all: its lower half is not in view to measure.
+        if (r === null || r.top < 0 || r.bottom > H || r.width < 120 || r.height < 60 || r.height > 200 || !notInRows(card) || card.matches('button, a, input, select, textarea, label')) continue;
         const s = getComputedStyle(card);
         if (!paints(s) || px(s.borderTopLeftRadius) === 0) continue;
         let top = Infinity;
         let bottom = -Infinity;
         for (const e of card.querySelectorAll('*')) {
             const er = visible(e);
+            if (er === null || e.parentElement?.closest('svg') || pinned(e, card, r, s)) continue;
             const ownText = [...e.childNodes].some((n) => n.nodeType === 3 && (n.textContent ?? '').trim() !== '');
-            if (er === null || !(ownText || e.matches('img, svg, canvas')) || /absolute|fixed/u.test(getComputedStyle(e).position) || e.parentElement?.closest('svg')) continue;
-            top = Math.min(top, er.top);
-            bottom = Math.max(bottom, er.bottom);
+            let edge: [number, number] | null = ownText || e.matches('img, svg, canvas') ? [er.top, er.bottom] : null;
+            // A painted box is drawn content by what it paints: a fill or a frame is its whole box (a loading bar, a bordered
+            // choice), a lone hairline only itself (a row's top rule says nothing about the row's empty padding).
+            const es = getComputedStyle(e);
+            const pseudoFill = (which: string): boolean => {
+                const ps = getComputedStyle(e, which);
+                return ps.content !== 'none' && ps.content !== 'normal' && !clear(ps.backgroundColor);
+            };
+            // A fill painted by a pseudo-element counts too: a skeleton bar pulses its ::after, the element stays clear.
+            if (edge === null && (!clear(es.backgroundColor) || pseudoFill('::after') || pseudoFill('::before'))) edge = [er.top, er.bottom];
+            else if (edge === null && paints(es)) {
+                const t = es.borderTopStyle !== 'none' ? px(es.borderTopWidth) : 0;
+                const b = es.borderBottomStyle !== 'none' ? px(es.borderBottomWidth) : 0;
+                const sides = (es.borderLeftStyle !== 'none' && px(es.borderLeftWidth) > 0) || (es.borderRightStyle !== 'none' && px(es.borderRightWidth) > 0);
+                edge = sides || es.backgroundImage !== 'none' ? [er.top, er.bottom] : t > 0 ? [er.top, b > 0 ? er.bottom : er.top + t] : b > 0 ? [er.bottom - b, er.bottom] : null;
+            }
+            if (edge === null) continue;
+            top = Math.min(top, edge[0]);
+            bottom = Math.max(bottom, edge[1]);
         }
         if (bottom <= top) continue;
         const gapTop = Math.round(top - r.top - px(s.borderTopWidth));
         const gapBottom = Math.round(r.bottom - px(s.borderBottomWidth) - bottom);
         const base = { el: label(card), top: gapTop, bottom: gapBottom };
+        // Unequal padding is a fault only when it shows: a card may give back the padding of a last row it holds.
         if (/hidden|clip/u.test(s.overflowY) && gapBottom < -1) cardFit.push({ ...base, why: 'clipped' });
-        else if (Math.abs(px(s.paddingTop) - px(s.paddingBottom)) > 4) cardFit.push({ ...base, why: 'padding' });
-        else if (Math.abs(gapTop - gapBottom) > 6) cardFit.push({ ...base, why: 'uneven' });
+        else if (Math.abs(gapTop - gapBottom) > 6 && !(gapTop - px(s.paddingTop) <= 2 && card instanceof HTMLElement && stretched(card, r.height)))
+            cardFit.push({ ...base, why: Math.abs(px(s.paddingTop) - px(s.paddingBottom)) > 4 ? 'padding' : 'uneven' });
+    }
+
+    // A round mark drawn as an oval: radius at least half its shorter side, a fill or frame of its own, sides >1px apart
+    // (Pulse step icons at 13.88 x 16.88, owner 2026-12-07 «они не круглые»). A text pill may run wide, never tall.
+    const ovalMarks: NonNullable<ProbeResult['ovalMarks']> = [];
+    out.ovalMarks = ovalMarks;
+    const rem = px(getComputedStyle(document.documentElement).fontSize) || 16;
+    for (const el of document.body.querySelectorAll('*')) {
+        if (ovalMarks.length >= 6) break;
+        const r = visible(el);
+        if (r === null || r.width < 6 || r.height < 6 || r.right < 0 || r.left > W || Math.abs(r.width - r.height) <= 1) continue;
+        const s = getComputedStyle(el);
+        const radius = s.borderTopLeftRadius.endsWith('%') ? (parseFloat(s.borderTopLeftRadius) >= 50 ? Infinity : 0) : px(s.borderTopLeftRadius);
+        const short = Math.min(r.width, r.height);
+        if (radius < short / 2 - 0.5 || Math.max(r.width, r.height) / short > 1.5 || !paints(s)) continue;
+        const ps = el.parentElement === null ? null : getComputedStyle(el.parentElement);
+        if (ps !== null && ps.backgroundColor === s.backgroundColor && s.backgroundImage === 'none' && !/solid|dashed|dotted|double/u.test(s.borderTopStyle)) continue;
+        const glyphText = [...el.querySelectorAll('*')].concat(el).filter((g) => icon.test(cls(g))).map((g) => g.textContent ?? '').join('');
+        const text = (el.textContent ?? '').replace(glyphText, '').trim();
+        const wide = r.width > r.height;
+        if (text !== '' && (wide || Math.max(r.width, r.height) >= 2.5 * rem)) continue;
+        ovalMarks.push({ el: label(el), w: Math.round(r.width * 100) / 100, h: Math.round(r.height * 100) / 100 });
     }
 
     // Controls drawn by hand next to the project's own kit: only when the config names the kit's root classes.

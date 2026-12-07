@@ -152,16 +152,60 @@ describe('the new page detectors in a real page', { skip: pw ? false : 'Playwrig
 
     it('finds a small card with an empty bottom, one with lopsided padding and one that cuts its content', async () => {
         const card = (style: string, inner: string): string => `<div style="width:200px;height:120px;border-radius:8px;background:#eee;margin:4px;${style}">${inner}</div>`;
+        // One wrapping row, so every case sits inside the 800px viewport the probe reads.
         const page = await open(
-            card('padding:12px', '<p style="margin:0">Total 5</p>') +
+            // The loading bar paints its ::after, as a skeleton that pulses does.
+            '<style>.bar::after{content:"";position:absolute;inset:0;background:#ccc}</style>' +
+            '<div style="display:flex;flex-wrap:wrap;align-items:flex-start">' +
+                // A wide tile is still a tile: its empty bottom is found at any width.
+                '<div style="width:700px;height:80px;border-radius:8px;background:#eee;padding:12px;margin:4px"><p style="margin:0">Wide</p></div>' +
+                card('padding:12px', '<p style="margin:0">Total 5</p>') +
                 card('padding:24px 12px 8px', '<p style="margin:0;height:88px">Total 5</p>') +
                 card('padding:12px;overflow:hidden', '<p style="margin:0;height:140px">Total</p><p style="margin:0">cut</p>') +
-                card('padding:12px;display:flex;align-items:center', '<p style="margin:0">Centred</p>'),
+                card('padding:12px;display:flex;align-items:center', '<p style="margin:0">Centred</p>') +
+                // A corner cluster pinned out of flow over a centred block is not the block's top.
+                card('padding:12px;display:flex;align-items:center;position:relative', '<span style="position:absolute;top:3px;right:6px"><b>i</b></span><p style="margin:0">Centred</p>') +
+                // An out-of-flow layer inside the content box (a chip layer) is read like the rest of the block.
+                card('padding:12px;position:relative', '<p style="margin:0">Top</p><span style="position:absolute;left:12px;bottom:12px">Bottom layer</span>') +
+                // A bordered panel inside the padding is read by its border, not by the words inset in it.
+                card('padding:12px;height:auto', '<div style="border:1px solid #999;padding:4px 8px 24px"><p style="margin:0">Inset</p></div>') +
+                // Rows under hairlines, the last row's padding given back by the card: the gaps match, the paddings need not.
+                card('padding:12px 12px 4px;height:auto', '<div style="padding:0 0 8px"><span>Row one</span></div><div style="padding:8px 0;border-top:1px solid #999"><span>Row two</span></div>') +
+                // A centred loading block ends in a bar with no words: the bar is its bottom, not the text above it.
+                card('padding:12px;display:flex;flex-direction:column;justify-content:center', '<p style="margin:0">Loading</p><i class="bar" style="display:block;height:30px;position:relative"></i>') +
+                // A row stretches its short card beside a tall one, content at the top: the row's layout, not the card's.
+                '<div style="display:grid;grid-template-columns:200px 200px;gap:4px">' +
+                '<div style="padding:12px;border-radius:8px;background:#eee"><p style="margin:0">Short</p></div>' +
+                '<div style="padding:12px;border-radius:8px;background:#eee"><p style="margin:0;height:120px">Tall</p></div></div></div>',
         );
+        assert.ok(await page.evaluate(() => [...document.querySelectorAll('p')].every((p) => p.getBoundingClientRect().bottom < 800)), 'a case fell below the viewport');
+        // A card the fold cuts is skipped, not read as an empty bottom.
+        const cut = await open('<div style="height:760px"></div>' + card('padding:12px', '<p style="margin:0">Total</p><p style="margin:60px 0 0">below</p>'));
+        assert.deepEqual((await cut.evaluate(probePage, opts)).cardFit, []);
+        await cut.close();
         const fit = (await page.evaluate(probePage, opts)).cardFit ?? [];
         assert.deepEqual(
             fit.map((c) => c.why),
-            ['uneven', 'padding', 'clipped'],
+            ['uneven', 'uneven', 'padding', 'clipped'],
+        );
+        await page.close();
+    });
+
+    it('finds a round mark drawn as an oval, never a circle, a text pill or a bar', async () => {
+        const mark = (w: number, h: number, inner: string, extra = ''): string =>
+            `<span style="display:inline-flex;width:${w}px;height:${h}px;border-radius:50%;background:#2a6;margin:4px;${extra}">${inner}</span>`;
+        const glyph = '<i class="material-symbols-rounded" style="font-style:normal;font-size:10px">check</i>';
+        const page = await open(
+            mark(13.88, 16.88, glyph) +
+                mark(16, 16, glyph) +
+                '<span style="display:inline-block;padding:2px 8px;border-radius:999px;background:#2a6;margin:4px">12 cases</span>' +
+                '<span style="display:inline-block;padding:0 4px;height:16px;border-radius:8px;background:#2a6;margin:4px;font-size:11px">12</span>' +
+                '<div style="width:200px;height:8px;border-radius:4px;background:#2a6;margin:4px"></div>',
+        );
+        const ovals = (await page.evaluate(probePage, opts)).ovalMarks ?? [];
+        assert.deepEqual(
+            ovals.map((m) => [m.w, m.h]),
+            [[13.88, 16.88]],
         );
         await page.close();
     });

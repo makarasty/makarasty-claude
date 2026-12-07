@@ -1,5 +1,20 @@
 # Changelog
 
+## makarasty-tools 1.20.95 — 2026-12-07
+
+Two more LifeLines complaints of 2026-12-07 made detectors, and the card-fit probe stopped crying wolf.
+- **walk, a round mark drawn as an oval** (`probes.ovalMarks`, V94; owner: «тут кривые иконки ... они не круглые»):
+  a visible element rounded to at least half its shorter side, painting a fill or frame unlike its parent's, with
+  sides under 1.5:1 that differ by over 1 px; a text chip wider than tall and anything 2.5rem or more is skipped. It
+  reads the whole body, so fixed panels are covered. It flagged all six Pulse step marks at 13.88 × 16.88 on the old
+  build and nothing on the fixed one; a quick walk of 369 routes found no other.
+- **walk, card fit reads what a card paints** (V91): a control pinned into the padding (a corner ⓘ ⋯ cluster) is not
+  content, a fill or full frame counts as its whole box and a lone hairline only itself, a `::after` fill counts, a
+  grid-stretched card with its content at the top and a card cut by the screen's bottom are skipped, and the 520 px
+  width cap is gone (it hid the wide-tile padding the owner complained about).
+- **walk, icon class default is a whole `icon` token**: `\bicon\b` also matched BEM names (`chip--icon`,
+  `icon-button`) and read a button's own text size as a glyph.
+
 ## makarasty-tools 1.20.94 — 2026-12-07
 
 Second review of push-wave (the strict checker in shadow): a transcript written in the last 5 min counted as a chat at

@@ -1087,7 +1087,7 @@
       "category": "spacing",
       "detector": {
         "kind": "PROBE",
-        "spec": "Painted, rounded cards 120-520 x 60-200 px: the gap from the card's top to its first text or image vs from the last to its bottom differing by more than 6px fails (uneven); padding-top vs padding-bottom differing by more than 4px fails (padding); content past the bottom of a card with overflow hidden fails (clipped).",
+        "spec": "Painted, rounded cards at least 120 x 60 px and at most 200 px tall, whole in view: the gap from the card's top to its first drawn content (text, image, a fill or frame, a lone hairline as itself, a pseudo-element fill) vs from the last to its bottom differing by more than 6px fails; a control pinned out of flow into the padding is not content, a grid-stretched card with its content at the top is skipped; unequal padding is named (padding) only when the gaps differ; content past the bottom of a card with overflow hidden fails (clipped).",
         "cost": "low"
       },
       "impl": "probes.cardFit",
@@ -1115,6 +1115,18 @@
         "cost": "low"
       },
       "impl": "film.stacked",
+      "judge": null
+    },
+    {
+      "id": "V94",
+      "title": "A mark meant to be round (icon disc, dot, avatar) is drawn as an oval",
+      "category": "icons",
+      "detector": {
+        "kind": "PROBE",
+        "spec": "Any visible element whose corner radius is at least half its shorter side, that paints a fill or frame unlike its parent's, with sides at most 1.5:1 and differing by more than 1px fails. Skipped: a pill holding words that runs wider than tall, or any text chip 2.5rem or more on a side; a bar (sides past 1.5:1).",
+        "cost": "low"
+      },
+      "impl": "probes.ovalMarks",
       "judge": null
     }
   ]

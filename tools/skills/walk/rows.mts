@@ -34,6 +34,8 @@ export interface ProbeResult {
     iconSizes?: Array<{ el: string; sizes: number[]; icons: string[] }>;
     /** Small cards whose content gap at the top differs from the one at the bottom, or whose content the card cuts. */
     cardFit?: Array<{ el: string; why: 'uneven' | 'padding' | 'clipped'; top: number; bottom: number }>;
+    /** Marks meant round (radius at least half the shorter side) whose sides differ by more than 1px. */
+    ovalMarks?: Array<{ el: string; w: number; h: number }>;
 }
 
 /** A floating layer (tooltip, menu, popover) seen after a hover or a click. */

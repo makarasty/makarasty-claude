@@ -67,7 +67,9 @@ export const DEFAULTS: Omit<WalkConfig, 'file' | 'project'> = {
     busySelector: '[class*="skeleton"], [aria-busy="true"], [class*="spinner"], [data-testid*="loader" i], [data-loader]',
     skeletonSelector: '[class*="skeleton"], [aria-busy="true"], [class*="spinner"], [class*="loader"]',
     loaderClass: 'loader|spinner',
-    iconClass: 'material-(symbols|icons)|\\bicon\\b',
+    // A whole `icon` class token only: `\b` also matched BEM names (`chip--icon`, `icon-button`) and read a button's
+    // own text as a glyph (LifeLines walk, 2026-12-07).
+    iconClass: 'material-(symbols|icons)|(?:^|\\s)icon(?:\\s|$)',
     dark: { media: true, htmlClass: 'dark', attr: '' },
     guard: { allow: '' },
     viewports: { wide: [1440, 900], narrow: [1024, 768] },
