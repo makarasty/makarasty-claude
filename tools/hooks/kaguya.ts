@@ -4,7 +4,7 @@ import { ownWords } from './own-words.ts'
 import { chatFacts } from './title-status.ts'
 import { liveChats } from './push-wave.ts'
 import { DOUBT_MAX, DOUBT_MODEL, DOUBT_SYSTEM, JUDGED, LABEL_MODEL, LABEL_SYSTEM, freshTurn, gate, labelPrompt, noteCall, parseDoubt, parseLabel, type Turn } from './kaguya-trigger.mts'
-import { dossier, freshTask, keepEnds, maskedJson, parseLookup, quoteHolds, turnMatches, parseVerdict, readable, verify, type Lookup, type LookupResult, type Task, type Verdict } from './kaguya-dossier.mts'
+import { SLOT_SCRIPT, dossier, freshTask, keepEnds, maskedJson, parseLookup, quoteHolds, turnMatches, parseVerdict, readable, verify, type Lookup, type LookupResult, type Task, type Verdict } from './kaguya-dossier.mts'
 
 // Kaguya, the strict second reader of a hand-over (owner, 2026-12-07: a checker that refuses «не проверено» when the
 // check can run, demands the unfixed findings, argues with facts, also with him). Shape from the Fable review of that day
@@ -68,7 +68,8 @@ const KEEP_MS = 30 * 86400000
 async function prune($: D, dir: string, now: number): Promise<void> {
   const old = (await $.fs.list(dir).catch(() => [])).filter((f) => f.kind === 'file' && now - f.mtimeMs > KEEP_MS).map((f) => `${dir}/${f.name}`)
   // the engine's file API has no delete: node removes them, as gates.ts does for its markers
-  if (old.length) await $.process.run(['node', '-e', 'for (const f of process.argv.slice(1)) require("fs").rmSync(f, { force: true })', ...old.slice(0, 500)], { timeoutMs: 10000 }).catch(() => undefined)
+  // 150 paths a process: a Windows command line holds 32 K characters
+  for (let i = 0; i < Math.min(old.length, 600); i += 150) await $.process.run(['node', '-e', 'for (const f of process.argv.slice(1)) require("fs").rmSync(f, { force: true })', ...old.slice(i, i + 150)], { timeoutMs: 10000 }).catch(() => undefined)
 }
 async function logEntry($: D, repo: Repo, kind: 'triggers' | 'verdicts' | 'rulings' | 'manual', entry: Record<string, unknown>): Promise<void> {
   const b = await base($)
@@ -109,22 +110,26 @@ async function spend($: D, cls: string, kind: 'opus' | 'small'): Promise<string 
   return undefined
 }
 
-// ---- at most 2 look-up processes (git, gh, a fetch) at once over every chat on the box, as push-wave's lock: a slot
-// file holds "<session>\t<time>"; one older than 30 s is a dead run's. No slot in 10 s: the look-up is "not available".
-async function withSlot<T>($: D, fallback: T, run: () => Promise<T>): Promise<T> {
+// ---- at most 2 look-up processes (git, gh, a fetch) at once over every chat on the box. A slot is a lock file taken by
+// an exclusive create (SLOT_SCRIPT: the engine's file API has no such create, and a write-then-read lets two chats both
+// win); the holder rewrites its token before each process it starts, so a long measuring never looks dead (stale after
+// 30 s untouched); the release removes the lock only if it still holds this run's token. No slot in 10 s: "not
+// available", said as such to the judge.
+type Slot = { touch: () => Promise<void> }
+async function withSlot<T>($: D, fallback: T, run: (slot: Slot) => Promise<T>): Promise<T> {
   const b = await base($)
-  if (b === undefined) return run()
-  const me = `${await $.session.id().catch(() => 'x')}-${hash(String(Math.random()))}`
+  if (b === undefined) return run({ touch: async () => undefined })
+  const dir = `${b}/makarasty/kaguya/slots`
+  const me = `${await $.session.id().catch(() => 'x')}-${hash(`${await $.clock.now()}-${Math.random()}`)}`
+  const node = async (args: string[]): Promise<string> => (await $.process.run(['node', '-e', SLOT_SCRIPT, ...args], { timeoutMs: 5000 }).catch(() => undefined))?.stdout.trim() ?? ''
   for (const end = (await $.clock.now()) + 10000; (await $.clock.now()) < end; await sleep(300)) {
-    for (const i of [0, 1]) {
-      const f = `${b}/makarasty/kaguya/slots/lookup-${i}`
-      const [who = '', at = '0'] = (await $.fs.read(f).catch(() => '')).trim().split('\t')
-      if (who !== '' && (await $.clock.now()) - Number(at) < 30000) continue
-      await $.fs.write(f, `${me}\t${await $.clock.now()}`).catch(() => undefined)
-      if ((await $.fs.read(f).catch(() => '')).startsWith(`${me}\t`)) {
-        try { return await run() } finally { await $.fs.write(f, '').catch(() => undefined) }
-      }
-    }
+    const i = await node(['claim', dir, me, '30000'])
+    // only "-1" (both slots busy) is worth waiting on; no answer at all means the script cannot run: no look-up then
+    if (i === '-1') continue
+    if (i !== '0' && i !== '1') return fallback
+    const f = `${dir}/lookup-${i}.lock`
+    const touch = async (): Promise<void> => { if ((await $.fs.read(f).catch(() => '')) === me) await $.fs.write(f, me).catch(() => undefined) }
+    try { return await run({ touch }) } finally { await node(['release', dir, me, i]) }
   }
   return fallback
 }
@@ -139,6 +144,7 @@ async function runLookup($: D, repo: Repo, l: Lookup, t: Task, allowedUrls: stri
   if (l.op === 'TURN') return turnMatches(t.calls, l.re)
   if (l.op === 'FETCH' && !allowedUrls.includes(l.url)) return 'refused: the URL is not in the material'
   return withSlot($, 'not available: two look-ups of other chats are running', async () => {
+    // one process each, well inside the 30 s stale line
     if (l.op === 'GREP') return (await git($, repo.top, ['grep', '-n', '-I', '-E', l.re, ...(l.glob ? ['--', l.glob] : [])])).split('\n').slice(0, 40).join('\n') || 'no match'
     if (l.op === 'GLOB') return (await git($, repo.top, ['ls-files', '--', l.pattern])).split('\n').slice(0, 100).join('\n') || 'no match'
     if (l.op === 'GIT') return (await git($, repo.top, l.args)).slice(0, 8000) || 'no output'
@@ -160,7 +166,7 @@ async function generated($: D, top: string, p: string): Promise<boolean> {
 }
 
 // ---- the dossier's program-measured parts: this chat's own diff and new names, CI, the push hold
-async function measured($: D, repo: Repo, s: Snapshot): Promise<{ diff: string; names: string; ci: string; pushHeld: number; commits: string[]; pushes: string[] }> {
+async function measured($: D, repo: Repo, s: Snapshot): Promise<{ diff: string; names: string; ci: string; pushHeld: number; commits: string[]; pushes: string[]; diffState: string | undefined }> {
   const top = repo.top
   const rel: string[] = []
   for (const p of s.turn.edits.map((x) => x.replaceAll('\\', '/'))) {
@@ -170,28 +176,30 @@ async function measured($: D, repo: Repo, s: Snapshot): Promise<{ diff: string; 
   }
   const commits = s.task.calls.flatMap((c) => (c.tool === 'Bash' || c.tool === 'PowerShell') ? [...c.out.matchAll(/^\[[^\]\s]+ ([0-9a-f]{7,40})\]/gmu)].map((m) => m[1] ?? '') : []).filter(Boolean)
   const pushes = s.task.calls.flatMap((c) => [...c.out.matchAll(/\b[0-9a-f]{7,40}\.\.([0-9a-f]{7,40})\s+\S+\s+->\s+\S+/gu)].map((m) => m[1] ?? '')).filter(Boolean)
-  return withSlot($, { diff: '', names: '', ci: '', pushHeld: 0, commits, pushes }, async () => {
+  return withSlot<{ diff: string; names: string; ci: string; pushHeld: number; commits: string[]; pushes: string[]; diffState: string | undefined }>($, { diff: '', names: '', ci: '', pushHeld: 0, commits, pushes, diffState: 'not available (no look-up slot in 10 s): do not demand what the diff would show' }, async (slot) => {
+    const g = async (args: string[]): Promise<string> => { await slot.touch(); return git($, top, args) }
     let diff = ''
-    for (const sha of commits.slice(-6)) diff += await git($, top, ['show', '--format=commit %h %s', '--stat', '--patch', sha, '--', ...(rel.length ? rel : ['.'])])
-    if (rel.length) diff += await git($, top, ['diff', 'HEAD', '--', ...rel])
-    if (diff.length > 40000) diff = `${(await git($, top, ['diff', '--stat', 'HEAD', '--', ...rel])).slice(0, 4000)}\n${diff.slice(0, 36000)}\ndiff_truncated: yes`
+    for (const sha of commits.slice(-6)) diff += await g(['show', '--format=commit %h %s', '--stat', '--patch', sha, '--', ...(rel.length ? rel : ['.'])])
+    if (rel.length) diff += await g(['diff', 'HEAD', '--', ...rel])
+    if (diff.length > 40000) diff = `${(await g(['diff', '--stat', 'HEAD', '--', ...rel])).slice(0, 4000)}\n${diff.slice(0, 36000)}\ndiff_truncated: yes`
     // new files and exported names, each with up to 3 look-alike paths the project already has
     const added = [...diff.matchAll(/^\+\s*export\s+(?:default\s+)?(?:async\s+)?(?:function|const|class|interface|type)\s+([A-Za-z_]\w{3,})/gmu)].map((m) => m[1] ?? '')
     const newFiles = [...diff.matchAll(/^--- \/dev\/null\n\+\+\+ b\/(\S+)/gmu)].map((m) => m[1] ?? '')
     const lines: string[] = []
     for (const n of [...new Set([...added, ...newFiles.map((f) => (f.split('/').at(-1) ?? '').replace(/\.\w+$/u, ''))])].filter((n) => n.length > 3).slice(0, 8)) {
       const stem = n.replace(/([a-z])([A-Z])/gu, '$1.?$2').slice(0, 40)
-      const like = (await git($, top, ['grep', '--untracked', '-l', '-i', '-E', stem])).split('\n').filter((p) => p !== '' && !rel.includes(p)).slice(0, 3)
+      const like = (await g(['grep', '--untracked', '-l', '-i', '-E', stem])).split('\n').filter((p) => p !== '' && !rel.includes(p)).slice(0, 3)
       lines.push(`${n}: ${like.length ? like.join(', ') : 'no look-alike'}`)
     }
     let ci = ''
     const head = pushes.at(-1)
     if (head !== undefined) {
+      await slot.touch()
       const r = await $.process.run(['gh', 'run', 'list', '--commit', head, '--json', 'status,conclusion,name', '-L', '5'], { timeoutMs: 10000, cwd: top }).catch(() => undefined)
       ci = r?.exitCode === 0 ? `${head}: ${r.stdout.trim().slice(0, 600) || 'no run'}` : `${head}: not available`
     }
     const pushHeld = await liveChats($, repo.main, await $.session.id().catch(() => '')).catch(() => 0)
-    return { diff, names: lines.join('\n'), ci, pushHeld, commits, pushes }
+    return { diff, names: lines.join('\n'), ci, pushHeld, commits, pushes, diffState: undefined }
   })
 }
 
@@ -212,7 +220,7 @@ async function rulingsFor($: D, repo: Repo, paths: string[]): Promise<string[]> 
       const scope = asText(r['scope']), quote = asText(r['quote'])
       // only a ruling that carries his own words is read back; his words, not the paraphrase, are what binds
       if (quote === '') continue
-      if (scope === '' || paths.length === 0 || paths.some((p) => p.startsWith(scope))) out.push(`(${scope || 'project'}) ${asText(r['text'])} — the owner's words: "${quote}"`)
+      if (scope === '' || paths.length === 0 || paths.some((p) => p.startsWith(scope))) out.push(`(${scope || 'project'}) the owner's words: "${quote}"`)
     } catch { /* a broken line is skipped */ }
   }
   return out.slice(-40)
@@ -230,7 +238,7 @@ async function judge($: D, s: Snapshot, cls: string, label: string, trigger: 'st
     const system = [{ text: await $.fs.read(`${$.plugin.root}/hooks/kaguya/prompt.md`), cache: true as const }, { text: await rules($, repo), cache: true as const }]
     const lookups: LookupResult[] = []
     const rounds = trigger === 'stop' ? 2 : 3
-    const build = (left: number) => dossier({ task: s.task, facts: { edits: s.turn.edits.length, commits: m.commits, pushes: m.pushes, ci: m.ci, agents: s.turn.agents, plan: s.task.plan, pushHeld: m.pushHeld, batch: 0, truncated: false, lookupsLeft: left, cls, label }, diff: m.diff, names: m.names, final: s.final, recap: s.turn.recap, ask: s.turn.ask, blocked: s.turn.blocked, rulings: rulingLines, lookups, said: s.said })
+    const build = (left: number) => dossier({ task: s.task, facts: { edits: s.turn.edits.length, commits: m.commits, pushes: m.pushes, ci: m.ci, agents: s.turn.agents, plan: s.task.plan, pushHeld: m.pushHeld, batch: 0, truncated: false, lookupsLeft: left, cls, label, ...(m.diffState === undefined ? {} : { diffState: m.diffState }) }, diff: m.diff, names: m.names, final: s.final, recap: s.turn.recap, ask: s.turn.ask, blocked: s.turn.blocked, rulings: rulingLines, lookups, said: s.said })
     let v: Verdict | undefined, usage = 0, dropped = 0, against = 0, calls = 0
     let built = build(rounds)
     for (let round = 0; round <= rounds; round++) {
@@ -255,10 +263,11 @@ async function judge($: D, s: Snapshot, cls: string, label: string, trigger: 'st
     if (v !== undefined) {
       const checked = verify(v, built.sections)
       v = checked.verdict; dropped = checked.dropped; against = checked.against
-      // a ruling is kept only with the owner's own words, word for word from the [O] section it cites; that quote is
-      // stored and read back, so a paraphrase ("the owner allows pushing without CI") can never bind other chats
+      // a ruling is kept as the owner's own words only, word for word from the [O] section it cites: the judge's paraphrase
+      // is not stored, so a reading ("the owner allows pushing without CI") can never bind other chats; his words bind as
+      // far as they say, and a later reading weighs them itself
       for (const r of v.rulings.filter((x) => /^O\d+$/u.test(x.src) && quoteHolds({ src: x.src, quote: x.quote }, built.sections))) {
-        await logEntry($, repo, 'rulings', { scope: r.scope, text: r.text.slice(0, 300), quote: r.quote.slice(0, 300), source: `owner, ${r.src}` })
+        await logEntry($, repo, 'rulings', { scope: r.scope, quote: r.quote.slice(0, 300), source: `owner, ${r.src}` })
       }
     }
     Object.assign(line, {

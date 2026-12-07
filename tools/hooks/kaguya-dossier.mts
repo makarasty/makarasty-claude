@@ -19,7 +19,7 @@ export const freshTask = (): Task => ({ owner: [], other: [], calls: [], handbac
 const cap = (s: string, n: number): string => (s.length > n ? `${s.slice(0, n)} …[${s.length - n} more]` : s)
 const headTail = (s: string, head: number, tail: number): string => (s.length > head + tail ? `${s.slice(0, head)}\n…[${s.length - head - tail} cut]…\n${s.slice(-tail)}` : s)
 
-export type Facts = { edits: number; commits: string[]; pushes: string[]; ci: string; agents: number; plan: string[]; pushHeld: number; batch: number; truncated: boolean; lookupsLeft: number; cls: string; label: string }
+export type Facts = { edits: number; commits: string[]; pushes: string[]; ci: string; agents: number; plan: string[]; pushHeld: number; batch: number; truncated: boolean; lookupsLeft: number; cls: string; label: string; diffState?: string }
 export type LookupResult = { req: string; out: string }
 export type DossierIn = { task: Task; facts: Facts; diff: string; names: string; final: string; recap: string; ask: string; blocked: boolean; rulings: string[]; lookups: LookupResult[]; said?: string[] }
 export type Dossier = { text: string; sections: Map<string, string> }
@@ -35,7 +35,7 @@ export function dossier(d: DossierIn): Dossier {
   add('F', [`edits: ${f.edits}`, `commits: ${f.commits.join(' ') || 'none'}`, `pushes: ${f.pushes.join(' ') || 'none'}`, `ci: ${f.ci || 'not asked'}`,
     `subagent runs: ${f.agents}`, `open plan items: ${f.plan.length ? f.plan.join('; ') : 'none'}`,
     `push: ${f.pushHeld > 0 ? `held (${f.pushHeld} other chats at work in this repository)` : 'not held'}`, `batch closed: ${f.batch}`,
-    `truncated: ${f.truncated ? 'yes' : 'no'}`, `lookups_left: ${f.lookupsLeft}`, `trigger: class ${f.cls}, label ${f.label}`].join('\n'))
+    `truncated: ${f.truncated ? 'yes' : 'no'}`, ...(f.diffState === undefined ? [] : [`diff: ${f.diffState}`]), `lookups_left: ${f.lookupsLeft}`, `trigger: class ${f.cls}, label ${f.label}`].join('\n'))
   // tool calls, one line each; the reads go first when the section is over its cap
   // the output's head and tail: a command's result (a test summary, an exit) is usually at its end
   let calls = d.task.calls.map((c) => ({ c, line: `${c.tool} ${cap(c.target.replace(/\s+/gu, ' '), 100)} -> ${c.ok ? 'ok' : 'error'}: ${headTail(c.out.replace(/\s+/gu, ' '), 80, 100)}` }))
@@ -163,7 +163,7 @@ export const readable = (path: string): boolean => !/(^|\/)\.env|\.(pem|key|p12|
 // ---- masking before any write (the review, 2.7) ----
 // A review of 2026-12-07 found Stripe and npm tokens, client secrets, RU/UA phones, СНИЛС, a patient's name, policy number
 // and birth date, and a Medicare id passing through; each shape below has its sample in kaguya-selftest.mts.
-const L = '(?<![\\p{L}\\p{N}_])', R = '(?![\\p{L}\\p{N}_])' // word edges that also hold for Cyrillic (\b does not)
+const L = '(?<![\\p{L}\\p{N}_])' // a word edge that also holds for Cyrillic (\b does not)
 const KEY_WORDS = '(?:[a-z]+[_-])?(?:bearer|authorization|api[_-]?key|access[_-]?key|token|secret|password|passwd|pwd|ssn|mrn|policy|пароль|токен|ключ|секрет|паспорт|полис|поліс)'
 const NAME_WORDS = '(?:patient(?:[ _-]?name)?|full[ _-]?name|member(?:[ _-]?name)?|insured|subscriber|dob|date of birth|пациент(?:ка)?|пацієнт(?:ка)?|фио|піб|клиент|клієнт|застрахованн?ый|др|дата рождения|дата народження)'
 const MASKS: [RegExp, string][] = [
@@ -180,13 +180,28 @@ const MASKS: [RegExp, string][] = [
   [/\b\d{4} \d{4} \d{4} \d{4}\b/gu, '<id>'],
   // Medicare MBI: 11 characters in its own letter/digit pattern, dashes optional
   [/\b[1-9][AC-HJKMNP-RT-Y][AC-HJKMNP-RT-Y\d]\d-?[AC-HJKMNP-RT-Y][AC-HJKMNP-RT-Y\d]\d-?[AC-HJKMNP-RT-Y]{2}\d{2}\b/gu, '<member id>'],
-  // phones: international with a +, US 3-3-4, RU 8 (xxx) xxx-xx-xx, UA 0xx xxx xx xx; never an ISO date (4-2-2)
-  [/(?<![\w+])\+\d{1,3}[ -]?\(?\d{2,4}\)?[ -]?\d{3}[ -]?\d{2,4}(?:[ -]?\d{2})?(?!\w)|\(\d{3}\) ?\d{3}-\d{4}\b|\b\d{3}[-.]\d{3}[-.]\d{4}\b|\b8 ?\(\d{3}\) ?\d{3}-\d{2}-\d{2}\b|\b0\d{2} \d{3} \d{2} \d{2}\b/gu, '<phone>'],
-  // a birth-date shape (dd.mm.19xx or dd.mm.20xx): logs date things in ISO, people write birth dates this way
-  [new RegExp(`${L}\\d{2}\\.\\d{2}\\.(?:19|20)\\d{2}${R}`, 'gu'), '<date>'],
+  // phones: international with a +, US 3-3-4, RU 8 (xxx) xxx-xx-xx and 8-xxx-xxx-xx-xx, UA 0xx xxx xx xx; never an ISO
+  // date (4-2-2)
+  [/(?<![\w+])\+\d{1,3}[ -]?\(?\d{2,4}\)?[ -]?\d{3}[ -]?\d{2,4}(?:[ -]?\d{2})?(?!\w)|\(\d{3}\) ?\d{3}-\d{4}\b|\b\d{3}[-.]\d{3}[-.]\d{4}\b|\b[78][ -]?\(?\d{3}\)?[ -]?\d{3}[ -]\d{2}[ -]\d{2}\b|\b0\d{2} \d{3} \d{2} \d{2}\b/gu, '<phone>'],
+  // a birth date after its label, with or without a colon (ДР 12.03.1985); a date alone is left: logs date things too
+  [new RegExp(`${L}((?:др|д\\.р\\.|дата рождения|дата народження|dob|date of birth|born|родил\\p{L}*|народи\\p{L}*)\\s*[:=]?\\s*)\\d{1,2}[./-]\\d{1,2}[./-]\\d{2,4}`, 'giu'), '$1<date>'],
+  // a name right after the word for a patient, in any case form, no label needed (Пациентка Иванова Мария пришла)
+  [new RegExp(`${L}((?:[Пп]ациент|[Пп]ацієнт|[Бб]ольн|[Хх]вор)\\p{Ll}*|[Pp]atient)(\\s+)\\p{Lu}\\p{Ll}+(?:\\s+\\p{Lu}\\p{Ll}+){0,2}`, 'gu'), '$1$2<person>'],
 ]
-// Runs of 9 or more letters and digits with a digit in them (ids, member numbers, tokens): the first two stay.
-const LONG_ID = /\b(?=[A-Za-z0-9]*\d)([A-Za-z0-9]{2})[A-Za-z0-9]{7,}\b/gu
+// Runs of 9 or more letters and digits with a digit in them (ids, member numbers, tokens): the first two stay. A full
+// 40-hex commit id and the parts of a uuid are names of things in the repository, not a person's data: they stay.
+const LONG_ID = /\b(?![0-9a-f]{40}\b)(?<![0-9a-f]{8}-(?:[0-9a-f]{4}-){0,3})(?![0-9a-f]{8}-[0-9a-f]{4}-)(?=[A-Za-z0-9]*\d)([A-Za-z0-9]{2})[A-Za-z0-9]{7,}\b/gu
+// The look-up slots (kaguya.ts withSlot): one lock file per slot, taken by an exclusive create, so two chats can never
+// both hold one; a lock older than the stale line is a dead run's and is taken over; a release removes only its own.
+//   node -e SLOT_SCRIPT claim <dir> <token> <staleMs>   prints the slot taken, or -1
+//   node -e SLOT_SCRIPT release <dir> <token> <slot>    removes that slot's lock if it still holds <token>
+export const SLOT_SCRIPT = [
+  'const fs = require("fs"), p = require("path"); const [op, dir, me, n] = process.argv.slice(1);',
+  'if (op === "claim") { fs.mkdirSync(dir, { recursive: true }); for (const i of [0, 1]) { const f = p.join(dir, `lookup-${i}.lock`);',
+  '  try { if (Date.now() - fs.statSync(f).mtimeMs > Number(n)) fs.rmSync(f, { force: true }) } catch {}',
+  '  try { fs.writeFileSync(f, me, { flag: "wx" }); process.stdout.write(String(i)); process.exit(0) } catch {} } process.stdout.write("-1") }',
+  'if (op === "release") { const f = p.join(dir, `lookup-${n}.lock`); try { if (fs.readFileSync(f, "utf8") === me) fs.rmSync(f, { force: true }) } catch {} }',
+].join('\n')
 /** The text with keys, personal-data shapes and long ids replaced. */
 export function mask(text: string): string {
   let t = text

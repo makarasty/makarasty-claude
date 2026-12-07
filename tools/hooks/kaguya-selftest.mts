@@ -1,7 +1,14 @@
 // kaguya-selftest.mts - Kaguya's pure parts without a model: the dossier and its caps, the verdict JSON, the verbatim
 // quote check, the closed look-up list, the masking, and a transcript's main chain. Run: node tools/hooks/kaguya-selftest.mts
 import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
+import { mkdtempSync, readFileSync, rmSync, utimesSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import * as D from './kaguya-dossier.mts'
 import { dossier, entries, freshTask, mask, maskedJson, parseLookup, parseVerdict, quoteHolds, readable, verify, type DossierIn } from './kaguya-dossier.mts'
+// the slot script arrives with round 2; before it, the slot case fails on an empty script
+const SLOT_SCRIPT = 'SLOT_SCRIPT' in D && typeof D.SLOT_SCRIPT === 'string' ? D.SLOT_SCRIPT : ''
 
 let n = 0
 const ok = (name: string, f: () => void): void => { f(); n++; console.log(`ok ${name}`) }
@@ -101,6 +108,30 @@ ok('mask: the review\'s leaking samples (2026-12-07) all go; patient data never 
   // and what must stay readable in a verdict
   const keep = mask('MAKARASTY_KAGUYA_RUNNER on 2026-12-07, commit 2d304e7c, 783 tests pass, step 3 of 7, README.md')
   for (const k of ['MAKARASTY_KAGUYA_RUNNER', '2026-12-07', '2d304e7c', '783 tests', '3 of 7', 'README.md']) assert.ok(keep.includes(k), `${k} masked: ${keep}`)
+})
+
+ok('mask, round 2: an all-dash phone and a name after пациентка/patient with no colon go; commit ids, uuids and plain dates stay', () => {
+  for (const [s, gone] of [['звонить 8-916-123-45-67', ['916-123']], ['Пациентка Иванова Мария пришла', ['Иванова', 'Мария']], ['у больного Петрова Ивана', ['Петрова', 'Ивана']], ['the patient John Smith called', ['John', 'Smith']], ['ДР 12.03.1985', ['12.03.1985']]] as const) {
+    const m = mask(s); for (const g of gone) assert.ok(!m.includes(g), `"${g}" left in: ${m}`)
+  }
+  const keep = mask('commit 2d304e7c1f2a3b4c5d6e7f8091a2b3c4d5e6f708 session 6c1eeeb6-5df5-427a-8098-f2ecf94ac991 release on 07.12.2026')
+  for (const k of ['2d304e7c1f2a3b4c5d6e7f8091a2b3c4d5e6f708', '6c1eeeb6-5df5-427a-8098-f2ecf94ac991', '07.12.2026']) assert.ok(keep.includes(k), `${k} masked: ${keep}`)
+})
+
+ok('slots: the claim is an exclusive create; a stale one is taken over; a release frees only its own', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'kaguya-slot-'))
+  const run = (args: string[]): string => spawnSync(process.execPath, ['-e', SLOT_SCRIPT, ...args], { encoding: 'utf8' }).stdout.trim()
+  assert.equal(run(['claim', dir, 'A', '30000']), '0')
+  assert.equal(run(['claim', dir, 'B', '30000']), '1')
+  assert.equal(run(['claim', dir, 'C', '30000']), '-1')
+  assert.equal(run(['release', dir, 'C', '0']), '') // C holds nothing: A's and B's claims stay
+  assert.equal(readFileSync(join(dir, 'lookup-0.lock'), 'utf8'), 'A')
+  run(['release', dir, 'A', '0'])
+  assert.equal(run(['claim', dir, 'C', '30000']), '0')
+  // a claim older than the stale line belongs to a dead run
+  utimesSync(join(dir, 'lookup-1.lock'), new Date(Date.now() - 60000), new Date(Date.now() - 60000))
+  assert.equal(run(['claim', dir, 'D', '30000']), '1')
+  rmSync(dir, { recursive: true, force: true })
 })
 
 ok('entries: his words, the app\'s own turn starters, calls and output; sidechain dropped', () => {

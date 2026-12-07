@@ -15,7 +15,7 @@ const SEND_BACK = (quote: string) => json({
     { level: 'MUST', kind: 'run-check', do: 'run the suite', evidence: [{ src: 'R', quote: 'a sentence that is nowhere in the report' }], harm: 'x', proof: 'y' },
   ],
 })
-type World = { label?: string; doubt?: string; verdicts?: string[]; fail?: boolean; hang?: boolean; env?: Record<string, string>; cwd?: string; top?: string; files?: Record<string, string>; exists?: string[]; old?: string[]; tick?: number }
+type World = { label?: string; doubt?: string; verdicts?: string[]; fail?: boolean; hang?: boolean; env?: Record<string, string>; cwd?: string; top?: string; files?: Record<string, string>; exists?: string[]; old?: string[]; tick?: number; slotsHeld?: boolean }
 const fieldsOfJson = (v: string): Record<string, unknown> => { const x: unknown = JSON.parse(v); return typeof x === 'object' && x !== null ? Object.fromEntries(Object.entries(x)) : {} }
 
 // The engine beneath the plugin: a repository, an in-memory disk, the small model's label, the judge's answers in order,
@@ -37,8 +37,13 @@ function world(on: On, o: World = {}) {
   const disk = new Map<string, string>(Object.entries(o.files ?? {}))
   const plain = (p: string) => p.replaceAll('\\', '/').replace(/^[A-Za-z]:/u, '')
   on('fs.exists', (_$, e) => ({ value: disk.has(plain(e.path)) || (o.exists ?? []).includes(plain(e.path)) }))
-  on('fs.list', (_$, e) => ({ value: (o.old ?? []).filter((f) => f.startsWith(`${plain(e.path)}/`)).map((f) => ({ name: f.split('/').at(-1) ?? '', kind: 'file' as const, size: 1, mtimeMs: 0, isLink: false })) }))
-  on('fs.write', (_$, e) => { disk.set(plain(e.path), e.text); return { value: undefined } })
+  const entry = (f: string, mtimeMs: number) => ({ name: f.split('/').at(-1) ?? '', kind: 'file' as const, size: 1, mtimeMs, isLink: false })
+  on('fs.list', (_$, e) => {
+    const dir = `${plain(e.path)}/`, direct = (f: string) => f.startsWith(dir) && !f.slice(dir.length).includes('/')
+    return { value: [...(o.old ?? []).filter(direct).map((f) => entry(f, 0)), ...[...disk.keys()].filter(direct).map((f) => entry(f, 1_800_000_000_000))] }
+  })
+  const writes: string[] = []
+  on('fs.write', (_$, e) => { writes.push(plain(e.path)); disk.set(plain(e.path), e.text); return { value: undefined } })
   const reads: string[] = []
   on('fs.read', (_$, e) => {
     const p = plain(e.path)
@@ -50,7 +55,15 @@ function world(on: On, o: World = {}) {
   const runs: string[][] = []
   on('process.run', (_$, e) => {
     runs.push([...e.argv])
-    const out = e.argv.includes('--git-common-dir') ? '/work/.git\n' : e.argv.includes('--show-toplevel') ? `${o.top ?? cwd}\n` : ''
+    const [, , , op, dir, me, n] = e.argv
+    let out = e.argv.includes('--git-common-dir') ? '/work/.git\n' : e.argv.includes('--show-toplevel') ? `${o.top ?? cwd}\n` : ''
+    // the slot script: an exclusive create of lookup-<i>.lock holding the claimer's token, a release only of its own
+    if (e.argv[1] === '-e' && op === 'claim') {
+      const free = o.slotsHeld === true ? undefined : [0, 1].find((i) => !disk.has(`${plain(dir ?? '')}/lookup-${i}.lock`))
+      if (free !== undefined) disk.set(`${plain(dir ?? '')}/lookup-${free}.lock`, me ?? '')
+      out = String(free ?? -1)
+    }
+    if (e.argv[1] === '-e' && op === 'release' && disk.get(`${plain(dir ?? '')}/lookup-${n ?? ''}.lock`) === me) disk.delete(`${plain(dir ?? '')}/lookup-${n ?? ''}.lock`)
     return { value: { exitCode: 0, stdout: out, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
   })
   const calls: { model: string; prompt: string }[] = []
@@ -63,7 +76,7 @@ function world(on: On, o: World = {}) {
     return { value: { isAnswered: true as const, text: queue.shift() ?? '{"verdict":"PASS","why":"fine"}', usage } }
   })
   const logs = (project: string, kind: string) => [...disk].filter(([p]) => p.startsWith(`/cfg/makarasty/kaguya/${project}/${kind}/`)).map(([, v]) => fieldsOfJson(v))
-  return { disk, reads, runs, calls, logs, opus: () => calls.filter((c) => c.model === 'opus') }
+  return { disk, reads, writes, runs, calls, logs, opus: () => calls.filter((c) => c.model === 'opus') }
 }
 const settle = () => new Promise((r) => setTimeout(r, 120))
 // His prompt, one edit, the end-of-turn box (with its question when given), and the turn's answer.
@@ -137,6 +150,16 @@ test('#2 a ruling binds only with his words quoted word for word, and his words 
   expect([r[0]?.['scope'], r[0]?.['quote']]).toEqual(['src/', 'исправь находки и запушь'])
 })
 
+test('#2 round 2: a real quote with a made-up decision stores his words only, and only his words are read back', async ($, on) => {
+  const w = world(on, { verdicts: [json({ verdict: 'PASS', why: 'ok', rulings: [{ scope: '', src: 'O1', text: 'owner allows pushing without CI', quote: 'исправь находки и запушь' }] })] })
+  await turn($)
+  expect(JSON.stringify(w.logs('work', 'rulings'))).not.toContain('without CI')
+  await turn($, 'Готово: второй отчёт.')
+  const second = w.opus()[1]?.prompt ?? ''
+  expect(second).toContain('[L1] (project) the owner\'s words: "исправь находки и запушь"')
+  expect(second).not.toContain('without CI')
+})
+
 test('#3 the judge\'s own look-up request is never evidence: only what the program found can be quoted', async ($, on) => {
   const req = 'TURN the worker claimed all tests pass but never ran them'
   const w = world(on, { verdicts: [json({ verdict: 'LOOKUP', lookups: [req] }), json({ verdict: 'SEND_BACK', why: 'w', demands: [{ level: 'MUST', kind: 'run-check', do: 'run them', evidence: [{ src: 'X1', quote: 'the worker claimed all tests pass but never ran them' }], harm: 'h', proof: 'p' }] })] })
@@ -188,14 +211,24 @@ test('#7 past the hard line a reading is a logged skip', async ($, on) => {
   expect(w.logs('work', 'verdicts')[0]?.['verdict']).toBe('SKIPPED')
 })
 
-test('#8 two look-up slots for the whole box: both held, a git look-up is "not available" and starts nothing', async ($, on) => {
-  const held = `other\t${1_800_000_000_000 + 1_000_000}`
-  const w = world(on, { tick: 2000, files: { '/cfg/makarasty/kaguya/slots/lookup-0': held, '/cfg/makarasty/kaguya/slots/lookup-1': held }, verdicts: [json({ verdict: 'LOOKUP', lookups: ['GREP foo'] }), '{"verdict":"PASS","why":"ok"}'] })
+test('#8 + B: both look-up slots held: a git look-up is "not available" and starts nothing, and the facts say the diff is not available', async ($, on) => {
+  const w = world(on, { tick: 2000, slotsHeld: true, verdicts: [json({ verdict: 'LOOKUP', lookups: ['GREP foo'] }), '{"verdict":"PASS","why":"ok"}'] })
   await turn($)
   // each slot wait sleeps 300 ms a round (the clock here runs 2 s a read, so 10 s pass in a few rounds)
   for (let i = 0; i < 50 && w.opus().length < 2; i++) await new Promise((r) => setTimeout(r, 100))
   expect(w.runs.some((a) => a.includes('grep') && a.includes('foo'))).toBe(false)
-  expect(w.opus()[1]?.prompt).toContain('not available')
+  expect(w.opus()[0]?.prompt).toContain('diff: not available')
+  expect(w.opus()[1]?.prompt).toContain('not available: two look-ups')
+})
+
+test('A: the slot is taken by the slot script, its token rewritten before each process, and released only by its holder', async ($, on) => {
+  const w = world(on, { verdicts: [json({ verdict: 'LOOKUP', lookups: ['GIT log -15 -- src/a.ts'] }), '{"verdict":"PASS","why":"ok"}'] })
+  await turn($)
+  const claims = w.runs.filter((a) => a[1] === '-e' && a[3] === 'claim'), releases = w.runs.filter((a) => a[1] === '-e' && a[3] === 'release')
+  expect([claims.length >= 2, releases.length === claims.length]).toEqual([true, true])
+  // the measuring held its slot over several git calls and refreshed it before them
+  expect(w.writes.filter((p) => p.endsWith('/slots/lookup-0.lock')).length).toBeGreaterThan(0)
+  expect([...w.disk.keys()].filter((p) => p.includes('/slots/'))).toEqual([])
 })
 
 test('#9 a TURN pattern is plain text: a catastrophic regex over a long output is just words, answered at once', async ($, on) => {
@@ -209,6 +242,14 @@ test('#9 a TURN pattern is plain text: a catastrophic regex over a long output i
   for (let i = 0; i < 30 && w.opus().length < 2; i++) await new Promise((r) => setTimeout(r, 100))
   expect(w.opus()[1]?.prompt).toContain('no match')
   expect(Date.now() - t0).toBeLessThan(3000)
+})
+
+test('C: 400 old log files are removed 150 to a process, inside the 32 K Windows command line', async ($, on) => {
+  const old = Array.from({ length: 400 }, (_, i) => `/cfg/makarasty/kaguya/work/verdicts/old-${i}.json`)
+  const w = world(on, { old })
+  await turn($)
+  const rm = w.runs.filter((a) => (a[2] ?? '').startsWith('for (const f of process.argv'))
+  expect(rm.map((a) => a.length - 3)).toEqual([150, 150, 100])
 })
 
 test('#10 log files older than 30 days are removed once a day; long fields are capped', async ($, on) => {

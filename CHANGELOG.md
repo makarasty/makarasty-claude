@@ -38,7 +38,12 @@ name Kaguya; then «Я хочу, чтобы Fable перепроверил ди�
   the dossier; a worktree chat's git and READ run in its own checkout (the log stays per repository); only a built .js
   beside its .ts is left out of the diff; the budget counts every model call (Opus readings 150/250/12, labels
   1500/200); at most 2 look-up processes at once over the box (slot files, 10 s wait, else "not available"); TURN
-  searches plain words, never a regex from the judge; long log fields capped.
+  searches plain words, never a regex from the judge; long log fields capped. Round 2 of that review: a ruling stores and
+  reads back only his words (the judge's paraphrase is dropped); all-dash RU phones and a name right after
+  пациент/пациентка/больной/patient are masked, a 40-hex commit id, a uuid and a plain date are not; a look-up slot is an
+  exclusive-create lock file, its token rewritten before each process and removed only by its holder, and a run that
+  cannot start the slot script gives up at once instead of waiting 10 s; no slot means "diff: not available" in the
+  facts; old log files go 150 to a process.
 - Tests: `kaguya.test.ts` (the never list, labels, the whole turn path through the engine, a judge that never answers
   does not hold the turn, a subagent's turn in his chat, each review item with a case that failed on the first push),
   `kaguya-selftest.mts` (dossier caps, verdict JSON, quote check, look-up list, the review's leaking samples, masked
