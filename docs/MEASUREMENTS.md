@@ -2316,20 +2316,20 @@ the handoff receiver detaches itself (`detach_session` "self") before compacting
 **Status:** hook tests (6) with the notes copied from that transcript; not yet seen live: whether `prompt.submit` gets
 these notes and whether the app lets a starter detach a clicked card's session.
 
-## M105 — Clicked cards were never detached: the app's note changed before the hook was written (2026-12-08)
-- **Source:** every main transcript under `~/.claude/projects` modified in the 14 days to 2026-12-08, user messages
-  scanned for the app's notes; the context size is the last model call before the note.
-- **The note:** the old wording "The user started your suggested background task task_… (\"title\") in a separate local
-  session" was last seen 2026-11-11 19:53 (118 notes); the new one "The user started your proposal task_… (\"title\") as
-  session local_…" first appeared 2026-11-11 17:06 (35 notes). `detach.ts` (2026-11-18) matched only the old one, so its
-  clicked-card path never fired; M81 had checked it in hook tests only.
-- **Wakes ("The session \"…\" you started (local_…) finished a turn"):** 244 in 14 days, 448K context on average at the
-  wake. Since the hook went live (2026-11-20): 40, of them 30 from clicked cards, 9 from `start_session` children with
-  no detach line in the starter's transcript (not checked further: `wake_when_done` or a starter without the plugin),
-  1 refused. The case that raised it: a relaunch at 889K proposed as a card, clicked, then relayed three child reports
-  on 2026-12-08, and the child could not compact the old chat because archiving it would archive the child too.
-**Rule:** `detach.ts` reads the new note and detaches the id it names; a child's turn-end note detaches that child as
-a backstop for any wording or path it misses (not one started with `wake_when_done`, never retried after a refusal);
-the handoff receiver detaches itself (`detach_session` "self") before compacting the old chat.
-**Status:** hook tests (6) with the notes copied from that transcript; not yet seen live: whether `prompt.submit` gets
-these notes and whether the app lets a starter detach a clicked card's session.
+## M106 — Cards a chat proposed and nobody started (2026-12-08)
+- **Source:** the same 14 days of main transcripts as M105; every `start_session` with `initiation` "own_initiative"
+  that got a task id, the message that began its turn (a person's message with his own words, a background task's
+  notice, a started session's note), and its fate: clicked (the app's "started your proposal" note), started by the
+  chat with `proposal_id`, dismissed, or left.
+- **81 cards:** clicked 35, started by the chat 5, dismissed 10, left 31. Of the 31 left, 14 were relaunches or
+  handoffs (the owner's standing answer of 2026-11-12 says those run with no question), 17 follow-ups.
+- **Where they were proposed:** 50 on a turn a background notice began, 29 on a turn his message began, 2 on a child's
+  note. The app refused `user_asked` 38 times in those 14 days ("Start sessions only on the user's own words to you
+  here"), and refused a `proposal_id` start on such a turn too (2026-11-25), while it accepted each one seen on his
+  turn (8); two `proposal_id` starts were denied by the auto-mode classifier (2026-11-11, 2026-11-30).
+- **His turn:** 13 of the 29 cards proposed on his own turn were left, though a start would have been accepted.
+**Rule:** `cards.ts` remembers each card; one proposed on his turn is named at once, one proposed on another turn is
+named at his next message, with his standing answer of 2026-12-08: start it with `proposal_id` if still needed, else
+`dismiss_task`. The handoff skill starts a relaunch with `user_asked` on any turn his message began.
+**Status:** hook tests (4); not seen live: how often the model then starts the card, and whether the auto-mode
+classifier lets a start through on a turn whose words do not name it. Re-count with the same scan about 2026-12-15.

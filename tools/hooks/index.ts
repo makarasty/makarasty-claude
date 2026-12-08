@@ -21,6 +21,7 @@ import { register as verifyGuard } from './verify-guard.ts'
 import { register as kaguya } from './kaguya.ts'
 import { register as skillRouter } from './skill-router.ts'
 import { register as detach } from './detach.ts'
+import { register as cards } from './cards.ts'
 import { register as modes } from './modes.ts'
 import { register as reviewLoop } from './review-loop.ts'
 import { register as pace } from './pace.ts'
@@ -59,6 +60,7 @@ export const register: Register = (on, options) => {
   kaguya(on, options)
   gates(on, options)
   detach(on, options)
+  cards(on, options)
   modes(on, options)
   reviewLoop(on, options)
   pace(on, options)

@@ -1,5 +1,15 @@
 # Changelog
 
+## makarasty-tools 1.20.100 — 2026-12-08
+
+- **A chat proposed a session card and left it for a click.** 81 cards in 14 days, 31 never started (14 of them
+  relaunches the owner's standing answer already allows); 50 were proposed on a turn a background notice began, where
+  the app refuses any start, and 13 of the 29 proposed on his own turn were left though a start would have gone
+  through [M106]. New hook `cards.ts`: a card proposed on his turn is named at once, one proposed on another turn at
+  his next message, with his standing answer (2026-12-08, now in `answers.md`): start it with `proposal_id` if still
+  needed, else `dismiss_task`. `MAKARASTY_CARDS=off` turns it off. The handoff skill starts a relaunch with
+  `user_asked` on any turn his message began. Also drops a second copy of M105 that 1.20.99 wrote by accident.
+
 ## makarasty-tools 1.20.99 — 2026-12-08
 
 - **A chat started from a clicked card stayed nested and woke its starter at every turn.** The app changed its
