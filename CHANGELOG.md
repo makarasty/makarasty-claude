@@ -1,5 +1,11 @@
 # Changelog
 
+## makarasty-tools 1.20.103 — 2026-12-08
+
+- **One Kaguya test timed out after 1.20.101.** The slot wait moved to `$.clock.sleep`, and the test world of
+  `kaguya.test.ts` had no `clock.sleep`, so "#8 + B: both look-up slots held" ran out its 5 s. The world now answers
+  `clock.sleep` by moving its clock on. Test only; the hook is unchanged.
+
 ## makarasty-tools 1.20.102 — 2026-12-08
 
 - **A relaunch from a worktree chat could not be detached, and nothing cut its wakes.** The app refuses to detach a

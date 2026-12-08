@@ -27,6 +27,8 @@ function world(on: On, o: World = {}) {
   on('env.get', (_$, e) => ({ value: vars[e.name] }))
   let t = 1_800_000_000_000
   on('clock.now', () => ({ value: (t += o.tick ?? 1) }))
+  // the slot wait naps on the engine clock: the nap moves this clock on and returns at once
+  on('clock.sleep', (_$, e) => { t += e.ms; return { value: undefined } })
   const cwd = o.cwd ?? '/work'
   on('session.id', () => ({ value: 'sess0001' }))
   on('session.cwd', () => ({ value: cwd }))
@@ -246,7 +248,7 @@ test('#8 + B: both look-up slots held: a git look-up is "not available" and star
   // both locks are on disk and fresh; another chat of this repository is at work (a fresh transcript in its folder)
   const w = world(on, { tick: 5000, slotsHeld: true, files: { '/cfg/makarasty/kaguya/slots/lookup-0.lock': 'x', '/cfg/makarasty/kaguya/slots/lookup-1.lock': 'y', '/cfg/projects/-work/other.jsonl': '{}' }, verdicts: [json({ verdict: 'LOOKUP', lookups: ['GREP foo'] }), '{"verdict":"PASS","why":"ok"}'] })
   await turn($)
-  // each slot wait sleeps 1.5 s a round (the clock here runs 5 s a read, so 10 s pass in one round)
+  // each slot wait naps 1.5 s a round on the engine clock (here 5 s a read plus the nap, so 10 s pass in one round)
   for (let i = 0; i < 80 && w.opus().length < 2; i++) await new Promise((r) => { setTimeout(r, 100) })
   expect(w.runs.some((a) => a.includes('grep') && a.includes('foo'))).toBe(false)
   expect(w.opus()[0]?.prompt).toContain('diff: not available')
