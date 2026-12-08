@@ -1,5 +1,17 @@
 # Changelog
 
+## makarasty-tools 1.20.105 — 2026-12-08
+
+- **Kaguya never saw the words of a letter the chat wrote to a file.** The text a chat sends outward often lives in a
+  file it wrote (a draft on the Desktop), not in its closing message, and her dossier held only the tool, the path and
+  "ok" for that call, so both a verdict and a consult checked a letter they could not read. The hook now keeps, per task,
+  the text the main chat wrote with Write (the last version of each path) and the new text of its Edit and MultiEdit, any
+  path, and the dossier carries it as `[W1]…` sections (newest first, before `[R]`: path, turn, size, whether it is cut,
+  then the text), quotable like the others. Bounds: 12 KB a file (head and tail kept), 40 KB in all and what the
+  100 KB dossier has room for, the oldest files left out first and counted in `[F]` and in the log as `writtenCut`;
+  keys, tokens and personal data are masked; a secret-bearing path (a `.env`, a key file) keeps no text and is named in
+  `[F]` as left out. `prompt.md` and `consult.md` list `[W…]`, and the outward-text step says the text may be there.
+
 ## makarasty-tools 1.20.104 — 2026-12-08
 
 - **Kaguya judged only the facts of a request the owner sent for himself, and once advised softening.** In a real chat the

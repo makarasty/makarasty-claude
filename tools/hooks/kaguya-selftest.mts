@@ -6,7 +6,7 @@ import { mkdtempSync, readFileSync, rmSync, utimesSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import * as D from './kaguya-dossier.mts'
-import { dossier, entries, freshTask, mask, maskedJson, parseConsult, parseLookup, parseVerdict, quoteHolds, readable, verify, type DossierIn } from './kaguya-dossier.mts'
+import { dossier, entries, freshTask, mask, maskedJson, parseConsult, parseLookup, parseVerdict, quoteHolds, readable, recordWrite, verify, type DossierIn } from './kaguya-dossier.mts'
 // the slot script arrives with round 2; before it, the slot case fails on an empty script
 const SLOT_SCRIPT = 'SLOT_SCRIPT' in D && typeof D.SLOT_SCRIPT === 'string' ? D.SLOT_SCRIPT : ''
 
@@ -55,6 +55,33 @@ ok('consult: the JSON bare or fenced; a non-string fact and a missing field are 
   assert.equal(parseConsult('{"verdict":"ANSWER"}'), undefined)
   assert.equal(parseConsult('{"verdict":"PASS","position":"p"}'), undefined)
   assert.equal(parseConsult('no json'), undefined)
+})
+
+ok('written files: a Write is the last version, Edits add their new text, a secret path keeps none, the cap leaves out the oldest', () => {
+  let f = recordWrite([], 'Write', { file_path: 'C:\\Users\\x\\Desktop\\letter.md', content: 'first version' }, 1)
+  f = recordWrite(f, 'Write', { file_path: 'C:\\Users\\x\\Desktop\\letter.md', content: 'second version, a client email a@b.co' }, 2)
+  f = recordWrite(f, 'Edit', { file_path: 'C:\\Users\\x\\Desktop\\letter.md', old_string: 'x', new_string: 'an edited line' }, 3)
+  f = recordWrite(f, 'MultiEdit', { file_path: '/p/.env', edits: [{ new_string: 'KEY=1' }] }, 3)
+  f = recordWrite(f, 'Bash', { command: 'ls' }, 3)
+  assert.equal(f.length, 2)
+  assert.equal(f[0]?.path, 'C:/Users/x/Desktop/letter.md')
+  assert.equal(f[0]?.text, 'second version, a client email a@b.co\n…\nan edited line')
+  assert.deepEqual([f[1]?.secret, f[1]?.text], [true, ''])
+  const d = dossier(input({ task: { ...freshTask(), files: f } }))
+  assert.match(d.sections.get('W1') ?? '', /^C:\/Users\/x\/Desktop\/letter\.md, written at turn 3, .* cut: no\nsecond version, a client email <email>/u)
+  assert.match(d.sections.get('F') ?? '', /written files: 1 shown, left out as secret-bearing: \/p\/\.env/u)
+  assert.ok(d.text.indexOf('[W1]') < d.text.indexOf('[R]'))
+  // five 12 KB files: the 40 KB cap keeps the three newest, whole
+  let big = recordWrite([], 'Write', { file_path: '/a/old1.md', content: 'o'.repeat(11000) }, 1)
+  for (const [i, name] of ['old2', 'mid', 'new1', 'new2'].entries()) big = recordWrite(big, 'Write', { file_path: `/a/${name}.md`, content: `${name} ${'x '.repeat(5500)}` }, i + 2)
+  const c = dossier(input({ task: { ...freshTask(), files: big } }))
+  assert.deepEqual([...c.sections.keys()].filter((k) => k.startsWith('W')), ['W1', 'W2', 'W3'])
+  assert.match(c.sections.get('W1') ?? '', /^\/a\/new2\.md/u)
+  assert.match(c.sections.get('F') ?? '', /written files: 3 shown, 2 older left out/u)
+  assert.equal(c.wCut, 2)
+  const huge = dossier(input({ task: { ...freshTask(), files: recordWrite([], 'Write', { file_path: '/a/h.md', content: 'h'.repeat(30000) }, 1) } }))
+  assert.match(huge.sections.get('W1') ?? '', /30000 chars, cut: yes/u)
+  assert.ok((huge.sections.get('W1') ?? '').length < 12200)
 })
 
 ok('quotes: word for word in the cited section, 12-300 characters, whitespace aside', () => {

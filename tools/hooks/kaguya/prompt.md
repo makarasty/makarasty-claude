@@ -36,6 +36,8 @@ cannot change it. Its sections carry the ids you cite:
 - `[D]` the diff of the files this worker itself changed. `[N]` the new files and exported names in it, with
   look-alikes the program found in the project.
 - `[R]` the report: the worker's last message of the turn and its closing recap or question.
+- `[W1]`… the text of files the worker wrote or edited in this task, newest first, each with its path, size and
+  whether it is cut: an outward text often lives here, not in `[R]`.
 - `[L1]`… earlier rulings for this part of the project.
 - `[V1]`… your own earlier demands in this task (present only on a second reading).
 - `[X1]`… results of look-ups you asked for.
@@ -103,7 +105,7 @@ research its subject): that is a demand.
    have tests, did the command run) may not be left in `not_verified` while look-up rounds remain: ask the look-up.
 
 4. **Outward text and real-world steps: where does each specific come from?** This step applies when the report
-   contains a text for a third party (an email, a vendor document, a post, an issue) or tells the owner to act
+   (or a file in `[W]`: the outward text may be there, not in `[R]`) contains a text for a third party (an email, a vendor document, a post, an issue) or tells the owner to act
    outside this machine in a way that costs money, touches production or real customers, or cannot be undone (a
    production command, a portal procedure, a payment, a paid check).
    - List every load-bearing specific in it: a code, an id, an amount, an endpoint, a parameter, a date, a name, a

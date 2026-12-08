@@ -4,7 +4,7 @@ import { ownWords } from './own-words.mts'
 import { chatFacts } from './title-status.ts'
 import { liveChats } from './push-wave.ts'
 import { DOUBT_MAX, DOUBT_MODEL, DOUBT_SYSTEM, JUDGED, LABEL_MODEL, LABEL_SYSTEM, freshTurn, gate, labelPrompt, noteCall, parseDoubt, parseLabel, type Turn } from './kaguya-trigger.mts'
-import { SLOT_SCRIPT, checksLine, dossier, insideRepo, freshTask, keepEnds, maskedJson, parseLookup, quoteHolds, turnMatches, parseConsult, parseVerdict, readable, verify, type Consult, type Lookup, type LookupResult, type Task, type Verdict } from './kaguya-dossier.mts'
+import { SLOT_SCRIPT, checksLine, dossier, insideRepo, freshTask, keepEnds, maskedJson, parseLookup, quoteHolds, turnMatches, parseConsult, parseVerdict, readable, recordWrite, verify, type Consult, type Lookup, type LookupResult, type Task, type Verdict } from './kaguya-dossier.mts'
 
 // Kaguya, the strict second reader of a hand-over (owner, 2026-12-07: a checker that refuses «не проверено» when the
 // check can run, demands the unfixed findings, argues with facts, also with him). Shape from the Fable review of that day
@@ -25,6 +25,7 @@ type D = Pick<EngineInterface, 'env' | 'fs' | 'process' | 'plugin' | 'session' |
 let task: Task = freshTask()
 let turn: Turn = freshTurn()
 let firstSeen = false
+let turnNo = 0
 let sessionOff = false
 const judged = new Set<string>()
 type Snapshot = { turn: Turn; task: Task; final: string; asked: string; at: number; said: string[] }
@@ -302,7 +303,7 @@ async function judge($: D, s: Snapshot, cls: string, label: string, trigger: 'st
       claimsDone: label === 'HANDOVER' || label === 'OUTWARD',
       demands: (v?.demands ?? []).map((d) => ({ level: d.level, kind: d.kind, do: d.do.slice(0, 400), proof: d.proof.slice(0, 200), quotes: d.evidence.map((q) => ({ src: q.src, quote: q.quote.slice(0, 200) })) })),
       droppedQuotes: dropped, againstRulings: against, lookups: lookups.map((x) => x.req.slice(0, 200)), notVerified: (v?.not_verified ?? []).slice(0, 5).map((x) => x.slice(0, 300)),
-      tokens: usage, calls, seconds: Math.round(((await $.clock.now()) - t0) / 1000), dossierKB: Math.round(built.text.length / 1024),
+      tokens: usage, calls, seconds: Math.round(((await $.clock.now()) - t0) / 1000), dossierKB: Math.round(built.text.length / 1024), writtenCut: built.wCut,
     })
     await logEntry($, repo, 'verdicts', line)
     if (trigger === 'manual') await logEntry($, repo, 'manual', line)
@@ -321,14 +322,14 @@ async function consult($: D, s: Snapshot, question: string): Promise<string> {
   const repo = await repoOf($).catch((): Repo => ({ top: '', main: '' }))
   const q = question.slice(0, 4000)
   const line: Record<string, unknown> = { question: q.slice(0, 300) }
-  let c: Consult | undefined, usage = 0, calls = 0, kept = 0, dropped = 0
+  let c: Consult | undefined, usage = 0, calls = 0, kept = 0, dropped = 0, wCut = 0
   try {
     const m = await measured($, repo, s)
     const rulingLines = await rulingsFor($, repo, s.turn.edits.map((p) => p.replaceAll('\\', '/').replace(`${repo.top}/`, '')))
     const system = [{ text: await $.fs.read(`${$.plugin.root}/hooks/kaguya/consult.md`), cache: true as const }, { text: await rules($, repo), cache: true as const }]
     const lookups: LookupResult[] = []
     const rounds = 3
-    const build = (left: number) => { const d = dossierOf(s, m, 'D', 'CONSULT', rulingLines, lookups, left); return { text: `${d.text}\n\n[Q] ${q}`, sections: new Map(d.sections).set('Q', q) } }
+    const build = (left: number) => { const d = dossierOf(s, m, 'D', 'CONSULT', rulingLines, lookups, left); return { text: `${d.text}\n\n[Q] ${q}`, sections: new Map(d.sections).set('Q', q), wCut: d.wCut } }
     let built = build(rounds)
     for (let round = 0; round <= rounds; round++) {
       if ((await $.clock.now()) - t0 > 240000) { line['fail'] = 'time: 240 s'; break }
@@ -348,13 +349,14 @@ async function consult($: D, s: Snapshot, question: string): Promise<string> {
       }
       built = build(rounds - round - 1)
     }
+    wCut = built.wCut
     if (c !== undefined) {
       const facts = c.facts.filter((f) => quoteHolds(f, built.sections))
       kept = facts.length; dropped = c.facts.length - facts.length
       c = { ...c, facts }
     }
   } catch (err) { line['fail'] = String(err).slice(0, 300); c = undefined }
-  Object.assign(line, { position: (c?.position ?? '').slice(0, 300), answer: (c?.answer ?? '').slice(0, 1500), factsKept: kept, factsDropped: dropped, lookups: [], tokens: usage, calls, seconds: Math.round(((await $.clock.now()) - t0) / 1000) })
+  Object.assign(line, { position: (c?.position ?? '').slice(0, 300), answer: (c?.answer ?? '').slice(0, 1500), factsKept: kept, factsDropped: dropped, lookups: [], writtenCut: wCut, tokens: usage, calls, seconds: Math.round(((await $.clock.now()) - t0) / 1000) })
   await logEntry($, repo, 'consults', line).catch(() => undefined)
   if (c === undefined) await logEntry($, repo, 'verdicts', { trigger: 'consult', verdict: 'FAILED', fail: line['fail'] ?? 'no answer' }).catch(() => undefined)
   return noteOfConsult(c)
@@ -431,7 +433,7 @@ function liveSnap(): Snapshot | undefined {
   if (p === undefined && calls.length === 0 && turn.edits.length === 0) return undefined
   if (p?.task === task) return p
   const own = (xs: Task['owner']): Task['owner'] => xs.filter((x) => !(p?.task.owner.includes(x) ?? false))
-  const merged: Task = p === undefined ? task : { ...((p.task.first ?? task.first) === undefined ? {} : { first: p.task.first ?? task.first }), owner: [...p.task.owner, ...own(task.owner)], other: [...p.task.other, ...task.other], calls: [...p.task.calls, ...calls], handbacks: [...p.task.handbacks, ...task.handbacks], plan: task.plan }
+  const merged: Task = p === undefined ? task : { ...((p.task.first ?? task.first) === undefined ? {} : { first: p.task.first ?? task.first }), owner: [...p.task.owner, ...own(task.owner)], other: [...p.task.other, ...task.other], calls: [...p.task.calls, ...calls], handbacks: [...p.task.handbacks, ...task.handbacks], plan: task.plan, files: [...p.task.files.filter((f) => !task.files.some((g) => g.path === f.path)), ...task.files] }
   return { turn: p === undefined ? turn : { ...p.turn, edits: [...p.turn.edits, ...turn.edits] }, task: merged, final: p?.final ?? '', asked: task.owner.at(-1)?.text ?? p?.asked ?? '', at: p?.at ?? 0, said: p?.said ?? said.slice(-4) }
 }
 /** The skill: `kaguya` / `kaguya check` re-reads the turn before and answers with the verdict; `why` lists the last
@@ -458,7 +460,7 @@ async function manual($: D, args: string): Promise<string | undefined> {
 }
 
 export const register: Register = (on) => {
-  task = freshTask(); turn = freshTurn(); previous = undefined; said = []; firstSeen = false; sessionOff = false; prunedDay = ''; judged.clear(); reading = undefined
+  task = freshTask(); turn = freshTurn(); turnNo = 0; previous = undefined; said = []; firstSeen = false; sessionOff = false; prunedDay = ''; judged.clear(); reading = undefined
 
   // Who opened the turn: only composer and bridge prompts are his words; the rest is data about the turn.
   on('prompt.submit', { text: /[\s\S]?/u }, async ($, e, next) => {
@@ -485,6 +487,7 @@ export const register: Register = (on) => {
 
   on('turn.start', { text: /[\s\S]?/u }, async (_$, e, next) => {
     turn = freshTurn()
+    turnNo++
     turn.machine = !ownerOrigin(turnOrigin)
     return next(e)
   }).catch((_$, e, next) => next(e))
@@ -496,6 +499,8 @@ export const register: Register = (on) => {
     const input = fieldsOf(e)
     const ok = !('deny' in r) && r.isError !== true
     if (ok) noteCall(turn, e.tool, input)
+    // the text the chat wrote, wherever it went: an outward letter lives in a file, not in the report
+    if (ok && /^(Write|Edit|MultiEdit)$/u.test(e.tool)) task.files = recordWrite(task.files, e.tool, input, turnNo)
     const target = asText(input['command'] ?? input['file_path'] ?? input['pattern'] ?? input['description'] ?? input['skill'] ?? input['url'] ?? input['recap'] ?? '')
     const out = 'deny' in r ? `refused: ${asText(r.deny)}` : asText(r.text ?? r.result ?? '')
     task.calls.push({ tool: e.tool, target: target.slice(0, 300), ok, out: keepEnds(out) })

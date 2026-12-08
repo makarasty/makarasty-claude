@@ -420,6 +420,26 @@ test('a Skill call in the middle of a turn, after a Write: the consult reads thi
   expect(last).toContain('Write /work/letter-draft.md -> ok')
 })
 
+test('a letter the chat wrote outside the repo is [W1] in the judge\'s prompt and a quote from it holds; a .env write is left out', async ($, on) => {
+  const letter = 'We ask for the full amount of the refund.'
+  const demand = { level: 'MUST', kind: 'rewrite', do: 'state the amount', evidence: [{ src: 'W1', quote: letter }], harm: 'x', proof: 'y' }
+  const w = world(on, { verdicts: [json({ verdict: 'SEND_BACK', why: 'w', demands: [demand] })] })
+  await $.prompt.submit(promptInput({ text: 'напиши письмо', origin: { kind: 'composer' } }))
+  await $.turn.start({ text: 'напиши письмо', turnId: 't1' })
+  await $.tool.call({ tool: 'Write', file_path: 'C:\\Users\\x\\Desktop\\letter.md', content: `Dear vendor\n${letter}\n` })
+  await $.tool.call({ tool: 'Write', file_path: '/work/.env', content: 'API_KEY=secretvalue123456' })
+  await $.tool.call({ tool: 'mcp__ccd_turn__wrap_up', recap: 'Done.' })
+  await $.turn.complete(turnInput(REPORT))
+  await settle()
+  const prompt = w.opus()[0]?.prompt ?? ''
+  expect(prompt).toContain('[W1] C:/Users/x/Desktop/letter.md, written at turn 1, 54 chars, cut: no')
+  expect(prompt).toContain(letter)
+  expect(prompt).not.toContain('secretvalue123456')
+  expect(prompt).toContain('left out as secret-bearing: /work/.env')
+  const [v] = w.logs('work', 'verdicts')
+  expect([v?.['verdict'], v?.['droppedQuotes']]).toEqual(['SEND_BACK', 0])
+})
+
 test('his doubt after a turn re-reads that turn, in any language', async ($, on) => {
   const w = world(on, { doubt: 'DOUBT' })
   await turn($)

@@ -13,8 +13,27 @@ export type Task = {
   calls: Call[]
   handbacks: string[]
   plan: string[] // open items of the last update_plan
+  files: Written[] // the text of files the chat wrote or edited, oldest write first
 }
-export const freshTask = (): Task => ({ owner: [], other: [], calls: [], handbacks: [], plan: [] })
+/** One file of the chat's own output: the last version of a Write, or the new text of its Edits, bounded at 12 KB. */
+export type Written = { path: string; text: string; size: number; cut: boolean; turn: number; secret: boolean }
+export const freshTask = (): Task => ({ owner: [], other: [], calls: [], handbacks: [], plan: [], files: [] })
+
+const MAX_FILE = 12000
+const MAX_FILES_TOTAL = 40000
+/** The task's written files after one more Write, Edit or MultiEdit by the main chat, any path (it is the chat's own output,
+ *  not a disk read). A Write is the file's new version; an Edit adds its new text. A secret-bearing path keeps no text. */
+export function recordWrite(files: readonly Written[], tool: string, input: Record<string, unknown>, turn: number): Written[] {
+  const path = s(input['file_path']).replaceAll('\\', '/')
+  const pieces = tool === 'Write' ? [s(input['content'])] : tool === 'Edit' ? [s(input['new_string'])] : tool === 'MultiEdit' ? list(input['edits']).map((e) => s(rec(e)['new_string'])) : []
+  if (path === '' || !pieces.some((x) => x !== '')) return [...files]
+  const prior = tool === 'Write' ? undefined : files.find((f) => f.path === path)
+  const rest = files.filter((f) => f.path !== path)
+  if (!readable(path)) return [...rest, { path, text: '', size: 0, cut: false, turn, secret: true }].slice(-60)
+  const joined = [prior?.text ?? '', ...pieces].filter((x) => x !== '').join('\n…\n')
+  const cut = (prior?.cut ?? false) || joined.length > MAX_FILE
+  return [...rest, { path, text: joined.length > MAX_FILE ? headTail(joined, 8000, 4000) : joined, size: (prior?.size ?? 0) + pieces.reduce((n, x) => n + x.length, 0), cut, turn, secret: false }].slice(-60)
+}
 
 const cap = (s: string, n: number): string => (s.length > n ? `${s.slice(0, n)} …[${s.length - n} more]` : s)
 const headTail = (s: string, head: number, tail: number): string => (s.length > head + tail ? `${s.slice(0, head)}\n…[${s.length - head - tail} cut]…\n${s.slice(-tail)}` : s)
@@ -22,7 +41,8 @@ const headTail = (s: string, head: number, tail: number): string => (s.length > 
 export type Facts = { edits: number; commits: string[]; pushes: string[]; ci: string; agents: number; plan: string[]; pushHeld: number; batch: number; truncated: boolean; lookupsLeft: number; cls: string; label: string; diffState?: string; checks?: string }
 export type LookupResult = { req: string; out: string }
 export type DossierIn = { task: Task; facts: Facts; diff: string; names: string; final: string; recap: string; ask: string; blocked: boolean; rulings: string[]; lookups: LookupResult[]; said?: string[] }
-export type Dossier = { text: string; sections: Map<string, string> }
+/** `wCut`: written files shown cut, or left out for the size cap (the `[W]` header and `[F]` say which). */
+export type Dossier = { text: string; sections: Map<string, string>; wCut: number }
 
 /** The judge's user message, at most about 100 KB, every section under its id. */
 export function dossier(d: DossierIn): Dossier {
@@ -49,14 +69,28 @@ export function dossier(d: DossierIn): Dossier {
   ;(d.said ?? []).slice(-4).forEach((t, i) => { add(`S${i + 1}`, headTail(t, 2000, 2000)) })
   if (d.diff !== '') add('D', d.diff)
   if (d.names !== '') add('N', d.names)
-  add('R', `${headTail(d.final, 10000, 6000)}${d.recap ? `\n\n(closing recap) ${d.recap}` : ''}${d.ask ? `\n(closing question) ${d.ask}` : ''}${d.blocked ? '\n(blocked: yes)' : ''}`)
+  const report = `${headTail(d.final, 10000, 6000)}${d.recap ? `\n\n(closing recap) ${d.recap}` : ''}${d.ask ? `\n(closing question) ${d.ask}` : ''}${d.blocked ? '\n(blocked: yes)' : ''}`
+  // the chat's own written text, newest first, before [R]; the room is what the 100 KB whole leaves after every other section
+  const used = [...sections.values()].reduce((n, t) => n + t.length + 8, 0) + report.length + d.rulings.slice(-40).reduce((n, r) => n + r.length + 8, 0) + d.lookups.reduce((n, r) => n + r.out.length + 400, 0)
+  let room = Math.max(0, Math.min(MAX_FILES_TOTAL, 98000 - used)), wCut = 0, left = 0
+  const secret = d.task.files.filter((w) => w.secret).map((w) => w.path)
+  const fitted = d.task.files.filter((w) => !w.secret).reverse()
+  for (const [i, w] of fitted.entries()) {
+    const masked = mask(w.text), text = masked.length > MAX_FILE ? headTail(masked, 8000, 4000) : masked
+    if (text.length > room) { left = fitted.length - i; wCut += left; break }
+    room -= text.length
+    if (w.cut || text !== masked) wCut++
+    add(`W${i + 1}`, `${w.path}, written at turn ${w.turn}, ${w.size} chars, cut: ${w.cut || text !== masked ? 'yes' : 'no'}\n${text}`)
+  }
+  if (d.task.files.length) sections.set('F', `${sections.get('F') ?? ''}\nwritten files: ${fitted.length - left} shown${left ? `, ${left} older left out (size cap)` : ''}${secret.length ? `, left out as secret-bearing: ${secret.join(', ')}` : ''}`)
+  add('R', report)
   d.rulings.slice(-40).forEach((r, i) => { add(`L${i + 1}`, r) })
   // a look-up's section holds only what the program found: the judge's own request is shown beside it, never quotable
   // (a review of 2026-12-07 passed a demand that quoted the judge's own TURN request back as evidence)
   const shown = new Map<string, string>()
   d.lookups.forEach((r, i) => { add(`X${i + 1}`, r.out); shown.set(`X${i + 1}`, `(asked: ${cap(r.req, 200)}; the program found:)\n${r.out}`) })
   const text = [...sections].map(([id, t]) => `[${id}] ${shown.get(id) ?? t}`).join('\n\n')
-  return { text: text.length > 100000 ? text.slice(0, 100000) : text, sections }
+  return { text: text.length > 100000 ? text.slice(0, 100000) : text, sections, wCut }
 }
 
 /** A tool's output as the task keeps it: head and tail, since a test run's summary sits at the end (a real turn of
