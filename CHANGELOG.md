@@ -1,5 +1,13 @@
 # Changelog
 
+## makarasty-tools 1.20.102 — 2026-12-08
+
+- **A relaunch from a worktree chat could not be detached, and nothing cut its wakes.** The app refuses to detach a
+  session that shares its starter's worktree (and shows no "Detach to top level" for it), and the handoff's compaction
+  skips a worktree chat; a 728K starter was woken twice with no remedy [M105]. The refusal line now tells the starter
+  to clear itself when it handed its work over (undo: "Resume previous session") and never to archive itself while the
+  next chat works in that folder; the handoff skill says the same.
+
 ## makarasty-tools 1.20.101 — 2026-12-08
 
 - **The lint gate was red after the Kaguya v1 merge.** `fleet-check lint` showed 27 errors in the Kaguya files (a bare `setTimeout` typed as error in the hook types, shadowed names, an unneeded `async`, a void `await` in a loop update, an unsorted `sort()`). The slot wait now sleeps on `$.clock.sleep` as the other hooks do; tests declare `setTimeout` the way the other hook tests do. No behaviour change.

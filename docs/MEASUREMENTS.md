@@ -2316,6 +2316,12 @@ the handoff receiver detaches itself (`detach_session` "self") before compacting
 **Status:** hook tests (6) with the notes copied from that transcript. Seen live 2026-12-08 13:00: the owner clicked a
 probe card (Haiku, «Probe: detach on card click»); `prompt.submit` got the note, the hook's "Detached … to the top
 level" line came with it, and `get_session` on the child showed `detached: true`. Not seen live: the turn-end backstop.
+- **A worktree starter, same day 15:25-17:30:** "Search: result hover preview redesign" (in `.claude/worktrees/search-preview-15b061`,
+  728K) relaunched by a card with `use_worktree` false; the click note reached the hook, whose detach the app refused:
+  "A session that shares its parent's checkout can't be moved to top level" (the sidebar shows no "Detach to top level"
+  for it); the child's own `detach_session` "self" got the same answer, and `compact-old.mts check` skipped ("it works in
+  a worktree, and archiving would clean that worktree"). The starter then got 2 wakes at 728K and was not cleared. The
+  refusal line now tells the starter to clear itself when it handed its work over, and never to archive itself meanwhile.
 
 ## M106 — Cards a chat proposed and nobody started (2026-12-08)
 - **Source:** the same 14 days of main transcripts as M105; every `start_session` with `initiation` "own_initiative"

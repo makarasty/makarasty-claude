@@ -76,7 +76,7 @@ test('a refused detach keeps the start, says it stays linked, and is not retried
   const a = app(on, { refuse: true, kid: R })
   const r = await $.tool.call({ tool: 'mcp__ccd_session__start_session', initiation: 'user_asked', title: 'Probe', prompt: 'p', background: 'b' })
   expect(r.result).toBe(STARTED.replace(KID, R))
-  expect(r.context?.at(-1)).toMatch(/refused \(.*shares this worktree.*\): it stays linked/u)
+  expect(r.context?.at(-1)).toMatch(/refused \(.*shares this worktree.*\): it stays linked.*clear_session "self"/u)
   await $.prompt.submit(promptInput({ text: WOKE(R) }))
   expect(a.detached()).toEqual([R])
 })
