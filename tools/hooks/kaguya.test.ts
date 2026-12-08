@@ -15,7 +15,7 @@ const SEND_BACK = (quote: string) => json({
     { level: 'MUST', kind: 'run-check', do: 'run the suite', evidence: [{ src: 'R', quote: 'a sentence that is nowhere in the report' }], harm: 'x', proof: 'y' },
   ],
 })
-type World = { label?: string; doubt?: string; verdicts?: string[]; fail?: boolean; hang?: boolean; env?: Record<string, string>; cwd?: string; top?: string; files?: Record<string, string>; exists?: string[]; old?: string[]; tick?: number; slotsHeld?: boolean; tracked?: string; workflows?: string }
+type World = { label?: string; doubt?: string; verdicts?: string[]; fail?: boolean; hang?: boolean; env?: Record<string, string>; cwd?: string; top?: string; files?: Record<string, string>; exists?: string[]; old?: string[]; tick?: number; slotsHeld?: boolean; tracked?: string; workflows?: string; bashOut?: string; fullSha?: string }
 const fieldsOfJson = (v: string): Record<string, unknown> => { const x: unknown = JSON.parse(v); return typeof x === 'object' && x !== null ? Object.fromEntries(Object.entries(x)) : {} }
 
 // The engine beneath the plugin: a repository, an in-memory disk, the small model's label, the judge's answers in order,
@@ -30,7 +30,7 @@ function world(on: On, o: World = {}) {
   on('session.id', () => ({ value: 'sess0001' }))
   on('session.cwd', () => ({ value: cwd }))
   on('session.messages', () => ({ value: [] }))
-  on('tool.call', () => ({ result: 'ok' }))
+  on('tool.call', (_$, e) => ({ result: e.tool === 'Bash' ? (o.bashOut ?? 'ok') : 'ok' }))
   on('prompt.submit', (_$, e) => ({ text: e.text, ...(e.context ? { context: e.context } : {}) }))
   on('turn.start', (_$, e) => ({ turnId: e.turnId }))
   on('turn.complete', (_$, e) => ({ text: e.answer }))
@@ -62,6 +62,7 @@ function world(on: On, o: World = {}) {
     const [, , , op, dir, me, n] = e.argv
     let out = e.argv.includes('--git-common-dir') ? '/work/.git\n' : e.argv.includes('--show-toplevel') ? `${o.top ?? cwd}\n` : ''
     if (e.argv.includes('ls-files')) out = e.argv.includes('.github/workflows') ? o.workflows ?? '' : o.tracked ?? ''
+    if (e.argv.includes('rev-parse') && e.argv.includes('--verify')) out = o.fullSha === undefined ? '' : `${o.fullSha}\n`
     // push-wave's turn-tail.mts: how many of the fresh transcripts have a turn still open (here: all of them)
     if ((e.argv[1] ?? '').endsWith('turn-tail.mts')) out = String(e.argv.length - 2)
     // the slot script: an exclusive create of lookup-<i>.lock holding the claimer's token, a release only of its own
@@ -345,4 +346,18 @@ test('his doubt after a turn re-reads that turn, in any language', async ($, on)
   await $.prompt.submit(promptInput({ text: 'ти впевнений?', origin: { kind: 'composer' } }))
   await settle()
   expect(w.logs('work', 'verdicts').map((x) => x['trigger']).sort()).toEqual(['doubt', 'stop'])
+})
+
+test('the CI fact asks gh about the full sha of a push line, not the abbreviated one', async ($, on) => {
+  const full = '57564c9a1b2c3d4e5f60718293a4b5c6d7e8f901'
+  const w = world(on, { bashOut: 'To https://github.com/x/y.git\n   1a2b3c4..57564c9  master -> master', fullSha: full })
+  await $.prompt.submit(promptInput({ text: 'исправь и запушь', origin: { kind: 'composer' } }))
+  await $.turn.start({ text: 'исправь и запушь', turnId: 't1' })
+  await $.tool.call({ tool: 'Edit', file_path: '/work/src/a.ts', old_string: 'a', new_string: 'b' })
+  await $.tool.call({ tool: 'Bash', command: 'git push origin master' })
+  await $.turn.complete(turnInput(REPORT))
+  await settle()
+  const gh = w.runs.filter((a) => a[0] === 'gh')
+  expect(gh.length).toBeGreaterThan(0)
+  expect(gh.every((a) => a.includes(full) && !a.includes('57564c9'))).toBe(true)
 })

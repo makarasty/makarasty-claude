@@ -1,5 +1,12 @@
 # Changelog
 
+## makarasty-tools 1.20.98 — 2026-12-08
+
+- **Kaguya's CI fact read every pushed turn as "no run".** A push line names the abbreviated sha, and
+  `gh run list --commit` matches only the full one, so the judge saw no CI run even when CI was green, an invitation
+  to a false "check CI" demand. The sha is now resolved with `git rev-parse` before asking gh, in the dossier fact and
+  in the CI look-up. Found by the Kaguya v2 eval harness; a test asserts gh gets the full sha.
+
 ## makarasty-tools 1.20.97 — 2026-12-07
 
 Kaguya v1 merged into master in shadow mode (the owner's word, 2026-12-07): it reads his finished turns and writes its

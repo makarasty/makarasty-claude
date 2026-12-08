@@ -162,7 +162,8 @@ async function runLookup($: D, repo: Repo, l: Lookup, t: Task, allowedUrls: stri
     if (l.op === 'GLOB') return (await git($, repo.top, ['ls-files', '--', l.pattern])).split('\n').slice(0, 100).join('\n') || 'no match'
     if (l.op === 'GIT') return (await git($, repo.top, l.args)).slice(0, 8000) || 'no output'
     if (l.op === 'CI') {
-      const r = await $.process.run(['gh', 'run', 'list', '--commit', l.sha, '--json', 'status,conclusion,name,url', '-L', '5'], { timeoutMs: 10000, cwd: repo.top }).catch(() => undefined)
+      const full = (await git($, repo.top, ['rev-parse', '--verify', '--quiet', `${l.sha}^{commit}`])).trim() || l.sha
+      const r = await $.process.run(['gh', 'run', 'list', '--commit', full, '--json', 'status,conclusion,name,url', '-L', '5'], { timeoutMs: 10000, cwd: repo.top }).catch(() => undefined)
       return r?.exitCode === 0 ? r.stdout.slice(0, 4000) : 'CI not available'
     }
     if (l.op !== 'FETCH') return 'not a look-up this program runs'
@@ -207,8 +208,11 @@ async function measured($: D, repo: Repo, s: Snapshot): Promise<{ diff: string; 
       lines.push(`${n}: ${like.length ? like.join(', ') : 'no look-alike'}`)
     }
     let ci = ''
-    const head = pushes.at(-1)
-    if (head !== undefined) {
+    const short = pushes.at(-1)
+    if (short !== undefined) {
+      // a push line names the abbreviated sha, and `gh run list --commit` matches only the full one: with the short
+      // one every pushed turn read "no run" while CI was green (found by the Kaguya eval, 2026-12-08)
+      const head = (await g(['rev-parse', '--verify', '--quiet', `${short}^{commit}`])).trim() || short
       await slot.touch()
       const r = await $.process.run(['gh', 'run', 'list', '--commit', head, '--json', 'status,conclusion,name', '-L', '5'], { timeoutMs: 10000, cwd: top }).catch(() => undefined)
       ci = r?.exitCode === 0 ? `${head}: ${r.stdout.trim().slice(0, 600) || 'no run'}` : `${head}: not available`
