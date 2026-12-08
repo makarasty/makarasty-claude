@@ -176,8 +176,8 @@ export function insideRepo(path: string): string | undefined {
 export function checksLine(packageJson: string, tracked: readonly string[], workflows: readonly string[]): string {
   let scripts: [string, string][] = []
   try {
-    const s: unknown = JSON.parse(packageJson)
-    const o = typeof s === 'object' && s !== null && 'scripts' in s && typeof s.scripts === 'object' && s.scripts !== null ? Object.entries(s.scripts) : []
+    const parsed: unknown = JSON.parse(packageJson)
+    const o = typeof parsed === 'object' && parsed !== null && 'scripts' in parsed && typeof parsed.scripts === 'object' && parsed.scripts !== null ? Object.entries(parsed.scripts) : []
     scripts = o.flatMap(([k, v]) => (/^(test|tests|check|lint|typecheck|type-check|tsc|verify|ci|e2e)(:|$)/u.test(k) && typeof v === 'string' ? [[k, cap(v, 100)] as [string, string]] : []))
   } catch { /* no package.json, or not JSON */ }
   const tests = tracked.filter((p) => /(^|\/)(tests?|__tests__|spec)\/|[._-](test|spec)\.\w+$|(^|\/)test_[^/]*\.py$|_test\.(go|py)$/u.test(p))

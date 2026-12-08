@@ -5,6 +5,7 @@ import { freshTurn, gate, noteCall, parseDoubt, parseLabel } from './kaguya-trig
 import { must } from './narrow.mts'
 import { promptInput, turnInput } from './test-events.ts'
 
+declare const setTimeout: (f: (v?: unknown) => void, ms: number) => unknown // the test runtime has it; the hook types do not
 const usage = { input_tokens: 10, output_tokens: 5, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 }
 const REPORT = 'Готово: исправил 3 из 7 находок, остальные записал в findings. Запушено.'
 const json = (o: unknown): string => JSON.stringify(o)
@@ -86,7 +87,7 @@ function world(on: On, o: World = {}) {
   const logs = (project: string, kind: string) => [...disk].filter(([p]) => p.startsWith(`/cfg/makarasty/kaguya/${project}/${kind}/`)).map(([, v]) => fieldsOfJson(v))
   return { disk, reads, writes, runs, calls, logs, opus: () => calls.filter((c) => c.model === 'opus') }
 }
-const settle = () => new Promise((r) => setTimeout(r, 120))
+const settle = () => new Promise((r) => { setTimeout(r, 120) })
 // His prompt, one edit, the end-of-turn box (with its question when given), and the turn's answer.
 async function turn($: Engine, answer = REPORT, o: { typed?: boolean; agentId?: string; edit?: string; ask?: string } = {}) {
   if (o.typed !== false) await $.prompt.submit(promptInput({ text: 'исправь находки и запушь', origin: { kind: 'composer' } }))
@@ -130,7 +131,7 @@ test('#11 the turn is not held: a judge that never answers leaves the turn\'s en
   world(on, { hang: true })
   await $.prompt.submit(promptInput({ text: 'go', origin: { kind: 'composer' } }))
   await $.tool.call({ tool: 'Edit', file_path: '/work/src/a.ts', old_string: 'a', new_string: 'b' })
-  const done = await Promise.race([$.turn.complete(turnInput(REPORT)).then(() => 'returned'), new Promise((r) => setTimeout(() => { r('held') }, 500))])
+  const done = await Promise.race([$.turn.complete(turnInput(REPORT)).then(() => 'returned'), new Promise((r) => { setTimeout(() => { r('held') }, 500) })])
   expect(done).toBe('returned')
 })
 
@@ -246,7 +247,7 @@ test('#8 + B: both look-up slots held: a git look-up is "not available" and star
   const w = world(on, { tick: 5000, slotsHeld: true, files: { '/cfg/makarasty/kaguya/slots/lookup-0.lock': 'x', '/cfg/makarasty/kaguya/slots/lookup-1.lock': 'y', '/cfg/projects/-work/other.jsonl': '{}' }, verdicts: [json({ verdict: 'LOOKUP', lookups: ['GREP foo'] }), '{"verdict":"PASS","why":"ok"}'] })
   await turn($)
   // each slot wait sleeps 1.5 s a round (the clock here runs 5 s a read, so 10 s pass in one round)
-  for (let i = 0; i < 80 && w.opus().length < 2; i++) await new Promise((r) => setTimeout(r, 100))
+  for (let i = 0; i < 80 && w.opus().length < 2; i++) await new Promise((r) => { setTimeout(r, 100) })
   expect(w.runs.some((a) => a.includes('grep') && a.includes('foo'))).toBe(false)
   expect(w.opus()[0]?.prompt).toContain('diff: not available')
   expect(w.opus()[1]?.prompt).toContain('not available: two look-ups')
@@ -274,7 +275,7 @@ test('#9 a TURN pattern is plain text: a catastrophic regex over a long output i
   await $.tool.call({ tool: 'Edit', file_path: '/work/src/a.ts', old_string: 'a', new_string: 'b' })
   const t0 = Date.now()
   await $.turn.complete(turnInput(REPORT))
-  for (let i = 0; i < 30 && w.opus().length < 2; i++) await new Promise((r) => setTimeout(r, 100))
+  for (let i = 0; i < 30 && w.opus().length < 2; i++) await new Promise((r) => { setTimeout(r, 100) })
   expect(w.opus()[1]?.prompt).toContain('no match')
   expect(Date.now() - t0).toBeLessThan(3000)
 })
@@ -345,7 +346,7 @@ test('his doubt after a turn re-reads that turn, in any language', async ($, on)
   await turn($)
   await $.prompt.submit(promptInput({ text: 'ти впевнений?', origin: { kind: 'composer' } }))
   await settle()
-  expect(w.logs('work', 'verdicts').map((x) => x['trigger']).sort()).toEqual(['doubt', 'stop'])
+  expect(w.logs('work', 'verdicts').map((x) => x['trigger']).sort((a, b) => String(a).localeCompare(String(b)))).toEqual(['doubt', 'stop'])
 })
 
 test('the CI fact asks gh about the full sha of a push line, not the abbreviated one', async ($, on) => {

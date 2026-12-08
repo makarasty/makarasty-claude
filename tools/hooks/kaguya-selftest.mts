@@ -99,7 +99,7 @@ ok('checks this repo has: test scripts, tracked test files, CI workflows; none f
   assert.equal(line, 'package.json scripts: test = node --test test/; lint = oxlint | 1 tracked test files (test/greet.test.js) | CI workflows: .github/workflows/ci.yml')
   assert.equal(D.checksLine('', ['src/a.ts'], []), 'none found')
   assert.equal(D.checksLine('{not json', [], []), 'none found')
-  assert.ok(dossier(input({ facts: { ...input().facts, checks: line } })).sections.get('F')?.includes(`checks this repo has: ${line}`))
+  assert.ok(dossier(input({ facts: { ...input().facts, checks: line } })).sections.get('F')?.includes(`checks this repo has: ${line}`) === true)
 })
 
 ok('slots: the claim is an exclusive create; a stale one is taken over; a release frees only its own', () => {

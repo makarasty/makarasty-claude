@@ -36,7 +36,6 @@ let prunedDay = ''
 
 const hash = (s: string): string => { let h = 5381; for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) | 0; return (h >>> 0).toString(36) }
 const ownerOrigin = (k: string): boolean => k === 'composer' || k === 'bridge'
-const sleep = (ms: number): Promise<void> => new Promise((r) => { setTimeout(r, ms) })
 
 async function base($: Pick<D, 'env'>): Promise<string | undefined> {
   const cfg = await $.env.get('CLAUDE_CONFIG_DIR')
@@ -118,7 +117,7 @@ async function spend($: D, cls: string, kind: 'opus' | 'small'): Promise<string 
 type Slot = { touch: () => Promise<void> }
 async function withSlot<T>($: D, fallback: T, run: (slot: Slot) => Promise<T>): Promise<T> {
   const b = await base($)
-  if (b === undefined) return run({ touch: async () => undefined })
+  if (b === undefined) return run({ touch: () => Promise.resolve() })
   const dir = `${b}/makarasty/kaguya/slots`
   const me = `${await $.session.id().catch(() => 'x')}-${hash(`${await $.clock.now()}-${Math.random()}`)}`
   const node = async (args: string[]): Promise<string> => (await $.process.run(['node', '-e', SLOT_SCRIPT, ...args], { timeoutMs: 5000 }).catch(() => undefined))?.stdout.trim() ?? ''
@@ -131,11 +130,12 @@ async function withSlot<T>($: D, fallback: T, run: (slot: Slot) => Promise<T>): 
     }
     return false
   }
-  for (const end = (await $.clock.now()) + 10000; (await $.clock.now()) < end; await sleep(1500)) {
-    if (!(await looksOpen())) continue
+  const nap = async (): Promise<void> => { await $.clock.sleep(1500) }
+  for (const end = (await $.clock.now()) + 10000; (await $.clock.now()) < end;) {
+    if (!(await looksOpen())) { await nap(); continue }
     const i = await node(['claim', dir, me, '30000'])
     // only "-1" (both slots busy) is worth waiting on; no answer at all means the script cannot run: no look-up then
-    if (i === '-1') continue
+    if (i === '-1') { await nap(); continue }
     if (i !== '0' && i !== '1') return fallback
     const f = `${dir}/lookup-${i}.lock`
     const touch = async (): Promise<void> => { if ((await $.fs.read(f).catch(() => '')) === me) await $.fs.write(f, me).catch(() => undefined) }
@@ -202,7 +202,7 @@ async function measured($: D, repo: Repo, s: Snapshot): Promise<{ diff: string; 
     const added = [...diff.matchAll(/^\+\s*export\s+(?:default\s+)?(?:async\s+)?(?:function|const|class|interface|type)\s+([A-Za-z_]\w{3,})/gmu)].map((m) => m[1] ?? '')
     const newFiles = [...diff.matchAll(/^--- \/dev\/null\n\+\+\+ b\/(\S+)/gmu)].map((m) => m[1] ?? '')
     const lines: string[] = []
-    for (const n of [...new Set([...added, ...newFiles.map((f) => (f.split('/').at(-1) ?? '').replace(/\.\w+$/u, ''))])].filter((n) => n.length > 3).slice(0, 8)) {
+    for (const n of [...new Set([...added, ...newFiles.map((f) => (f.split('/').at(-1) ?? '').replace(/\.\w+$/u, ''))])].filter((name) => name.length > 3).slice(0, 8)) {
       const stem = n.replace(/([a-z])([A-Z])/gu, '$1.?$2').slice(0, 40)
       const like = (await g(['grep', '--untracked', '-l', '-i', '-E', stem])).split('\n').filter((p) => p !== '' && !rel.includes(p)).slice(0, 3)
       lines.push(`${n}: ${like.length ? like.join(', ') : 'no look-alike'}`)
@@ -271,7 +271,7 @@ async function judge($: D, s: Snapshot, cls: string, label: string, trigger: 'st
       calls++
       const r = await $.model.complete({ model: 'opus', effort: 'high', maxTokens: 8000, timeoutMs: 150000, system, prompt: built.text }).catch((err: unknown) => ({ isAnswered: false as const, reason: String(err) }))
       if ('usage' in r && r.usage !== undefined) usage += (r.usage.input_tokens ?? 0) + (r.usage.output_tokens ?? 0) + (r.usage.cache_creation_input_tokens ?? 0)
-      if (!r.isAnswered) { line['fail'] = `model: ${'reason' in r ? String(r.reason).slice(0, 200) : 'no answer'}`; break }
+      if (!r.isAnswered) { line['fail'] = `model: ${'reason' in r ? r.reason.slice(0, 200) : 'no answer'}`; break }
       v = parseVerdict(r.text ?? '')
       if (v === undefined) { line['fail'] = 'unparseable answer'; break }
       if (v.verdict !== 'LOOKUP') break

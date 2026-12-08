@@ -1,5 +1,9 @@
 # Changelog
 
+## makarasty-tools 1.20.101 — 2026-12-08
+
+- **The lint gate was red after the Kaguya v1 merge.** `fleet-check lint` showed 27 errors in the Kaguya files (a bare `setTimeout` typed as error in the hook types, shadowed names, an unneeded `async`, a void `await` in a loop update, an unsorted `sort()`). The slot wait now sleeps on `$.clock.sleep` as the other hooks do; tests declare `setTimeout` the way the other hook tests do. No behaviour change.
+
 ## makarasty-tools 1.20.100 — 2026-12-08
 
 - **A chat proposed a session card and left it for a click.** 81 cards in 14 days, 31 never started (14 of them
