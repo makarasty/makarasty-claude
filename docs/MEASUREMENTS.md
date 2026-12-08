@@ -2313,8 +2313,9 @@ shared-dev-server cause in the Pulse project is that project's setup, recorded t
 **Rule:** `detach.ts` reads the new note and detaches the id it names; a child's turn-end note detaches that child as
 a backstop for any wording or path it misses (not one started with `wake_when_done`, never retried after a refusal);
 the handoff receiver detaches itself (`detach_session` "self") before compacting the old chat.
-**Status:** hook tests (6) with the notes copied from that transcript; not yet seen live: whether `prompt.submit` gets
-these notes and whether the app lets a starter detach a clicked card's session.
+**Status:** hook tests (6) with the notes copied from that transcript. Seen live 2026-12-08 13:00: the owner clicked a
+probe card (Haiku, «Probe: detach on card click»); `prompt.submit` got the note, the hook's "Detached … to the top
+level" line came with it, and `get_session` on the child showed `detached: true`. Not seen live: the turn-end backstop.
 
 ## M106 — Cards a chat proposed and nobody started (2026-12-08)
 - **Source:** the same 14 days of main transcripts as M105; every `start_session` with `initiation` "own_initiative"
