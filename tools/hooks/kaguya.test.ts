@@ -56,6 +56,7 @@ function world(on: On, o: World = {}) {
     const p = plain(e.path)
     reads.push(p)
     if (p.endsWith('hooks/kaguya/prompt.md')) return { value: 'KAGUYA PROMPT' }
+    if (p.endsWith('hooks/kaguya/consult.md')) return { value: 'KAGUYA CONSULT' }
     const v = disk.get(p)
     return v === undefined ? { deny: 'ENOENT' } : { value: v }
   })
@@ -78,16 +79,18 @@ function world(on: On, o: World = {}) {
     return { value: { exitCode: 0, stdout: out, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
   })
   const calls: { model: string; prompt: string }[] = []
+  const systems: string[] = []
   const queue = [...(o.verdicts ?? [])]
   on('model.complete', (_$, e) => {
     calls.push({ model: e.model, prompt: e.prompt })
+    systems.push(JSON.stringify(e.system ?? ''))
     if (o.hang === true) return new Promise(() => {})
     if (o.fail === true) return { deny: 'offline' }
     if (e.model !== 'opus') return { value: { isAnswered: true as const, text: /Facts:/u.test(e.prompt) ? (o.label ?? 'HANDOVER') : (o.doubt ?? 'OTHER'), usage } }
     return { value: { isAnswered: true as const, text: queue.shift() ?? '{"verdict":"PASS","why":"fine"}', usage } }
   })
   const logs = (project: string, kind: string) => [...disk].filter(([p]) => p.startsWith(`/cfg/makarasty/kaguya/${project}/${kind}/`)).map(([, v]) => fieldsOfJson(v))
-  return { disk, reads, writes, runs, calls, logs, opus: () => calls.filter((c) => c.model === 'opus') }
+  return { disk, reads, writes, runs, calls, logs, systems, opus: () => calls.filter((c) => c.model === 'opus') }
 }
 const settle = () => new Promise((r) => { setTimeout(r, 120) })
 // His prompt, one edit, the end-of-turn box (with its question when given), and the turn's answer.
@@ -341,6 +344,80 @@ test('a typed /kaguya seen as prompt markup, command.run and a Skill call: one r
   expect(w.opus()).toHaveLength(1)
   expect(JSON.stringify('context' in p ? p.context ?? [] : [])).toContain("Kaguya's verdict on the report before the person's call: SEND_BACK")
   expect(JSON.stringify(skill)).not.toContain("Kaguya's verdict")
+})
+
+const Q = 'сколько требовать за Eligibility?'
+const ANSWER = (quote: string) => json({
+  verdict: 'ANSWER', position: 'Требуйте полную сумму', answer: 'Полная сумма, без скидки.',
+  facts: [{ src: 'R', quote, shows: 'отчёт говорит о findings' }, { src: 'R', quote: 'a sentence that is nowhere in the report', shows: 'invented' }],
+  against: 'нет договора', unknown: ['сумма в договоре'],
+})
+const context = (r: object): string => JSON.stringify('context' in r ? r.context ?? [] : [])
+
+test('a typed /kaguya <question> is Kaguya\'s own answer: one opus call with consult.md, the question last, a false-quote fact dropped and counted', async ($, on) => {
+  const w = world(on, { label: 'TALK', verdicts: [ANSWER('остальные записал в findings')] })
+  await turn($)
+  const r = await $.prompt.submit(promptInput({ text: `/kaguya ${Q}`, origin: { kind: 'composer' } }))
+  expect(w.opus()).toHaveLength(1)
+  expect(w.systems[1]).toContain('KAGUYA CONSULT')
+  expect(w.opus()[0]?.prompt.endsWith(`[Q] ${Q}`)).toBe(true)
+  const note = context(r)
+  expect(note).toContain("Kaguya's answer to the person's question: Требуйте полную сумму")
+  expect(note).toContain('остальные записал в findings')
+  expect(note).not.toContain('nowhere in the report')
+  const [c] = w.logs('work', 'consults')
+  expect([c?.['factsKept'], c?.['factsDropped'], c?.['calls']]).toEqual([1, 1, 1])
+})
+
+test('/kaguya why and /kaguya off stay keywords; a question that starts with one is still a question; no turn yet says so', async ($, on) => {
+  const w = world(on, { label: 'TALK', verdicts: [ANSWER('остальные записал в findings')] })
+  expect(context(await $.prompt.submit(promptInput({ text: `/kaguya ${Q}`, origin: { kind: 'composer' } })))).toContain('no finished turn yet to take facts from')
+  await turn($)
+  expect(context(await $.prompt.submit(promptInput({ text: '/kaguya why', origin: { kind: 'composer' } })))).toContain('no verdict in this chat yet')
+  expect(context(await $.prompt.submit(promptInput({ text: '/kaguya off', origin: { kind: 'composer' } })))).toContain('Kaguya is off for this chat')
+  expect(w.opus()).toHaveLength(0)
+  expect(context(await $.prompt.submit(promptInput({ text: '/kaguya on', origin: { kind: 'composer' } })))).toContain('Kaguya is on for this chat')
+  expect(context(await $.prompt.submit(promptInput({ text: '/kaguya why so much?', origin: { kind: 'composer' } })))).toContain("Kaguya's answer")
+  expect(w.opus()).toHaveLength(1)
+})
+
+test('the same question for the same turn, typed and then as a Skill call, is answered once; a failed call says so', async ($, on) => {
+  const w = world(on, { label: 'TALK', verdicts: [ANSWER('остальные записал в findings')] })
+  await turn($)
+  const p = await $.prompt.submit(promptInput({ text: `/kaguya ${Q}`, origin: { kind: 'composer' } }))
+  const skill = await $.tool.call({ tool: 'Skill', skill: 'makarasty-tools:kaguya', args: Q })
+  expect(w.opus()).toHaveLength(1)
+  expect(context(p)).toContain("Kaguya's answer")
+  expect(JSON.stringify(skill)).not.toContain("Kaguya's answer")
+})
+
+test('a consult the model call fails is a note, not a throw, and a failure line in the log', async ($, on) => {
+  const w = world(on, { label: 'TALK', verdicts: ['not json at all'] })
+  await turn($)
+  const r = await $.prompt.submit(promptInput({ text: `/kaguya ${Q}`, origin: { kind: 'composer' } }))
+  expect(context(r)).toContain('Kaguya: no answer')
+  expect(w.logs('work', 'verdicts').map((x) => x['verdict'])).toContain('FAILED')
+})
+
+test('a Skill call in the middle of a turn, after a Write: the consult reads this turn own calls, with or without a turn before', async ($, on) => {
+  const w = world(on, { label: 'TALK', verdicts: [ANSWER('остальные записал в findings'), ANSWER('остальные записал в findings')] })
+  await $.prompt.submit(promptInput({ text: 'напиши письмо', origin: { kind: 'composer' } }))
+  await $.turn.start({ text: 'напиши письмо', turnId: 't1' })
+  const first = await $.tool.call({ tool: 'Skill', skill: 'makarasty-tools:kaguya', args: Q })
+  expect(JSON.stringify(first)).toContain('no finished turn yet')
+  await $.tool.call({ tool: 'Write', file_path: '/work/letter-draft.md', content: 'We demand the full amount.' })
+  const second = await $.tool.call({ tool: 'Skill', skill: 'makarasty-tools:kaguya', args: Q })
+  expect(w.opus()[0]?.prompt).toContain('Write /work/letter-draft.md -> ok')
+  expect(JSON.stringify(second)).toContain("Kaguya's answer")
+  await $.tool.call({ tool: 'mcp__ccd_turn__wrap_up', recap: 'Done.' })
+  await $.turn.complete(turnInput(REPORT))
+  await settle()
+  await $.turn.start({ text: 'теперь проверь', turnId: 't2' })
+  await $.tool.call({ tool: 'Write', file_path: '/work/second-draft.md', content: 'x' })
+  await $.tool.call({ tool: 'Skill', skill: 'makarasty-tools:kaguya', args: 'сколько ещё?' })
+  const last = w.opus().at(-1)?.prompt ?? ''
+  expect(last).toContain('Write /work/second-draft.md -> ok')
+  expect(last).toContain('Write /work/letter-draft.md -> ok')
 })
 
 test('his doubt after a turn re-reads that turn, in any language', async ($, on) => {

@@ -6,7 +6,7 @@ import { mkdtempSync, readFileSync, rmSync, utimesSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import * as D from './kaguya-dossier.mts'
-import { dossier, entries, freshTask, mask, maskedJson, parseLookup, parseVerdict, quoteHolds, readable, verify, type DossierIn } from './kaguya-dossier.mts'
+import { dossier, entries, freshTask, mask, maskedJson, parseConsult, parseLookup, parseVerdict, quoteHolds, readable, verify, type DossierIn } from './kaguya-dossier.mts'
 // the slot script arrives with round 2; before it, the slot case fails on an empty script
 const SLOT_SCRIPT = 'SLOT_SCRIPT' in D && typeof D.SLOT_SCRIPT === 'string' ? D.SLOT_SCRIPT : ''
 
@@ -43,6 +43,18 @@ ok('verdict: the JSON object bare or fenced; unknown kinds and levels never beco
   assert.equal(v?.demands.length, 1)
   assert.equal(parseVerdict('no json here'), undefined)
   assert.equal(parseVerdict('{"verdict":"MAYBE"}'), undefined)
+})
+
+ok('consult: the JSON bare or fenced; a non-string fact and a missing field are handled; an empty ANSWER or an unknown verdict is none', () => {
+  const c = parseConsult('thinking\n```json\n{"verdict":"ANSWER","position":"ask for all","facts":[{"src":"O1","quote":"q","shows":"s"},"loose text",{"src":"R","quote":5},{"src":"R","quote":"ok quote","shows":3}],"unknown":["x",1]}\n```')
+  assert.equal(c?.position, 'ask for all')
+  assert.equal(c?.answer, '')
+  assert.deepEqual(c?.facts, [{ src: 'O1', quote: 'q', shows: 's' }, { src: 'R', quote: 'ok quote', shows: '' }])
+  assert.deepEqual(c?.unknown, ['x'])
+  assert.equal(parseConsult('{"verdict":"LOOKUP","lookups":["GREP x"]}')?.lookups[0], 'GREP x')
+  assert.equal(parseConsult('{"verdict":"ANSWER"}'), undefined)
+  assert.equal(parseConsult('{"verdict":"PASS","position":"p"}'), undefined)
+  assert.equal(parseConsult('no json'), undefined)
 })
 
 ok('quotes: word for word in the cited section, 12-300 characters, whitespace aside', () => {

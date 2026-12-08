@@ -82,11 +82,14 @@ const rec = (v: unknown): Record<string, unknown> => (typeof v === 'object' && v
 const s = (v: unknown): string => (typeof v === 'string' ? v : '')
 const list = (v: unknown): unknown[] => (Array.isArray(v) ? v : [])
 const strs = (v: unknown): string[] => list(v).filter((x): x is string => typeof x === 'string')
+const jsonObject = (text: string): Record<string, unknown> | undefined => {
+  const body = /```(?:json)?\s*([\s\S]*?)```/u.exec(text)?.[1] ?? text.slice(text.indexOf('{'), text.lastIndexOf('}') + 1)
+  try { return rec(JSON.parse(body)) } catch { return undefined }
+}
 /** The one JSON object of the judge's answer (bare or in a fence), checked; undefined when there is none or it is malformed. */
 export function parseVerdict(text: string): Verdict | undefined {
-  const body = /```(?:json)?\s*([\s\S]*?)```/u.exec(text)?.[1] ?? text.slice(text.indexOf('{'), text.lastIndexOf('}') + 1)
-  let o: Record<string, unknown>
-  try { o = rec(JSON.parse(body)) } catch { return undefined }
+  const o = jsonObject(text)
+  if (o === undefined) return undefined
   const verdict = (['PASS', 'SEND_BACK', 'ESCALATE', 'LOOKUP'] as const).find((v) => v === o['verdict'])
   if (verdict === undefined) return undefined
   const demands: Demand[] = list(o['demands']).map(rec).flatMap((d) => {
@@ -97,6 +100,20 @@ export function parseVerdict(text: string): Verdict | undefined {
     return [{ level, kind, do: s(d['do']), evidence: list(d['evidence']).map(rec).map((q) => ({ src: s(q['src']), quote: s(q['quote']) })), harm: s(d['harm']), proof: s(d['proof']), against: s(d['against']) }]
   })
   return { verdict, why: s(o['why']), asked: list(o['asked']), demands, lookups: strs(o['lookups']), question: s(o['question']), offer: s(o['offer']), pushback_ok: s(o['pushback_ok']), rulings: list(o['rulings']).map(rec).map((r) => ({ scope: s(r['scope']), text: s(r['text']), src: s(r['src']), quote: s(r['quote']) })), notes: strs(o['notes']), not_verified: strs(o['not_verified']) }
+}
+
+// ---- the consult: the owner's question, answered by Kaguya herself (hooks/kaguya/consult.md) ----
+export type Fact = { src: string; quote: string; shows: string }
+export type Consult = { verdict: 'ANSWER' | 'LOOKUP'; position: string; answer: string; facts: Fact[]; against: string; unknown: string[]; lookups: string[] }
+/** The consult's JSON object, bare or fenced; undefined when there is none, the verdict is neither ANSWER nor LOOKUP, or an
+ *  ANSWER has neither a position nor an answer. A fact that is not an object with a string source and quote is dropped. */
+export function parseConsult(text: string): Consult | undefined {
+  const o = jsonObject(text)
+  const verdict = (['ANSWER', 'LOOKUP'] as const).find((v) => v === o?.['verdict'])
+  if (o === undefined || verdict === undefined) return undefined
+  const facts = list(o['facts']).map(rec).flatMap((f) => (typeof f['src'] === 'string' && f['src'] !== '' && typeof f['quote'] === 'string' ? [{ src: f['src'], quote: f['quote'], shows: s(f['shows']) }] : []))
+  const c: Consult = { verdict, position: s(o['position']), answer: s(o['answer']), facts, against: s(o['against']), unknown: strs(o['unknown']), lookups: strs(o['lookups']) }
+  return verdict === 'ANSWER' && c.position === '' && c.answer === '' ? undefined : c
 }
 
 const norm = (t: string): string => t.replace(/\s+/gu, ' ').trim()

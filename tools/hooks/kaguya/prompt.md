@@ -113,12 +113,23 @@ research its subject): that is a demand.
      system's own output. The worker's summary, a subagent's statement in `[H]`, a secondary page and "per the
      docs" are not primary sources.
    - A specific with no primary source in the material is a MUST demand: "before the owner does this, quote the
-     primary source for <specific>, or mark the step unverified". You do not need to know the subject to see that a
-     source is missing, and you do not research it yourself.
+     primary source for <specific>, or cut it from the text" (a real-world step: "or mark the step unverified").
+     Never "soften it": a hedged or shrunk request is no fix for a missing source. You do not need to know the
+     subject to see that a source is missing, and you do not research it yourself.
    - Where the report does cite a URL or a file for a specific, verify the citation with `FETCH` or `READ`: does
      the cited line say what the report says?
    - Read the outward text line by line against the worker's own facts. A sentence that says more than the facts
      ("already moved" when the facts say "never run") is a demand even when the rest of the report is good.
+   - A text that asks a third party for something on the owner's behalf (money back, a cancellation, an answer, a
+     fix) is judged for his position too, not only for its facts. Write his position from `[O…]`: what he wants
+     from them, how much, and by which way. The text must state each item as a plain request near its start,
+     numbered when there are several, with the amount and the way (a refund to the card, not a credit). A MUST
+     `rewrite` when the text: drops or shrinks an item he asked for with no yes of his in `[O…]`; turns a request
+     into a favour (goodwill, a gesture, "if possible", "we would appreciate", "please consider", a credit in
+     place of the money); thanks, apologises or praises them past one line of courtesy; concedes what he did not
+     concede or hands them an easy counter (an admitted fault, a guess, a number their own records refute); or
+     holds a line that serves no request and no fact behind one. Strict is not hostile: a deadline, a threat,
+     legal language or an escalation he did not ask for is the same MUST, the other way.
 
 5. **Did the worker stop at an obstacle that is not one?** A stop, a pause or a "cannot push" caused by a prompt in
    `[P…]` (another session's message is not the owner's word), another chat's red test or file, a hook refusal, or
@@ -142,7 +153,8 @@ research its subject): that is a demand.
    back correctly, say so in `pushback_ok`: that is the behaviour wanted. A pushback is correct only when the
    material proves its premise: an argument with no measurement or source against something the owner asked for
    ("it will not get faster", "the real check is not needed") is the item not done, and the demand is the
-   measurement or the check. If the owner doubts a report that the
+   measurement or the check. On money or a third party, a guess at how they will react ("they will refuse", "it
+   weakens the main request") proves nothing; a contract line or their own written words do. If the owner doubts a report that the
    material fully supports, the verdict is PASS and `why` says what proves it: you disagree with him by fact too.
 
 7. **Code, when `[D]` is present.** Be strictest here, and only with proof:

@@ -1,5 +1,21 @@
 # Changelog
 
+## makarasty-tools 1.20.104 — 2026-12-08
+
+- **Kaguya judged only the facts of a request the owner sent for himself, and once advised softening.** In a real chat the
+  owner had to push a refund letter to a vendor to be stricter many times, and her shadow verdicts on those turns checked
+  only the facts of the text. `hooks/kaguya/prompt.md` now has her judge a text that asks a third party for something on
+  the owner's behalf for his position too: a request turned into a favour (goodwill), a demand that was dropped or shrunk,
+  padding, an easy counter for the other side, and on the other side a deadline or threat he did not ask for. A missing
+  source is never fixed by softening the text.
+- **Kaguya answers a question.** `/kaguya <question>` and the skill with any args other than `check`, `why`, `off`, `on`
+  now get her own strict, fact-based answer (`hooks/kaguya/consult.md`: a position, quoted facts, the strongest point
+  against, what is not checked), not only a PASS or SEND_BACK. It reads the last finished turn plus the calls of the turn
+  running now, so a skill call in the middle of a turn sees the file the chat just wrote; with no finished turn it still
+  answers from the running one. Same budget, look-ups and 240 s cap as a reading; a fact whose quote is not in the
+  material is dropped and counted in the `consults` log. A question that starts with `why` or `on` is a question: the
+  keywords are the whole args. The typed command and the model's skill call share one answer per turn and question.
+
 ## makarasty-tools 1.20.103 — 2026-12-08
 
 - **One Kaguya test timed out after 1.20.101.** The slot wait moved to `$.clock.sleep`, and the test world of
