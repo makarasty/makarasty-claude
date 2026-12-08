@@ -2297,3 +2297,39 @@ shared-dev-server cause in the Pulse project is that project's setup, recorded t
   two arms in one harness (26 against 25).
 - **Choice:** both changes stay in the shadow build. Open: the cases cannot show the new rule at work (they have no repo,
   so the line reads "not available"); its only evidence is the seven runs above, one task, a haiku worker.
+
+## M105 — Clicked cards were never detached: the app's note changed before the hook was written (2026-12-08)
+- **Source:** every main transcript under `~/.claude/projects` modified in the 14 days to 2026-12-08, user messages
+  scanned for the app's notes; the context size is the last model call before the note.
+- **The note:** the old wording "The user started your suggested background task task_… ("title") in a separate local
+  session" was last seen 2026-11-11 19:53 (118 notes); the new one "The user started your proposal task_… ("title") as
+  session local_…" first appeared 2026-11-11 17:06 (35 notes). `detach.ts` (2026-11-18) matched only the old one, so its
+  clicked-card path never fired; M81 had checked it in hook tests only.
+- **Wakes ("The session "…" you started (local_…) finished a turn"):** 244 in 14 days, 448K context on average at the
+  wake. Since the hook went live (2026-11-20): 40, of them 30 from clicked cards, 9 from `start_session` children with
+  no detach line in the starter's transcript (not checked further: `wake_when_done` or a starter without the plugin),
+  1 refused. The case that raised it: a relaunch at 889K proposed as a card, clicked, then relayed three child reports
+  on 2026-12-08, and the child could not compact the old chat because archiving it would archive the child too.
+**Rule:** `detach.ts` reads the new note and detaches the id it names; a child's turn-end note detaches that child as
+a backstop for any wording or path it misses (not one started with `wake_when_done`, never retried after a refusal);
+the handoff receiver detaches itself (`detach_session` "self") before compacting the old chat.
+**Status:** hook tests (6) with the notes copied from that transcript; not yet seen live: whether `prompt.submit` gets
+these notes and whether the app lets a starter detach a clicked card's session.
+
+## M105 — Clicked cards were never detached: the app's note changed before the hook was written (2026-12-08)
+- **Source:** every main transcript under `~/.claude/projects` modified in the 14 days to 2026-12-08, user messages
+  scanned for the app's notes; the context size is the last model call before the note.
+- **The note:** the old wording "The user started your suggested background task task_… (\"title\") in a separate local
+  session" was last seen 2026-11-11 19:53 (118 notes); the new one "The user started your proposal task_… (\"title\") as
+  session local_…" first appeared 2026-11-11 17:06 (35 notes). `detach.ts` (2026-11-18) matched only the old one, so its
+  clicked-card path never fired; M81 had checked it in hook tests only.
+- **Wakes ("The session \"…\" you started (local_…) finished a turn"):** 244 in 14 days, 448K context on average at the
+  wake. Since the hook went live (2026-11-20): 40, of them 30 from clicked cards, 9 from `start_session` children with
+  no detach line in the starter's transcript (not checked further: `wake_when_done` or a starter without the plugin),
+  1 refused. The case that raised it: a relaunch at 889K proposed as a card, clicked, then relayed three child reports
+  on 2026-12-08, and the child could not compact the old chat because archiving it would archive the child too.
+**Rule:** `detach.ts` reads the new note and detaches the id it names; a child's turn-end note detaches that child as
+a backstop for any wording or path it misses (not one started with `wake_when_done`, never retried after a refusal);
+the handoff receiver detaches itself (`detach_session` "self") before compacting the old chat.
+**Status:** hook tests (6) with the notes copied from that transcript; not yet seen live: whether `prompt.submit` gets
+these notes and whether the app lets a starter detach a clicked card's session.

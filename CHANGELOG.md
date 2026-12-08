@@ -1,5 +1,14 @@
 # Changelog
 
+## makarasty-tools 1.20.99 — 2026-12-08
+
+- **A chat started from a clicked card stayed nested and woke its starter at every turn.** The app changed its
+  clicked-card note on 2026-11-11 ("your proposal task_… as session local_…"); `detach.ts`, written a week later,
+  matched only the old wording, so that path never fired: 30 of 40 child wakes since 2026-11-20 came from clicked
+  cards, at 448K context each on average [M105]. The hook now reads the new note and detaches the id it names, and a
+  child's turn-end note detaches that child as a backstop (not `wake_when_done` ones, never retried after a refusal).
+  The handoff receiver detaches itself before compacting the old chat, which it could not do while nested.
+
 ## makarasty-tools 1.20.98 — 2026-12-08
 
 - **Kaguya's CI fact read every pushed turn as "no run".** A push line names the abbreviated sha, and

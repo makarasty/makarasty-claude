@@ -160,7 +160,9 @@ turn a watch event or another session started):
 
 > Continue work handed off from the chat '<title>' (<id>). Read <handoff file> in full before anything
 > else. Your first message after that read, before any other tool call, is a readback in at most four plain lines in the
-> person's language, no labels: the goal, what is done and checked, what is not, the first step. Then compact
+> person's language, no labels: the goal, what is done and checked, what is not, the first step. Then call
+> `mcp__ccd_session_mgmt__detach_session` with "self" (load it with ToolSearch), so your turns stop waking that chat and
+> archiving it does not archive you; a refusal is one line, go on. Then compact
 > the chat you came from, so its later wakes read a summary instead of its whole context (the owner's
 > standing answer, 2026-11-20): `node <compact script> check <id>`. On `ok`: if it says pinned,
 > `mcp__ccd_sidebar__set_pinned` <id> false (the app refuses to archive a pinned chat); then
@@ -180,7 +182,7 @@ turn a watch event or another session started):
 > <handoff dir>/<name>/ and grep the transcript <transcript path>; ask that chat with SendMessage (to:
 > its id) when that saves a guess, one precise question.
 
-A session started this way, or by `hand_off_to_session`, stays linked: every turn it ends wakes this chat [M56]. The tools hook `detach.ts` detaches it at once and says so after the start result [M81]; without that line (hook off or older plugin), call `mcp__ccd_session_mgmt__detach_session` with its id yourself. If detach is refused (it shares this worktree; a chat started from a clicked card detaches fine), say your last line and call `mcp__ccd_session_mgmt__clear_session` with "self" as the last call.
+A session started this way, or by `hand_off_to_session`, stays linked: every turn it ends wakes this chat [M56]. The tools hook `detach.ts` detaches it at once and says so after the start result [M81], and a card the person clicks when the app's note arrives [M105]; without that line (hook off or older plugin), call `mcp__ccd_session_mgmt__detach_session` with its id yourself. The new chat also detaches itself first thing (the prompt above). If detach is refused (it shares this worktree; a chat started from a clicked card detaches fine), say your last line and call `mcp__ccd_session_mgmt__clear_session` with "self" as the last call.
 
 When the next chat is to run a fleet (a coordinator relaunch builds its own chip, with its own prompt, and
 never reaches this step), read `${CLAUDE_SKILL_DIR}/fleet-next.md` for what its first Next step is and which
