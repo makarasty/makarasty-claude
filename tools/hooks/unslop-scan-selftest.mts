@@ -186,3 +186,47 @@ test('12: a BOM is stripped; --before refuses stdin', () => {
 test('normal technical Russian (nominalisations, connectives) has zero hits', () => {
   assert.deepEqual(hitsOf('Реализация кеша на основе LRU. Обеспечение порядка в условиях гонки проверено тестом. В контексте задачи это работает.'), []);
 });
+
+// outward signs (--outward only): closing summary, named feeling, even rhythm
+const hitsOut = (text: string): string[] => run(['--outward', '-'], text).out.split('\n').filter(l => /^\d+:\d+ /u.test(l)).map(l => l.split(' ')[1] ?? '');
+const flat = 'We reviewed the report and found the cause of the delay in the queue. The queue stalled because the worker lost its connection to the broker. Our team restarted the worker and checked the logs for other failures. The logs showed no further errors after the restart finished on Monday. We will keep watching the queue for the next two weeks.';
+const flatRu = 'Мы проверили отчёт и нашли причину задержки в очереди заданий. Очередь встала, потому что воркер потерял связь с брокером сообщений. Команда перезапустила воркер и просмотрела журналы на другие сбои. Журналы после перезапуска не показали новых ошибок за понедельник. Ещё две недели мы будем следить за очередью и журналом.';
+const varied = 'The queue stalled on Monday. The worker had lost its connection to the broker, so every job after 14:02 waited, and nobody saw it until a customer wrote in. We restarted it. Logs are clean since. I added an alert on queue age above 5 minutes, which would have caught this in the first ten.';
+
+test('outward: the signs do not run without --outward', () => {
+  assert.deepEqual(hitsOf(`${flat}\n\nIn short, it works. I'm excited to share this.`), []);
+});
+
+test('outward: closing summary, only as the last paragraph and only with a word after the opener', () => {
+  for (const last of ['In short, the cache is faster.', 'Bottom line: ship it.', 'В итоге всё работает.', 'Итого: нужно два дня.', 'Короче говоря, так проще.', '**Bottom line:** ship it.'])
+    assert.ok(hitsOut(`The cache saved 40 ms per call.\n\n${last}`).includes('closing-summary'), last);
+  for (const t of ['In short, it works.', 'В итоге всё хорошо.']) assert.deepEqual(hitsOut(t), [], 'one paragraph only');
+  assert.deepEqual(hitsOut('В итоге мы выбрали Redis.\n\nДальше нужен деплой.'), [], 'not the last paragraph');
+  assert.deepEqual(hitsOut('Расходы за месяц.\n\n| Статья | Итого |\n|---|---|\n| Сервер | 1 240 |'), [], 'table header');
+  assert.deepEqual(hitsOut('Расходы за месяц.\n\nИтого: 1 240 ₴'), [], 'a total');
+  assert.deepEqual(hitsOut('Расходы за месяц.\n\n- Итого: два дня\n- В итоге: готово'), [], 'a list');
+});
+
+test('outward: named feeling', () => {
+  for (const t of ["I'm excited to share the new release.", 'We are thrilled to announce it.', 'Рад сообщить, что релиз вышел.', 'Мы с огромным удовольствием представляем вам сервис.', 'Мы очень ценим ваше время.', 'Радий повідомити, що все готово.'])
+    assert.ok(hitsOut(t).includes('named-feeling'), t);
+  for (const t of ['The release is out; 3 bugs fixed.', 'Он рад не был.', 'Проверка заняла с удовольствием 3 минуты.'.replace('с удовольствием ', ''), 'I am excited about nothing here.'])
+    assert.deepEqual(hitsOut(t), [], t);
+});
+
+test('outward: even rhythm needs 5 flat sentences of 8+ words', () => {
+  assert.deepEqual(hitsOut(flat), ['even-rhythm']);
+  assert.deepEqual(hitsOut(flatRu), ['even-rhythm']);
+  assert.match(run(['--outward', '-'], flat).out, /1:1 even-rhythm "5 sentences of 11-14 words"/u);
+  assert.deepEqual(hitsOut(varied), [], 'a natural paragraph');
+  assert.deepEqual(hitsOut(flat.split('. ').slice(0, 4).join('. ')), [], 'four are not a run');
+  assert.deepEqual(hitsOut(`${flat.split('. ').slice(0, 2).join('. ')}.\n\n- a list item here\n\n${flat.split('. ').slice(2).join('. ')}`), [], 'a list breaks the run');
+  assert.deepEqual(hitsOut('One two three four five six seven eight. Nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen. Eighteen nineteen twenty twenty-one twenty-two twenty-three twenty-four twenty-five twenty-six twenty-seven. A b c d e f g h i j k. I j k l m n o p q r s t.'), ['even-rhythm'], 'eight words is the floor');
+  assert.deepEqual(hitsOut('One two three four five six. Eight nine ten eleven twelve thirteen. Fifteen sixteen seventeen eighteen nineteen twenty. A b c d e f. I j k l m n.'), [], 'under 8 words is a list of short lines, not rhythm');
+});
+
+test('outward: normal Russian technical prose, a table and numbers stay clean', () => {
+  const report = 'Прогон занял 12 минут.\nПричина сбоя: воркер потерял соединение, задания встали в очередь на 40 минут. Перезапуск помог.\n\n| Этап | Время | Итого |\n|---|---|---|\n| сборка | 3 | 3 |\n| тесты | 9 | 12 |\n\nИтого 12 минут: 3, 9, 12.';
+  assert.deepEqual(hitsOut(report), []);
+  assert.equal(run(['--check', '--outward', '-'], report).code, 0);
+});

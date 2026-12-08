@@ -2340,3 +2340,21 @@ named at his next message, with his standing answer of 2026-12-08: start it with
 `dismiss_task`. The handoff skill starts a relaunch with `user_asked` on any turn his message began.
 **Status:** hook tests (4); not seen live: how often the model then starts the card, and whether the auto-mode
 classifier lets a start through on a turn whose words do not name it. Re-count with the same scan about 2026-12-15.
+
+## M107 — Short status narration in the owner's chats, baseline (2026-12-08)
+- **Source:** the main transcripts (`~/.claude/projects/*/*.jsonl`, files changed in the last 7 days, assistant text blocks
+  from the last 7 days, no subagent or sidechain lines, no scratchpad, Temp or worktree projects), read by
+  `tools/skills/unslop/narration.mts`. A review agent measured the same on 2026-12-08 with its own script
+  (999 of 2632 Russian text replies, 38%); the same script run again later that day gave 994 of 2616, and the counter 994 of 2616
+  too, so the definition is the same and the drift is the sliding window.
+- **Definition:** a Russian reply (more Cyrillic than Latin letters) of at most 300 characters in which one of
+  жду, пока идёт/идут, проверяю, запускаю, отправляю, чекаю, смотрю, пушу, открываю, читаю stands at the start or after a
+  space. English: a short reply that opens a line with waiting, running, checking, starting, launching, reading, looking,
+  pushing, opening, sending or "while it/the". The Russian list matches anywhere in the reply, so "Все тесты зелёные, смотрю
+  дальше" counts; the counter also gives the stricter reading, the status word opening the reply.
+- **Numbers (last 7 days, run 2026-12-08):** Russian text replies 2609; short (at most 300) 1949 (75%); narration 991 (38%);
+  narration with the status word opening the reply 262 (10%); English 257 replies, 4 narration (2%). Top opening words of the
+  narration: жду 158, пока 47, все 21, проверяю 21, полный 16, читаю 10, чекаю 10, запускаю 9. The 10 chats with most
+  narration hold 5% to 8% each (77, 75, 62, 50, 49, 38, 35, 34, 33, 33 replies); two chats carry the same title.
+- **Status:** baseline only; no rule changes it yet. Re-run `node tools/skills/unslop/narration.mts --days 7 --json` about
+  2026-12-15 and compare the 38% and the 10%.

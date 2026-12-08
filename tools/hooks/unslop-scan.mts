@@ -9,6 +9,10 @@
 //   node unslop-scan.mts --before <orig> <rewrite>  fact lock: LOST = in the original, missing from the
 //                                                   rewrite; ADDED = new number or URL in the rewrite;
 //                                                   exit 1 when anything is LOST
+//   node unslop-scan.mts --outward <file>           also the weak signs of text that leaves the machine
+//                                                   (letter, issue, post): closing-summary, named-feeling,
+//                                                   even-rhythm. Not for chat replies, where a short
+//                                                   closing line or a long even answer is normal.
 //
 // Strong tells count on one sighting; weak tells count as a density per 1000 words. Fenced blocks, inline
 // code and indented code are never scanned for tics. Exit 0 in report mode, 1 for --check / a lost fact,
@@ -68,6 +72,20 @@ const rules: Rule[] = [
   rule('emoji-heading', 'weak', `^#{1,6}[ \\t]+\\p{Extended_Pictographic}`, true),
 ];
 
+// Weak signs of text sent to people, from the Anti-Algorithm skill's list of default-text marks (owner's yes, 2026-12-08).
+// Hints for the rewrite, never strong tells, and they run only with --outward.
+const outwardRules: Rule[] = [
+  rule('named-feeling', 'weak',
+    `i(?:${Q}m| am) (?:so |very |really |truly |incredibly )?(?:excited|thrilled|delighted|honou?red|proud) to|we(?:${Q}re| are) (?:so |very |really |truly )?(?:excited|thrilled|delighted|proud) to|(?:excited|thrilled|delighted) to (?:announce|share|introduce|present)|(?:very |so )?pleased to (?:announce|share|inform)|рад(?:а|ы)? (?:сообщить|объявить|представить|поделиться)|с (?:огромным|большим) удовольствием|мы (?:очень|искренне|высоко) ценим|(?:радий|рада|раді) (?:повідомити|оголосити|представити|поділитися)|із задоволенням повідомля\\p{L}*`),
+];
+// The last paragraph opens by restating the text. A total ("Итого: 1 240") and "Итого" in a table header are not it:
+// the opener has to be followed by a word.
+const CLOSER = /^[\s*_>]*(?:in short|in summary|to sum up|to summari[sz]e|(?:the )?bottom line|in conclusion|all in all|в итоге|итого|короче говоря|коротко говоря|одним словом|подытоживая|в двух словах|коротше кажучи|у підсумку|підсумовуючи)[*_]*[,:]?[*_]*\s+(?=\p{L})/iu;
+const NOT_PROSE_UNIT = /^[ \t]*(?:(?:[-*+]|\d+[.)])[ \t]|\||#)/u;
+// Five sentences in a row, each of 8 words or more, whose lengths differ by at most 4 words. On the fixtures a flat run
+// spans 2-3 words and a natural paragraph 10 or more; a run of 5 keeps one tidy pair of sentences from counting.
+const RHYTHM = { run: 5, minWords: 8, spread: 4 };
+
 type Stripped = { prose: string; blocks: string[]; spans: string[] };
 const blank = (s: string): string => s.replace(/[^\r\n]/gu, ' ');
 const LIST = /^[ \t]*(?:[-*+]|\d+[.)])[ \t]/u;
@@ -103,9 +121,9 @@ const FILE = /(?<![\p{L}\p{N}_/\\.@-])[\p{L}\p{N}_-]+\.(?:mts|mjs|cjs|tsx?|jsx?|
 const forScan = (prose: string): string => prose
   .replace(/https?:\/\/[^\s<>"')\]]+/gu, blank).replace(/\]\([^)\s]*\)/gu, blank).replace(FILE, blank).replace(/^[ \t]*\|.*$/gmu, blank);
 
-function scan(prose: string): Hit[] {
+function scan(prose: string, outward = false): Hit[] {
   const hits: Hit[] = [];
-  for (const r of rules) for (const m of prose.matchAll(r.re)) hits.push({ at: m.index, id: r.id, tier: r.tier, text: m[0] });
+  for (const r of outward ? [...rules, ...outwardRules] : rules) for (const m of prose.matchAll(r.re)) hits.push({ at: m.index, id: r.id, tier: r.tier, text: m[0] });
   // A paragraph is a unit, but each list item and each table row is its own unit.
   const units: { at: number; text: string }[] = [];
   let off = 0, unit: { at: number; text: string } | null = null;
@@ -121,15 +139,45 @@ function scan(prose: string): Hit[] {
       .filter(d => !/\p{Script=Cyrillic}/u.test(prose.slice(Math.max(0, d.at - 25), d.at + 26)));
     for (const d of dashes.slice(1)) hits.push({ at: d.at, id: 'em-dash-density', tier: 'weak', text: d.text });
   }
+  if (outward) hits.push(...closingSummary(units), ...evenRhythm(units));
   return hits.sort((a, b) => a.at - b.at);
+}
+
+type Unit = { at: number; text: string };
+
+function closingSummary(units: Unit[]): Hit[] {
+  const last = units.at(-1);
+  const m = last && units.length > 1 && !NOT_PROSE_UNIT.test(last.text) ? CLOSER.exec(last.text) : null;
+  return last && m ? [{ at: last.at + m.index, id: 'closing-summary', tier: 'weak', text: m[0].trim() }] : [];
+}
+
+function evenRhythm(units: Unit[]): Hit[] {
+  // null = a list, table or heading: a run does not cross it
+  const sentences: ({ at: number; words: number } | null)[] = [];
+  for (const u of units) {
+    if (NOT_PROSE_UNIT.test(u.text)) { sentences.push(null); continue; }
+    for (const m of u.text.matchAll(/\S[\s\S]*?(?:[.!?…](?=\s|$)|$)/gu)) sentences.push({ at: u.at + m.index, words: countWords(m[0]) });
+  }
+  const hits: Hit[] = [];
+  for (let i = 0; i < sentences.length;) {
+    let lo = Number.POSITIVE_INFINITY, hi = 0, j = i;
+    for (; j < sentences.length; j++) {
+      const s = sentences[j];
+      if (!s || s.words < RHYTHM.minWords || Math.max(hi, s.words) - Math.min(lo, s.words) > RHYTHM.spread) break;
+      lo = Math.min(lo, s.words); hi = Math.max(hi, s.words);
+    }
+    const first = sentences[i];
+    if (first && j - i >= RHYTHM.run) { hits.push({ at: first.at, id: 'even-rhythm', tier: 'weak', text: `${j - i} sentences of ${lo}-${hi} words` }); i = j; } else i++;
+  }
+  return hits;
 }
 
 const tally = (hits: Hit[]): { strong: number; weak: number } => ({ strong: hits.filter(h => h.tier === 'strong').length, weak: hits.filter(h => h.tier === 'weak').length });
 const proseOf = (text: string): string => forScan(strip(text).prose);
 
-function report(text: string): { lines: string[]; strong: number; weak: number } {
+function report(text: string, outward: boolean): { lines: string[]; strong: number; weak: number } {
   const prose = proseOf(text);
-  const hits = scan(prose);
+  const hits = scan(prose, outward);
   const starts = [0];
   for (let i = 0; i < text.length; i++) if (text[i] === '\n') starts.push(i + 1);
   const lines = hits.map(h => {
@@ -210,7 +258,8 @@ function compare(orig: string, next: string): { lines: string[]; lost: number } 
 const read = (p: string): string => readFileSync(p === '-' ? 0 : p, 'utf8').replace(/^\uFEFF/u, '');
 const args = process.argv.slice(2);
 const check = args.includes('--check');
-const rest = args.filter(a => a !== '--check');
+const outward = args.includes('--outward');
+const rest = args.filter(a => a !== '--check' && a !== '--outward');
 try {
   if (rest[0] === '--before' && rest.length === 3) {
     if (rest[1] === '-' || rest[2] === '-') throw new Error('--before reads two files; stdin (-) is not allowed');
@@ -218,11 +267,11 @@ try {
     console.log(lines.join('\n'));
     process.exit(lost ? 1 : 0);
   } else if (rest.length === 1 && rest[0] !== '--before') {
-    const { lines, strong } = report(read(rest[0] ?? ''));
+    const { lines, strong } = report(read(rest[0] ?? ''), outward);
     console.log(lines.join('\n'));
     process.exit(check && strong ? 1 : 0);
   } else {
-    console.error('usage: node unslop-scan.mts [--check] <file | ->\n       node unslop-scan.mts --before <original> <rewritten>');
+    console.error('usage: node unslop-scan.mts [--check] [--outward] <file | ->\n       node unslop-scan.mts --before <original> <rewritten>');
     process.exit(2);
   }
 } catch (e) {

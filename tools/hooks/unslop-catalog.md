@@ -105,3 +105,18 @@ Fix: a plain word, or cut. Word habits change with each model. Structure persist
   Connectives: «в контексте», «на основе», «посредством», «в соответствии с». Fix: a verb.
 - «является»: a density rule, not a ban. More than about one per 500 words: use «это» or a verb.
 - Do not add particles or "liveliness" words to sound alive. That reads foreign.
+
+## 8. Signs of text that leaves the machine (scanner `--outward`)
+
+For a letter, an issue, a post or a message to a vendor, not a chat reply. All three are weak: the scanner marks
+them, the rewrite decides. Source: the Anti-Algorithm skill's list of default-text marks, owner's yes 2026-12-08.
+
+- Closing summary. Ex: a last paragraph that opens "In short,", "Bottom line:", "В итоге", "Итого:", "Короче
+  говоря". Fix: cut it, or end on the last fact. A total ("Итого: 1 240") and a table header are not this.
+- Named feeling. Ex: "I'm excited to share", "we're thrilled to announce", "рад сообщить", "с огромным
+  удовольствием", "мы очень ценим". Fix: the detail that would show it (what changed, for whom, by how much), or cut.
+- Even rhythm. Ex: five sentences in a row, each 8+ words, within 4 words of each other. Fix: let the length follow
+  the content: one short sentence where a fact stands alone, a long one where the reasons belong together. Dense
+  technical docs trip it on a real run of flat sentences; leave them when each carries a fact.
+- Not a sign here: the abrupt or mirrored ending. "An end that just stops" cannot be told from an unfinished text by
+  a pattern, and a mirrored pair ("X for Y, Z for W") is already caught as a contrast frame when it is a correction.

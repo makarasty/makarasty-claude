@@ -1,5 +1,18 @@
 # Changelog
 
+## makarasty-tools 1.20.106 — 2026-12-08
+
+- **Two small additions from the Anti-Algorithm review.** (1) `tools/skills/unslop/narration.mts` counts how many of the
+  assistant's text replies in the owner's chats are short status narration ("Жду…", "Проверяю…", "Waiting…") over the
+  last N days of main transcripts (`--days`, `--json`: top 10 chats, top 15 opening words); its baseline is M107
+  (991 of 2609 Russian replies, 38%; 262, 10%, when the status word opens the reply). (2) `unslop-scan.mts --outward`
+  adds three weak signs for text that leaves the machine, never for chat replies: `closing-summary` (the last paragraph
+  opens "In short," "Bottom line:" "В итоге" "Итого:" and a word follows, so a total or a table header is not it),
+  `named-feeling` ("I'm excited to", "рад сообщить", "с огромным удовольствием", "мы очень ценим") and `even-rhythm`
+  (5 sentences in a row of 8+ words within 4 words of each other; 3 of 56 repo docs trip it). The fourth sign, the abrupt
+  or mirrored ending, is dropped: it has no testable definition. The unslop skill says to pass `--outward` for a letter,
+  an issue or a post; the catalog has the signs in section 8.
+
 ## makarasty-tools 1.20.105 — 2026-12-08
 
 - **Kaguya never saw the words of a letter the chat wrote to a file.** The text a chat sends outward often lives in a
