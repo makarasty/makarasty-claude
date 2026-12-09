@@ -1,5 +1,32 @@
 # Changelog
 
+## makarasty-tools 1.20.111 — 2026-12-09
+
+- **The page shell is the «Лента».** The owner picked it on 2026-12-09 among four formats built on the same real LifeLines
+  screens (halves, ribbon, slides, grid). Each block is one stage (a curtain: today or «Было» on the left, the option in
+  focus on the right, each side named in its colour) over a ribbon of equal option cards (thumbnail, letter, short name,
+  first sentence, «рекомендую», «слева», its own «Выбрать» / «Выбрано ✓»). A card click puts it on the right, Shift or
+  «слева» on the left; the cards under the last `~` view set every view. The per-half switches and the pick row are gone;
+  marks stay pins plus chips under the picture (the prototype's label pills covered the app's words). Kit `[data-dv]`
+  pages render the same (cards from `data-title` / `data-line`, a live frame scaled as the thumbnail). Two old bugs fixed
+  on the way: button text was never ink-centred on first load (centring ran while the page was hidden), and a pin pushed
+  to the swipe line could land on ink.
+- **One question, one comparison per block.** The owner on 2026-12-09: «Тут получается 2 вопроса и варианты ответа, где
+  можно выбрать только один вариант ответа. Нелогично». `~` views that pair different options are merged into one
+  comparison when each screen's caption names an option once, else report.mts refuses the page; a caption that is only a
+  letter («A») takes the option's label (the switch read «A A»); check.mts round 11 fails a block with more than one
+  comparison, round 12 drives the cards (a click puts its screen on the right and moves nothing, «слева», one screen never
+  on both sides, other views follow, a pick fills only its card, cards of one size in balanced rows).
+- **Rules from his answers of the same day**, in the new `FORMS.md` (which form shows which data) and SKILL.md: a report
+  «что сделано» and a decision page «что решить» are two documents (report.mts refuses a page mixing keep-or-revert with
+  open choices); a look the chat decides is 2-3 variants on the live screen, each its own file (report.mts refuses a
+  keep-or-revert question about a look that names nothing broken); variants of a whole page are separate files, no wrapper
+  page; no pixel charts, a move is its before/after clip (report.mts refuses `"y":"px"`).
+- **clipfit.mts** fits clips of one change to one clock: the event second of each (`clip.mp4@3.2`) lands at the same time,
+  all end together, `--gif` adds GIFs. On the Run check clips: 14.47 / 14.47 / 14.53 s became 15.04 s each.
+- check.mts read a point on a twin half (both halves on one screen, stacked) as «leaves the screen»; it now reads the
+  point the click placed.
+
 ## makarasty-tools 1.20.110 — 2026-12-09
 
 - **Kaguya counts what ran earlier in the session.** A judged hand-over closed the task and dropped its calls, so a check or an answer from one turn

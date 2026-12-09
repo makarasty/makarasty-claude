@@ -365,11 +365,12 @@ async function main(argv: string[]): Promise<number> {
       bytes[basename(f)] = statSync(f).size;
       if (f.endsWith(`.${o.format}`) && statSync(f).size > 3 * 1048576) console.error(`record: ${basename(f)} is ${mb(statSync(f).size)} MB; the report page embeds clips as base64 and must stay under 15 MB`);
     }
-    // The report skill's shape of done work: the question's shot is the before, «Оставить так» carries the after.
+    // The report skill's shape of done work: the question's shot is the before, «Оставить так» carries the after. The track
+    // is no shot of the page: report.mts refuses a chart in screen pixels (owner, 2026-12-09: a move is shown as its clip);
+    // its numbers go in the proof.
     const md = [
       '? <заголовок вопроса>',
       `![${o.labelBefore}](before.${o.format})`,
-      ...(chart !== null && o.track !== null ? [`![${o.track} по времени](track.chart.json)`] : []),
       '* Оставить так | ... | высокая: ...',
       `  ![${o.labelAfter}](after.${o.format})`,
       '- Вернуть как было | ...',

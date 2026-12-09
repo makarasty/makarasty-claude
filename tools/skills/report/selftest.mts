@@ -176,7 +176,7 @@ check('halves: a before/after pair shows no option line, no confidence and no «
 check('halves: a pair says «рекомендую» only when the chat recommends going back', halves('? А?\n![Было](s.png)\n- Оставить так | x | высокая: y\n  ![Стало](s.png)\n* Вернуть как было | z').html.includes('data-dv-opt="now" data-title="Было" data-ak="Вернуть как было" data-pick="Вернуть как было" data-hint="z" data-rec="рекомендую"'));
 check('halves: no shot is printed twice (the options lose theirs to the halves)', count(done.html, /class="ak-shot"/gu) === 2);
 const variants = halves('? Какая карточка?\n![Сейчас](s.png)\n- Компактная | меньше | вкус: x\n  ![A](s.png)\n- Сначала название | крупнее\n  ![B](s.png)\n- Оставить | как сейчас\n- Переделать | по комментарию');
-check('halves: two variants and "now" make three screens; "now" is kept by the first option without a shot', count(variants.html, /class="dv-opt"/gu) === 3 && variants.html.includes('data-dv-opt="B" data-title="B" data-ak="Сначала название"') && variants.html.includes('data-dv-opt="now" data-title="Сейчас" data-ak="Оставить"') && !variants.html.includes('data-ak="Переделать"'), variants.errors.join(' | '));
+check('halves: two variants and "now" make three screens; "now" is kept by the first option without a shot; a lone-letter caption gives way to the option name', count(variants.html, /class="dv-opt"/gu) === 3 && variants.html.includes('data-dv-opt="B" data-title="Сначала название" data-ak="Сначала название"') && variants.html.includes('data-dv-opt="now" data-title="Сейчас" data-ak="Оставить"') && !variants.html.includes('data-ak="Переделать"'), variants.errors.join(' | '));
 const lone = halves('? Блок 3. Поиск\n![правка сделана до снимка](-)\n* Оставить так | Остаётся | средняя: снимка «до» нет\n  ![Стало](s.png)\n- Вернуть как было | Откатится');
 check('halves: one shot alone is one screen with a visible "no before" line and its reason', lone.errors.length === 0 && count(lone.html, /class="dv-opt"/gu) === 1 && lone.html.includes('<p class="dv-nobefore">Снимка «как было» нет: правка сделана до снимка</p>'), lone.errors.join(' | '));
 check('halves: one shot with no stated reason still says the before is missing', halves('? А?\n* Оставить так | x | высокая: y\n  ![Стало](s.png)\n- Вернуть | z').html.includes('<p class="dv-nobefore">Снимка «как было» нет</p>'));
@@ -317,6 +317,9 @@ writeFileSync(join(cdir, 'bad.chart.json'), '{nope');
 writeFileSync(join(cdir, 'clip.webm'), 'not a real clip');
 const inBlock = build(askMd('? Шапка не прыгает\n![Было](clip.webm)\n![Где кнопка](y.chart.json)\n* Оставить так | x | высокая: y\n  ![Стало](clip.webm)\n- Вернуть как было | z'), cdir);
 check('chart: a chart shot in a question is no half: it sits in the block under the halves', /<div class="dv" data-dv>[\s\S]*<figure class="dv-chart rp-chartfig"><figcaption>Где кнопка<\/figcaption><svg class="rp-chart"/u.test(inBlock.html) && count(inBlock.html, /<section class="dv-opt" data-dv-opt="[^"]*" data-title=/gu) === 2, inBlock.errors.join(' | '));
+writeFileSync(join(cdir, 'px.chart.json'), JSON.stringify({ kind: 'line', x: 'мс', y: 'px', series: [{ name: 'Было', points: [[0, 1], [1, 2]] }] }));
+// Owner, 2026-12-09: «зачем показывать разницу в пикселях графиком? ... Лучше показать на примере гифкой».
+check('chart: a chart in screen pixels is an error that sends to a clip', /screen pixels; a move is shown as a clip/u.test(build(`${head}![Где кнопка](px.chart.json)\n`, cdir).errors.join(' ')));
 check('chart: a chart on its own line is a figure; bad JSON is an error', build(`${head}![Где кнопка](y.chart.json)\n`, cdir).html.includes('<figure class="rp-chartfig">') && /not JSON/u.test(build(`${head}![x](bad.chart.json)\n`, cdir).errors.join(' ')));
 const media = (o: Partial<{ text: string; stills: number; moving: number; modes: boolean; swiping: boolean }>): string[] => judgeMedia(toMedia([{ n: 1, text: '', stills: 0, moving: 0, modes: false, swiping: false, ...o }]));
 check('media check: a block about a skeleton with only stills fails; with a video, or with no motion words, it passes', media({ text: 'Скелетон при загрузке', stills: 2 }).length === 1 && media({ text: 'Скелетон при загрузке', stills: 2, moving: 2 }).length === 0 && media({ text: 'Отступ 12 px', stills: 2 }).length === 0 && media({ text: 'header jumps while loading', stills: 1 }).length === 1);
@@ -418,7 +421,7 @@ rmSync(cdir, { recursive: true, force: true });
 // Round 8 (owner, 2026-12-03: «должно быть одним тейком»): every medium of one question in its one block, "~" views.
 const { judgeSplit, SPLIT_PROBE, toSplit } = await import('./check.mts');
 const kdir = mkdtempSync(join(tmpdir(), 'report-selftest-k-'));
-writeFileSync(join(kdir, 'y.chart.json'), JSON.stringify({ kind: 'line', x: 'мс', y: 'px', series: [{ name: 'Было', points: [[0, 1240], [3800, 1240], [3810, 979], [6000, 979]] }, { name: 'Стало', points: [[0, 979], [6000, 979]] }] }));
+writeFileSync(join(kdir, 'y.chart.json'), JSON.stringify({ kind: 'line', x: 'мс', y: 'запросов', series: [{ name: 'Было', points: [[0, 1240], [3800, 1240], [3810, 979], [6000, 979]] }, { name: 'Стало', points: [[0, 979], [6000, 979]] }] }));
 writeFileSync(join(kdir, 'bars.chart.json'), JSON.stringify({ kind: 'bars', unit: 'мс', series: ['Было', 'Стало'], rows: [{ label: 'Первый кадр', values: [1200, 800] }, { label: 'Готово', values: [3400, 2100] }] }));
 // The scene tries to reach the page and the network, then says what it got (the page cannot read it otherwise).
 writeFileSync(join(kdir, 'scene.html'), '<canvas id="c" width="640" height="400"></canvas><script>let hacked="no",csp="none";document.addEventListener("securitypolicyviolation",()=>{csp="hit"});try{parent.document.title="HACKED";hacked="yes"}catch(e){}const g=document.getElementById("c").getContext("2d");let t=0;(function f(){t+=.04;g.fillStyle="#0a0e13";g.fillRect(0,0,640,400);g.fillStyle="#00daf6";g.fillRect(300+Math.cos(t)*200,180+Math.sin(t)*120,40,40);requestAnimationFrame(f)})();fetch("https://example.com/",{mode:"no-cors"}).then(()=>"net",()=>"blocked").then((net)=>setTimeout(()=>parent.postMessage({sceneProbe:{hacked,net,csp}},"*"),400))</script>');
@@ -427,6 +430,28 @@ const vb = build(viewsMd, kdir);
 check('views: a question of five "~" views is one block: five pairs or screens, numbered, one set of picks under the last', count(vb.html, /<section class="dv-view">/gu) === 5 && count(vb.html, /data-dv data-dv-nopick>/gu) === 4 && vb.html.includes('<span class="dv-vn">5/5</span>') && vb.html.includes('<p class="dv-vc">Рамка показывает место.</p>'), vb.errors.join(' | '));
 check('views: a scene is a sandboxed frame with no origin and no network (CSP), sized from its #w and #h', vb.html.includes('<iframe sandbox="allow-scripts" title="Сцена" width="640" height="400" srcdoc="') && vb.html.includes('Content-Security-Policy') && vb.html.includes('default-src'), vb.errors.join(' | '));
 check('views: a shot on the question or an option beside "~" views is an error; an empty view is an error', /every shot goes under a view/u.test(build(askMd('? А?\n![x](s1.png)\n~ Вид\n![Было](s1.png) ![Стало](s2.png)\n* Да | x | высокая: y\n- Нет | z'), kdir).errors.join(' ')) && /nothing to show/u.test(build(askMd('? А?\n~ Пусто\n* Да | x | высокая: y\n- Нет | z'), kdir).errors.join(' ')));
+// Round 11 (owner, 2026-12-09: two views pairing other options over one row of four picks read as two questions).
+const { judgeComparisons, toComparisons } = await import('./check.mts');
+const vdir = mkdtempSync(join(tmpdir(), 'report-selftest-v-'));
+writeFileSync(join(vdir, 's.png'), png);
+const twoPairs = markup(build(askMd('? Как выглядит список\n~ Сейчас и рекомендованный\n![Сейчас](s.png) ![Карточка на месяц](s.png)\n~ Два других\n![Как в ветке](s.png) ![Как Audit log](s.png)\n* Карточка на месяц | Одна карточка. | вкус\n- Как в ветке | Карточка на проверку.\n- Как Audit log | Строки.\n- Оставить как сейчас | Плашки.'), vdir));
+check('views: two views pairing different options become one comparison: no views, four screens on the halves\' switch, each option picked under its screen', twoPairs.errors.length === 0 && !twoPairs.html.includes('<section class="dv-view">') && count(twoPairs.html, /<section class="dv-opt"/gu) === 4 && ['Карточка на месяц', 'Как в ветке', 'Как Audit log', 'Оставить как сейчас'].every((l) => twoPairs.html.includes(`data-ak="${l}"`)), twoPairs.errors.join(' | '));
+check('views: two views that cannot be one comparison (today twice beside two options) are an error naming both pairs', /compare 2 different pairs/u.test(build(askMd('? А?\n~ Один\n![Сейчас](s.png) ![Да](s.png)\n~ Два\n![Сейчас](s.png) ![Нет](s.png)\n* Да | x | высокая: y\n- Нет | z\n- Оставить как сейчас | w'), vdir).errors.join(' ')));
+const tabView = build(askMd('? Б?\n~ Сверху\n![Сейчас](s.png) ![В ветке](s.png) ![На месте](s.png)\n~ Пролистан\n![Сейчас](s.png) ![В ветке](s.png) ![На месте](s.png)\n* На месте | x | высокая: y\n- В ветке | z\n- Оставить как сейчас | w'), vdir);
+const lastView = tabView.html.split('<section class="dv-view">').at(-1) ?? '';
+check('views: three screens in a view, each captioned with its option, pick that option under each half of the last view; states never pick', tabView.errors.length === 0 && ['На месте', 'В ветке', 'Оставить как сейчас'].every((l) => lastView.includes(`data-ak="${l}"`)) && count(tabView.html, /data-shows="На месте"/gu) === 2, tabView.errors.join(' | '));
+const letterCap = build(askMd('? В?\n![Как сейчас](s.png)\n* A: статус одним словом | x | вкус\n  ![A](s.png)\n- B: цветной значок | y\n  ![B](s.png)\n- Оставить как сейчас | z'), vdir);
+check('an option screen captioned with its letter alone is headed by the option\'s name (the switch read «A A»)', letterCap.html.includes('data-title="A: статус одним словом"') && letterCap.html.includes('data-title="B: цветной значок"'), letterCap.errors.join(' | '));
+const { plan, parseClip } = await import('./clipfit.mts');
+const fits = plan([{ path: 'a', event: 1, duration: 10 }, { path: 'b', event: 3, duration: 9 }]);
+check('clipfit: the earlier event is held to the later one and every clip ends at one length', fits[0]?.head === 2 && fits[0].tail === 0 && fits[0].total === 12 && fits[1]?.head === 0 && fits[1].tail === 3 && JSON.stringify(parseClip('x.mp4@3.5')) === '{"path":"x.mp4","event":3.5}' && JSON.stringify(parseClip('y.webm')) === '{"path":"y.webm","event":0}', JSON.stringify(fits));
+const mixedKinds = build(askMd('? Шапка не прыгает\n![Было](s.png)\n* Оставить так | x | высокая: y\n  ![Стало](s.png)\n- Вернуть как было | z\n? Какая строка?\n![Сейчас](s.png)\n* A | x | вкус\n  ![A](s.png)\n- Оставить как сейчас | z'), vdir);
+check('two documents: a page with a done change and an open choice is refused', /two documents/u.test(mixedKinds.errors.join(' ')), mixedKinds.errors.join(' | '));
+const lookOnly = build(askMd('? Новый вид карточки\nКарточка выглядит иначе: название сверху.\n![Было](s.png)\n* Оставить так | Новый вид. | вкус\n  ![Стало](s.png)\n- Вернуть как было | Старый вид.'), vdir);
+const lookFix = build(askMd('? Шапка не прыгает\nВид тот же, шапка прыгала на 5 px при переходе.\n![Было](s.png)\n* Оставить так | Стоит. | высокая: замер\n  ![Стало](s.png)\n- Вернуть как было | Прыгает.'), vdir);
+check('variants rule: keep-or-revert on a look the chat decided is refused; a fix that names what was broken passes', /2-3 variants/u.test(lookOnly.errors.join(' ')) && !/2-3 variants/u.test(lookFix.errors.join(' ')), `${lookOnly.errors.join(' | ')} || ${lookFix.errors.join(' | ')}`);
+check('comparisons check: a question block with two different pairs fails, one pair (states of it included) passes', judgeComparisons(toComparisons([{ head: 'Список', pairs: ['a | b', 'c | d'] }])).length === 1 && judgeComparisons(toComparisons([{ head: 'x', pairs: ['a | b'] }, { head: 'y', pairs: [] }])).length === 0);
+rmSync(vdir, { recursive: true, force: true });
 check('split check: a «Было» / «Стало» pair outside the question fails; one inside, or a lone picture outside, passes', judgeSplit(toSplit([{ head: 'Видео', was: 1, became: 1 }])).length === 1 && judgeSplit(toSplit([{ head: 'Видео', was: 1, became: 0 }, { head: 'x', was: 0, became: 0 }])).length === 0);
 if (chromium === null || ff === null) console.log(`skip the one-block browser cases: ${chromium === null ? 'Playwright' : 'ffmpeg'} not found`);
 else {
@@ -527,18 +552,20 @@ else {
       check(`proof fold ${w}: the intro line shows and no line of «Чем проверено» lies over it, folded or open`, field(closed, 'intro') === true && field(closed, 'hit') === 0 && field(opened, 'hit') === 0, JSON.stringify({ closed, opened }));
       await p.goto(pathToFileURL(join(fdir, 'two.html')).href);
       await p.waitForTimeout(1200);
-      const t: unknown = JSON.parse(String(await p.evaluate('JSON.stringify({ refs: document.querySelectorAll(".dv-ref").length, picks: [...document.querySelectorAll(".ak-q")].map((q) => [...q.querySelectorAll(".dv-slot > button.dv-pick, .dv-extra > button")].map((b) => b.textContent.trim())) })')));
-      check(`two shots ${w}: no «Для сравнения»; every option of both questions is a button`, field(t, 'refs') === 0 && JSON.stringify(field(t, 'picks')) === JSON.stringify([['Вернуть как было', 'Оставить так'], ['Оставить так', 'Вернуть как было', 'Третий путь']]), JSON.stringify(t));
+      const t: unknown = JSON.parse(String(await p.evaluate('JSON.stringify({ refs: document.querySelectorAll(".dv-ref").length, picks: [...document.querySelectorAll(".ak-q")].map((q) => [...q.querySelectorAll(".dv-card:has(> .dv-cfoot > button.dv-pick) .dv-cn")].map((b) => b.textContent.trim())) })')));
+      check(`two shots ${w}: no «Для сравнения»; every option of both questions is a card with its pick`, field(t, 'refs') === 0 && JSON.stringify(field(t, 'picks')) === JSON.stringify([['Вернуть как было', 'Оставить так'], ['Оставить так', 'Вернуть как было', 'Третий путь']]), JSON.stringify(t));
       if (font !== '') {
         await p.goto(pathToFileURL(join(fdir, 'font.html')).href);
         await p.waitForTimeout(900);
-        const widths = async (): Promise<number[]> => { const v: unknown = JSON.parse(String(await p.evaluate('JSON.stringify([...document.querySelectorAll(".dv-slot > button.dv-pick")].map((b) => b.getBoundingClientRect().width))'))); return Array.isArray(v) ? v.map(Number) : []; };
+        const widths = async (): Promise<number[]> => { const v: unknown = JSON.parse(String(await p.evaluate('JSON.stringify([...document.querySelectorAll(".dv-card button.dv-pick")].map((b) => b.getBoundingClientRect().width))'))); return Array.isArray(v) ? v.map(Number) : []; };
         const before = await widths();
         // Read before the late style lands: a new <style> rebuilds the CSS faces as new, unloaded objects.
         const hidden = String(await p.evaluate('[...document.fonts].filter((f) => f.family.replace(/"/g, "") === "Hidden Face").map((f) => f.status).join()'));
         await p.waitForTimeout(2200);
         const after = await widths();
-        check(`late font ${w}: a face that loads after the first measure widens the picks and they stay one width`, after.length === 2 && Math.max(...after) > Math.max(...before) + 0.5 && Math.abs((after[0] ?? 0) - (after[1] ?? 0)) < 0.5, JSON.stringify({ before, after }));
+        // The card picks are sized by their words (2026-12-09, «Лента»): the late face changes their width (this Courier
+        // is narrower for «Выбрано»), and they stay one width.
+        check(`late font ${w}: a face that loads after the first measure resizes the picks and they stay one width`, after.length === 2 && Math.abs(Math.max(...after) - Math.max(...before)) > 0.5 && Math.abs((after[0] ?? 0) - (after[1] ?? 0)) < 0.5, JSON.stringify({ before, after }));
         check(`late font ${w}: a face only a hidden element uses is loaded before the shell measures`, hidden === 'loaded', hidden);
       }
       await p.close();

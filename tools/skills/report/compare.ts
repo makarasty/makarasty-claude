@@ -6,17 +6,22 @@
    each starting with its screen (a .frame of live HTML, a figure, img, video or iframe), then an optional <ol class="dv-notes">
    (li data-short is the chip, the li text the note on hover, li n matches .mk-pin n) and <p class="dv-sure">. The question is
    the .dv-q inside the block or the .ak-q around it. data-ak names the ask.js option (its data-v) a screen picks; with no
-   data-ak at all, variant i picks option i and "now" the last ("keep as is"). Options no screen picks get a button under
-   the halves. #B opens variant B on the right. html.dv-on without data-dv (a report without pictures) gets bar and foot. */
+   data-ak at all, variant i picks option i and "now" the last ("keep as is"). Layout «Лента» (owner, 2026-12-09, picked
+   from three prototypes): one stage (the halves, or the swipe card over them) and under it a ribbon of equal cards, one
+   per option, each with its thumbnail, name, first sentence and its own pick; a click on a card puts its screen on the
+   right, Shift+click or «слева» on the left. Options no screen picks are cards without a thumbnail. #B opens variant B
+   on the right. html.dv-on without data-dv (a report without pictures) gets bar and foot. */
 
 /** One screen of a block: its section, the ask.js option it picks (if any) and the button that picks it. */
 interface DvScreen { o: HTMLElement; ak: HTMLElement | undefined; pick: HTMLElement }
+/** One card of the ribbon: the screen it puts on the stage (none for an option without a screen), its option and pick. */
+interface DvCard { card: HTMLElement; s: DvScreen | undefined; ak: HTMLElement | undefined; pick: HTMLElement; side: HTMLButtonElement | null; thumb: HTMLElement }
 /** What a block's screens are: a live frame (scaled by zoom), a picture, a video, or anything else (left as it is). */
 interface DvMedia { s: DvScreen; m: HTMLElement | null; kind: 'frame' | 'img' | 'video' | 'iframe' | 'chart' | '' }
 interface DvMeasured { list: DvMedia[]; widest: number; frames: boolean }
-/** What a block needs of the page: its half width, the most it may have, whether it stacks, its widest pick. */
-interface DvNeed { col: number; max: number; stack: boolean; pw: number }
-interface DvBlock { loaded: () => Promise<unknown>; ready: () => DvMeasured; fit: (r: DvMeasured) => DvNeed; settle: (col: number, pw: number, need: DvNeed) => void; q: HTMLElement | null; dv: HTMLElement; row: HTMLElement; marks: () => void }
+/** What a block needs of the page: its half width, the most it may have, whether it stacks. */
+interface DvNeed { col: number; max: number; stack: boolean }
+interface DvBlock { loaded: () => Promise<unknown>; ready: () => DvMeasured; fit: (r: DvMeasured) => DvNeed; settle: (col: number, need: DvNeed) => void; q: HTMLElement | null; dv: HTMLElement; row: HTMLElement; marks: () => void }
 
 (() => {
   const D = document;
@@ -31,8 +36,8 @@ interface DvBlock { loaded: () => Promise<unknown>; ready: () => DvMeasured; fit
   setTimeout(unhide, 5000);
   const ru =!/^en/iu.test(root.lang || 'ru');
   const L = ru
-    ? { pick: 'Выбрать этот вариант', pickKey: (k: string) => `Выбрать ${k}`, keep: 'Оставить как сейчас', ref: 'Для сравнения', proof: 'Чем проверено', of: (a: number, b: number) => `${a} из ${b}`, block: (a: number, b: number) => `Блок ${a} из ${b}`, all: 'Все макеты', prev: 'Предыдущий блок', next: 'Следующий блок', prevPage: 'Предыдущий макет', nextPage: 'Следующий макет', side: 'Рядом', stacked: 'Друг под другом', swipe: 'Шторка', modes: 'Как сравнить', which: 'Какой вариант оставить?', marksOn: 'Рамки показаны · нажми, чтобы скрыть', marksOff: 'Рамки скрыты · нажми, чтобы показать', copyName: 'нажми, чтобы скопировать', divider: 'Граница шторки', playPause: 'Пуск или пауза для обеих половин', scrub: 'Время в обеих половинах', time: (t: number, n: number) => `${t.toFixed(1).replace('.', ',')} из ${n.toFixed(1).replace('.', ',')} с` }
-    : { pick: 'Take this one', pickKey: (k: string) => `Take ${k}`, keep: 'Keep as it is', ref: 'For comparison', proof: 'How it was checked', of: (a: number, b: number) => `${a} of ${b}`, block: (a: number, b: number) => `Block ${a} of ${b}`, all: 'All mockups', prev: 'Previous block', next: 'Next block', prevPage: 'Previous mockup', nextPage: 'Next mockup', side: 'Side by side', stacked: 'One above the other', swipe: 'Swipe', modes: 'How to compare', which: 'Which one stays?', marksOn: 'Marks shown · click to hide', marksOff: 'Marks hidden · click to show', copyName: 'click to copy', divider: 'Swipe divider', playPause: 'Play or pause both halves', scrub: 'Time in both halves', time: (t: number, n: number) => `${t.toFixed(1)} of ${n.toFixed(1)} s` };
+    ? { take: 'Выбрать', taken: 'Выбрано', left: 'слева', leftTip: 'Показать на шторке слева', cardHint: 'Щелчок — показать справа; Shift+щелчок или «слева» — слева.', rec: 'рекомендую', now: 'сейчас', keep: 'Оставить как сейчас', ref: 'Для сравнения', proof: 'Чем проверено', of: (a: number, b: number) => `${a} из ${b}`, block: (a: number, b: number) => `Блок ${a} из ${b}`, all: 'Все макеты', prev: 'Предыдущий блок', next: 'Следующий блок', prevPage: 'Предыдущий макет', nextPage: 'Следующий макет', side: 'Рядом', stacked: 'Друг под другом', swipe: 'Шторка', modes: 'Как сравнить', which: 'Какой вариант оставить?', marksOn: 'Рамки показаны · нажми, чтобы скрыть', marksOff: 'Рамки скрыты · нажми, чтобы показать', copyName: 'нажми, чтобы скопировать', divider: 'Граница шторки', playPause: 'Пуск или пауза для обеих половин', scrub: 'Время в обеих половинах', time: (t: number, n: number) => `${t.toFixed(1).replace('.', ',')} из ${n.toFixed(1).replace('.', ',')} с` }
+    : { take: 'Take', taken: 'Taken', left: 'left', leftTip: 'Show on the left of the swipe', cardHint: 'Click: show on the right; Shift+click or «left»: on the left.', rec: 'recommended', now: 'now', keep: 'Keep as it is', ref: 'For comparison', proof: 'How it was checked', of: (a: number, b: number) => `${a} of ${b}`, block: (a: number, b: number) => `Block ${a} of ${b}`, all: 'All mockups', prev: 'Previous block', next: 'Next block', prevPage: 'Previous mockup', nextPage: 'Next mockup', side: 'Side by side', stacked: 'One above the other', swipe: 'Swipe', modes: 'How to compare', which: 'Which one stays?', marksOn: 'Marks shown · click to hide', marksOff: 'Marks hidden · click to show', copyName: 'click to copy', divider: 'Swipe divider', playPause: 'Play or pause both halves', scrub: 'Time in both halves', time: (t: number, n: number) => `${t.toFixed(1)} of ${n.toFixed(1)} s` };
   const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls = '', text?: string): HTMLElementTagNameMap[K] => {
     const e = D.createElement(tag);
     if (cls !== '') e.className = cls;
@@ -52,14 +57,24 @@ interface DvBlock { loaded: () => Promise<unknown>; ready: () => DvMeasured; fit
   const has = (s: string | undefined): s is string => s !== undefined && s !== '';
   const PARTS = ['dv-line', 'dv-screen', 'dv-notes', 'dv-sure'];
   const part = (o: HTMLElement, cls: string): HTMLElement | null => o.querySelector<HTMLElement>(`:scope > .${cls}`);
-  // A pick keeps its own words; the picked state is colour and a tick whose room is always there (owner, round 3).
-  const pickButton = (text: string, onPick: () => void, cls = 'dv-pick'): HTMLButtonElement => {
-    const b = el('button', cls);
+  /* A card's pick: «Выбрать», «Выбрано» and a tick once picked (owner, 2026-12-09, «Лента»; the card beside it names the
+     option, so the button no longer has to). Both words share one cell and the tick's room is always there, so a pick
+     resizes nothing (owner, round 3). */
+  const pickButton = (name: string, onPick: () => void): HTMLButtonElement => {
+    const b = el('button', 'dv-pick');
     b.type = 'button';
-    b.append(el('span', 'dv-pick-t', text), el('i', 'dv-tick'));
-    b.onclick = onPick;
+    b.setAttribute('aria-label', `${L.take}: ${name}`);
+    b.append(el('span', 'dv-pick-t', L.take), el('span', 'dv-pick-t dv-pick-on', L.taken), el('i', 'dv-tick'));
+    b.onclick = (e) => {
+      e.stopPropagation();
+      onPick();
+    };
     return b;
   };
+  // A sentence ends at . ! ? not quoted as a symbol (the «?» icon's name is no end), before a capital or a digit.
+  const firstSentence = (t: string): string => /^.+?[^«\s][.!?][»")]?(?=\s+[«"(]?[А-ЯЁA-Z0-9])/u.exec(t)?.[0] ?? t;
+  // Another view of the same question: called with the ids of the screens to show on its two sides.
+  const peers = new WeakMap<HTMLElement, (ids: readonly string[]) => void>();
 
   /* Glyphs centred by their ink, not their line box (owner, round 3: «в круг нормально значок разместиться не может»): a
      digit or capital in a circle or pill, measured with canvas metrics in the element's own font, is moved by the
@@ -87,9 +102,9 @@ interface DvBlock { loaded: () => Promise<unknown>; ready: () => DvMeasured; fit
     const r = span.getBoundingClientRect();
     return { x: r.left + (m.actualBoundingBoxRight - m.actualBoundingBoxLeft) / 2, y: base - band / 2 };
   };
-  const GLYPHS = '.mk-pin, .dv-key, .ak-n, .dv-notes li > b, .ak-rec, .dv-seg-t, .dv-pick-t, .dv-modes > button, .dv-count, .dv-from > .ak-acct, .dv-from-l, .mk-top .ak-dock .ak-btn:not(.dv-mk-t) > span, .dv-all-t, .dv-all-s, .dv-proof > summary';
+  const GLYPHS = '.mk-pin, .dv-badge, .ak-n, .dv-notes li > b, .ak-rec, .dv-pick-t, .dv-modes > button, .dv-count, .dv-from > .ak-acct, .dv-from-l, .mk-top .ak-dock .ak-btn:not(.dv-mk-t) > span, .dv-all-t, .dv-all-s, .dv-proof > summary';
   // Buttons whose content (icon, letter, words) sits centred as one group: the visible part only, by its ink.
-  const GROUPS = '.dv-tabs button, .dv-pick, .dv-modes > button, .ak-pinic, .dv-all, .mk-top .ak-dock .ak-btn';
+  const GROUPS = '.dv-side, .dv-pick, .dv-modes > button, .ak-pinic, .dv-all, .mk-top .ak-dock .ak-btn';
   // What a page keeps of its halves (which screens, swipe and its line) across a reload, beside ask.js's answers.
   const store = (k: string, v?: unknown): unknown => {
     try {
@@ -727,15 +742,16 @@ interface DvBlock { loaded: () => Promise<unknown>; ready: () => DvMeasured; fit
       }
       const line = o.dataset['line'];
       if (has(line)) o.prepend(el('p', 'dv-line', line));
+      // The line shows two lines at most (the approved page of 2026-12-03 had one short line a half); the rest on hover.
+      const lineEl = part(o, 'dv-line');
+      if (lineEl !== null && lineEl.textContent.trim() !== '') lineEl.title = lineEl.textContent.trim();
       chipsOf(o, o);
       const ak = akFor(o);
       let pick: HTMLElement;
       // data-ak="" is a screen that picks nothing on purpose (a chart, a scene): no «Для сравнения» label under it.
-      if (ak === undefined) pick = nopick || o.dataset['ak'] === '' ? el('span', 'dv-nopick') : el('p', 'dv-pick dv-ref', L.ref);
+      if (ak === undefined) pick = nopick || o.dataset['ak'] === '' ? el('span', 'dv-nopick') : el('p', 'dv-ref', L.ref);
       else {
-        const key = o.dataset['dvOpt'] ?? '';
-        // A pick names the screen it takes (reader: two «Выбрать этот вариант» picked different screens).
-        pick = pickButton(o.dataset['pick'] ?? (o === now ? L.keep : /^[A-Z]$/u.test(key) ? L.pickKey(key) : L.pick), () => { ak.click(); });
+        pick = pickButton(o.dataset['pick'] ?? ak.dataset['v'] ?? '', () => { ak.click(); });
         // A before/after pair keeps what the button does and how sure the chat is on its hover (report.mts data-hint).
         if (has(o.dataset['hint'])) pick.title = o.dataset['hint'];
       }
@@ -755,16 +771,8 @@ interface DvBlock { loaded: () => Promise<unknown>; ready: () => DvMeasured; fit
 
     all.forEach((s, i) => { s.ak?.setAttribute('data-ko', String(i + 1)); });
     const mapped = new Set(all.map((s) => s.ak));
-    const extras = named && !nopick ? akOpts().filter((a) => !mapped.has(a)).map((ak) => {
-      const b = pickButton(ak.dataset['v'] ?? '', () => { ak.click(); }, 'dv-pick dv-pick-sec');
-      b.title = ak.querySelector(':scope > p')?.textContent.trim() ?? '';
-      return { b, ak };
-    }) : [];
-    const extraRow = extras.length > 0 ? el('div', 'dv-extra') : null;
-    extras.forEach(({ b, ak }, i) => {
-      ak.setAttribute('data-ko', String(all.length + i + 1));
-      extraRow?.append(b);
-    });
+    const extras = named && !nopick ? akOpts().filter((a) => !mapped.has(a)).map((ak) => ({ b: pickButton(ak.dataset['v'] ?? '', () => { ak.click(); }), ak })) : [];
+    extras.forEach(({ ak }, i) => { ak.setAttribute('data-ko', String(all.length + i + 1)); });
 
     const tags = location.hash.slice(1).split(/[,&]/u);
     const [first, ...rest] = all;
@@ -782,82 +790,146 @@ interface DvBlock { loaded: () => Promise<unknown>; ready: () => DvMeasured; fit
       });
     }
     const keep = (): void => { store(`b${bi}`, { s: shown.map((x) => x.o.dataset['dvOpt'] ?? ''), sw: dv.classList.contains('dv-swiping'), x: xv }); };
-    /* Each half says what it shows (owner, 2026-12-02). Two screens: a heading. Three or more: a segmented control centred
-       on the half, its letter and name on each segment, the one on show filled; it is the heading. The halves are
-       independent: a pick in one never changes the other, and both may show the same screen (round 2: «я сам выберу,
-       что сравнивать»). */
-    const nameOf = (s: DvScreen): string => title(s).replace(/^(?:Вариант|Variant)\s+\S+?:\s*/u, '');
+    /* Each half says what it shows, in its side's colour (owner, 2026-12-09, «Лента»: the left side orange, the right one
+       violet, as the cards that put a screen there are outlined). Which screen shows where is chosen on the ribbon of
+       cards under the stage, so a half carries no switch of its own. */
     const panes = shown.map((_s, side) => {
-      const pane = el('section', 'dv-pane');
+      const pane = el('section', `dv-pane ${side === 0 ? 'dv-side-l' : 'dv-side-r'}`);
       const head = el('h3', 'dv-head');
-      const tabs = el('div', 'dv-tabs');
-      if (all.length > 2) {
-        const nav = el('div', 'dv-show');
-        nav.append(tabs);
-        pane.append(nav);
-        tabs.setAttribute('role', 'tablist');
-        // One Tab stop per switch, arrows move between its segments (a tablist's keys).
-        tabs.addEventListener('keydown', (e) => {
-          const btns = [...tabs.children].filter((x): x is HTMLElement => x instanceof HTMLElement);
-          const at = btns.findIndex((x) => x.getAttribute('aria-selected') === 'true');
-          const to = { ArrowRight: at + 1, ArrowLeft: at - 1, Home: 0, End: btns.length - 1 }[e.key];
-          if (to === undefined) return;
-          e.preventDefault();
-          e.stopPropagation();
-          const b = btns[(to + btns.length) % btns.length];
-          b?.click();
-          b?.focus();
-        });
-        all.forEach((s) => {
-          const b = el('button');
-          const key = s.o.dataset['dvOpt'] ?? '';
-          if (key !== 'now' && key !== '') b.append(el('b', 'dv-key', key));
-          b.append(el('span', 'dv-seg-t', nameOf(s)));
-          b.title = title(s);
-          b.type = 'button';
-          b.setAttribute('role', 'tab');
-          b.onclick = () => {
-            shown[side] = s;
-            render();
-            keep();
-          };
-          tabs.append(b);
-        });
-      } else pane.append(head);
-      pane.append(el('div', 'dv-marks'));
+      pane.append(head, el('div', 'dv-marks'));
       dv.append(pane);
-      return { pane, tabs, head };
+      return { pane, head };
     });
-    /* Under the halves one row: each half's pick centred under it and the comment between them (owner, round 3: «комментарии
-       могли быть на ширине с кнопками»). Stacked or alone, each pick goes back under its own screen. */
     // Chips both shots share sit once under both halves, and stay there in swipe.
     const shared = dv.querySelector<HTMLElement>(':scope > ol.dv-shared');
     if (shared !== null) {
       chipsOf(shared, dv);
       dv.append(shared);
     }
+    // Under the stage the ribbon of cards, then the comment (ask.js's, moved in by start()).
+    const ribbon = el('div', 'dv-ribbon');
     const row = el('div', 'dv-row');
-    const slots = panes.map((_p, i) => el('div', `dv-slot dv-s${i}`));
-    row.append(...slots);
+    // A view that is not its question's last picks nothing: its pair is set by the cards under the last view.
+    if (!nopick) dv.append(ribbon);
     dv.append(row);
-    // A chart of the block (report.mts: a .chart.json shot) sits under the halves, above the picks.
-    row.before(...dv.querySelectorAll(':scope > .dv-chart'));
-    if (extraRow !== null) row.append(extraRow);
+    // A chart of the block (report.mts: a .chart.json shot) sits under the halves, above the cards.
+    (nopick ? row : ribbon).before(...dv.querySelectorAll(':scope > .dv-chart'));
     const shownAt = (side: number): DvScreen => shown[side] ?? first;
     const pane0 = panes[0]?.pane ?? dv;
+    // Which screen a card or a view's side means: the option it shows (report.mts data-shows), else its place.
+    const idOf = (s: DvScreen): string => (has(s.o.dataset['shows']) ? s.o.dataset['shows'] : (s.o.dataset['dvOpt'] ?? ''));
+    /** Screen s goes on side `side`; when it was on the other side, the two swap, so one screen never shows twice. */
+    const put = (s: DvScreen, side: number): void => {
+      if (shown.length < 2) return;
+      if (shownAt(1 - side) === s) shown[1 - side] = shownAt(side);
+      shown[side] = s;
+    };
+    const show = (s: DvScreen, left: boolean): void => {
+      put(s, left ? 0 : 1);
+      render();
+      keep();
+      // The views of one question show the same pair (owner, 2026-12-09: a card sets the side of every view of it).
+      const ids = shown.map(idOf);
+      dv.closest('.dv-views')?.querySelectorAll<HTMLElement>('[data-dv]').forEach((x) => { if (x !== dv) peers.get(x)?.(ids); });
+    };
+    peers.set(dv, (ids) => {
+      ids.forEach((id, side) => {
+        const s = all.find((x) => idOf(x) === id);
+        if (s !== undefined) put(s, side);
+      });
+      render();
+      keep();
+    });
+
+    /* A card (owner, 2026-12-09, «Лента»): the screen's thumbnail, its badge (letter, or «сейчас» / «было» / «стало»), its
+       short name, the first sentence of what it changes (all of it and how sure on hover), «рекомендую», «слева» and its
+       own pick. A click puts the screen on the right, Shift+click or «слева» on the left. */
+    const PREFIX = /^(?:(?:Вариант|Variant)\s+)?([A-ZА-Я0-9]{1,2}):\s*/u;
+    const said = (x: Element | null | undefined): string => (x?.textContent ?? '').replace(/\s+/gu, ' ').trim();
+    const cardFor = (s: DvScreen | undefined, ak: HTMLElement | undefined, pick: HTMLElement): DvCard => {
+      const card = el('div', 'dv-card');
+      // Which screen the card puts on the stage, for check.mts.
+      if (s !== undefined) card.dataset['key'] = s.o.dataset['dvOpt'] ?? '';
+      const t = s === undefined ? '' : title(s);
+      const key = s?.o.dataset['dvOpt'] ?? '';
+      const label = s?.o.dataset['pick'] ?? ak?.dataset['v'] ?? '';
+      // A short caption («Как сейчас», «Было», «Стало») is the badge; a long one leaves the badge to the screen's key.
+      const short = (x: string): string => (x.length <= 12 ? x.toLowerCase().replace(/^как\s+/u, '') : key === 'now' ? L.now : key);
+      const m = s === undefined ? PREFIX.exec(label) : PREFIX.exec(t);
+      let badge = '';
+      let name = t;
+      if (m !== null) [badge, name] = [m[1] ?? '', (s === undefined ? label : t).slice(m[0].length)];
+      else if (s === undefined) name = label;
+      else if (has(label) && label !== t) [badge, name] = [short(t), label.replace(PREFIX, '')];
+      else badge = /^[A-Z]$/u.test(key) ? key : short(t);
+      const lineEl = s === undefined ? null : part(s.o, 'dv-line');
+      const line = said(lineEl) || said(ak?.querySelector(':scope > p:not(.ak-sure)'));
+      const sureEl = s === undefined ? null : part(s.o, 'dv-sure');
+      const sureCopy = sureEl?.cloneNode(true);
+      if (sureCopy instanceof HTMLElement) sureCopy.querySelectorAll('.ak-rec').forEach((x) => { x.remove(); });
+      const sure = said(sureCopy instanceof HTMLElement ? sureCopy : null) || said(ak?.querySelector(':scope > .ak-sure'));
+      const rec = ak?.hasAttribute('data-rec') === true || sureEl?.querySelector('.ak-rec') != null || has(s?.o.dataset['rec']);
+      const thumb = el('div', 'dv-thumb');
+      thumb.inert = true;
+      const text = el('div', 'dv-ctext');
+      const head = el('div', 'dv-cname');
+      if (badge !== '') head.append(el('b', 'dv-badge', badge));
+      head.append(el('span', 'dv-cn', name));
+      text.append(head);
+      if (line !== '') text.append(el('p', 'dv-cline', firstSentence(line)));
+      const foot = el('div', 'dv-cfoot');
+      if (rec) foot.append(el('span', 'ak-rec', L.rec));
+      foot.append(el('span', 'dv-cgap'));
+      let side: HTMLButtonElement | null = null;
+      const movable = s !== undefined && all.length > 1;
+      if (movable) {
+        side = el('button', 'dv-side', L.left);
+        side.type = 'button';
+        side.title = L.leftTip;
+        side.onclick = (e) => {
+          e.stopPropagation();
+          show(s, true);
+        };
+        foot.append(side);
+      }
+      foot.append(pick);
+      const tip = el('div', 'dv-tip');
+      tip.setAttribute('role', 'tooltip');
+      tip.append(el('b', '', label || t));
+      if (line !== '') tip.append(el('p', '', line));
+      if (sure !== '') tip.append(el('p', 'dv-tip-s', sure));
+      if (movable) tip.append(el('p', 'dv-tip-h', L.cardHint));
+      card.append(thumb, text, foot, tip);
+      if (movable) {
+        card.classList.add('dv-card-on');
+        card.tabIndex = 0;
+        card.addEventListener('click', (e) => {
+          if (e.target instanceof Element && e.target.closest('button') !== null) return;
+          show(s, e.shiftKey);
+        });
+        card.addEventListener('keydown', (e) => {
+          if (e.target !== card || (e.key !== 'Enter' && e.key !== ' ')) return;
+          e.preventDefault();
+          show(s, e.shiftKey);
+        });
+      }
+      return { card, s, ak, pick, side, thumb };
+    };
+    const cards: DvCard[] = nopick ? [] : [...all.map((s) => cardFor(s, s.ak, s.pick)), ...extras.map(({ b, ak }) => cardFor(undefined, ak, b))];
+    ribbon.append(...cards.map((c) => c.card));
 
     const on = (ak: HTMLElement | undefined): boolean => ak?.getAttribute('aria-checked') === 'true';
+    // The picked card is filled; the cards on show are outlined in their side's colour.
     const paint = (): void => {
-      all.forEach((s, i) => {
-        s.pick.setAttribute('aria-pressed', String(on(s.ak)));
-        if (all.length > 2) panes.forEach(({ tabs }) => { tabs.children[i]?.classList.toggle('dv-tab-picked', on(s.ak)); });
-      });
-      panes.forEach(({ pane }, side) => {
-        const p = on(shownAt(side).ak);
-        pane.classList.toggle('dv-is-picked', p);
-        slots[side]?.querySelector('button.dv-pick')?.setAttribute('aria-pressed', String(p));
-      });
-      for (const { b, ak } of extras) b.setAttribute('aria-pressed', String(on(ak)));
+      for (const c of cards) {
+        const p = on(c.ak);
+        c.card.classList.toggle('dv-picked', p);
+        if (c.pick instanceof HTMLButtonElement) c.pick.setAttribute('aria-pressed', String(p));
+        const two = shown.length > 1 && c.s !== undefined;
+        c.card.classList.toggle('dv-is-l', two && shownAt(0) === c.s);
+        c.card.classList.toggle('dv-is-r', two && shownAt(1) === c.s);
+        c.side?.setAttribute('aria-pressed', String(two && shownAt(0) === c.s));
+      }
     };
     if (q !== null) new MutationObserver(paint).observe(q, { subtree: true, attributes: true, attributeFilter: ['aria-checked'] });
 
@@ -911,6 +983,8 @@ interface DvBlock { loaded: () => Promise<unknown>; ready: () => DvMeasured; fit
         const [lo, hi] = left ? [0, cut] : [cut, W];
         const ph = 12 * dpr;
         const halos = [...f.querySelectorAll<SVGPathElement>('path.h.bx[data-box]')];
+        // Pins already on this side: a moved pin keeps off them (two pins once stood 9 px apart at the line).
+        const taken: [number, number][] = [];
         f.querySelectorAll<HTMLElement>('.mk-pin[data-b]').forEach((p) => {
           p.dataset['l'] ??= p.style.left;
           p.dataset['t'] ??= p.style.top;
@@ -920,14 +994,27 @@ interface DvBlock { loaded: () => Promise<unknown>; ready: () => DvMeasured; fit
           if (x0 - ph >= lo && x0 + ph <= hi) {
             p.style.left = p.dataset['l'] ?? '';
             p.style.top = p.dataset['t'] ?? '';
+            if (p.style.visibility === '') taken.push([x0, (parseFloat(p.dataset['t'] ?? '0') / 100) * H]);
             return;
           }
           const r = Math.min(c, hi - ph - 2 * dpr);
           const l = Math.max(a, lo + ph + 2 * dpr);
+          /* The corners of the part on show, then any spot up to two pins off its top or bottom edge, nearest the edge
+             first: with the four corners alone a pin sat on the words of a screen whose box edges ran over a row of
+             buttons (2026-12-09, report check, 9 pixels of ink). */
           const spots: [number, number][] = [[r, b], [l, b], [r, d], [l, d]];
-          const busy = spots.map(([x, y]) => busyAt(img, x - ph, y - ph, x + ph, y + ph));
+          const band: [number, number, number][] = [];
+          for (let y = b - 2 * ph; y <= d + 2 * ph; y += 4 * dpr) for (let x = r; x >= l; x -= 4 * dpr) band.push([x, y, Math.min(Math.abs(y - b), Math.abs(y - d))]);
+          spots.push(...band.sort((p1, p2) => p1[2] - p2[2]).map(([x, y]): [number, number] => [x, y]));
+          const busy: number[] = [];
+          for (const [x, y] of spots) {
+            const v = taken.some(([tx, ty]) => Math.abs(tx - x) < 2 * ph && Math.abs(ty - y) < 2 * ph) ? Infinity : busyAt(img, x - ph, y - ph, x + ph, y + ph);
+            busy.push(v);
+            if (v <= 2) break;
+          }
           const ok = busy.findIndex((v) => v <= 2);
           const [x, y] = spots[ok >= 0 ? ok : busy.indexOf(Math.min(...busy))] ?? [r, b];
+          if (p.style.visibility === '') taken.push([x, y]);
           Object.assign(p.style, { left: `${((x / W) * 100).toFixed(2)}%`, top: `${((y / H) * 100).toFixed(2)}%` });
         });
       });
@@ -963,38 +1050,11 @@ interface DvBlock { loaded: () => Promise<unknown>; ready: () => DvMeasured; fit
       // Under the picture when they fit there on one line each, else across the card.
       const pic = inner.getBoundingClientRect();
       Object.assign(chips.style, { left: `${pic.left - p0.left - 12}px`, right: `${p1.right - pic.right - 12}px` });
-      const tight = [...chips.querySelectorAll<HTMLElement>('li')].some((li) => li.scrollWidth > li.clientWidth + 0.5) || chips.scrollWidth > chips.clientWidth + 0.5;
+      // A list on two rows counts too: the halves keep no band for it, and its second row ran under the card into the
+      // ribbon (2026-12-09, «Лента» moved each option's line out of the halves).
+      const twoRows = [...chips.querySelectorAll<HTMLElement>(':scope > .dv-notes')].some((n) => n.offsetHeight > 1.5 * (n.querySelector('li')?.offsetHeight ?? Infinity));
+      const tight = twoRows || [...chips.querySelectorAll<HTMLElement>('li')].some((li) => li.scrollWidth > li.clientWidth + 0.5) || chips.scrollWidth > chips.clientWidth + 0.5;
       if (tight) Object.assign(chips.style, { left: '0px', right: '0px' });
-      /* From three screens up each half's switch stays in the card, over its half of the picture, with its names (red
-         team, round 4: bare «A» / «B» said nothing); letters alone only when the two would not fit side by side. */
-      const shot = inner.getBoundingClientRect();
-      const placeTabs = (): boolean => {
-        const at = panes.map(({ tabs }, side) => {
-          tabs.style.translate = '';
-          if (all.length <= 2) return null;
-          const t = tabs.getBoundingClientRect();
-          const mid = shot.left + shot.width / 2;
-          const want = side === 0 ? Math.min(shot.left + shot.width / 4, mid - 4 - t.width / 2) : Math.max(shot.right - shot.width / 4, mid + 4 + t.width / 2);
-          const x = Math.max(p0.left + t.width / 2 + 8, Math.min(p1.right - t.width / 2 - 8, want));
-          tabs.style.translate = `${(x - (t.left + t.width / 2)).toFixed(1)}px 0`;
-          return [x - t.width / 2, x + t.width / 2];
-        });
-        const [l0, l1] = at;
-        return l0 === null || l1 === null || l0 === undefined || l1 === undefined || (l0[1] ?? 0) + 8 <= (l1[0] ?? 0);
-      };
-      dv.classList.remove('dv-sw-short');
-      if (!placeTabs()) {
-        dv.classList.add('dv-sw-short');
-        placeTabs();
-      }
-      // The picks stand under the picture's two ends (red team: they stayed under the halves' centres).
-      const r = row.getBoundingClientRect();
-      const pw = Math.max(0, ...slots.map((x) => x.firstElementChild?.getBoundingClientRect().width ?? 0));
-      const ex = extraRow?.getBoundingClientRect().width ?? 0;
-      const fits = shot.width >= 2 * pw + ex + (ex > 0 ? 2 : 1) * rem();
-      row.classList.toggle('dv-row-sw', fits);
-      row.style.setProperty('--sw-l', fits ? `${shot.left - r.left}px` : '0px');
-      row.style.setProperty('--sw-r', fits ? `${r.right - shot.right}px` : '0px');
     };
     const fillSwipe = (): void => {
       const ca = copyOf(shownAt(0));
@@ -1083,41 +1143,20 @@ interface DvBlock { loaded: () => Promise<unknown>; ready: () => DvMeasured; fit
       panes[1]?.pane.classList.toggle('dv-sw-gone', swiping && dv.classList.contains('dv-stack'));
       const after = modes?.getBoundingClientRect().top;
       if (before !== undefined && after !== undefined && Math.abs(after - before) > 0.5) scrollBy(0, after - before);
-      modes?.querySelectorAll('button').forEach((b, i) => { b.setAttribute('aria-pressed', String(i === (swiping ? 1 : 0))); });
+      modes?.querySelectorAll<HTMLElement>('button').forEach((b) => { b.setAttribute('aria-pressed', String((b.dataset['mode'] === 'swipe') === swiping)); });
       if (swiping) fillSwipe();
-      else {
-        row.classList.remove('dv-row-sw');
-        panes.forEach(({ tabs }) => { tabs.style.translate = ''; });
-      }
-    };
-    // Each half's pick in its slot: the screen's own button, or a copy of it when both halves show the same screen.
-    const pickFor = (side: number): HTMLElement => {
-      const s = shownAt(side);
-      if (side === 0 || s !== shownAt(0)) return s.pick;
-      const c = s.pick.cloneNode(true);
-      if (!(c instanceof HTMLElement)) return el('span');
-      if (c instanceof HTMLButtonElement) c.onclick = () => { s.ak?.click(); };
-      return c;
     };
     const render = (): void => {
       dv.querySelectorAll('.dv-twin').forEach((t) => { t.remove(); });
-      panes.forEach(({ pane, tabs, head }, side) => {
+      panes.forEach(({ pane, head }, side) => {
         const s = shownAt(side);
-        const rec = s.o.dataset['rec'];
         const w = el('span', 'dv-head-w');
-        w.append(el('span', 'dv-head-t', title(s)), ...(has(rec) ? [el('span', 'ak-rec', rec)] : []));
+        w.append(el('span', 'dv-head-t', title(s)));
         head.replaceChildren(w);
         head.title = title(s);
         const marks = pane.querySelector(':scope > .dv-marks');
         if (side === 1 && s === shownAt(0)) pane.insertBefore(twin(s), marks);
         else if (s.o.parentElement !== pane) pane.insertBefore(s.o, marks);
-        if (all.length > 2) {
-          [...tabs.children].forEach((b, i) => {
-            b.setAttribute('aria-selected', String(all[i] === s));
-            if (b instanceof HTMLElement) b.tabIndex = all[i] === s ? 0 : -1;
-          });
-        }
-        slots[side]?.replaceChildren(pickFor(side));
       });
       all.forEach((s) => {
         if (!shown.includes(s) && s.o.parentElement !== dv) dv.append(s.o);
@@ -1222,11 +1261,13 @@ interface DvBlock { loaded: () => Promise<unknown>; ready: () => DvMeasured; fit
         const group = el('div', 'dv-modes');
         group.setAttribute('role', 'group');
         group.setAttribute('aria-label', L.modes);
-        [L.side, L.swipe].forEach((t, i) => {
+        // «Шторка | Рядом»: the default first (owner, 2026-12-09, «Лента»).
+        ([[L.swipe, true], [L.side, false]] as const).forEach(([t, swipe]) => {
           const b = el('button', '', t);
           b.type = 'button';
+          b.dataset['mode'] = swipe ? 'swipe' : 'side';
           b.onclick = () => {
-            setMode(i === 1);
+            setMode(swipe);
             keep();
           };
           group.append(b);
@@ -1247,15 +1288,61 @@ interface DvBlock { loaded: () => Promise<unknown>; ready: () => DvMeasured; fit
         home?.insertBefore(x.s.o, next);
         return w;
       });
+      list.forEach((x, i) => {
+        const c = cards.find((y) => y.s === x.s);
+        if (c !== undefined) c.thumb.replaceChildren(thumbOf(x, widths[i] ?? 0));
+      });
       render();
       return { list, widest: Math.max(1, ...widths), frames: list.some((x) => x.kind === 'frame' || x.kind === 'iframe') };
+    };
+    /* A card's thumbnail is its screen, small: a picture as it is; a clip at 80 % of its length, after the action, where
+       the options differ (owner, 2026-12-09, «Лента»: a poster frame); an animated picture's frame on show at load; a live
+       frame or a chart as a copy, scaled in settle(). Copies carry no ids and no clock (data-dv-c), so the clock and the
+       page's checks never take them for the screens on the stage. */
+    const thumbOf = (x: DvMedia, w: number): Node => {
+      const m = x.m;
+      if (m instanceof HTMLImageElement) {
+        if (anims.has(m) && m.naturalWidth > 0) {
+          const c = el('canvas');
+          c.width = m.naturalWidth;
+          c.height = m.naturalHeight;
+          c.getContext('2d')?.drawImage(m, 0, 0);
+          return c;
+        }
+        const i = el('img');
+        i.src = m.currentSrc || m.src;
+        i.alt = '';
+        i.draggable = false;
+        return i;
+      }
+      if (m instanceof HTMLVideoElement) {
+        const v = el('video');
+        v.muted = true;
+        v.playsInline = true;
+        v.preload = 'auto';
+        v.addEventListener('loadedmetadata', () => { if (Number.isFinite(v.duration)) v.currentTime = v.duration * 0.8; }, { once: true });
+        v.src = m.currentSrc || m.src;
+        return v;
+      }
+      if (m === null || (x.kind !== 'frame' && x.kind !== 'chart')) return D.createTextNode('');
+      const src = x.kind === 'frame' ? m : m.querySelector('svg.rp-chart');
+      const f = src?.cloneNode(true);
+      if (!(f instanceof Element)) return D.createTextNode('');
+      f.removeAttribute('id');
+      f.querySelectorAll('[id]').forEach((e) => { e.removeAttribute('id'); });
+      if (f instanceof HTMLElement) {
+        f.style.zoom = '';
+        if (w > 0) f.style.width = `${w}px`;
+      }
+      f.classList.add('dv-thumb-f');
+      return f;
     };
 
     /* One scale per block, from the widest screen of ALL its options, so a switch never resizes anything. A live frame is
        drawn at most 1:1 and stacks under 60% (decide.js's rule); a picture may grow up to its own pixels (a 2x shot to
        twice its CSS size: owner, round 4: «увеличение не так страшно, просто место можно было лучше организовать») while
        it fits its half and the window's height. Every part of every option takes the tallest one's height, so a tab moves
-       nothing. Returns what the page needs to give every block one width and every pick one width. */
+       nothing. Returns what the block needs of the page. */
     const fit = ({ list, widest, frames }: DvMeasured): DvNeed => {
       const room = (): number => {
         const st = getComputedStyle(pane0);
@@ -1281,16 +1368,9 @@ interface DvBlock { loaded: () => Promise<unknown>; ready: () => DvMeasured; fit
         k = scaleNow();
       }
       // The first mode says what it shows: side by side, or one above the other.
-      const sideBtn = modes?.querySelector('button');
+      const sideBtn = modes?.querySelector('[data-mode="side"]');
       if (sideBtn) sideBtn.textContent = dv.classList.contains('dv-stack') ? L.stacked : L.side;
       if (dv.classList.contains('dv-swiping')) setMode(true);
-      // Stacked live frames: each pick under its own screen; otherwise (and stacked pictures) in the row under the block.
-      if (frames && dv.classList.contains('dv-stack')) {
-        panes.forEach(({ pane }, side) => {
-          const slot = slots[side];
-          if (slot !== undefined) pane.append(slot);
-        });
-      } else row.prepend(...slots);
       dv.dataset['scale'] = k.toFixed(3);
       list.forEach((x) => {
         if (x.m === null) return;
@@ -1301,26 +1381,31 @@ interface DvBlock { loaded: () => Promise<unknown>; ready: () => DvMeasured; fit
         // A scene is a page: drawn smaller by zoom, like a live frame, so its layout stays the one it was made at.
         if (x.kind === 'iframe') x.m.style.zoom = k < 1 ? String(k) : '';
       });
-      let wide = 0;
-      // The picks sit side by side in one slot here; .dv-pick is flex: none, so a full slot no longer shrinks one (round 9).
-      const probe = slots[0] ?? row;
-      for (const s of all) {
-        if (s.ak === undefined) continue;
-        probe.append(s.pick);
-        wide = Math.max(wide, s.pick.getBoundingClientRect().width);
-      }
-      for (const { b } of extras) wide = Math.max(wide, b.getBoundingClientRect().width);
-      /* A half needs its widest screen at this scale, its switcher or 20rem; the page gives every block the widest need,
-         so all blocks line up (red team: 744, 838 and 1392 px wide on one page), small shots centred in their halves. */
+      /* A half needs its widest screen at this scale or 20rem; each block hugs its own screens (red team, round 4), small
+         shots centred in their halves. */
       const st = getComputedStyle(pane0);
       const padX = parseFloat(st.paddingLeft) + parseFloat(st.paddingRight) + 2;
       const cw = Math.max(...list.map((x) => (x.kind === 'frame' && x.m !== null ? x.m.getBoundingClientRect().width : size(x)[0] * k)), 0);
-      const tabsW = Math.max(0, ...panes.map(({ tabs }) => tabs.scrollWidth));
-      const half = Math.max(cw + padX, tabsW + padX, 20 * rem());
+      const half = Math.max(cw + padX, 20 * rem());
       const gap = parseFloat(getComputedStyle(dv).columnGap) || 0;
       const full = pane0.getBoundingClientRect().width;
       const one = dv.classList.contains('dv-one');
-      return { col: one ? (half - gap) / 2 : half, max: one ? (full - gap) / 2 : full, stack: dv.classList.contains('dv-stack'), pw: wide };
+      return { col: one ? (half - gap) / 2 : half, max: one ? (full - gap) / 2 : full, stack: dv.classList.contains('dv-stack') };
+    };
+    /* The ribbon: equal cards in one row while each keeps 19rem (four on a 1440 px window), else in balanced rows, 4 as
+       2 + 2, never 3 + 1 (the prototype the owner picked, 2026-12-09). Then each copied thumbnail is scaled into its box. */
+    const fitRibbon = (): void => {
+      if (cards.length === 0) return;
+      const gap = parseFloat(getComputedStyle(ribbon).columnGap) || 0;
+      const most = Math.max(1, Math.floor((ribbon.clientWidth + gap) / (19 * rem() + gap)));
+      ribbon.style.setProperty('--dv-cols', String(Math.ceil(cards.length / Math.ceil(cards.length / most))));
+      for (const { thumb } of cards) {
+        const f = thumb.querySelector<HTMLElement | SVGElement>(':scope > .dv-thumb-f');
+        if (f === null) continue;
+        f.style.zoom = '';
+        const r = f.getBoundingClientRect();
+        if (r.width > 0 && r.height > 0) f.style.zoom = String(Math.min(thumb.clientWidth / r.width, thumb.clientHeight / r.height));
+      }
     };
     /* Every part of every screen takes the tallest one's height, measured at the half's final width (round 9: measured
        before --dv-col narrowed the half, a two-line description outgrew its one-line height when a tab showed it). */
@@ -1345,15 +1430,11 @@ interface DvBlock { loaded: () => Promise<unknown>; ready: () => DvMeasured; fit
         }
       }
     };
-    /** The page's one half width and one pick width; then the picks in their slots, twins copied, marks drawn. */
-    const settle = (half: number, pw: number, need: DvNeed): void => {
-      // «Для сравнения» too: a tab that swaps it for a pick changes no width under the halves.
-      for (const s of all) if (s.pick.classList.contains('dv-pick')) s.pick.style.minWidth = `${pw}px`;
-      for (const { b } of extras) b.style.minWidth = `${pw}px`;
-      dv.style.setProperty('--dv-pw', `${pw}px`);
-      const max = need.max;
-      if (!dv.classList.contains('dv-stack') && half < max - 1) dv.style.setProperty('--dv-col', `${Math.ceil(half)}px`);
+    /** The block's half width; then the parts levelled, the ribbon laid out, twins copied, marks drawn. */
+    const settle = (half: number, need: DvNeed): void => {
+      if (!dv.classList.contains('dv-stack') && half < need.max - 1) dv.style.setProperty('--dv-col', `${Math.ceil(half)}px`);
       level();
+      fitRibbon();
       render();
       place();
     };
@@ -1368,7 +1449,7 @@ interface DvBlock { loaded: () => Promise<unknown>; ready: () => DvMeasured; fit
   type Zoom = (typeof ZOOMS)[number];
   function openPair(block: HTMLElement): void {
     const frames = [...block.querySelectorAll<HTMLElement>(':scope > .dv-pane > .dv-opt > .dv-screen .ak-frame')];
-    const names = frames.map((f) => f.closest('.dv-pane')?.querySelector('.dv-head-t, .dv-tabs [aria-selected="true"] > .dv-seg-t')?.textContent.trim() ?? '');
+    const names = frames.map((f) => f.closest('.dv-pane')?.querySelector('.dv-head-t')?.textContent.trim() ?? '');
     const z = el('div', 'ak-zoom dv-zoom');
     const bar = el('div', 'dv-modes dv-zbar');
     bar.setAttribute('role', 'group');
@@ -1531,7 +1612,7 @@ interface DvBlock { loaded: () => Promise<unknown>; ready: () => DvMeasured; fit
       const [bx, by] = near.find(([x, y]) => cover({ left: x - 13, right: x + 13, top: y - 13, bottom: y + 13 }, words) < 0.5) ?? [zx, zy];
       Object.assign(zp.style, { left: `${bx - lr.left}px`, top: `${by - lr.top}px` });
     });
-    window.akModal(z, f.closest('.dv-pane')?.querySelector('.dv-head-t, .dv-tabs [aria-selected="true"]')?.textContent.trim() ?? '');
+    window.akModal(z, f.closest('.dv-pane')?.querySelector('.dv-head-t')?.textContent.trim() ?? '');
   }
   const EYE = '<path d="M2 10s3-6 8-6 8 6 8 6-3 6-8 6-8-6-8-6z"/><circle cx="10" cy="10" r="2.5"/>';
   const EYE_OFF = '<path d="M2 10s3-6 8-6 8 6 8 6-3 6-8 6-8-6-8-6z"/><path d="M3 3l14 14"/>';
@@ -1750,10 +1831,9 @@ interface DvBlock { loaded: () => Promise<unknown>; ready: () => DvMeasured; fit
       const fitAll = (): void => {
         // Each block hugs its own screens (red team, round 4: one width for all left 111-190 px gutters); one pick width.
         const need = done.map(([b, r]) => b.fit(r));
-        const pw = Math.max(0, ...need.map((n) => n.pw));
         done.forEach(([b], i) => {
           const n = need[i];
-          if (n !== undefined) b.settle(Math.min(n.col, n.max), pw, n);
+          if (n !== undefined) b.settle(Math.min(n.col, n.max), n);
         });
         tighten();
         centreGlyphs(D);
@@ -1783,6 +1863,9 @@ interface DvBlock { loaded: () => Promise<unknown>; ready: () => DvMeasured; fit
       });
     } finally {
       root.classList.remove('dv-pending');
+      /* Button contents are centred by their ink, and while the page is hidden no word has ink to measure: centred again
+         once it shows, before it paints (2026-12-09: the card's pick, whose tick room pads its right side, sat 6 px off). */
+      centreGroups(D);
     }
   };
   if (D.readyState === 'loading') D.addEventListener('DOMContentLoaded', () => { void start(); });

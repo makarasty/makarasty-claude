@@ -172,7 +172,7 @@ const UI_EN: Ui = {
 const esc = (s: string): string => s.replace(/&/gu, '&amp;').replace(/</gu, '&lt;').replace(/>/gu, '&gt;').replace(/"/gu, '&quot;');
 
 /* A chart from data the chat passes as a .chart.json shot (owner, 2026-12-03: «что-то может быть графиком»), drawn as an
-   inline SVG in the page's own ink: {"kind":"line","x":"мс","y":"px","invert":true,"series":[{"name":"Было","points":[[0,120],
+   inline SVG in the page's own ink: {"kind":"line","x":"мс","y":"запросов","invert":false,"series":[{"name":"Было","points":[[0,120],
    [16,null],…]}]} (null is a gap; invert puts small values on top, as a screen's y runs) or {"kind":"bars","unit":"мс",
    "series":["Было","Стало"],"rows":[{"label":"Первый кадр","values":[1200,800]}]}. Returns the SVG or what is wrong. */
 export function chartSvg(spec: unknown): { svg: string } | { error: string } {
@@ -317,6 +317,9 @@ export function build(md: string, baseDir = '.', options: BuildOptions = {}): Bu
   const asks: AskBlock[] = [];
   let qn = 0;
   let askWords = 0;
+  /* Done work (keep it or go back) and open choices are two documents (owner, 2026-12-09: «Суть того, что было сделано,
+     и то, что почитать — отдельными документами»): the questions of each kind, to refuse a page that mixes them. */
+  const kinds = { done: [] as number[], open: [] as number[] };
 
   const lines = md.replace(/^\uFEFF/u, '').replace(/\r\n?/gu, '\n').split('\n');
   // Checks look at the prose only: code may legitimately hold "# comment", {{ x }}, TODO or <style>.
@@ -380,6 +383,12 @@ export function build(md: string, baseDir = '.', options: BuildOptions = {}): Bu
       spec = JSON.parse(readFileSync(file, 'utf8'));
     } catch (e) {
       errors.push(`chart "${path}": not JSON (${e instanceof Error ? e.message : String(e)})`);
+      return '';
+    }
+    /* A move on the screen is shown, not charted (owner, 2026-12-09: «зачем показывать разницу в пикселях графиком? Это
+       вообще непонятно и ничего не даёт. Лучше показать на примере гифкой»). Charts stay for data the decision is about. */
+    if (typeof spec === 'object' && spec !== null && 'y' in spec && typeof spec.y === 'string' && /^(?:px|пикс)/iu.test(spec.y.trim())) {
+      errors.push(`chart "${path}": its y axis is screen pixels; a move is shown as a clip or GIF of before and after on the real screen, not as a pixel chart (record.mts, clipfit.mts); a chart is for data the decision is about (money, counts, durations)`);
       return '';
     }
     const made = chartSvg(spec);
@@ -690,7 +699,9 @@ export function build(md: string, baseDir = '.', options: BuildOptions = {}): Bu
       const made = drawn[i] ?? NONE;
       const s = once ? { html: made.html, notes: [] } : made;
       const o = p.opt;
-      const title = p.img[0] === '' ? (o?.label ?? (p.key === 'now' ? ui.was : ui.became)) : p.img[0];
+      // An option's screen captioned with its letter alone («A») is headed by the option's name: the switch read «A A», «B B»
+      // (owner, 2026-12-09: the round-2 mockups were harder to pick from than the approved ones).
+      const title = p.img[0] === '' || (o !== undefined && p.img[0].trim().length <= 2) ? (o?.label ?? (p.key === 'now' ? ui.was : ui.became)) : p.img[0];
       const attrs = `data-dv-opt="${p.key}" data-title="${esc(title.replace(/[`*]/gu, ''))}"${o === undefined ? (p.key === 'now' && pickless ? ' data-ak=""' : '') : ` data-ak="${esc(o.label)}" data-pick="${esc(o.label.replace(/[`*]/gu, ''))}"`}`;
       // A before/after pair says nothing but the screens: what each button does and how sure the chat is go on the
       // button's hover; «рекомендую» shows only when the chat recommends going back (red team: on every block it was noise).
@@ -711,11 +722,66 @@ export function build(md: string, baseDir = '.', options: BuildOptions = {}): Bu
     return `${lone}<div class="dv" data-dv>${panes.map(pane).join('')}${shared}${under}</div>`;
   };
 
+  /* Which option a view's screen shows, by its caption: an option's label (or its start before «:», or a phrase only that
+     label holds), 'now' for today («Сейчас», «Как сейчас», «Было»), null for a state that names no option («Сверху»). */
+  const NOW = /^(?:как сейчас|сейчас|было|today|now|before)(?![\p{L}\d])/iu;
+  const norm = (s: string): string => s.replace(/[`*«»"]/gu, '').replace(/\s+/gu, ' ').trim().toLowerCase();
+  const showsOf = (cap: string, opts: readonly Opt[]): Opt | 'now' | null => {
+    const c = norm(cap);
+    if (c === '') return null;
+    const exact = opts.find((o) => norm(o.label) === c);
+    if (exact !== undefined) return exact;
+    if (NOW.test(c)) return 'now';
+    const near = opts.filter((o) => norm(o.label).startsWith(`${c}:`) || (c.length >= 4 && norm(o.label).includes(c)));
+    return near.length === 1 ? (near[0] ?? null) : null;
+  };
+  const namesOpt = (cap: string, opts: readonly Opt[]): boolean => { const s = showsOf(cap, opts); return s !== null && s !== 'now'; };
+  // The option that keeps today («Оставить как сейчас», «Вернуть как было»): today's screen picks it.
+  const keepOf = (opts: readonly Opt[]): Opt | undefined => opts.find((o) => /как сейчас|как было|как есть|вернуть/iu.test(o.label));
+  /* One question compares one pair (owner, 2026-12-09, on two «~» views that each paired other options over one row of four
+     picks: «Тут получается 2 вопроса и варианты ответа, где можно выбрать только один вариант ответа. Нелогично»). Views
+     whose screens pair different options are one comparison of all of them: when every screen names an option once, the
+     screens go onto their options (each half gets the switch over all of them, the pick under it); otherwise an ERROR. */
+  const oneComparison = (x: Question, n: number): Question => {
+    const idOf = (sh: Img): string => {
+      const s = showsOf(sh[0], x.opts);
+      return s === 'now' ? 'now' : s === null ? `«${norm(sh[0])}»` : s.label;
+    };
+    // A view is a comparison of options when one of its screens names an option; «Было | Стало» or «Снимок | Сцена» are
+    // states of one change.
+    const pairs = new Set<string>();
+    for (const vw of x.views) {
+      const media = vw.shots.filter((sh) => isShot(sh) && !isChart(sh[1]));
+      const ids = new Set(media.map(idOf));
+      if (ids.size > 1 && media.some((sh) => namesOpt(sh[0], x.opts))) pairs.add([...ids].sort().join(' | '));
+    }
+    if (pairs.size < 2) return x;
+    const media = x.views.flatMap((vw) => vw.shots.filter((sh) => isShot(sh) && !isChart(sh[1])));
+    const shows = media.map((sh) => showsOf(sh[0], x.opts));
+    const nows = media.filter((_sh, i) => shows[i] === 'now');
+    const optsShown = shows.filter((s): s is Opt => s !== null && s !== 'now');
+    if (shows.includes(null) || nows.length > 1 || new Set(optsShown).size !== optsShown.length) {
+      errors.push(`question ${n}: its "~" views compare ${pairs.size} different pairs (${[...pairs].join('; ')}); one question compares one pair: give every view the same screens (three or more in a view get a switch over each half), or caption each screen with its option's name once so the halves switch between them`);
+      return x;
+    }
+    const charts = x.views.flatMap((vw) => vw.shots.filter((sh) => isChart(sh[1])));
+    return {
+      text: x.text,
+      ctx: [...x.ctx, ...x.views.flatMap((vw) => vw.ctx)],
+      shots: [...nows, ...charts],
+      opts: x.opts.map((o) => ({ ...o, shots: media.filter((_sh, i) => shows[i] === o) })),
+      views: [],
+    };
+  };
+
   /* "~ title" views (owner, 2026-12-03: «это выглядит как 2 разных тейка, а по факту должно быть одним тейком»): every state of
      one change lives in its question's block, one after another with its step caption: a pair (shots, clips, GIFs, scenes),
      or one screen (a clip, a chart, a scene), charts under their view. The picks stand once, under the last view. */
   const viewsOf = (x: Question, n: number): string => {
     if (x.shots.some(isShot) || x.opts.some((y) => y.shots.some(isShot))) errors.push(`question ${n}: with "~" views every shot goes under a view, none on the question or an option`);
+    const keep = keepOf(x.opts);
+    // When any view names an option, a last view that names none shows states, not options: no pick under its screens.
+    const anyNamed = x.views.some((vw) => vw.shots.some((sh) => namesOpt(sh[0], x.opts)));
     const hintOf = (o: Opt): string => [o.what, o.sure === null ? '' : `${o.sure.lv === 'taste' ? ui.taste : `${ui.sure} ${o.sure.word}`}${o.sure.why === '' ? '' : `: ${o.sure.why}`}`].filter((t) => t !== '').join(' · ').replace(/[`*]/gu, '');
     const many = x.views.length > 1;
     const items = x.views.map((vw, i) => {
@@ -726,15 +792,23 @@ export function build(md: string, baseDir = '.', options: BuildOptions = {}): Bu
       const under = (media.length > 0 ? charts : charts.slice(1)).map(([a, p]) => chart(a, p, 'dv-chart rp-chartfig')).join('');
       if (screens.length === 0) errors.push(`question ${n}, view "${vw.title}": nothing to show; give it a shot, a clip, a chart or a scene`);
       const pair = screens.length === 2;
+      // A screen whose caption names an option is that option's: its pick stands under it, whatever its place in the
+      // view; a view that names none keeps the before/after mapping (the first screen today, the second the change).
+      const shows = screens.map((sh) => showsOf(sh[0], x.opts));
+      const named = shows.map((s) => (s === 'now' ? keep : (s ?? undefined)));
+      const allNamed = named.every((o) => o !== undefined) && new Set(named).size === named.length;
       const sections = screens.map((sh, j) => {
         const key = j === 0 ? 'now' : String.fromCharCode(64 + j);
         const title = sh[0] === '' ? (pair ? (j === 0 ? ui.was : ui.became) : vw.title) : sh[0];
-        const o = last && pair ? (j === 0 ? (x.opts.length === 2 ? x.opts[1] : undefined) : x.opts[0]) : undefined;
+        const o = last ? (allNamed ? named[j] : pair && !anyNamed ? (j === 0 ? (x.opts.length === 2 ? x.opts[1] : undefined) : x.opts[0]) : undefined) : undefined;
         const ak = o === undefined ? (last ? ' data-ak=""' : '') : ` data-ak="${esc(o.label)}" data-pick="${esc(o.label.replace(/[`*]/gu, ''))}"`;
         const hint = o === undefined ? '' : hintOf(o);
+        const s = shows[j];
+        // data-shows: which option this screen is (check.mts counts the comparisons of a block by it); '' for a state.
+        const showsAttr = ` data-shows="${s === 'now' ? 'now' : esc(s?.label.replace(/[`*]/gu, '') ?? '')}"`;
         const d = isChart(sh[1]) ? { html: chart(sh[0], sh[1], 'ak-shot rp-chartfig'), notes: [] } : shot(sh[0], sh[1]);
         const chipList = d.notes.length > 0 ? `<ol class="dv-notes">${d.notes.map((t) => `<li data-short="${esc(t)}">${esc(t)}</li>`).join('')}</ol>` : '';
-        return `<section class="dv-opt" data-dv-opt="${key}" data-title="${esc(title.replace(/[`*]/gu, ''))}"${ak}${last && pair && key !== 'now' ? ' data-keep' : ''}${hint === '' ? '' : ` data-hint="${esc(hint)}"`}>${d.html}${chipList}</section>`;
+        return `<section class="dv-opt" data-dv-opt="${key}" data-title="${esc(title.replace(/[`*]/gu, ''))}"${showsAttr}${ak}${last && pair && key !== 'now' ? ' data-keep' : ''}${hint === '' ? '' : ` data-hint="${esc(hint)}"`}>${d.html}${chipList}</section>`;
       }).join('');
       const head = `<h4 class="dv-vt">${many ? `<span class="dv-vn">${i + 1}/${x.views.length}</span>` : ''}<span>${inline(vw.title)}</span></h4>${vw.ctx.map((c) => `<p class="dv-vc">${inline(c)}</p>`).join('')}`;
       return `<section class="dv-view">${head}<div class="dv" data-dv${last ? '' : ' data-dv-nopick'}>${sections}${under}</div></section>`;
@@ -753,8 +827,18 @@ export function build(md: string, baseDir = '.', options: BuildOptions = {}): Bu
     askWords += words(blockLines.join(' '));
     const { intro, qs } = questionsOf(blockLines);
     if (qs.length === 0) errors.push('an ```ask block has no "? " question');
-    const cards = qs.map((x) => {
+    const cards = qs.map((x0) => {
       const n = ++qn;
+      const x = x0.views.length > 1 ? oneComparison(x0, n) : x0;
+      const keepOrRevert = x.opts.some((y) => /^(?:вернуть|откатить|revert|roll back)/iu.test(norm(y.label)));
+      (keepOrRevert ? kinds.done : kinds.open).push(n);
+      /* A look the chat decided is 2-3 variants, today's one of them, each its own file; keep-or-revert is for a pure fix
+         (owner, 2026-12-09: «в чём проблема была именно создать несколько вариантов интерфейса, чтобы я выбрал лучший?»).
+         Told apart by the words: a question about a look whose lines name nothing broken. */
+      const said = [x.text, ...x.ctx, ...x.views.flatMap((vw) => [vw.title, ...vw.ctx])].join(' ');
+      const look = /(?<![\p{L}])(?:внешн\p{L}* вид|как выгляд|выглядит|дизайн|цвет|шрифт|оформлени|стил[ьяеи]|расклад|макет|look|layout|design|colou?r|font)/iu;
+      const broken = /(?<![\p{L}])(?:ошибк|баг|исправ|почин|сломан|не работа|прыга|прыжок|скач|съезжа|обреза|налеза|наезжа|перекрыва|мига|дёрга|дерга|пустая полоса|не влеза|не видно|пропада|криво|bug|fix|broken|jump|overlap|cut off)/iu;
+      if (keepOrRevert && look.test(said) && !broken.test(said)) errors.push(`question ${n} "${x.text}": a look this chat decided is shown as one version with keep-or-revert; build 2-3 variants on the live screen, today's look one of them, each its own file, and ask which file (FORMS.md). A pure fix says in its context what was broken.`);
       if (x.opts.length < 2) errors.push(`question ${n} "${x.text}": give at least two options to press`);
       if (x.opts.filter((y) => y.rec).length > 1) errors.push(`question ${n}: mark one recommended option (*), not several`);
       if (!x.opts.some((y) => y.sure !== null)) errors.push(`question ${n}: say how sure you are on at least one option (| высокая: why), a taste call says so`);
@@ -1103,6 +1187,7 @@ ${proofHtml}
 ${footIntro}<div class="ak-chatbar">${foot}</div>
 </main><script>${copy}</script>${script(own('compare.js'))}${script(own('ask.js'))}</body></html>
 `;
+  if (kinds.done.length > 0 && kinds.open.length > 0) errors.push(`questions ${kinds.done.join(', ')} report done work (keep or go back) and ${kinds.open.join(', ')} ask an open choice: two documents, a report «что сделано» and a decision page «что решить», each built on its own (FORMS.md)`);
   return { html, errors, notes, words: total, title, questions: qn, chats: asks.map((a) => a.to) };
 }
 

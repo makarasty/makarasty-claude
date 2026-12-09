@@ -21,7 +21,10 @@
 // click is at its own size (a shot one image pixel to one screen pixel, a live frame at zoom 1), its marks on the same
 // spots as in the page, nothing cut off out of reach of the overlay's scroll, the page still on open and where it was
 // after the click that closes it; a marked element, box or pin of no size or off its picture (a page whose marks had
-// collapsed to a corner passed).
+// collapsed to a corner passed). Round 12 (owner, 2026-12-09, «Лента», the shell he picked from three prototypes): the
+// halves carry no switch; a ribbon of option cards under the stage does it. Each card is checked: a click puts its screen
+// on the right and moves nothing, «слева» puts it on the left, one screen never shows on both sides, its pick fills its
+// card only and says «Выбрано»; the cards of a block are one width and one height in balanced rows, none over another.
 // Usage: node check.mts <page.html>... [--widths 1920x1000,1440x900,1280x800] [--shots <dir>]
 // Playwright is not a plugin dependency: it is taken from the current project (or a folder one level down), from
 // REPORT_PLAYWRIGHT (a folder with its node_modules), or from <CLAUDE_CONFIG_DIR or ~/.claude>/makarasty/walk-deps;
@@ -172,6 +175,33 @@ export function judgeSplit(groups: readonly SplitGroup[]): string[] {
   return groups.filter((g) => g.was > 0 && g.became > 0).map((g) => `media split from its question: «${g.head === '' ? 'no heading' : g.head}» shows Было / Стало outside its question block; put it in the block (one take per question)`);
 }
 export const toSplit = (v: unknown): SplitGroup[] => list(v).filter(isRec).map((r) => ({ head: str(r['head']), was: num(r['was']), became: num(r['became']) }));
+/* Round 11 (owner, 2026-12-09, on a block of two «~» views that paired other options over one row of four picks: «Тут
+   получается 2 вопроса и варианты ответа, где можно выбрать только один вариант ответа. Нелогично, неправильно сделано»):
+   a question's block compares one pair. Each view (or the block) whose screens show two or more different things is a
+   comparison, named by what its screens show (report.mts data-shows, else the screen's title); a question whose block
+   holds more different comparisons than it has questions fails. */
+export interface Comparisons { readonly head: string; readonly pairs: string[] }
+export const COMPARE_PROBE = String.raw`(() => {
+  const units = [...document.querySelectorAll('.dv-views'), ...[...document.querySelectorAll('[data-dv]')].filter((d) => !d.closest('.dv-views'))];
+  return JSON.stringify(units.map((u) => {
+    const blocks = u.matches('[data-dv]') ? [u] : [...u.querySelectorAll('[data-dv]')];
+    const pairs = new Set();
+    for (const dv of blocks) {
+      const screens = [...dv.querySelectorAll('.dv-opt:not(.dv-twin)')].filter((o) => o.closest('[data-dv]') === dv);
+      const ids = new Set(screens.map((o) => (o.dataset.shows || o.dataset.title || o.dataset.dvOpt || '').trim()).filter((s) => s !== ''));
+      // report.mts says which option each screen shows; a view naming none («Было | Стало», «Снимок | Сцена») is states.
+      const states = screens.some((o) => o.dataset.shows !== undefined) && !screens.some((o) => o.dataset.shows && o.dataset.shows !== 'now');
+      if (ids.size > 1 && !states) pairs.add([...ids].sort().join(' | '));
+    }
+    const head = (u.closest('.ak-q')?.querySelector('h3')?.textContent ?? u.querySelector('.dv-vt')?.textContent ?? '').trim();
+    return { head, pairs: [...pairs] };
+  }));
+})()`;
+/** The failures in what COMPARE_PROBE read: one question per block, so more than one comparison fails. */
+export function judgeComparisons(units: readonly Comparisons[]): string[] {
+  return units.filter((u) => u.pairs.length > 1).map((u) => `${u.pairs.length} comparisons in one question's block «${u.head === '' ? 'no heading' : u.head}» (${u.pairs.join('; ')}) over one row of picks: one question compares one pair; put every option on the switch of each half, or split the questions`);
+}
+export const toComparisons = (v: unknown): Comparisons[] => list(v).filter(isRec).map((r) => ({ head: str(r['head']), pairs: list(r['pairs']).map(str) }));
 /* Round 10 (owner, 2026-12-04: «что за наркомания здесь произошла с макапом»): a lone shot ran off the page's left edge
    and its option cards started 340 px right of it, 3 + 1; each chip said its number twice («1» «1 фото профиля»); every
    option read «Дело вкуса, решаешь ты: решаешь ты»; a red box burned into the shot looked like a third mark. */
@@ -333,10 +363,10 @@ const PROBE = String.raw`(() => {
   const pixels = new Map();
   const pixelsOf = (img) => { if (pixels.has(img)) return pixels.get(img); let px = null; try { const c = D.createElement('canvas'); c.width = img.naturalWidth; c.height = img.naturalHeight; const g = c.getContext('2d'); g.drawImage(img, 0, 0); px = g.getImageData(0, 0, c.width, c.height).data; } catch (e) { px = null; } pixels.set(img, px); return px; };
   const busy = (img, pts) => { const px = pixelsOf(img); if (!px) return 0; const W = img.naturalWidth, H = img.naturalHeight; const ls = pts.filter(([x, y]) => x >= 0 && y >= 0 && x < W && y < H).map(([x, y]) => { const i = (Math.round(Math.min(H - 1, y)) * W + Math.round(Math.min(W - 1, x))) * 4; return (0.2126 * px[i] + 0.7152 * px[i + 1] + 0.0722 * px[i + 2]) / 255; }); if (ls.length === 0) return 0; const med = [...ls].sort((a, b) => a - b)[ls.length >> 1]; return ls.filter((l) => Math.abs(l - med) > 0.12).length / ls.length; };
-  const GLYPHS = '.mk-pin, .dv-key, .ak-n, .dv-notes li > b, .ak-rec, .dv-seg-t, .dv-pick-t, .dv-modes > button, .dv-count, .dv-from > .ak-acct, .dv-from-l, .mk-top .ak-dock .ak-btn:not(.dv-mk-t) > span, .dv-all-t, .dv-all-s, .dv-proof > summary';
-  const GROUPS = '.dv-tabs button, .dv-pick, .dv-modes > button, .ak-pinic, .dv-all, .mk-top .ak-dock .ak-btn';
+  const GLYPHS = '.mk-pin, .dv-badge, .ak-n, .dv-notes li > b, .ak-rec, .dv-pick-t, .dv-modes > button, .dv-count, .dv-from > .ak-acct, .dv-from-l, .mk-top .ak-dock .ak-btn:not(.dv-mk-t) > span, .dv-all-t, .dv-all-s, .dv-proof > summary';
+  const GROUPS = '.dv-side, .dv-pick, .dv-modes > button, .ak-pinic, .dv-all, .mk-top .ak-dock .ak-btn';
   // What shows in a button, by ink: words by canvas metrics, icons and letter badges by their boxes.
-  const inkBox = (b) => { const parts = []; b.querySelectorAll('svg, .dv-key').forEach((x) => { const r = x.getBoundingClientRect(); if (r.width > 0 && getComputedStyle(x).visibility !== 'hidden') parts.push(r); }); const tw = D.createTreeWalker(b, NodeFilter.SHOW_TEXT); for (let n = tw.nextNode(); n; n = tw.nextNode()) { const p = n.parentElement; if (!n.textContent.trim() || p.closest('.dv-key') || getComputedStyle(p).visibility === 'hidden') continue; const rg = D.createRange(); rg.selectNodeContents(n); const r = rg.getBoundingClientRect(); if (!r.width) continue; const cs = getComputedStyle(p); pen.font = cs.fontStyle + ' ' + cs.fontWeight + ' ' + cs.fontSize + ' ' + cs.fontFamily; const lead = pen.measureText(n.textContent.slice(0, n.textContent.length - n.textContent.trimStart().length)).width; const m = pen.measureText(n.textContent.trim()); parts.push({ left: r.left + lead - m.actualBoundingBoxLeft, right: r.left + lead + m.actualBoundingBoxRight, top: r.top, bottom: r.bottom }); } if (!parts.length) return null; return { left: Math.min(...parts.map((r) => r.left)), right: Math.max(...parts.map((r) => r.right)) }; };
+  const inkBox = (b) => { const parts = []; b.querySelectorAll('svg').forEach((x) => { const r = x.getBoundingClientRect(); if (r.width > 0 && getComputedStyle(x).visibility !== 'hidden') parts.push(r); }); const tw = D.createTreeWalker(b, NodeFilter.SHOW_TEXT); for (let n = tw.nextNode(); n; n = tw.nextNode()) { const p = n.parentElement; if (!n.textContent.trim() || getComputedStyle(p).visibility === 'hidden') continue; const rg = D.createRange(); rg.selectNodeContents(n); const r = rg.getBoundingClientRect(); if (!r.width) continue; const cs = getComputedStyle(p); pen.font = cs.fontStyle + ' ' + cs.fontWeight + ' ' + cs.fontSize + ' ' + cs.fontFamily; const lead = pen.measureText(n.textContent.slice(0, n.textContent.length - n.textContent.trimStart().length)).width; const m = pen.measureText(n.textContent.trim()); parts.push({ left: r.left + lead - m.actualBoundingBoxLeft, right: r.left + lead + m.actualBoundingBoxRight, top: r.top, bottom: r.bottom }); } if (!parts.length) return null; return { left: Math.min(...parts.map((r) => r.left)), right: Math.max(...parts.map((r) => r.right)) }; };
   // Pixels of a picture that are not the area's own colour (a period counts): dense, in picture pixels.
   const inkCount = (img, x0, y0, x1, y1) => { const px = pixelsOf(img); if (!px) return 0; const W = img.naturalWidth, H = img.naturalHeight; const ls = []; for (let x = Math.max(0, x0); x <= Math.min(W - 1, x1); x++) for (let y = Math.max(0, y0); y <= Math.min(H - 1, y1); y++) { const i = (Math.round(y) * W + Math.round(x)) * 4; ls.push((0.2126 * px[i] + 0.7152 * px[i + 1] + 0.0722 * px[i + 2]) / 255); } if (!ls.length) return 0; const med = [...ls].sort((a, b) => a - b)[ls.length >> 1]; return ls.filter((l) => Math.abs(l - med) > 0.2).length; };
   const ICONS = '.dv-sw-grip > svg, .dv-mk-t > svg, .dv-step > svg';
@@ -375,7 +405,7 @@ const PROBE = String.raw`(() => {
       if (!i) continue;
       const r = box.getBoundingClientRect();
       // A line box of text (a label inside a button) is centred vertically only; a circle or pill both ways.
-      const span = box.matches('.dv-pick-t, .dv-seg-t, .dv-count, .dv-from-l, .mk-top .ak-dock .ak-btn > span, .dv-all-t, .dv-all-s, .dv-proof > summary');
+      const span = box.matches('.dv-pick-t, .dv-count, .dv-from-l, .mk-top .ak-dock .ak-btn > span, .dv-all-t, .dv-all-s, .dv-proof > summary');
       f.glyphs.push({ what: name(box), dx: span ? 0 : r.left + r.width / 2 - i.x, dy: r.top + r.height / 2 - i.y });
     }
     for (const s of all(ICONS)) {
@@ -405,7 +435,7 @@ const PROBE = String.raw`(() => {
     for (const b of all(GROUPS)) { const i = inkBox(b); if (!i) continue; const r = b.getBoundingClientRect(); lim('off centre: the content of ' + name(b) + ' (px)', Math.abs((i.left + i.right) / 2 - (r.left + r.width / 2)), 1); }
     for (const st of all('.step')) { const rg = D.createRange(); rg.selectNodeContents(st); const t = rg.getBoundingClientRect(); const r = st.getBoundingClientRect(); const cs = getComputedStyle(st); const mid = r.top + parseFloat(cs.borderTopWidth) + (r.height - parseFloat(cs.borderTopWidth) - parseFloat(cs.borderBottomWidth)) / 2; lim('flow box ' + name(st) + ': its words off its middle (px)', Math.abs((t.top + t.bottom) / 2 - mid), 1); }
     // The shell's own words in one face and size on every page (round 4: a mockup page drew them in Lato at 0.87).
-    const fam = new Set(); for (const [sel, px] of [['.dv-title', 18], ['.dv-pick', 16], ['.dv-notes li', 13], ['.dv-modes > button', 14]]) for (const e of all(sel).slice(0, 1)) { const cs = getComputedStyle(e); fam.add(cs.fontFamily); lim('shell size of ' + sel + ' (px off ' + px + ')', Math.abs(parseFloat(cs.fontSize) - px), 0.5); }
+    const fam = new Set(); for (const [sel, px] of [['.dv-title', 18], ['.dv-pick', 15], ['.dv-notes li', 13], ['.dv-modes > button', 14]]) for (const e of all(sel).slice(0, 1)) { const cs = getComputedStyle(e); fam.add(cs.fontFamily); lim('shell size of ' + sel + ' (px off ' + px + ')', Math.abs(parseFloat(cs.fontSize) - px), 0.5); }
     if (fam.size > 1) flag('the shell uses ' + fam.size + ' font families: ' + [...fam].join(' / '));
     for (const lb of all('.dv-foot > .ak-end > label')) { const rg = D.createRange(); rg.selectNodeContents(lb); const t = rg.getBoundingClientRect(); const f = lb.parentElement.getBoundingClientRect(); lim('the notes heading is off the middle of its column (px)', Math.abs((t.left + t.right) / 2 - (f.left + f.right) / 2), 2); }
     for (const sum of D.querySelectorAll('.dv-proof > summary')) { const tw = D.createTreeWalker(sum, NodeFilter.SHOW_TEXT); for (let n = tw.nextNode(); n; n = tw.nextNode()) if (/(^|[^е] )Доказано:|^Доказано:|Proven:/.test(n.textContent) && n.parentElement.closest('.ak-un-n')) flag('«' + n.textContent.trim() + '» is red, like the unproven count'); }
@@ -420,11 +450,11 @@ const PROBE = String.raw`(() => {
       lim('digit contrast of ' + name(e) + ' under 4.5:1 (short by)', 4.5 - ratio, 0);
     }
     // Text over text, inside each group of controls and labels.
-    for (const group of all('.mk-top, .dv-head, .dv-show, .dv-row, .dv-notes, .dv-foot, .ak-q > h3, .dv-sw-labs, .dv-sw-chips')) {
+    for (const group of all('.mk-top, .dv-head, .dv-card, .dv-row, .dv-notes, .dv-foot, .ak-q > h3, .dv-sw-labs, .dv-sw-chips')) {
       const boxes = [];
       const walk = D.createTreeWalker(group, NodeFilter.SHOW_TEXT);
       for (let n = walk.nextNode(); n; n = walk.nextNode()) {
-        if (!n.textContent.trim() || !vis(n.parentElement)) continue;
+        if (!n.textContent.trim() || !vis(n.parentElement) || n.parentElement.closest('.dv-thumb')) continue;
         const range = D.createRange();
         range.selectNodeContents(n);
         let clip = { left: -1e9, top: -1e9, right: 1e9, bottom: 1e9 };
@@ -458,7 +488,7 @@ const PROBE = String.raw`(() => {
       const drawn = [...pane.querySelectorAll(':scope > .dv-marks > .dv-mk')];
       const byIndex = (i) => drawn.find((d) => d.dataset.i === String(i));
       const p = pane.getBoundingClientRect();
-      const half = name(pane.querySelector('.dv-head-t, [aria-selected="true"]') || pane);
+      const half = name(pane.querySelector('.dv-head-t') || pane);
       const fr = frame.getBoundingClientRect();
       // A mark of no size or off the picture fails (2026-12-03: a page whose marks collapsed to a corner passed, as a
       // zero-size mark was skipped).
@@ -518,9 +548,9 @@ const PROBE = String.raw`(() => {
       const dpr = img.naturalWidth / (Number(img.getAttribute('width')) || img.naturalWidth);
       const half = Math.ceil(5 * dpr);
       // Drawn near its own size: the words it shows stay readable (round 4: wide text shots at 0.46).
-      lim('a shot drawn small: scale of its own size in ' + name(img.closest('.dv-pane').querySelector('.dv-head-t, [aria-selected="true"]') || img) + ' of block ' + ([...D.querySelectorAll('[data-dv]')].indexOf(img.closest('[data-dv]')) + 1) + ' (under 0.85 by)', 0.85 - s * dpr, 0);
+      lim('a shot drawn small: scale of its own size in ' + name(img.closest('.dv-pane').querySelector('.dv-head-t') || img) + ' of block ' + ([...D.querySelectorAll('[data-dv]')].indexOf(img.closest('[data-dv]')) + 1) + ' (under 0.85 by)', 0.85 - s * dpr, 0);
       const line = (horiz, at, from, to) => { const pts = []; const step = Math.max(1, (to - from) / 160); for (let t = from; t <= to; t += step) for (let o = -half; o <= half; o++) pts.push(horiz ? [t, at + o] : [at + o, t]); return pts; };
-      const where = name(img.closest('.dv-pane').querySelector('.dv-head-t, [aria-selected="true"]') || img) + ' of block ' + ([...D.querySelectorAll('[data-dv]')].indexOf(img.closest('[data-dv]')) + 1);
+      const where = name(img.closest('.dv-pane').querySelector('.dv-head-t') || img) + ' of block ' + ([...D.querySelectorAll('[data-dv]')].indexOf(img.closest('[data-dv]')) + 1);
       mk.querySelectorAll('path.h.bx[data-box]').forEach((pth, i) => {
         const [a, b, c, d] = pth.dataset.box.split(',').map(Number);
         if (!(c - a >= 1 && d - b >= 1)) { flag('box ' + (i + 1) + ' in ' + where + ' has no size'); return; }
@@ -552,23 +582,35 @@ const PROBE = String.raw`(() => {
     // The comment is a slim quiet line while empty (owner, round 4: «огромный блок с комментариями»).
     for (const t of all('.dv-row .ak-cm-h > textarea')) if (!t.value) lim('an empty comment field is tall (px)', t.getBoundingClientRect().height, 36);
     for (const b of all('.dv-row .ak-pinic')) lim('the «Точка» button beside the comment is tall (px)', b.getBoundingClientRect().height, 36);
-    // One answer row for every block: the picks, then the comment centred under the halves; one pick width.
+    // Under every block its ribbon of cards (round 12): one width and one height, balanced rows, none over another,
+    // inside the block; then the comment centred under the halves, below the cards.
     D.querySelectorAll('[data-dv]').forEach((dv, i) => {
-      if (!vis(dv) || dv.classList.contains('dv-stack')) return;
+      if (!vis(dv)) return;
       const panes = [...dv.querySelectorAll(':scope > .dv-pane')].filter(vis).map((p) => p.getBoundingClientRect());
       if (panes.length === 0) return;
       const L = Math.min(...panes.map((r) => r.left)), R = Math.max(...panes.map((r) => r.right));
+      const cards = [...dv.querySelectorAll(':scope > .dv-ribbon > .dv-card')].filter(vis).map((x) => x.getBoundingClientRect());
+      const B = 'block ' + (i + 1);
+      if (cards.length > 0) {
+        lim('cards of ' + B + ' differ in width (px)', Math.max(...cards.map((r) => r.width)) - Math.min(...cards.map((r) => r.width)), 0.5);
+        lim('cards of ' + B + ' differ in height (px)', Math.max(...cards.map((r) => r.height)) - Math.min(...cards.map((r) => r.height)), 0.5);
+        const rows = new Map();
+        for (const r of cards) rows.set(Math.round(r.top), (rows.get(Math.round(r.top)) || 0) + 1);
+        const n = [...rows.values()];
+        if (Math.max(...n) - Math.min(...n) > 1 || n.slice(0, -1).some((k) => k < (n.at(-1) || 0))) flag('cards of ' + B + ' stand in rows of ' + n.join(' + ') + '; rows are balanced (4 cards: 4 or 2 + 2)');
+        for (let a = 0; a < cards.length; a++) for (let z = a + 1; z < cards.length; z++) if (cover(cards[a], [cards[z]]) > 1) flag('two cards of ' + B + ' overlap');
+        const d = dv.getBoundingClientRect();
+        if (cards.some((r) => r.left < d.left - 0.5 || r.right > d.right + 0.5)) flag('a card of ' + B + ' runs out of its block');
+        if (cards.some((r) => r.top < Math.max(...panes.map((p) => p.bottom)) - 0.5)) flag('a card of ' + B + ' sits over the halves');
+      }
       const cm = dv.querySelector(':scope > .dv-row > .ak-cm');
-      if (!cm) return;
+      if (!cm || dv.classList.contains('dv-stack')) return;
       const c = cm.getBoundingClientRect();
       const line = cm.querySelector('.ak-cm-h') || cm;
       const h = line.getBoundingClientRect();
-      lim('answer row of block ' + (i + 1) + ': the comment is off the middle of the halves (px)', Math.abs((h.left + h.right) / 2 - (L + R) / 2), 1.5);
-      if (h.width > R - L + 1) flag('answer row of block ' + (i + 1) + ': the comment is wider than the halves');
-      const btns = [...dv.querySelectorAll(':scope > .dv-row > :is(.dv-slot, .dv-extra) > *')].filter(vis).map((x) => x.getBoundingClientRect());
-      for (let a = 0; a < btns.length; a++) for (let z = a + 1; z < btns.length; z++) if (cover(btns[a], [btns[z]]) > 1) flag('answer row of block ' + (i + 1) + ': two answer buttons overlap');
-      const picks = btns.map((r) => r.bottom);
-      if (picks.length > 0 && c.top < Math.max(...picks) - 0.5) flag('answer row of block ' + (i + 1) + ': the comment sits beside the picks, not under them');
+      lim('answer row of ' + B + ': the comment is off the middle of the halves (px)', Math.abs((h.left + h.right) / 2 - (L + R) / 2), 1.5);
+      if (h.width > R - L + 1) flag('answer row of ' + B + ': the comment is wider than the halves');
+      if (cards.length > 0 && c.top < Math.max(...cards.map((r) => r.bottom)) - 0.5) flag('answer row of ' + B + ': the comment sits beside the cards, not under them');
     });
     // Halves hug their screens: no wide empty band beside a picture (round 4: 111-190 px).
     D.querySelectorAll('[data-dv]').forEach((dv, i) => {
@@ -578,12 +620,11 @@ const PROBE = String.raw`(() => {
         if (!shots.length) continue;
         const cs = getComputedStyle(pane);
         const inner = pane.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
-        const tabs = pane.querySelector('.dv-tabs');
-        const need = Math.max(...shots, tabs ? tabs.scrollWidth : 0, 320 - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) - 2);
+        const need = Math.max(...shots, 320 - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) - 2);
         lim('block ' + (i + 1) + ': empty band beside the picture in its half (px)', inner - need, 4);
       }
     });
-    const picks = all('.dv-slot > button.dv-pick, .dv-extra > button.dv-pick');
+    const picks = all('.dv-card button.dv-pick');
     if (picks.length > 1) {
       const ws = picks.map((b) => b.getBoundingClientRect().width);
       lim('pick buttons of the page differ in width (px)', Math.max(...ws) - Math.min(...ws), 0.5);
@@ -602,11 +643,13 @@ const PROBE = String.raw`(() => {
       put('d' + i, dv);
       dv.querySelectorAll(':scope > .dv-pane').forEach((p, j) => {
         put('d' + i + 'p' + j, p);
-        p.querySelectorAll(':scope > .dv-show, :scope > .dv-head, :scope > .dv-opt > *').forEach((x, k) => put('d' + i + 'p' + j + 'c' + k, x));
+        p.querySelectorAll(':scope > .dv-head, :scope > .dv-opt > *').forEach((x, k) => put('d' + i + 'p' + j + 'c' + k, x));
       });
-      // The picks themselves (key «s»): in swipe they may move sideways to the picture's ends.
-      dv.querySelectorAll('.dv-slot > *').forEach((x, k) => put('d' + i + 's' + k, x));
-      dv.querySelectorAll('.dv-slot, .dv-row > .ak-cm, .dv-modes > button, .dv-extra > button, .dv-shared').forEach((x, k) => put('d' + i + 'r' + k, x));
+      dv.querySelectorAll(':scope > .dv-ribbon > .dv-card').forEach((x, k) => {
+        put('d' + i + 'k' + k, x);
+        x.querySelectorAll(':scope > :is(.dv-thumb, .dv-ctext), :scope > .dv-cfoot > *').forEach((y, j) => put('d' + i + 'k' + k + 'b' + j, y));
+      });
+      dv.querySelectorAll(':scope > .dv-ribbon, :scope > .dv-row > .ak-cm, :scope > .dv-modes > button, :scope > .dv-shared').forEach((x, k) => put('d' + i + 'r' + k, x));
     });
     D.querySelectorAll('.ak-q > h3, .dv-foot, .rp-text').forEach((x, k) => put('t' + k, x));
     return JSON.stringify(out);
@@ -643,12 +686,15 @@ const PROBE = String.raw`(() => {
   const copyLook = () => { const b = copyBtn(); if (!b) return 'null'; const on = b.querySelector('.ak-on'); return JSON.stringify([(on || b).textContent.trim(), getComputedStyle(b).backgroundColor]); };
   const copied = () => { window.__copied = ''; const b = copyBtn(); if (b) b.click(); return JSON.stringify(window.__copied || ''); };
   const takeAll = () => { const b = all('.ak-all')[0]; if (!b) return 'null'; if (b.disabled) return JSON.stringify({ was: 'disabled' }); b.click(); return JSON.stringify({ after: b.disabled }); };
-  // Two picks on show with the same words while their halves show different screens (reader: two «Выбрать этот вариант»).
-  const twinWords = () => { const out = []; D.querySelectorAll('[data-dv]').forEach((dv, i) => { const ws = [...dv.querySelectorAll('.dv-slot > button.dv-pick .dv-pick-t')].filter(vis).map((x) => x.textContent.trim()); const sel = [...dv.querySelectorAll(':scope > .dv-pane .dv-tabs')].map((t) => [...t.children].findIndex((b) => b.getAttribute('aria-selected') === 'true')); if (ws.length === 2 && ws[0] === ws[1] && sel.length === 2 && sel[0] !== sel[1]) out.push('block ' + (i + 1) + ': «' + ws[0] + '» twice'); }); return JSON.stringify(out); };
-  const tabStops = () => JSON.stringify(all('.dv-tabs').map((t) => [...t.querySelectorAll(':scope > button')].filter((b) => b.tabIndex >= 0).length));
-  const focusTab = (i) => { const t = all('.dv-tabs')[i]; const b = t && t.querySelector('[aria-selected="true"]'); if (!b) return 'null'; b.focus(); return String([...t.children].indexOf(b)); };
-  const selTab = (i) => { const t = all('.dv-tabs')[i]; return t ? String([...t.children].findIndex((b) => b.getAttribute('aria-selected') === 'true')) : '-1'; };
-  const tabsCount = (i) => { const t = all('.dv-tabs')[i]; return t ? String(t.children.length) : '0'; };
+  // Round 12: the screens block b shows on its two sides (their keys), its cards, and a point on one of them.
+  const sides = (b) => { const dv = D.querySelectorAll('[data-dv]')[b]; if (!dv) return '[]'; return JSON.stringify([...dv.querySelectorAll(':scope > .dv-pane')].map((p) => { const o = p.querySelector(':scope > .dv-opt'); return o ? o.dataset.dvOpt || '' : ''; })); };
+  const cardsOf = (b) => { const dv = D.querySelectorAll('[data-dv]')[b]; if (!dv) return '[]'; return JSON.stringify([...dv.querySelectorAll(':scope > .dv-ribbon > .dv-card')].filter(vis).map((c) => { const p = c.querySelector(':scope > .dv-cfoot > button.dv-pick'); const w = p ? [...p.querySelectorAll('.dv-pick-t')].filter(vis).map((x) => x.textContent.trim()).join('|') : ''; return { key: c.dataset.key || '', on: c.classList.contains('dv-card-on'), picked: c.classList.contains('dv-picked'), pressed: p ? p.getAttribute('aria-pressed') === 'true' : false, word: w, bg: getComputedStyle(c).backgroundColor, pick: !!p }; })); };
+  const cardAt = (b, k, what) => { const dv = D.querySelectorAll('[data-dv]')[b]; const c = dv && [...dv.querySelectorAll(':scope > .dv-ribbon > .dv-card')].filter(vis)[k]; const e = c && c.querySelector({ text: ':scope > .dv-ctext', side: ':scope > .dv-cfoot > .dv-side', pick: ':scope > .dv-cfoot > .dv-pick' }[what]); if (!e || !vis(e)) return 'null'; e.scrollIntoView({ block: 'center' }); const r = e.getBoundingClientRect(); return JSON.stringify([r.left + Math.min(r.width / 2, 30), r.top + r.height / 2]); };
+  // The views of block b's question that show another pair than b (each view holding both of b's screens): a card sets
+  // the sides of every view of its question (owner, 2026-12-09).
+  const viewsOff = (b) => { const dv = D.querySelectorAll('[data-dv]')[b]; const vs = dv && dv.closest('.dv-views'); if (!vs) return '[]'; const id = (o) => o.dataset.shows || o.dataset.dvOpt || ''; const ids = (d) => [...d.querySelectorAll(':scope > .dv-pane > .dv-opt')].map(id); const mine = ids(dv); return JSON.stringify([...vs.querySelectorAll('[data-dv]')].filter((d) => d !== dv && mine.length === 2 && mine.every((m) => [...d.querySelectorAll('.dv-opt')].some((o) => id(o) === m))).map((d) => ids(d)).filter((x) => x.join('|') !== mine.join('|')).map((x) => x.join(' | '))); };
+  // The last card that moves a screen, of the first block with three screens or more (else two).
+  const lastCard = () => { const dvs = [...D.querySelectorAll('[data-dv]')]; const n = (d) => d.querySelectorAll(':scope > .dv-ribbon > .dv-card-on').length; const dv = dvs.find((d) => n(d) > 2) || dvs.find((d) => n(d) > 1); if (!dv) return 'null'; const cs = [...dv.querySelectorAll(':scope > .dv-ribbon > .dv-card-on')]; const t = cs[cs.length - 1].querySelector(':scope > .dv-ctext'); t.scrollIntoView({ block: 'center' }); const r = t.getBoundingClientRect(); return JSON.stringify([r.left + 20, r.top + r.height / 2]); };
   const focusPicture = () => { const f = all('.dv-pane .dv-screen :is(.ak-frame, .frame)').find((x) => x.tabIndex >= 0); if (!f) return 'false'; f.scrollIntoView({ block: 'center' }); f.focus(); return String(D.activeElement === f); };
   const focusSlider = () => { const s = all('.dv-sw-in')[0]; if (!s) return 'false'; s.focus(); return String(D.activeElement === s); };
   // Swipe as laid out: chips one line inside the card; picks under the picture's ends; switches inside the card.
@@ -656,12 +702,8 @@ const PROBE = String.raw`(() => {
     const sw = all('.dv-swipe')[0]; const inner = sw && sw.querySelector('.dv-sw-in'); if (!sw || !inner) return 'null';
     const out = []; const c = sw.getBoundingClientRect(); const shot = inner.getBoundingClientRect(); const dv = sw.closest('[data-dv]');
     for (const li of sw.querySelectorAll('.dv-sw-chips li')) { const r = li.getBoundingClientRect(); if (r.height > parseFloat(getComputedStyle(li).fontSize) * 2.4) out.push('a swipe chip wraps (' + Math.round(r.height) + ' px tall): ' + name(li)); if (r.bottom > c.bottom + 0.5 || r.left < c.left - 0.5 || r.right > c.right + 0.5) out.push('a swipe chip leaves the card: ' + name(li)); }
-    const p = [...dv.querySelectorAll('.dv-row > .dv-slot > button.dv-pick')].filter(vis).map((b) => b.getBoundingClientRect());
-    const ex = [...dv.querySelectorAll('.dv-row > .dv-extra')].filter(vis).reduce((s, e) => s + e.getBoundingClientRect().width, 0);
-    if (p.length === 2 && shot.width >= p[0].width + p[1].width + ex + (ex > 0 ? 32 : 16) && (Math.abs(p[0].left - shot.left) > 1 || Math.abs(p[1].right - shot.right) > 1)) out.push('swipe: the picks are not under the picture ends (' + Math.round(p[0].left - shot.left) + ', ' + Math.round(shot.right - p[1].right) + ' px)');
-    const btns = [...dv.querySelectorAll('.dv-row > :is(.dv-slot, .dv-extra) > *')].filter(vis).map((x) => x.getBoundingClientRect());
-    for (let a = 0; a < btns.length; a++) for (let z = a + 1; z < btns.length; z++) if (cover(btns[a], [btns[z]]) > 1) out.push('swipe: two answer buttons overlap');
-    for (const t of [...dv.querySelectorAll('.dv-tabs')].filter(vis)) { const r = t.getBoundingClientRect(); if (r.left < c.left - 0.5 || r.right > c.right + 0.5 || r.top < c.top - 0.5) out.push('swipe: a screen switch sits outside the card'); }
+    // The card over the halves covers no card of the ribbon (round 12: a second row of chips ran under it into the cards).
+    for (const k of [...dv.querySelectorAll(':scope > .dv-ribbon > .dv-card')].filter(vis)) if (k.getBoundingClientRect().top < c.bottom - 0.5) out.push('swipe: the card over the halves reaches into the ribbon of cards');
     // A pin on the left screen where it shows (left of the line) sits on no content (round 4: «and w» under a pin).
     const lineX = inner.getBoundingClientRect().left + inner.getBoundingClientRect().width * Number(inner.getAttribute('aria-valuenow')) / 100;
     for (const img of sw.querySelectorAll('.dv-sw-f > img')) { const leftSide = !!img.closest('.dv-sw-a'); const shown = img.getBoundingClientRect(); const s = shown.width / img.naturalWidth; for (const pin of img.parentElement.querySelectorAll('.ak-mk > .mk-pin')) { const q = pin.getBoundingClientRect(); if (!vis(pin) || (leftSide && q.left >= lineX)) continue; if (!leftSide && q.left < lineX - 1) { out.push('swipe: pin ' + pin.textContent.trim() + ' of the right screen shows over the left one'); continue; } const ink = inkCount(img, (q.left - shown.left) / s, (q.top - shown.top) / s, (q.right - shown.left) / s, (q.bottom - shown.top) / s); if (ink > 2) out.push('swipe: pin ' + pin.textContent.trim() + ' sits on the content of its screen (' + ink + ' pixels)'); } }
@@ -674,7 +716,9 @@ const PROBE = String.raw`(() => {
   const hotPins = () => String(D.querySelectorAll('.dv-swipe .mk-pin.dv-hot').length);
   const swipePins = (n) => String([...D.querySelectorAll('.dv-swipe .mk-pin')].filter((p) => p.textContent.trim() === n).length);
   // A point just placed: its letter, whether it shows on screen, how many show in each half, its note field.
-  const points = (b) => { const dv = D.querySelectorAll('[data-dv]')[b]; if (!dv) return 'null'; const dots = [...dv.querySelectorAll(':scope > .dv-pane .ak-pin')].filter(vis); const last = dots[dots.length - 1]; const r = last && last.getBoundingClientRect(); const perPane = [...dv.querySelectorAll(':scope > .dv-pane')].map((p) => p.querySelectorAll('.ak-pin').length); const frame = last && last.closest('.ak-frame'); const fr = frame && frame.getBoundingClientRect(); const pane = last && last.closest('.dv-pane'); const pr = pane && pane.getBoundingClientRect(); return JSON.stringify({ text: last ? last.textContent.trim() : '', seen: !!r && r.top >= 0 && r.bottom <= innerHeight, perPane, title: last ? last.title : '', x: r ? r.left + r.width / 2 : 0, y: r ? r.top + r.height / 2 : 0, inPane: !!r && !!pr && r.left >= pr.left - 0.5 && r.right <= pr.right + 0.5 && r.top >= pr.top - 0.5, hit: !!r && (() => { const e = D.elementFromPoint(r.left + r.width / 2, r.top + r.height * 0.3); return !!e && (e === last || last.contains(e)); })() }); };
+  // The point the click placed, not its copy on a twin half (both halves on one screen): stacked, the twin sits below the
+  // window and the check read «leaves the screen» for a point in plain view (2026-12-09, four-option stacked blocks).
+  const points = (b) => { const dv = D.querySelectorAll('[data-dv]')[b]; if (!dv) return 'null'; const dots = [...dv.querySelectorAll(':scope > .dv-pane .ak-pin')].filter(vis).filter((d) => !d.closest('.dv-twin')); const last = dots[dots.length - 1]; const r = last && last.getBoundingClientRect(); const perPane = [...dv.querySelectorAll(':scope > .dv-pane')].map((p) => p.querySelectorAll('.ak-pin').length); const frame = last && last.closest('.ak-frame'); const fr = frame && frame.getBoundingClientRect(); const pane = last && last.closest('.dv-pane'); const pr = pane && pane.getBoundingClientRect(); return JSON.stringify({ text: last ? last.textContent.trim() : '', seen: !!r && r.top >= 0 && r.bottom <= innerHeight, perPane, title: last ? last.title : '', x: r ? r.left + r.width / 2 : 0, y: r ? r.top + r.height / 2 : 0, inPane: !!r && !!pr && r.left >= pr.left - 0.5 && r.right <= pr.right + 0.5 && r.top >= pr.top - 0.5, hit: !!r && (() => { const e = D.elementFromPoint(r.left + r.width / 2, r.top + r.height * 0.3); return !!e && (e === last || last.contains(e)); })() }); };
   const modesAt = (i) => { const m = all('.dv-modes')[i]; if (!m) return 'null'; const r = m.getBoundingClientRect(); return JSON.stringify([r.left, r.top]); };
   const zoomBar = () => { const z = D.querySelector('.ak-zoom'); if (!z) return 'null'; const btns = [...z.querySelectorAll('.dv-zbar > button')]; const sw = z.querySelector('.dv-zsw'); return JSON.stringify({ pair: z.querySelectorAll('.ak-zoom-f').length + (sw ? 1 : 0), n: btns.length, pressed: btns.findIndex((b) => b.getAttribute('aria-pressed') === 'true'), sw: !!sw, val: sw ? Number(sw.getAttribute('aria-valuenow')) : null, nat: [...z.querySelectorAll('.ak-zoom-f > img')].filter(vis).filter((i) => !i.closest('.dv-zsw-b')).every((i) => Math.abs(i.getBoundingClientRect().width * devicePixelRatio - i.naturalWidth) <= 1), clip: clipOf(z) }); };
   const zoomPick = (i) => { const b = D.querySelectorAll('.ak-zoom .dv-zbar > button')[i]; if (b) b.click(); return '"ok"'; };
@@ -740,12 +784,13 @@ const PROBE = String.raw`(() => {
     const imgs = [...z.querySelectorAll('.ak-zoom-f > img')].filter(vis).filter((i) => !i.closest('.dv-zsw-b')).map((i) => { const r = i.getBoundingClientRect(); return { src: i.currentSrc || i.src, w: r.width, h: r.height, dpr: devicePixelRatio, nat: i.naturalWidth, marks: shotMarks(i.parentElement, r) }; });
     const vids = [...z.querySelectorAll('.ak-zoom-f > video')].filter(vis).filter((v) => !v.closest('.dv-zsw-b')).map((v) => { const r = v.getBoundingClientRect(); return { src: v.currentSrc || v.src, w: r.width, dpr: devicePixelRatio, nat: v.videoWidth }; });
     const scenes = [...z.querySelectorAll('.ak-zoom-f > iframe')].filter(vis).map((i) => ({ src: i.title, w: i.getBoundingClientRect().width }));
-    // Where a click closes it: the middle of the first picture's part on screen (not a swipe, whose click moves its line).
-    const hit = [...z.querySelectorAll('.dv-zl, .ak-zoom-f')].filter(vis).filter((e) => !e.closest('.dv-zsw')).map((e) => { const q = e.getBoundingClientRect(); const l = Math.max(q.left, 0), t = Math.max(q.top, 0), rr = Math.min(q.right, z.clientWidth), bb = Math.min(q.bottom, z.clientHeight); return rr > l && bb > t ? [(l + rr) / 2, (t + bb) / 2] : null; }).find(Boolean) || [4, innerHeight / 2];
+    // Where a click closes it: the middle of the first picture's part on screen (not a swipe, whose click moves its line,
+    // nor a scene, whose clicks are its own: since round 12 a card can put the scene first).
+    const hit = [...z.querySelectorAll('.dv-zl, .ak-zoom-f')].filter(vis).filter((e) => !e.closest('.dv-zsw') && !e.querySelector('iframe')).map((e) => { const q = e.getBoundingClientRect(); const l = Math.max(q.left, 0), t = Math.max(q.top, 0), rr = Math.min(q.right, z.clientWidth), bb = Math.min(q.bottom, z.clientHeight); return rr > l && bb > t ? [(l + rr) / 2, (t + bb) / 2] : null; }).find(Boolean) || [4, innerHeight / 2];
     return JSON.stringify({ clip: clipOf(z), frame, imgs, vids, scenes, hit, x: scrollX, y: scrollY });
   };
-  const restoreState = () => { const sw = D.querySelector('.dv-swiping'); const s = D.querySelector('.dv-sw-in'); return JSON.stringify({ swipe: !!sw, x: s ? Number(s.getAttribute('aria-valuenow')) : null, tabs: [...D.querySelectorAll('.dv-tabs')].map((t) => [...t.children].findIndex((b) => b.getAttribute('aria-selected') === 'true')) }); };
-  window.__ck = { otherBlock, modesAt, zoomBar, zoomPick, zoomSwipeRect, hotRows, closePop, setComment, pinTitle, bodyPinning, swDot, pagerEnds, tabFrom, focusedInView, facts, measure, centre, text, count, swipeX, pins, unpin, blockOf, pinic, lit, state, frameIn, focusComment, ready, modal, keyOrder, picked, copyLook, copied, takeAll, twinWords, tabStops, focusTab, selTab, tabsCount, focusPicture, focusSlider, swipeLayout, hotPins, swipePins, points, noteGrows, eye, inViewQ, zoomFrame, zoomRef, zoomNow, restoreState };
+  const restoreState = () => { const sw = D.querySelector('.dv-swiping'); const s = D.querySelector('.dv-sw-in'); return JSON.stringify({ swipe: !!sw, x: s ? Number(s.getAttribute('aria-valuenow')) : null, sides: [...D.querySelectorAll('[data-dv]')].map((_d, b) => sides(b)) }); };
+  window.__ck = { otherBlock, modesAt, zoomBar, zoomPick, zoomSwipeRect, hotRows, closePop, setComment, pinTitle, bodyPinning, swDot, pagerEnds, tabFrom, focusedInView, facts, measure, centre, text, count, swipeX, pins, unpin, blockOf, pinic, lit, state, frameIn, focusComment, ready, modal, keyOrder, picked, copyLook, copied, takeAll, sides, cardsOf, cardAt, lastCard, viewsOff, focusPicture, focusSlider, swipeLayout, hotPins, swipePins, points, noteGrows, eye, inViewQ, zoomFrame, zoomRef, zoomNow, restoreState };
   return 'ok';
 })()`;
 
@@ -833,12 +878,13 @@ async function checkOne(page: Pg, url: string, shots: string, tag: string): Prom
   // checks below were written from (each turns swipe on and off itself).
   fails.push(...judgeMedia(toMedia(parse(await page.evaluate(MEDIA_PROBE)))));
   fails.push(...judgeSplit(toSplit(parse(await page.evaluate(SPLIT_PROBE)))));
+  fails.push(...judgeComparisons(toComparisons(parse(await page.evaluate(COMPARE_PROBE)))));
   const cards = judgeCards(toCards(parse(await page.evaluate(CARDS_PROBE))));
   fails.push(...cards.fails);
   warned.push(...cards.warns);
   const dvAll = num(await page.evaluate('document.querySelectorAll("[data-dv]").length'));
   for (let b = 0; b < dvAll; b++) fails.push(...(await checkPlaying(page, b)));
-  await page.evaluate('document.querySelectorAll("[data-dv].dv-swiping > .dv-modes > button:first-child").forEach((b) => b.click())');
+  await page.evaluate('document.querySelectorAll("[data-dv].dv-swiping > .dv-modes > [data-mode=side]").forEach((b) => b.click())');
   await page.waitForTimeout(300);
   const base = toBoxes(await call(page, 'measure'));
   const still = async (what: string, free: (k: string) => boolean = () => false): Promise<void> => {
@@ -865,18 +911,54 @@ async function checkOne(page: Pg, url: string, shots: string, tag: string): Prom
     const noisy = describedPairAnswers(text, pairNs);
     if (noisy.length > 0) fails.push(`a before/after answer copies its description too: «${noisy[0] ?? ''}»`);
   }
-  // Picks: hover and click each; the words stay.
-  const picks = num(await call(page, 'count', '.dv-slot > button.dv-pick'));
-  for (let i = 0; i < picks; i++) {
-    const words = str(await page.evaluate(`__ck.text(".dv-slot > button.dv-pick .dv-pick-t", ${i})`));
-    const p = await at('.dv-slot > button.dv-pick', i);
-    if (p === null) continue;
-    await page.mouse.move(p[0], p[1]);
-    await still(`hover on pick «${words}»`);
-    await page.mouse.click(p[0], p[1]);
-    await still(`pick «${words}»`);
-    const after = str(await page.evaluate(`__ck.text(".dv-slot > button.dv-pick .dv-pick-t", ${i})`));
-    if (after !== words) fails.push(`a pick changed its button's words: «${words}» -> «${after}»`);
+  /* Round 12: every card of every block. A click on it puts its screen on the right, «слева» on the left, and moves
+     nothing; one screen never shows on both sides; its pick fills that card alone, says «Выбрано» and moves nothing. */
+  const cardsRead = async (b: number): Promise<Record<string, unknown>[]> => list(await call(page, 'cardsOf', b)).filter(isRec);
+  const sidesOf = async (b: number): Promise<string[]> => list(await call(page, 'sides', b)).map(str);
+  // A shown card: a click puts it on the right, «слева» on the left (its own function: inside the loop it nested too deep).
+  const showCard = async (b: number, k: number, key: string, who: string): Promise<void> => {
+    const t = point(await call(page, 'cardAt', b, k, 'text'));
+    if (t !== null) {
+      await page.mouse.move(t[0], t[1]);
+      await still(`hover on ${who}`);
+      await page.mouse.click(t[0], t[1]);
+      await still(`a click on ${who}`);
+      const sd = await sidesOf(b);
+      if (sd[1] !== key) fails.push(`a click on ${who} («${key}») shows «${sd[1] ?? ''}» on the right`);
+      if (sd.length === 2 && sd[0] === sd[1]) fails.push(`after a click on ${who} one screen shows on both sides`);
+      for (const v of list(await call(page, 'viewsOff', b)).map(str)) fails.push(`after a click on ${who} another view of its question still shows «${v}»`);
+    }
+    const l = point(await call(page, 'cardAt', b, k, 'side'));
+    if (l === null) return;
+    await page.mouse.click(l[0], l[1]);
+    await still(`«слева» on ${who}`);
+    const sd = await sidesOf(b);
+    if (sd[0] !== key) fails.push(`«слева» on ${who} («${key}») shows «${sd[0] ?? ''}» on the left`);
+    if (sd.length === 2 && sd[0] === sd[1]) fails.push(`after «слева» on ${who} one screen shows on both sides`);
+  };
+  for (let b = 0; b < dvAll; b++) {
+    const cs = await cardsRead(b);
+    for (let k = 0; k < cs.length; k++) {
+      const c = cs[k] ?? {};
+      const key = str(c['key']);
+      const who = `card ${k + 1} of block ${b + 1}`;
+      if (c['on'] === true) await showCard(b, k, key, who);
+      const p = point(await call(page, 'cardAt', b, k, 'pick'));
+      if (p === null) continue;
+      const word = str(c['word']);
+      if (c['pressed'] !== true && !/^(Выбрать|Take)$/u.test(word)) fails.push(`the pick of ${who} says «${word}» before it is picked`);
+      await page.mouse.move(p[0], p[1]);
+      await still(`hover on the pick of ${who}`);
+      await page.mouse.click(p[0], p[1]);
+      await still(`the pick of ${who}`);
+      const now = await cardsRead(b);
+      const mine = now[k] ?? {};
+      if (mine['picked'] !== true || mine['pressed'] !== true) fails.push(`the pick of ${who} does not fill its card`);
+      if (!/^(Выбрано|Taken)$/u.test(str(mine['word']))) fails.push(`the pick of ${who} says «${str(mine['word'])}» once picked, not «Выбрано»`);
+      const others = now.filter((_x, j) => j !== k);
+      if (others.some((x) => x['picked'] === true)) fails.push(`the pick of ${who} leaves another card of its block filled`);
+      if (others.some((x) => x['bg'] === mine['bg'])) fails.push(`the card picked by ${who}'s pick looks like the others`);
+    }
   }
   const answeredN = num(await page.evaluate('document.querySelectorAll(".ak-q.ak-done").length'));
   const answeredAll = answeredN === qCount;
@@ -892,29 +974,6 @@ async function checkOne(page: Pg, url: string, shots: string, tag: string): Prom
     const after = await look();
     if (after !== null && !/Скопировано|Copied/u.test(after[0])) fails.push(`the copied state is gone within 3 s («${after[0]}»)`);
   }
-  const twins = new Set<string>();
-  for (const sel of ['.dv-extra > button', '.dv-tabs > button']) {
-    const n = num(await call(page, 'count', sel));
-    for (let i = 0; i < n; i++) {
-      const p = await at(sel, i);
-      if (p === null) continue;
-      await page.mouse.click(p[0], p[1]);
-      await still(`click on ${sel} ${i + 1}`);
-      for (const t of list(await call(page, 'twinWords')).map(str)) twins.add(t);
-    }
-  }
-  for (const t of twins) fails.push(`two picks with the same words take different screens: ${t}`);
-  // A switch of screens is one Tab stop; arrows move along it.
-  const stops = list(await call(page, 'tabStops')).map(num);
-  stops.forEach((n, i) => { if (n !== 1) fails.push(`screen switch ${i + 1} is ${n} Tab stops, not one with arrow keys`); });
-  if (stops.length > 0) {
-    const from = num(await call(page, 'focusTab', 0));
-    await page.keyboard.press('ArrowRight');
-    await page.waitForTimeout(120);
-    const to = num(await call(page, 'selTab', 0));
-    if (to !== (from + 1) % num(await call(page, 'tabsCount', 0))) fails.push('ArrowRight on a screen switch does not move to the next screen');
-    await page.keyboard.press('ArrowLeft');
-  }
   // A picture opens from the keyboard.
   if (num(await call(page, 'count', '.dv-pane .dv-screen :is(.ak-frame, .frame)')) > 0) {
     if ((await call(page, 'focusPicture')) === true) {
@@ -926,11 +985,10 @@ async function checkOne(page: Pg, url: string, shots: string, tag: string): Prom
     } else fails.push('no picture is a Tab stop, so it cannot be opened large from the keyboard');
   }
   // Swipe: on, its layout, chips, keys, the right button, a click, a drag, a point in swipe, off.
-  const swipeFree = (k: string): boolean => /^d\d+s\d+$/u.test(k);
   const modes = num(await call(page, 'count', '.dv-modes'));
   for (let m = 0; m < modes; m++) {
     const b = num(await call(page, 'blockOf', '.dv-modes', m));
-    const on = await at('.dv-modes > button:last-child', m);
+    const on = await at('.dv-modes > [data-mode="swipe"]', m);
     if (on === null) continue;
     const stacked = (await page.evaluate(`document.querySelectorAll('[data-dv]')[${b}].classList.contains('dv-stack')`)) === true;
     const sw0 = list(await call(page, 'modesAt', m)).map(num);
@@ -940,7 +998,7 @@ async function checkOne(page: Pg, url: string, shots: string, tag: string): Prom
       await page.waitForTimeout(220);
       const sw1 = list(await call(page, 'modesAt', m)).map(num);
       if (Math.abs((sw0[0] ?? 0) - (sw1[0] ?? 0)) > 0.5 || Math.abs((sw0[1] ?? 0) - (sw1[1] ?? 0)) > 0.5) fails.push(`swipe on in block ${b + 1} moved its switch on the screen`);
-    } else await still(`swipe on (block ${b + 1})`, swipeFree);
+    } else await still(`swipe on (block ${b + 1})`);
     const lay = await call(page, 'swipeLayout');
     if (isRec(lay)) {
       fails.push(...list(lay['out']).map((x) => `block ${b + 1}: ${str(x)}`));
@@ -993,7 +1051,7 @@ async function checkOne(page: Pg, url: string, shots: string, tag: string): Prom
         await call(page, 'unpin', b);
       }
     }
-    const off = await at('.dv-modes > button:first-child', m);
+    const off = await at('.dv-modes > [data-mode="side"]', m);
     const sw2 = list(await call(page, 'modesAt', m)).map(num);
     if (off !== null) await page.mouse.click(off[0], off[1]);
     if (stacked) {
@@ -1035,14 +1093,14 @@ async function checkOne(page: Pg, url: string, shots: string, tag: string): Prom
     await page.keyboard.press('Escape');
     // In swipe a point on the left screen hides where the line hides that screen.
     if (num(await call(page, 'count', '.dv-modes')) > 0 && num(await call(page, 'blockOf', '.dv-modes', 0)) === b) {
-      const on = await at('.dv-modes > button:last-child', 0);
+      const on = await at('.dv-modes > [data-mode="swipe"]', 0);
       if (on !== null) await page.mouse.click(on[0], on[1]);
       if ((await call(page, 'focusSlider')) === true) {
         await page.keyboard.press('Home');
         if (list(await call(page, 'swDot')).map(str).some((v) => v !== 'hidden')) fails.push('in swipe a point of the left screen still shows with the line at 0 %');
         await page.keyboard.press('End');
       }
-      const off = await at('.dv-modes > button:first-child', 0);
+      const off = await at('.dv-modes > [data-mode="side"]', 0);
       if (off !== null) await page.mouse.click(off[0], off[1]);
     }
     const text = str(await call(page, 'copied'));
@@ -1091,36 +1149,6 @@ async function checkOne(page: Pg, url: string, shots: string, tag: string): Prom
     await page.waitForTimeout(250);
     const f = await call(page, 'focusedInView');
     if (isRec(f) && f['tag'] === 'TEXTAREA' && f['inView'] !== true) fails.push(`Tab into the comment of block ${b + 1} leaves it under the window's edge`);
-  }
-  // The same screen in both halves: a point shows in both and can be placed on either.
-  const tabsN = num(await call(page, 'count', '.dv-tabs'));
-  if (tabsN >= 2) {
-    const b = num(await call(page, 'blockOf', '.dv-tabs', 0));
-    const left = num(await call(page, 'selTab', 0));
-    const target = point(await page.evaluate(`(() => { const t = [...document.querySelectorAll('.dv-tabs')].filter((x) => x.getBoundingClientRect().width > 0)[1]; const btn = t && t.children[${left}]; if (!btn) return 'null'; btn.scrollIntoView({ block: 'center' }); const r = btn.getBoundingClientRect(); return JSON.stringify([r.left + r.width / 2, r.top + r.height / 2]); })()`).then(parse));
-    if (target !== null) {
-      await page.mouse.click(target[0], target[1]);
-      await page.waitForTimeout(150);
-      const p1 = point(await call(page, 'pinic', b));
-      if (p1 !== null) await page.mouse.click(p1[0], p1[1]);
-      const l = point(await call(page, 'frameIn', b, 0, 0.4, 0.3));
-      if (p1 !== null && l !== null) {
-        await page.mouse.click(l[0], l[1]);
-        await page.waitForTimeout(200);
-        const pt = await call(page, 'points', b);
-        const per = isRec(pt) ? list(pt['perPane']).map(num) : [];
-        if (per.length === 2 && (per[0] === 0 || per[1] === 0)) fails.push(`the same screen in both halves: a point shows in ${per[0] === 0 ? 'the right' : 'the left'} half only`);
-        const before = num(await call(page, 'pins', b));
-        const p2 = point(await call(page, 'pinic', b));
-        if (p2 !== null) await page.mouse.click(p2[0], p2[1]);
-        const r = point(await call(page, 'frameIn', b, 1, 0.6, 0.3));
-        if (r !== null) await page.mouse.click(r[0], r[1]);
-        await page.waitForTimeout(200);
-        if (p2 !== null && r !== null && num(await call(page, 'pins', b)) <= before) fails.push('the same screen in both halves: a click on the right one places no point');
-        await page.keyboard.press('Escape');
-        await call(page, 'unpin', b);
-      }
-    }
   }
   // Pin mode stays in its block, and a click elsewhere ends it and does its own job.
   if (blocks > 1) {
@@ -1322,20 +1350,18 @@ async function checkOne(page: Pg, url: string, shots: string, tag: string): Prom
   const after = judge(toFacts(await call(page, 'facts'))).filter((x) => x.startsWith('horizontal scroll'));
   fails.push(...after.map((x) => `after the clicks: ${x}`));
   // A reload brings back swipe, its line and the screens in the halves (red team: back to Рядом, 50 % and Сейчас / A).
-  if (modes > 0 || tabsN >= 2) {
+  const moving = num(await page.evaluate('document.querySelectorAll(".dv-card-on").length'));
+  if (modes > 0 || moving >= 2) {
     if (modes > 0) {
-      const on = await at('.dv-modes > button:last-child', 0);
+      const on = await at('.dv-modes > [data-mode="swipe"]', 0);
       if (on !== null) await page.mouse.click(on[0], on[1]);
       if ((await call(page, 'focusSlider')) === true) {
         await page.keyboard.press('Home');
         for (let k = 0; k < 6; k++) await page.keyboard.press('ArrowRight');
       }
     }
-    const lastTab = num(await call(page, 'count', '.dv-tabs > button')) - 1;
-    if (tabsN >= 2) {
-      const p = await at('.dv-tabs > button', lastTab);
-      if (p !== null) await page.mouse.click(p[0], p[1]);
-    }
+    const lc = point(await call(page, 'lastCard'));
+    if (lc !== null) await page.mouse.click(lc[0], lc[1]);
     const want = await call(page, 'restoreState');
     await page.reload();
     await settled(page);

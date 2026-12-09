@@ -113,7 +113,7 @@ if (pw === null || ffmpeg === null || ffprobe === null) {
       }
     })();
     check('real run: last stdout line is the JSON result', isRec(j) && typeof j['before'] === 'string' && typeof j['after'] === 'string' && Array.isArray(j['gif']) && typeof j['chart'] === 'string' && j['seconds'] === 2 && isRec(j['bytes']), last);
-    check('real run: the markdown snippet names both clips and the chart', r.stdout.includes('![Было](before.mp4)') && r.stdout.includes('![Стало](after.mp4)') && r.stdout.includes('(track.chart.json)'));
+    check('real run: the markdown snippet names both clips and no pixel chart (report.mts refuses one)', r.stdout.includes('![Было](before.mp4)') && r.stdout.includes('![Стало](after.mp4)') && !r.stdout.includes('(track.chart.json)'));
 
     const out2 = join(dir, 'out2');
     const miss = rec(out2, '#nothing-here');

@@ -1,6 +1,6 @@
-/* The comparison shell (owner, 2026-12-02): two equal halves, each can show today or any variant; one choice button under
-   the screen on show; one scale per block, so nothing resizes on a switch; dark only; one top bar; comment, proof and the
-   chat line centred below. compare.js; LifeLines kit/decide.css is a byte copy. Colours are the LifeLines tokens
+/* The comparison shell (owner, 2026-12-02; «Лента» 2026-12-09): a stage of two equal halves (or the swipe over them) and
+   a ribbon of option cards under it, each with its own pick; one scale per block, so nothing resizes on a switch; dark
+   only; one top bar; comment, proof and the chat line centred below. compare.js; LifeLines kit/decide.css is a byte copy. Colours are the LifeLines tokens
    (--color-*, --mk-ground); report.css defines them for report pages. */
 :root { --u: 16px; }
 html.dv-on, html.dv-on body { color-scheme: dark; background: #06090c; }
@@ -77,31 +77,26 @@ html.dv-on { scrollbar-width: thin; scrollbar-color: #3a4650 transparent; }
 /* What a decision page decides, one line above its halves. */
 .dv-ask { margin: 0 0 calc(0.75 * var(--u)); text-align: center; font-size: calc(1.125 * var(--u)); font-weight: 600; color: var(--color-ink); }
 .dv-pane { position: relative; display: flex; flex-direction: column; gap: calc(0.5 * var(--u)); min-width: 0; padding: calc(0.75 * var(--u)); border-radius: calc(1 * var(--u)); border: 1px solid var(--color-border); background: var(--color-surface); }
-.dv-pane.dv-is-picked { border-color: var(--color-primary); box-shadow: 0 0 0 1px var(--color-primary); }
+/* Each half in its side's colour (owner, 2026-12-09, «Лента»): its name and its edge; the cards say the same. */
+:root { --dv-left: #f5a524; --dv-right: #c084fc; }
+.dv-pane.dv-side-l { border-color: rgb(245 165 36 / 0.45); }
+.dv-pane.dv-side-r { border-color: rgb(192 132 252 / 0.45); }
+.dv-side-l > .dv-head { color: var(--dv-left); }
+.dv-side-r > .dv-head { color: var(--dv-right); }
+.dv-head-t::before { content: ''; display: inline-block; width: 0.625rem; height: 0.625rem; margin-right: 0.5rem; border-radius: 2px; background: currentColor; vertical-align: 0.08em; }
+/* What an option changes and how sure stand on its card, not over the picture. */
+.dv-pane > .dv-opt > :is(.dv-line, .dv-sure) { display: none; }
 /* Each half's heading: what it shows now. */
 .dv-head { display: flex; justify-content: center; min-width: 0; margin: 0; font-size: calc(1.25 * var(--u)); line-height: 1.4; font-weight: 700; color: var(--color-ink); }
 /* The heading text is centred on its half; «рекомендую» hangs beside it and never moves it. */
 .dv-head-w { position: relative; display: block; max-width: 100%; min-width: 0; }
 .dv-head-t { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dv-head-w > .ak-rec { position: absolute; left: 100%; top: calc(50% + var(--dy, 0px)); translate: 0 -50%; margin-left: calc(0.625 * var(--u)); font-size: calc(0.8125 * var(--u)); line-height: 1.5; white-space: nowrap; }
-/* From three screens up: a small switcher of what the half shows, under the heading's weight. */
-/* From three screens up: a segmented control centred on its half, the half's heading. The screen on show is filled with
-   the brand colour; a picked one keeps a dot whose room is always there, so a pick never widens a segment. */
-.dv-show { display: flex; justify-content: center; min-width: 0; }
-.dv-tabs { display: inline-flex; max-width: 100%; gap: calc(0.25 * var(--u)); padding: calc(0.25 * var(--u)); border-radius: calc(0.75 * var(--u)); border: 1px solid var(--color-border); background: var(--mk-ground); }
-.dv-tabs button { position: relative; display: inline-flex; align-items: center; justify-content: center; gap: calc(0.5 * var(--u)); min-width: 0; min-height: calc(2.25 * var(--u)); padding: calc(0.375 * var(--u)) calc(0.875 * var(--u)); font: inherit; font-size: calc(0.9375 * var(--u)); font-weight: 600; line-height: 1.3; border: 0; border-radius: calc(0.5 * var(--u)); background: none; color: var(--color-muted); cursor: pointer; white-space: nowrap; }
-.dv-tabs button:hover { color: var(--color-ink); background: var(--color-hover); }
-.dv-tabs button[aria-selected="true"] { background: var(--color-primary); color: #04161a; cursor: default; }
-.dv-key { flex: none; display: inline-grid; place-items: center; min-width: calc(1.375 * var(--u)); height: calc(1.375 * var(--u)); padding: 0 calc(0.25 * var(--u)); border-radius: calc(0.375 * var(--u)); background: var(--color-elevated); color: var(--color-ink); font-size: calc(0.8125 * var(--u)); }
-.dv-tabs button[aria-selected="true"] .dv-key { background: #04161a; color: var(--color-primary); }
-.dv-seg-t { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-/* The picked dot sits in the corner, outside the text's room, so the text stays centred (red team: 6 px off). */
-.dv-tabs button::after { content: ''; position: absolute; top: calc(0.3125 * var(--u)); right: calc(0.3125 * var(--u)); width: calc(0.375 * var(--u)); height: calc(0.375 * var(--u)); border-radius: 50%; background: transparent; }
-.dv-tabs button.dv-tab-picked::after { background: var(--color-primary); }
-.dv-tabs button.dv-tab-picked[aria-selected="true"]::after { background: #04161a; }
 .dv-opt { flex-direction: column; gap: calc(0.5 * var(--u)); min-width: 0; flex: 1 1 auto; }
 .dv-pane > .dv-opt { display: flex; }
-.dv-line { margin: 0; text-align: center; font-size: calc(0.9375 * var(--u)); color: var(--color-muted); }
+/* Two lines at most, the whole text on hover (compare.js sets the title): one short line a half on the approved page. */
+.dv-line { margin: 0; text-align: center; font-size: calc(0.9375 * var(--u)); color: var(--color-muted); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
+.dv-line:empty { display: block; }
 .dv-screen { display: flex; justify-content: center; align-items: flex-start; min-width: 0; }
 /* The LifeLines kit centres every .ll-app frame with an id-strength rule (:where(.ll-app):is(*, #app)); a frame shorter
    than its half must sit at the top, like the other half. */
@@ -140,64 +135,89 @@ html.dv-on { scrollbar-width: thin; scrollbar-color: #3a4650 transparent; }
 .dv-notes li b { flex: none; display: inline-grid; place-items: center; width: calc(1.25 * var(--u)); height: calc(1.25 * var(--u)); border-radius: 50%; background: var(--mk-pin-fill); color: var(--mk-pin-ink); font-size: calc(0.75 * var(--u)); }
 .dv-notes li:hover { border-color: var(--mk-mark); }
 
-/* One choice button per screen: the answer belongs to what is on screen above it. Its two labels share one cell. */
-/* One choice button per screen: it keeps its words; picked is colour plus a tick in a slot that is always there, inside
-   the right padding, so the words stay centred and nothing resizes (owner, round 3). */
-.dv-pick { position: relative; align-self: center; display: inline-flex; align-items: center; justify-content: center; min-width: calc(14 * var(--u)); min-height: calc(2.75 * var(--u)); margin: 0; font: inherit; font-size: calc(1 * var(--u)); font-weight: 700; line-height: 1.25; padding: calc(0.5 * var(--u)) calc(2.25 * var(--u)); border-radius: calc(0.75 * var(--u)); border: 1px solid var(--color-border-strong); background: var(--color-elevated); color: var(--color-ink); cursor: pointer; white-space: nowrap; flex: none; }
-.dv-tick { position: absolute; right: calc(1 * var(--u)); top: 50%; width: calc(0.375 * var(--u)); height: calc(0.75 * var(--u)); margin-top: -0.4375rem; border: solid currentColor; border-width: 0 2px 2px 0; rotate: 45deg; visibility: hidden; }
+/* «Лента» (owner, 2026-12-09, picked from three prototypes): under the stage a ribbon of equal cards, one per option. The
+   card whose screen is on the left is outlined orange, the right one violet, as the halves' names; the picked one is
+   filled with the brand colour. compare.js sets the columns (--dv-cols): one row, or balanced rows. */
+.dv > .dv-ribbon { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(var(--dv-cols, 4), minmax(0, 1fr)); grid-auto-rows: 1fr; gap: calc(0.75 * var(--u)); }
+.dv-card { position: relative; display: grid; grid-template-columns: minmax(calc(5.5 * var(--u)), 34%) minmax(0, 1fr); grid-template-rows: auto auto; column-gap: calc(0.75 * var(--u)); row-gap: calc(0.625 * var(--u)); min-width: 0; padding: calc(0.625 * var(--u)); border-radius: calc(0.75 * var(--u)); border: 1px solid var(--color-border); background: var(--color-surface); outline: 2px solid transparent; outline-offset: -1px; }
+.dv-card.dv-card-on { cursor: pointer; }
+.dv-card.dv-card-on:hover { border-color: var(--color-border-strong); }
+.dv-card.dv-is-l { outline-color: var(--dv-left); }
+.dv-card.dv-is-r { outline-color: var(--dv-right); }
+.dv-card.dv-picked { background: var(--color-primary); border-color: var(--color-primary); color: #04161a; }
+.dv-card:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
+.dv-thumb { position: relative; display: flex; align-items: center; justify-content: center; height: calc(5 * var(--u)); border-radius: calc(0.375 * var(--u)); background: var(--mk-ground); overflow: hidden; }
+.dv-thumb > :is(img, video, canvas) { display: block; max-width: 100%; max-height: 100%; }
+.dv-thumb > .dv-thumb-f { flex: none; margin: 0; pointer-events: none; }
+/* A live frame copied small shows the screen, not the chat's marks on it. */
+.dv-thumb .mk-mark { outline: 0; }
+.dv-thumb .mk-pin { display: none; }
+.dv-ctext { display: flex; flex-direction: column; gap: calc(0.25 * var(--u)); min-width: 0; }
+.dv-cname { display: flex; align-items: flex-start; gap: calc(0.5 * var(--u)); min-width: 0; font-size: calc(0.9375 * var(--u)); font-weight: 700; line-height: 1.35; color: var(--color-ink); }
+.dv-card.dv-picked .dv-cname { color: #04161a; }
+.dv-cn { min-width: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
+.dv-badge { flex: none; display: inline-grid; place-items: center; min-width: calc(1.5 * var(--u)); height: calc(1.3125 * var(--u)); padding: 0 calc(0.375 * var(--u)); border-radius: calc(0.375 * var(--u)); border: 1px solid var(--color-border-strong); background: var(--mk-ground); color: var(--color-ink); font-size: calc(0.75 * var(--u)); font-weight: 700; line-height: 1; white-space: nowrap; }
+.dv-card.dv-picked .dv-badge { background: #04161a; border-color: #04161a; color: var(--color-primary); }
+/* align-self: a clamped line stretched by its row would show a cut third line. */
+.dv-cline { align-self: start; margin: 0; font-size: calc(0.8125 * var(--u)); line-height: 1.4; color: var(--color-muted); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
+.dv-card.dv-picked .dv-cline { color: #08343b; }
+.dv-cfoot { grid-column: 1 / -1; align-self: end; display: flex; align-items: center; gap: calc(0.5 * var(--u)); min-width: 0; }
+.dv-cgap { flex: 1 1 auto; }
+.dv-cfoot > .ak-rec { flex: none; }
+.dv-card.dv-picked .dv-cfoot > .ak-rec { color: #04161a; border-color: #04161a; background: transparent; }
+.dv-side { flex: none; min-height: calc(2 * var(--u)); padding: 0 calc(0.625 * var(--u)); border-radius: calc(0.5 * var(--u)); border: 1px solid var(--color-border); background: none; font: inherit; font-size: calc(0.8125 * var(--u)); color: var(--color-muted); cursor: pointer; }
+.dv-side:hover { color: var(--color-ink); border-color: var(--color-border-strong); }
+.dv-side[aria-pressed="true"] { border-color: var(--dv-left); color: var(--dv-left); }
+.dv-card.dv-picked .dv-side { border-color: rgb(4 22 26 / 0.45); color: #04161a; }
+.dv-cfoot > .dv-ref { flex: none; margin: 0; font-size: calc(0.8125 * var(--u)); color: var(--color-subtle); }
+/* The whole line and how sure, on hover over the card (not over its buttons), above it; it covers nothing in the layout. */
+.dv-tip { display: none; position: absolute; z-index: 20; bottom: calc(100% + 0.5rem); left: 0; width: max(100%, calc(24 * var(--u))); padding: calc(0.625 * var(--u)) calc(0.75 * var(--u)); border-radius: calc(0.5 * var(--u)); border: 1px solid var(--color-border-strong); background: #0b0f14; color: var(--color-ink); box-shadow: 0 8px 24px rgb(0 0 0 / 0.5); font-size: calc(0.8125 * var(--u)); line-height: 1.45; pointer-events: none; cursor: default; }
+.dv-tip > b { display: block; margin-bottom: calc(0.25 * var(--u)); }
+.dv-tip > p { margin: 0; }
+.dv-tip > .dv-tip-s { margin-top: calc(0.375 * var(--u)); color: var(--color-muted); }
+.dv-tip > .dv-tip-h { margin-top: calc(0.375 * var(--u)); color: var(--color-subtle); }
+.dv-card:last-child:not(:first-child) > .dv-tip { left: auto; right: 0; }
+.dv-card:hover:not(:has(button:hover)) > .dv-tip, .dv-card:focus-visible > .dv-tip { display: block; }
+
+/* A card's pick: «Выбрать», then «Выбрано» and a tick, both words in one cell, the tick's room always there, so a pick
+   resizes nothing (owner, round 3). */
+.dv-pick { position: relative; flex: none; display: inline-grid; place-items: center; min-height: calc(2 * var(--u)); margin: 0; padding: calc(0.25 * var(--u)) calc(1.75 * var(--u)) calc(0.25 * var(--u)) calc(1 * var(--u)); border-radius: calc(0.5 * var(--u)); border: 1px solid var(--color-primary); background: transparent; color: var(--color-primary); font: inherit; font-size: calc(0.9375 * var(--u)); font-weight: 700; line-height: 1.25; white-space: nowrap; cursor: pointer; }
+.dv-pick > .dv-pick-t { grid-area: 1 / 1; }
+.dv-pick > .dv-pick-on, .dv-pick[aria-pressed="true"] > .dv-pick-t:not(.dv-pick-on) { visibility: hidden; }
+.dv-pick[aria-pressed="true"] > .dv-pick-on { visibility: visible; }
+.dv-tick { position: absolute; right: calc(0.75 * var(--u)); top: 50%; width: calc(0.3125 * var(--u)); height: calc(0.625 * var(--u)); margin-top: calc(-0.375 * var(--u)); border: solid currentColor; border-width: 0 2px 2px 0; rotate: 45deg; visibility: hidden; }
 .dv-pick[aria-pressed="true"] .dv-tick { visibility: visible; }
-.dv-pick:hover { border-color: var(--color-primary); }
-.dv-pick[aria-pressed="true"] { background: var(--color-primary); border-color: var(--color-primary); color: #04161a; }
-.dv-pick.dv-ref { border-color: transparent; background: none; font-weight: 400; color: var(--color-subtle); cursor: default; }
-.dv-extra { display: flex; flex-wrap: wrap; justify-content: center; gap: calc(0.75 * var(--u)); }
-.dv-pick-sec { min-width: var(--dv-pw, calc(14 * var(--u))); }
-/* The row under the halves, the same in every block (red team: three layouts on one page): each pick centred under its
-   half, any further answer between them, the comment under them as wide as the two halves. Stacked, the picks sit in
-   their halves; one screen alone, its pick and the further answers side by side. In swipe the picks stand under the
-   picture's two ends. */
-.dv > .dv-row { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); column-gap: calc(0.5 * var(--u)); row-gap: calc(0.75 * var(--u)); align-items: start; }
-.dv-slot { display: flex; justify-content: center; }
-.dv-row > .dv-s0 { grid-row: 1; grid-column: 1; }
-.dv-row > .dv-extra { grid-row: 1; grid-column: 2; }
-.dv-row > .dv-s1 { grid-row: 1; grid-column: 3; }
-.dv > .dv-row > .ak-cm { grid-row: 2; grid-column: 1 / -1; width: 100%; max-width: none; margin: 0; }
-/* The comment is a quiet slim line, narrower than the block, centred (owner, round 4: «огромный блок с комментариями»):
-   no heavy frame, «Точка» a small icon beside it; it grows only with text. */
+.dv-pick:hover { background: rgb(0 218 246 / 0.12); }
+.dv-pick[aria-pressed="true"] { background: #04161a; border-color: #04161a; color: var(--color-primary); }
+/* Under the ribbon the comment: a quiet slim line, narrower than the block, centred (owner, round 4: «огромный блок с
+   комментариями»), «Точка» a small icon beside it; it grows only with text. */
+.dv > .dv-row { grid-column: 1 / -1; display: flex; justify-content: center; }
+.dv > .dv-row > .ak-cm { width: 100%; max-width: none; margin: 0; }
 .dv-row .ak-cm > :is(.ak-cm-h, .ak-pins) { width: 100%; max-width: calc(40 * var(--u)); margin-inline: auto; }
 .dv-row .ak-cm-h > textarea { height: calc(2 * var(--u)); padding: calc(0.3 * var(--u)) calc(0.625 * var(--u)); font-size: calc(0.9375 * var(--u)); line-height: 1.4; background: rgb(255 255 255 / 0.03); border-color: rgb(255 255 255 / 0.07); }
 .dv-row .ak-cm-h > textarea::placeholder { color: var(--color-subtle); }
 .dv-row .ak-pinic { width: calc(2 * var(--u)); height: calc(2 * var(--u)); padding: 0; border-color: transparent; }
 .dv-row .ak-pinic .ak-two > span { font-size: 0; gap: 0; }
 .dv-row .ak-pinic:hover { border-color: var(--color-border); }
-:is(.dv-stack, .dv-one) > .dv-row { display: flex; flex-wrap: wrap; justify-content: center; gap: calc(0.75 * var(--u)); }
-:is(.dv-stack, .dv-one) > .dv-row > .ak-cm { flex: 1 0 100%; }
-.dv-row.dv-row-sw > .dv-s0 { justify-content: flex-start; padding-left: var(--sw-l, 0); }
-.dv-row.dv-row-sw > .dv-s1 { justify-content: flex-end; padding-right: var(--sw-r, 0); }
-/* A stacked pair in swipe: its picks at the picture's two ends, any further answer between them. */
-:is(.dv-stack, .dv-one) > .dv-row > .dv-extra { order: 1; }
-:is(.dv-stack, .dv-one) > .dv-row > .dv-s1 { order: 2; }
-:is(.dv-stack, .dv-one) > .dv-row > .ak-cm { order: 3; }
-.dv-stack > .dv-row.dv-row-sw { justify-content: space-between; padding-inline: var(--sw-l, 0) var(--sw-r, 0); }
-.dv-stack > .dv-row.dv-row-sw > .dv-slot { padding: 0; }
-.dv-pane > .dv-slot { margin-top: auto; }
 
 
-/* «Рядом | Шторка»: shown only when every screen of the block is a picture of one size. */
+/* «Шторка | Рядом»: shown only when every screen of the block is a picture of one size. */
 .dv-modes { display: inline-flex; gap: calc(0.25 * var(--u)); padding: calc(0.25 * var(--u)); border-radius: calc(0.75 * var(--u)); border: 1px solid var(--color-border); background: var(--mk-ground); }
 .dv-modes button { font: inherit; font-size: calc(0.875 * var(--u)); font-weight: 600; padding: calc(0.375 * var(--u)) calc(0.875 * var(--u)); border: 0; border-radius: calc(0.5 * var(--u)); background: none; color: var(--color-muted); cursor: pointer; }
 .dv-modes button[aria-pressed="true"] { background: var(--color-elevated); color: var(--color-ink); box-shadow: 0 0 0 1px var(--color-border-strong); }
 
-/* Swipe: one card over both halves (their own content hidden, their outlines gone), the pick buttons on top of it. */
+/* Swipe: one card over both halves (their own content hidden, their outlines gone). */
 .dv-swiping .dv-pane { border-color: transparent; background: none; box-shadow: none; }
-.dv-swiping .dv-pane > :not(.dv-show) { visibility: hidden; }
-/* From three screens up each half's switch stays over the card, compact: letters, the names on hover. */
-.dv-swiping .dv-pane > .dv-show { position: relative; z-index: 4; }
-.dv-sw-short.dv-swiping .dv-tabs button:has(> .dv-key) > .dv-seg-t { display: none; }
+.dv-swiping .dv-pane > * { visibility: hidden; }
 .dv-swipe { position: absolute; z-index: 3; border-radius: calc(1 * var(--u)); background: var(--color-surface); box-shadow: 0 0 0 1px var(--color-border); }
 .dv-swipe[hidden] { display: none; }
 .dv-sw-col { position: absolute; left: 50%; width: max-content; translate: -50% 0; }
 .dv-sw-labs { position: absolute; bottom: 100%; left: 0; right: 0; display: flex; justify-content: space-between; gap: calc(1 * var(--u)); padding-bottom: calc(0.5 * var(--u)); font-size: calc(1.25 * var(--u)); font-weight: 700; line-height: 1.4; color: var(--color-ink); white-space: nowrap; }
 .dv-sw-labs > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* Each side's name above its end of the picture, in that side's colour (owner, 2026-12-09, «Лента»). */
+.dv-sw-labs > .dv-sw-l { color: var(--dv-left); }
+.dv-sw-labs > .dv-sw-r { color: var(--dv-right); }
+.dv-sw-labs > span::before { content: ''; display: inline-block; width: 0.625rem; height: 0.625rem; margin-right: 0.5rem; border-radius: 2px; background: currentColor; }
 .dv-sw-in { --x: 50%; position: relative; display: grid; cursor: ew-resize; touch-action: pan-y; user-select: none; }
 .dv-sw-in > :is(.dv-sw-a, .dv-sw-b) { grid-area: 1 / 1; min-width: 0; }
 .dv-sw-a { z-index: 1; clip-path: inset(0 calc(100% - var(--x)) 0 0); }
@@ -244,7 +264,7 @@ html.dv-on { scrollbar-width: thin; scrollbar-color: #3a4650 transparent; }
 /* A button's content (icon, letter, words) moved as one group onto the button's centre (compare.js centreGroups). */
 .dv-cx > :not(.dv-tick) { translate: var(--cx, 0px) 0; }
 /* The shell's own words in one face and size on every page; a mockup's frame keeps its own (red team, round 4). */
-.dv-on :is(.mk-top, .dv-ask, .dv-head, .dv-show, .dv-tabs, .dv-line, .dv-sure, .dv-notes, .dv-row, .dv-slot, .dv-pick, .dv-modes, .dv-play, .dv-vt, .dv-vc, .dv-sw-labs, .dv-sw-chips, .dv-foot, .dv-zoom-s > figcaption, .ak-dock, .ak-cm, .dv-extra) { font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; }
+.dv-on :is(.mk-top, .dv-ask, .dv-head, .dv-line, .dv-sure, .dv-notes, .dv-row, .dv-ribbon, .dv-modes, .dv-play, .dv-vt, .dv-vc, .dv-sw-labs, .dv-sw-chips, .dv-foot, .dv-zoom-s > figcaption, .ak-dock, .ak-cm) { font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; }
 .dv-notes li b { font: 700 calc(0.75 * var(--u)) / 1 system-ui, sans-serif; }
 /* The notes under the blocks: their heading centred over the field, like the blocks' headings. */
 .dv-foot > .ak-end > label { text-align: center; }
