@@ -85,7 +85,7 @@
   followed the skill to the letter ("Все" / "Ничего", numbers through Other), ask-guard refused it twice (a wall of
   text, then «пункт 11»), and the chat fell back to prose: «ответь номерами из списка выше», then, after the Stop
   reminder, «этот вопрос не пропустила проверка вопросов» and the same numbers again. The owner: «непонятные циферки
-  вместо адекватного текста и просто тупо мешает» (C41).
+  вместо адекватного текста и просто тупо мешает» (C43).
   - `confirm.mts groups <tool> <json | ->` fixes up to 4 option labels in plain words, each standing for item numbers;
     `select` reads the ticked labels of a `multiSelect` answer back into numbers (longest label first), and still
     reads typed "все", "ничего" or numbers. An item picked by name only sits alone in its group; an answer given
