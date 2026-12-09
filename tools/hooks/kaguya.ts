@@ -1,6 +1,6 @@
 import type { EngineInterface, Register } from 'claude-code'
 import { asText, field, fieldsOf, filled } from './narrow.mts'
-import { ownWords } from './own-words.mts'
+import { ownWords, pastes } from './own-words.mts'
 import { chatFacts } from './title-status.ts'
 import { liveChats } from './push-wave.ts'
 import { DOUBT_MAX, DOUBT_MODEL, DOUBT_SYSTEM, JUDGED, LABEL_MODEL, LABEL_SYSTEM, freshTurn, gate, labelPrompt, noteCall, parseDoubt, parseLabel, type Turn } from './kaguya-trigger.mts'
@@ -477,7 +477,10 @@ export const register: Register = (on) => {
       const kind = e.origin?.kind ?? 'unclassified'
       const at = await $.clock.now()
       if (!firstSeen) { firstSeen = true; task.first = { at, text: ownWords(e.text).slice(0, 8000), origin: kind } }
-      if (ownerOrigin(kind)) task.owner.push({ at, text: ownWords(e.text).slice(0, 8000), origin: kind })
+      if (ownerOrigin(kind)) {
+        const paste = pastes(e.text).slice(0, 12000)
+        task.owner.push({ at, text: ownWords(e.text).slice(0, 8000), origin: kind, ...(paste === '' ? {} : { pasted: paste }) })
+      }
       else if (e.turnId === undefined) task.other.push({ at, text: e.text.slice(0, 300), origin: kind })
       if (e.turnId === undefined) turnOrigin = kind
       if (cmd === undefined && ownerOrigin(kind) && e.turnId === undefined) void atPrompt($, e.text).catch(() => undefined)

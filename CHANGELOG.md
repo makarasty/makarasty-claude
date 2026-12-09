@@ -1,5 +1,18 @@
 # Changelog
 
+## makarasty-tools 1.20.108 — 2026-12-09
+
+- **Kaguya sees what the owner pasted.** `ownWords()` cuts pastes from his prompts, so a prompt that was only his
+  pasted page answers reached the judge as an empty `[O…]`, and she demanded a source for answers that were in it
+  (shadow card 4 of 2026-12-09). The hook now keeps the paste (`pastes()` in `own-words.mts`, up to 12 KB) and the
+  dossier shows it under his section after a line "he pasted (material he gave, not his words)"; the verdict and
+  consult prompts say its facts count but it is not his request. Consent paths (push-guard, chat starts) still use
+  `ownWords()` only. Selftest case added (16/16).
+- The 20 shadow cards of 2026-12-09 are marked in each project's `marks.jsonl` beside `verdicts/` (owner's mark kept for
+  card 1): 15 send-backs 5 right, 2 nitpick, 8 wrong; 5 passes 4 right, 1 wrong (a stale line); 4 of 20 turns were not
+  hand-overs. Most wrong demands ask for evidence that sits earlier in the chat than the judged window (cards 7, 8, 10,
+  14, 19); that class is not fixed here.
+
 ## makarasty-tools 1.20.107 — 2026-12-09
 
 - **Kaguya holds the owner's position on a letter to a third party in every run, and her consult demands the sum the

@@ -4,7 +4,9 @@
 import { ownWords, PLUGIN_FRAME } from './own-words.mts'
 
 export type Call = { tool: string; target: string; ok: boolean; out: string }
-export type Prompt = { at: number; text: string; origin: string }
+/** `pasted`: what he pasted into that prompt. Shadow 2026-12-08: a prompt that was only his pasted page answers reached the
+ *  judge as an empty `[O2]`, and she demanded a source for answers that were in it. */
+export type Prompt = { at: number; text: string; origin: string; pasted?: string }
 /** What the hook keeps of one task (since the last verdict in this session): every piece the dossier is cut from. */
 export type Task = {
   first?: Prompt // the session's first prompt (a side session's brief)
@@ -49,7 +51,12 @@ export function dossier(d: DossierIn): Dossier {
   const sections = new Map<string, string>()
   const add = (id: string, text: string): void => { sections.set(id, text) }
   const owner = [...(d.task.first !== undefined && !d.task.owner.includes(d.task.first) ? [d.task.first] : []), ...d.task.owner].slice(-10)
-  owner.forEach((p, i) => { add(`O${i + 1}`, i === owner.length - 1 ? cap(p.text, 6000) : headTail(p.text, 1000, 500)) })
+  owner.forEach((p, i) => {
+    const last = i === owner.length - 1
+    const own = last ? cap(p.text, 6000) : headTail(p.text, 1000, 500)
+    const paste = p.pasted === undefined || p.pasted === '' ? '' : `\n--- he pasted (material he gave, not his words) ---\n${last ? cap(p.pasted, 8000) : headTail(p.pasted, 2000, 1000)}`
+    add(`O${i + 1}`, own + paste)
+  })
   d.task.other.slice(-12).forEach((p, i) => { add(`P${i + 1}`, `(${p.origin}) ${cap(p.text, 300)}`) })
   const f = d.facts
   add('F', [`edits: ${f.edits}`, `commits: ${f.commits.join(' ') || 'none'}`, `pushes: ${f.pushes.join(' ') || 'none'}`, `ci: ${f.ci || 'not asked'}`,

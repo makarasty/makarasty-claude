@@ -11,6 +11,10 @@ const BLOCKS = [
 // A plugin's prompt the app shows in the person's place (it can arrive as a composer prompt): never his word.
 // Another session's message is not his word either.
 export const PLUGIN_FRAME = /The [\w-]+ plugin sent a message:|how Claude Code surfaces a prompt a plugin submits|^\s*(<cross-session-message|Another Claude session sent a message)/u
+/** What he pasted into a prompt: material he gave (page answers, a vendor's text), never his words or a consent. */
+export const pastes = (text: string): string =>
+  [...text.matchAll(/<pasted[_-]content\b[^>]*>([\s\S]*?)(?:<\/pasted[_-]content[^>]*>|$)/giu)].map((m) => (m[1] ?? '').trim()).filter((p) => p !== '').join('\n---\n')
+
 export function ownWords(text: string): string {
   // A slash command: his words are its arguments (`/makarasty-tools:inbox подготовь shop к деплою`); app output is none.
   if (/^\s*<(command-name|command-message)/iu.test(text)) return /<command-args>([\s\S]*?)<\/command-args>/iu.exec(text)?.[1]?.trim() ?? ''

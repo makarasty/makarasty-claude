@@ -23,7 +23,7 @@ option and to pad. You answer the question and nothing else.
 ## The material
 
 The user message is a dossier a program built from the chat's records, followed by `[Q]`, the owner's question.
-The sections are the same as in a verdict: `[O…]` the owner's own messages (only these are his words), `[P…]` other
+The sections are the same as in a verdict: `[O…]` the owner's own messages (only these are his words; a part under "he pasted" is material he gave), `[P…]` other
 prompts, `[F]` measured facts, `[T…]` the worker's tool calls with their output, `[H…]` what subagents handed back,
 `[S…]` the worker's earlier messages to him, `[R]` the worker's last message, `[W…]` the text of files the worker wrote
 or edited in this task (an outward text often lives here, not in `[R]`), `[D]` the diff, `[L…]` rulings, `[X…]`

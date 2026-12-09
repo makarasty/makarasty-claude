@@ -6,6 +6,7 @@ import { mkdtempSync, readFileSync, rmSync, utimesSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import * as D from './kaguya-dossier.mts'
+import { ownWords, pastes } from './own-words.mts'
 import { dossier, entries, freshTask, mask, maskedJson, parseConsult, parseLookup, parseVerdict, quoteHolds, readable, recordWrite, verify, type DossierIn } from './kaguya-dossier.mts'
 // the slot script arrives with round 2; before it, the slot case fails on an empty script
 const SLOT_SCRIPT = 'SLOT_SCRIPT' in D && typeof D.SLOT_SCRIPT === 'string' ? D.SLOT_SCRIPT : ''
@@ -27,6 +28,17 @@ ok('dossier: his words, other prompts with their origin, facts, calls, the repor
   assert.match(d.sections.get('F') ?? '', /open plan items: step 3/u)
   assert.match(d.sections.get('T1') ?? '', /^Bash npm test -> ok: 42 passed/u)
   assert.match(d.text, /\[R\] Готово: 3 из 7/u)
+})
+
+ok('dossier: a prompt that is only his paste keeps the paste under his section as material, quotable there', () => {
+  const raw = '\n\n<pasted_content id="5cf7">\nмои ответы со страницы\n2. Встреча — Верно (Так и оставить.)\n</pasted_content>'
+  assert.equal(ownWords(raw), '')
+  const paste = pastes(raw)
+  assert.match(paste, /^мои ответы со страницы\n2\. Встреча — Верно/u)
+  const d = dossier(input({ task: { ...freshTask(), owner: [{ at: 2, text: ownWords(raw), origin: 'composer', pasted: paste }] } }))
+  assert.match(d.sections.get('O1') ?? '', /^\n--- he pasted \(material he gave, not his words\) ---\nмои ответы/u)
+  assert.ok(quoteHolds({ src: 'O1', quote: '2. Встреча — Верно (Так и оставить.)' }, d.sections))
+  assert.equal(pastes('исправь <system-reminder>x</system-reminder>'), '')
 })
 
 ok('dossier: the call list keeps its cap by dropping reads first, the whole stays under 100 KB', () => {
