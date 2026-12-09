@@ -1,5 +1,9 @@
 {
  "rule": "R019",
+ "tools": [
+  "--allowedTools",
+  "Read(./**),Glob,Grep,Bash(ls:*),Bash(git:*)"
+ ],
  "arms": {
   "on": {
    "args": [

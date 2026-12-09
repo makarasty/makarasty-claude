@@ -1,5 +1,19 @@
 # Changelog
 
+## makarasty-tools 1.20.109 — 2026-12-09
+
+- **selfreview shows how much subagent work goes to checking.** New rows: subagents, review/check subagents (by agent
+  type or a brief title naming review, red team, judge, verify, audit) and their share of subagent output tokens,
+  counted once per API message and dated by the spawn's first line [M109]. Last week: 191 of 514 spawns, 22.7 %.
+  Selftest case added.
+- **Rule evals no longer score a run that had no tools.** `rules.mts` drops a reply holding a tool call written as
+  text from the tally and the judge; R019 (look before asking) now allows Read, Glob, Grep, ls and git. Without them
+  its first Opus 5.5 run read as "hurts" at about 25x cost; with them it pays (judge 8:4, cost equal) [M109].
+- Audit against Anthropic's "Unhobbling agent harnesses" (2026-12-08) on Opus 5.5: R001 check before "done" pays
+  (4/4 vs 0/4), R007 walk every plan item absorbed on its one prompt, R147 parallel none; rules kept. Open items
+  (Kaguya's shadow judge per turn, `ship`'s stacked red team, ledger-free finders, eval R128 with no tools) are in
+  the project's findings file.
+
 ## makarasty-tools 1.20.108 — 2026-12-09
 
 - **Kaguya sees what the owner pasted.** `ownWords()` cuts pastes from his prompts, so a prompt that was only his

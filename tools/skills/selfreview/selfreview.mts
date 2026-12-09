@@ -313,6 +313,9 @@ export async function collect({ cfg, since, until, log = () => {}, prompts }: Co
   const mine = selfProjects(cfg)
   const cur = measure(D, from, to, mine)
   const prev = measure(D, pFrom, from, mine)
+  const sp = await spawns(root, pFrom)
+  Object.assign(cur.m, checkShare(sp, from, to))
+  Object.assign(prev.m, checkShare(sp, pFrom, from))
   const installed = installedSkills(cfg)
   const used = new Set(Object.keys(cur.sk))
   const bare = new Set([...used].filter((n) => !n.includes(':')))
@@ -327,12 +330,57 @@ export async function collect({ cfg, since, until, log = () => {}, prompts }: Co
   }
 }
 
+// A review, red-team, judge or verify spawn, by agent type or brief title. 2026-12-02..08: 191 of 514 spawns and 22.7 % of
+// subagent output tokens, while Anthropic's harness guidance measured per-step reviewers at +89 % cost for no
+// accuracy gain [M109]; the row makes that share visible week by week.
+const CHECK_SPAWN = /review|ревью|red ?team|judge|verif|провер|audit|re-?check|critique|grade/iu
+type Spawn = { at: string; check: boolean; out: number }
+
+// One subagent: its first timestamp, whether it checks other work, and its output tokens (one count per API message:
+// a message's content blocks are written as lines that repeat its usage).
+async function spawnOf(meta: Obj | undefined, jf: string): Promise<Spawn> {
+  const per = new Map<string, number>()
+  let at = ''
+  for await (const line of createInterface({ input: createReadStream(jf), crlfDelay: Infinity })) {
+    if (!at) at = /"timestamp":"([^"]+)"/u.exec(line)?.[1] ?? ''
+    const u = /"id":"(msg_[^"]+)"[\s\S]*?"usage":\{[^}]*?"output_tokens":(\d+)/u.exec(line)
+    if (u?.[1] !== undefined && u[2] !== undefined) per.set(u[1], Number(u[2]))
+  }
+  const check = (str(meta?.['agentType']) ?? '').includes('reviewer') || CHECK_SPAWN.test(str(meta?.['description']) ?? '')
+  return { at, check, out: [...per.values()].reduce((a, b) => a + b, 0) }
+}
+
+const ls = (p: string): string[] => { try { return readdirSync(p) } catch { return [] } }
+
+// Every subagent of a main chat whose transcript changed since `from`.
+export async function spawns(root: string, from: string): Promise<Spawn[]> {
+  const out: Spawn[] = []
+  const since = Date.parse(from)
+  const metas = ls(root).filter((d) => !d.includes('AppData-Local-Temp'))
+    .flatMap((d) => ls(join(root, d)).map((s) => join(root, d, s, 'subagents')))
+    .flatMap((sd) => ls(sd).filter((n) => n.endsWith('.meta.json')).map((n) => join(sd, n)))
+  for (const m of metas) {
+    const jf = m.slice(0, -'.meta.json'.length) + '.jsonl'
+    try { if (statSync(jf).mtimeMs < since) continue } catch { continue }
+    out.push(await spawnOf(jsonObj(readFileSync(m, 'utf8')), jf))
+  }
+  return out
+}
+
+function checkShare(all: Spawn[], from: string, to: string): Metrics {
+  const w = all.filter((x) => x.at >= from && x.at < to)
+  const tot = w.reduce((a, x) => a + x.out, 0)
+  const chk = w.filter((x) => x.check)
+  return { spawns: w.length, chkn: chk.length, chk: tot ? +(100 * chk.reduce((a, x) => a + x.out, 0) / tot).toFixed(1) : 0 }
+}
+
 type RowKind = 'n' | 'x' | 'pct'
 const ROWS: [string, string, RowKind][] = [
   ['chats', 'chats', 'n'], ['prompts', 'human prompts', 'n'], ['ppc', 'prompts per chat', 'x'], ['projects', 'projects', 'n'],
   ['strict', 'strict corrections %', 'pct'], ['broad', 'broad corrections %', 'pct'], ['plain', 'plain-language asks %', 'pct'], ['clone', 'clone %', 'pct'],
   ['c400', 'chats over 400k', 'n'], ['c400p', '  as % of chats', 'pct'], ['c700', 'chats over 700k', 'n'], ['c700p', '  as % of chats', 'pct'],
-  ['agents', 'median agents per chat', 'x'], ['skills', 'skill calls', 'n'],
+  ['agents', 'median agents per chat', 'x'], ['spawns', 'subagents', 'n'], ['chkn', '  review/check subagents', 'n'], ['chk', '  their share of subagent output %', 'pct'],
+  ['skills', 'skill calls', 'n'],
   ['sk:makarasty', '  makarasty', 'n'], ['sk:makarasty-tools', '  makarasty-tools', 'n'], ['sk:third-party', '  third-party', 'n'], ['sk:built-in', '  built-in', 'n'],
   ['self', 'self-tooling share of prompts %', 'pct'], ['machine', 'machine prompts (excluded)', 'n'], ['picks', 'element picks (excluded)', 'n'],
 ]
@@ -430,7 +478,13 @@ async function selftest(): Promise<void> {
       U('', '2026-10-12T10:12:00.000Z', { message: { role: 'user', content: [{ type: 'tool_result', content: 'ok' }] } })].join('\n')
     writeFileSync(join(pdir, 'a.jsonl'), a)
     writeFileSync(join(pdir, 'a-clone.jsonl'), a.split('\n').slice(0, 3).join('\n') + '\n' + U('новый вопрос после клона', '2026-10-15T09:00:00.000Z'))
-    writeFileSync(join(pdir, 'sub', 'subagents', 'agent-1.jsonl'), U('subagent prompt', '2026-10-12T11:00:00.000Z'))
+    // a reviewer whose one message is written as two lines (30 output tokens, counted once) and a coder with 70
+    const SA = (id: string, n: number): string => JSON.stringify({ type: 'assistant', timestamp: '2026-10-12T11:01:00.000Z', message: { id, role: 'assistant', content: [], usage: { input_tokens: 1, output_tokens: n } } })
+    const sub = join(pdir, 'sub', 'subagents')
+    writeFileSync(join(sub, 'agent-1.jsonl'), [U('subagent prompt', '2026-10-12T11:00:00.000Z'), SA('msg_a', 30), SA('msg_a', 30)].join('\n'))
+    writeFileSync(join(sub, 'agent-1.meta.json'), JSON.stringify({ agentType: 'makarasty:fleet-reviewer', description: 'Task 3' }))
+    writeFileSync(join(sub, 'agent-2.jsonl'), [U('fix it', '2026-10-12T11:00:00.000Z'), SA('msg_b', 70)].join('\n'))
+    writeFileSync(join(sub, 'agent-2.meta.json'), JSON.stringify({ agentType: 'general-purpose', description: 'Fix the parser' }))
     writeFileSync(join(cfg, 'projects', 'C--x-AppData-Local-Temp-scratch', 't.jsonl'), U('temp project prompt', '2026-10-12T11:00:00.000Z'))
     writeFileSync(join(odir, 'b.jsonl'), [U('второй чат ' + phrase, '2026-10-13T10:00:00.000Z'), U('doesn\'t work, still broken', '2026-10-13T10:01:00.000Z'), A([T('Skill', { skill: 'foo' })], '2026-10-13T10:02:00.000Z', 450000)].join('\n'))
     writeFileSync(join(odir, 'c.jsonl'), U('третий чат ' + phrase + ' пожалуйста', '2026-10-14T10:00:00.000Z'))
@@ -466,6 +520,8 @@ async function selftest(): Promise<void> {
     assert.equal(W['agents'], 0, 'median of 2,0,0'); assert.equal(W['sk:makarasty-tools'], 2, 'forge call and unfinished command'); assert.equal(W['sk:third-party'], 1)
     assert.equal(W['self'], 70, 'seven of ten prompts are in makarasty-claude')
     assert.equal(P['chats'], 1); assert.equal(P['strict'], 50)
+    assert.deepEqual([W['spawns'], W['chkn'], W['chk'], P['spawns']], [2, 1, 30, 0], 'reviewer 30 of 100 output tokens, its two lines counted once')
+    assert.ok(CHECK_SPAWN.test('Red team: Stedi NPI order') && !CHECK_SPAWN.test('Fix the parser'))
     assert.deepEqual(r.unusedSkills, ['makarasty-tools:idle'], 'forge and foo were called')
     assert.equal(r.accounts['dev'], 10, 'the one prompt of chat c is on the dev account; the rest have no app record')
     assert.equal(r.repeated.length, 1); assert.ok(r.repeated[0]?.chats === 3 && r.repeated[0].phrase.length <= 120, JSON.stringify(r.repeated))

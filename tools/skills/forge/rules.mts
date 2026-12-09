@@ -700,7 +700,10 @@ async function runOne(c: EvalCase, p: Prompt, armName: ArmName, i: number, o: Op
         const t0 = Date.now();
         const r = await claude(args, { cwd, env: cleanEnv(arm.env), input: p.text });
         const parsed = parseStream(r.out);
-        const error = !filled(parsed.error) && r.code !== 0 && r.code !== null ? `exit ${r.code}: ${r.err.trim().split('\n').pop() ?? ''}` : parsed.error;
+        // 2026-12-09: R019 had no allowed tools, so the arm told to look first wrote its calls as text in a loop and was
+        // scored as a 30x-cost failure of the rule; such a run measures the case, not the rule, and stays out of the tally.
+        const textCall = /<invoke name="/u.test(asText(parsed.reply)) ? TEXT_CALL : undefined;
+        const error = !filled(parsed.error) && r.code !== 0 && r.code !== null ? `exit ${r.code}: ${r.err.trim().split('\n').pop() ?? ''}` : parsed.error ?? textCall;
         const s = { ...parsed, error };
         const files: Record<string, string | null> = {};
         for (const f of p.files ?? []) {
@@ -815,6 +818,8 @@ function parseEval(j: unknown, fallbackId: string): EvalCase {
     };
 }
 
+export const TEXT_CALL = 'a tool call written as text: the case allows no tool the arm reached for';
+
 async function evalRule(rule: Rule & { readonly eval: string }, o: Opts): Promise<EvalResult | undefined> {
     const c = parseEval(JSON.parse(readFileSync(resolve(HERE, 'rules', rule.eval), 'utf8')), rule.id);
     const jobs: [Prompt, ArmName, number][] = [];
@@ -837,7 +842,7 @@ async function evalRule(rule: Rule & { readonly eval: string }, o: Opts): Promis
     const js = await pool(pairs, o.jobs, ([p, on, off]) => judge(c, p, on, off, o));
     const words = (r: RunRow): number => asText(r.reply).split(/\s+/u).filter(Boolean).length;
     const sum = (arm: ArmName): Tally => {
-        const rs = rows.filter((r) => r.arm === arm);
+        const rs = rows.filter((r) => r.arm === arm && r.error !== TEXT_CALL);
         return { runs: rs.length, pass: rs.filter((r) => r.pass).length, words: Math.round(rs.reduce((a, r) => a + words(r), 0) / (rs.length > 0 ? rs.length : 1)) };
     };
     const judged: JudgeCounts = { on: 0, off: 0, tie: 0, error: 0 };

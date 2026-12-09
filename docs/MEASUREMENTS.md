@@ -2375,3 +2375,26 @@ classifier lets a start through on a turn whose words do not name it. Re-count w
 - **Read with care:** 3 runs per cell; the q2 spread grew while the sums rose. The amounts are the model's judgement on
   material that does not fix one number; one run of q2 kept a deadline the worker had put in the letter.
 - **Status:** 1.20.107 ships the walk and the third consult wording. Open: the spread of the consult sum.
+
+## M109 — Review share of subagent work, and four of the owner's rules on Opus 5.5 against Anthropic's harness guidance (2026-12-09)
+- **Why:** Anthropic's "Unhobbling agent harnesses" (2026-12-08) reports, on a 44-ticket toy benchmark, verification
+  rituals at +23 % cost, a per-tool-call reviewer at +89 %, a delegation mandate at +55 %, all with no accuracy gain, and
+  says to keep one check on finished work against clear criteria with limited retries. Claude Code's team adds: three
+  failing rounds then a human, and a second reviewer on top of the first is often worse than tuning the first.
+- **Review share (selfreview's new rows):** subagents by their first timestamp, review/red-team/judge/verify/audit by
+  agent type or brief title, output tokens once per API message. 2026-12-02..08: 514 subagents, 191 checks (37 %),
+  22.7 % of subagent output; 2026-11-25..12-01: 911, 315, 23.3 %. Most checks are the fleet's one reviewer per code task.
+  A first count by file mtime said 41 % and 32 %: old transcripts touched later were counted in the window.
+- **Rule A/B on Opus 5.5** (`rules.mts --evals --model opus --judge opus`, judge on:off:tie):
+  R001 check before "done": 4/4 vs 0/4, pays (the bare arm said plainly it ran no test).
+  R019 look before asking: first run "hurts" at about 25x cost on the TTL prompt, an artefact: the case allowed no
+  tools, so the arm told to look wrote `ls` calls as text in a loop. With Read/Glob/Grep/ls/git allowed: 12/12 vs
+  12/12, judge 8:4:0, pays, cost equal ($0.06-0.13 per run both arms).
+  R007 walk every plan item: 4/4 vs 4/4, judge 2:1:1, absorbed on this one prompt (kept: M76 measured lost items in
+  subagent briefs, which this case does not cover).
+  R147 parallel by default: 2/6 vs 2/6, judge 1:2:3, none; neither arm fanned out on the fixtures.
+- **Read with care:** 2-4 runs per cell, one judge model; the toy-benchmark numbers in the article are Anthropic's,
+  not ours. Boosters: no uppercase MUST/NEVER/CRITICAL in any injected text or SKILL.md (one inventory pass).
+- **Status:** rules kept; `rules.mts` now drops a run whose reply holds a tool call written as text from the tally
+  and the judge, and R019 allows the tools its rule asks for. Open: Kaguya's shadow judge after every hand-over turn
+  (5 of 15 send-backs right on 2026-12-09, changelog 1.20.108); `ship`'s red team stacked on `review --loop`.

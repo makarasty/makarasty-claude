@@ -22,6 +22,9 @@ turn what their chats show into plugin changes), follow `developer.md` beside th
      another chat.
    - **What improved and what got worse**, from the table. Name a number only when the change is larger than
      a few points and the counts behind it are not tiny; say so when it is noise.
+   - **Review share:** the review/check subagents row and their share of subagent output. Anthropic measured
+     per-step reviewers as cost with no accuracy gain [M109]; a share rising with no fall in strict corrections
+     is checking that does not pay.
    - **Skills to consider removing:** the installed-but-unused list. Every installed description is paid on
      every turn, so a skill unused for a month is a candidate, not a verdict; ask before deleting any.
    - **Repeated instructions:** phrases typed in three or more chats are tool candidates. Point to
