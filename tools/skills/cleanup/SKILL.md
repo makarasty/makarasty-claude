@@ -195,21 +195,25 @@ trees, children first - when that census file contains `--pid` (makarasty 1.5.14
 ignores the filter and ends every eligible line, so then go pid by pid as below). Every other chosen process - a `CLOSED CHAT SERVING` line the operator named, a line
 the census left alone, a pid found by hand - is ended pid by pid with `taskkill /PID <n> /F` (`taskkill //PID <n> //F` from Git Bash), children first,
 never `/T`, which follows reused pids. Then list again.
-Files found by hand are the operator's to remove, and they stay recoverable. They need the same consent as a scan item: `node "${CLAUDE_SKILL_DIR}/machine.mts" offer <path ...>` prints the numbered list (its plan is `cleanup-hand`), the operator answers once by number, `node "${CLAUDE_SKILL_DIR}/../lib/confirm.mts" select cleanup-hand` reads it, and only then `node "${CLAUDE_SKILL_DIR}/machine.mts" trash <path ...>` runs for the granted paths (it refuses with exit 2 without that grant)
+Files found by hand are the operator's to remove, and they stay recoverable. They need the same consent as a scan item: `node "${CLAUDE_SKILL_DIR}/machine.mts" offer <path ...>` prints the numbered list (its plan is `cleanup-hand`), the operator answers once the same way as below (`groups cleanup-hand`, then the ask), `node "${CLAUDE_SKILL_DIR}/../lib/confirm.mts" select cleanup-hand` reads it, and only then `node "${CLAUDE_SKILL_DIR}/machine.mts" trash <path ...>` runs for the granted paths (it refuses with exit 2 without that grant)
 (the local trash on the `~/.claude` drive, else the Recycle Bin when it surely fits, else kept; it refuses a top folder, a held path and a folder that holds a `.git`: that is `/makarasty-tools:prune`; a path is judged by its real long form, junctions and 8.3 names resolved), never `rm` for personal files. Only a regenerable cache found by hand
 may get a delete command. Map items go through `apply <map:id>` with the `cleanup` grant, like any scan item.
 
 Scan items are deleted only with the operator's own answer, read by a script from this chat, not reported by you.
-A bare "да" after a list of more than one item is never enough, and `#N` is not read: numbers, "все", "все кроме N" or
-"ничего". In the report a disk item keeps the number `scan` printed before it; `apply` refuses an id the steps below did
-not grant. One question per batch: the list already says per item whether it comes back, so the answer to it is the
-whole consent.
+A bare "да" after a list of more than one item is never enough: the answer is ticked groups, or typed "все", "все кроме N",
+"ничего" or numbers. `apply` refuses an id the steps below did not grant. One question per batch: the list already says
+per item whether it comes back, so the answer to it is the whole consent.
 
-1. Show the list one line per item in plain words, each with the number `scan` printed (the numbers stay exact, the raw ids stay out).
-2. Ask which numbers: one `AskUserQuestion`, options "Все" and "Ничего", numbers through Other; the question says how
-   many of them are deleted for good. Plain words in the options, no command or path (ask-guard refuses those).
-   It goes alone in its call: `select` reads every answer of that call as one and refuses the mix. "Все" covers the
-   `safe` and `close-app` items only; an `owner` item (game, program, personal file) is chosen by its own number.
+1. Show the list in plain words, grouped the way the options below will be, with sizes; no numbers, no raw ids (the
+   numbers `scan` printed are the script's: they go into `groups`).
+2. Fix the options: `node "${CLAUDE_SKILL_DIR}/../lib/confirm.mts" groups cleanup -` with at most 4 groups of the scan's
+   numbers, each labelled in plain words with how many and the size (`[{"label":"Кэши сборок, 6 шт, 14 ГБ","nums":[1,2,3,4,5,6]}]`);
+   an `owner` item (game, program, personal file) sits alone in its group. Then ask: one `AskUserQuestion`,
+   `multiSelect: true`, the options exactly those labels, the recommended first and marked (Recommended), each
+   description saying what it holds and whether it comes back; the question says how many are deleted for good.
+   Never ask the person to type numbers: they cannot see a list from the dialog (owner, 2026-12-09), and ask-guard
+   refuses it. It goes alone in its call: `select` reads every answer of that call as one. Typed "все" in Other covers
+   the `safe` and `close-app` items only.
 3. `node "${CLAUDE_SKILL_DIR}/../lib/confirm.mts" select cleanup`. Exit 2: ask again with its reason. Show its block as
    printed and act only on the ids after `GRANTED:`; do not ask again for the same choice (no "последнее
    подтверждение"). Nothing chosen, nothing deleted.

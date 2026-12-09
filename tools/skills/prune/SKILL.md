@@ -36,14 +36,18 @@ re-attaches it to git).
      submodule's `ignore` says; files marked assume-unchanged or skip-worktree (an edit there does not
      show in `git status`); a worktree that holds another worktree inside it; a locked worktree; a branch
      checked out in a live one.
-   Show the list in the person's language, one line per item in plain words with its number exactly as printed, no `b:`/`w:` ids (the number is the person's
-   reply, and `confirm.mts` turns it into the id for `trash`); `keep` items have no number and cannot be chosen.
+   Show the list in the person's language in plain words, grouped the way the options below will be, no numbers and no
+   `b:`/`w:` ids (the numbers are the script's: they go into `groups`); `keep` items cannot be chosen.
 2. Skip the rest when they only asked to look ("покажи", "что можно удалить"). Nothing moves without the
    person's own answer, read by a script from this chat: not even `trash --safe`, and a bare "да" is no
-   selection (except on a list of one item), and `#N` is not read: numbers only. Ask once, and that answer is
-   the whole consent: one `AskUserQuestion`, options "Все" and "Ничего", numbers through Other (say in the
-   question that "Все" includes the `ask` items, with their reasons); a list of one item: options "Да" and
-   "Нет". Plain words in the options, no command or path: ask-guard refuses an option that holds a command.
+   selection (except on a list of one item). Ask once, and that answer is the whole consent. First fix the options:
+   `node "${CLAUDE_SKILL_DIR}/../lib/confirm.mts" groups prune-trash -` with at most 4 groups of the scan's numbers,
+   each labelled in plain words with how many (`[{"label":"2 старые ветки","nums":[1,12]},{"label":"4 временные папки от слияний","nums":[7,8,9,10]}]`);
+   an `ask` item sits alone in its group. Then one `AskUserQuestion`, `multiSelect: true`, the options exactly those
+   labels, the recommended ones first and marked (Recommended), each description saying what the group holds and
+   that it comes back (an `ask` item's reason goes there). The person may still type "все", "ничего" or numbers in Other.
+   Never ask them to type numbers: they cannot see a list from the dialog (owner, 2026-12-09), and ask-guard refuses it.
+   A list of one item: no groups, options "Да" and "Нет". Plain words in the options, no command or path.
 3. `node "${CLAUDE_SKILL_DIR}/../lib/confirm.mts" select prune-trash`. Exit 2: ask again with its reason.
    Show its block as printed; do not ask again for the same choice (no "подтверди", no second question).
 4. `node "${CLAUDE_SKILL_DIR}/prune.mts" trash <id> <id> ...` with only the ids after `GRANTED:`; it refuses

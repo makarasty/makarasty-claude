@@ -1,7 +1,7 @@
 import { expect, mock, test } from 'claude-code/testing'
 import type { Engine } from 'claude-code/testing'
 import type { On } from 'claude-code'
-import { BEHAVIOUR, BOX, COMMAND, DEFERRED, ELSEWHERE, MESSAGE, NOT_DROPPED, NO_COST, OTHER_CHAT, SELF, UNSEEN, WALL, actedAtStop, answersAsk, elsewhereAtStop, elsewhereReminder, asksSelf, behaviour, continueBox, continueQuestions, costless, defers, freeAnswers, freshLedger, holdsCommand, investigated, leftAtStop, noCost, noteActed, noteFree, notePassed, noteRefusal, onlyContinue, openReminder, pointsAbove, refsOf, reminder, sendsToChat, stakedOne, unseenTerms, walls } from './ask-guard.ts'
+import { BEHAVIOUR, BOX, COMMAND, DEFERRED, ELSEWHERE, MESSAGE, NOT_DROPPED, NO_COST, OTHER_CHAT, SELF, TYPED_PICK, UNSEEN, WALL, actedAtStop, answersAsk, elsewhereAtStop, elsewhereReminder, asksSelf, behaviour, continueBox, continueQuestions, costless, defers, freeAnswers, freshLedger, holdsCommand, investigated, leftAtStop, noCost, noteActed, noteFree, notePassed, noteRefusal, onlyContinue, openReminder, pointsAbove, refsOf, reminder, sendsToChat, stakedOne, typedPick, unseenTerms, walls } from './ask-guard.ts'
 import { asking } from './gates.ts'
 import { must } from './narrow.mts'
 import { promptInput } from './test-events.ts'
@@ -702,6 +702,29 @@ test('a wall of text is refused; the same question as short lines passes', () =>
   const branches = Array.from({ length: 12 }, (_, n) => `${n + 1}. claude/fix-${n}-login-form: влита в Max 3 дня назад, 2 коммита`).join('\n')
   expect(walls([q(`Какие из 12 влитых веток убрать в корзину?\n${branches}`, 'Все', 'Ни одной')])).toEqual([])
   expect(WALL).toContain(NOT_DROPPED)
+})
+
+// The LifeLines cleanup asks of 2026-12-09, word for word, and the shape that replaces them.
+const PICK1 = 'Что убрать из LifeLines? Всё уже влито в Max, папки уйдут в Корзину, ветки в мусор git, вернуть можно одной командой. 1 — ветка старой подзадачи; 2–5 — папки закрытых чатов (письмо, Referring Provider, превью поиска, доска задач); 6 — папка обновления vize; 7–10 — временные папки слияний C:\\wtmax, C:\\wtmerge, C:\\wtmg, C:\\wtnp; 11 — ветка макетов страховки (оставить: ждёт твой выбор вариантов); 12 — старая копия ветки Роста. В папках 2–5 и 7 лежат копии локальных настроек (.env, settings.local), они уедут вместе с папкой. «Все» включает 11. Совет: в «Другое» напиши 1 2 3 4 5 6 7 8 9 10 12.'
+const PICK2 = 'Убрать пункты 1–12 из списка выше?\nПапки уйдут в Корзину, ветки в мусор git: любую можно вернуть одной командой.\nПункт 11 ждёт твоего выбора вариантов; совет — в «Другое» написать 1 2 3 4 5 6 7 8 9 10 12.'
+test('a pick by typed numbers is refused; items as named options pass', () => {
+  expect(typedPick([q(PICK1, 'Все', 'Ничего')])).toBe(true)
+  expect(typedPick([q(PICK2, 'Все', 'Ничего')])).toBe(true)
+  expect(typedPick([q('Какие удалить? Ответь номерами.', 'Все', 'Ничего')])).toBe(true)
+  expect(typedPick([q('Which ones? Type the numbers through Other.', 'All', 'None')])).toBe(true)
+  const fixed = { question: 'Что из старых папок и веток LifeLines убрать? Всё уже влито в Max; папки уйдут в Корзину, ветки вернуть можно одной командой.', header: 'Чистка', multiSelect: true, options: [
+    { label: '2 старые ветки (Recommended)', description: 'Ветка старой подзадачи и старая копия ветки Роста.' },
+    { label: '5 папок закрытых чатов (Recommended)', description: 'Письмо, Referring Provider, превью поиска, доска задач, обновление vize; в четырёх лежат копии .env.' },
+    { label: '4 временные папки от слияний (Recommended)', description: 'C:\\wtmax, C:\\wtmerge, C:\\wtmg, C:\\wtnp.' },
+    { label: 'Ветка макетов страховки', description: 'Ждёт твоего выбора вариантов, лучше оставить.' }] }
+  expect(typedPick([fixed])).toBe(false)
+  expect(walls([fixed])).toEqual([])
+  expect(refsOf(`${fixed.question}\n${fixed.options.map((o) => `${o.label} ${o.description}`).join('\n')}`, '')).toEqual([])
+  // Not a pick: another chat, phone numbers, a version number.
+  expect(typedPick([q('Перенести это в другом чате?', 'Да', 'Нет')])).toBe(false)
+  expect(typedPick([q('Скрывать страницу с номерами телефонов?', 'Да', 'Нет')])).toBe(false)
+  expect(TYPED_PICK).toContain(NOT_DROPPED)
+  expect(NOT_DROPPED).toContain('never ask them to answer with numbers')
 })
 
 test('internal numbering the person did not write is refused; his own words and plain numbers pass', () => {

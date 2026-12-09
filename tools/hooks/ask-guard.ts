@@ -18,7 +18,21 @@ export const MESSAGE =
   'Ask only what is theirs to decide (a push with its commits, a delete, a real choice between approaches) and name that decision.'
 export const BOX = `${MESSAGE} Call wrap_up again without the ask.`
 // Every other refusal sends the chat to fix or check something first; this tail keeps the question alive [M85].
-export const NOT_DROPPED = ' The refusal does not drop the question: fix it and ask again in this turn, or put it in your reply as one plain line (what you need from the person, your pick); if a check settles it, one line on what you decided.'
+export const NOT_DROPPED = ' The refusal does not drop the question: fix it and ask again in this turn, or put it in your reply as one plain line (what you need from the person, your pick); if a check settles it, one line on what you decided.' +
+  ' Never tell the person a check refused it, and never ask them to answer with numbers from a list: name the things.'
+
+// A list picked by typing its numbers into "Other" («в «Другое» напиши 1 2 3 4»): the person must look the numbers up in a
+// list the dialog does not show. The owner on such a LifeLines cleanup ask, 2026-12-09: «непонятные циферки вместо
+// адекватного текста». prune and cleanup prescribed exactly this shape until then.
+export const TYPED_PICK =
+  'Not asked: this asks the person to type numbers from a list. Put the items in the options instead: multiSelect: true, ' +
+  'each option one item or a group of alike items named in plain words with how many («4 временные папки от слияний»), at most 4 options, ' +
+  'the recommended ones first and marked (Recommended); what each holds and whether it comes back goes in its description. ' +
+  'For a prune or cleanup list, fix those labels with `confirm.mts groups` first. Then ask again.' + NOT_DROPPED
+const TYPED = /[«"“']\s?(?:другое|other)\s?[»"”']|(?<![а-яё])(?:ответ[а-яё]*|напиш[а-яё]*|введ[а-яё]*|укаж[а-яё]*|перечисл[а-яё]*)\s+(?:мне\s+)?номер(?:а|ами)(?![а-яё])|\b(?:type|enter|write|reply with|answer with)\s+(?:the\s+|their\s+)?numbers\b|\bnumbers\s+(?:in|through|via)\s+other\b/iu
+export function typedPick(questions: unknown): boolean {
+  return qsOf(questions).some((q) => TYPED.test([str(q?.question), ...optsOf(q).flatMap((o) => [str(o?.label), str(o?.description)])].join('\n')))
+}
 
 // A question that sends the person elsewhere by pointing "above" ("в чате по ссылке выше", "the link above") reaches
 // them without that text when the inbox relays it, and they cannot find the chat among dozens. The question itself must
@@ -424,7 +438,8 @@ export function reminder(left: readonly Refusal[]): string {
   return `Not finished: ${one ? 'a question' : `${left.length} questions`} this turn tried to ask the person ${one ? 'was' : 'were'} refused by a guard and never reached them:\n` +
     left.map((r, i) => `${i + 1}. «${r.question.length > 300 ? `${r.question.slice(0, 300)}…` : r.question}» (refused: ${r.why})`).join('\n') +
     '\nFor each: ask it again now, fixed the way the refusal said, or write it in your last message as one plain numbered line ' +
-    '(what you need from the person, the options, your pick). If you settled it yourself, one line on what you decided and why.'
+    '(what you need from the person, the options, your pick). If you settled it yourself, one line on what you decided and why. ' +
+    'Do not tell the person a check refused it (they never saw the refusal), and do not ask them to answer with numbers from a list: name the things.'
 }
 type Session = { session: { messages(): Promise<readonly Msg[]>; turns(): Promise<number>; id(): Promise<string> } }
 async function where($: Session): Promise<[number, string]> {
@@ -527,6 +542,8 @@ export const register: Register = (on) => {
     if (n.length) return { deny: `${MESSAGE} Ask the other questions again without question ${n.join(', ')}.` }
     // A question the inbox relays from another chat already passed this check there.
     const shape = (await shapeOn($)) && !/^inbox:/u.test(sourceOf(meta))
+    // Before the wall and numbering checks: their refusals sent the LifeLines cleanup ask of 2026-12-09 to prose with numbers.
+    if (shape && typedPick(e.questions)) return { deny: TYPED_PICK }
     const bare = shape ? costless(e.questions) : []
     if (bare.length) return { deny: `${NO_COST} (question ${bare.join(', ')})` }
     if (!shape) return next(e)

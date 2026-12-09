@@ -4,6 +4,8 @@
 //   node confirm.mts plan <tool> <items.json | ->   write the plan, print the numbered list
 //        items: [{id, what, bytes (number|null), how: 'undo'|'forever', note?, held?, byName?}]; held = why it cannot be chosen;
 //        byName = "все" / "все кроме" skip it, only its own number picks it (games, programs, personal files)
+//   node confirm.mts groups <tool> <groups.json | ->  fix the options of the multiSelect question: [{label, nums}], print each label with its items;
+//        select then reads the ticked labels (a typed "1 3" / "все" still works), so nobody types item numbers into "Other"
 //   node confirm.mts select <tool>                  read the person's answer after the list: print what it chose and GRANTED: <ids>
 //   node confirm.mts grant <tool>                   the older second step: an answer equal to an ASK label after select; print GRANTED: <ids>
 //   node confirm.mts --selftest
@@ -61,6 +63,12 @@ export interface Plan {
     granted: string[];
     grantedAt: number | null;
     lang?: 'ru' | 'en';
+    groups?: Group[];
+}
+/** One option of the consent question: the ticked label stands for these item numbers (n). */
+export interface Group {
+    label: string;
+    nums: number[];
 }
 /** Where the state, the transcript and the clock come from; a test sets them, a run leaves them out. */
 export interface Opts {
@@ -133,6 +141,9 @@ function load(tool: string, o: Opts): Plan | null {
     };
     if (j['lang'] === 'ru' || j['lang'] === 'en') {
         plan.lang = j['lang'];
+    }
+    if (Array.isArray(j['groups'])) {
+        plan.groups = asList(j['groups']).map(asRec).map((g) => ({ label: str(g['label']), nums: asList(g['nums']).filter((x): x is number => typeof x === 'number') }));
     }
     return plan;
 }
@@ -398,6 +409,82 @@ function restate(p: Plan, chosen: readonly PlanItem[], ru: boolean): string {
     return L.join('\n');
 }
 
+// ---- groups ---------------------------------------------------------------------------------------------------
+
+// AskUserQuestion shows at most 4 options, so the chat offers groups of items by name; the ticked labels map back to item numbers here.
+export function setGroups(tool: string, raw: unknown, o: Opts = {}): Result {
+    const p = load(tool, o);
+    if (p === null) {
+        return fail(`no plan for ${tool}: run plan first`);
+    }
+    if (!Array.isArray(raw) || raw.length < 1 || raw.length > 4) {
+        return fail('groups: a JSON array of 1 to 4 {label, nums} (AskUserQuestion shows at most 4 options)');
+    }
+    const live = new Map(p.items.filter((i) => i.held === undefined).map((i) => [i.n ?? 0, i]));
+    const seen = new Set<string>();
+    const used = new Set<number>();
+    const groups: Group[] = [];
+    for (const g of raw.map(asRec)) {
+        const given0 = g['label'];
+        const name = typeof given0 === 'string' ? given0.trim() : '';
+        const given = asList(g['nums']);
+        const nums = given.filter((x): x is number => typeof x === 'number');
+        if (name === '' || norm(name) === '') {
+            return fail('groups: every group needs a non-empty label');
+        }
+        if (seen.has(norm(name))) {
+            return fail(`groups: the label «${name}» is used twice`);
+        }
+        seen.add(norm(name));
+        if (!Array.isArray(g['nums']) || nums.length !== given.length) {
+            return fail(`groups: «${name}» needs nums: an array of item numbers`);
+        }
+        for (const x of nums) {
+            const it = live.get(x);
+            if (it === undefined) {
+                return fail(`groups: ${x} in «${name}» is not a live item number (held items have none)`);
+            }
+            if (used.has(x)) {
+                return fail(`groups: ${x} is in two groups`);
+            }
+            used.add(x);
+            if (it.byName === true && nums.length > 1) {
+                return fail(`groups: ${x} (${it.what}) is picked by name only: it sits alone in its group, not in «${name}»`);
+            }
+        }
+        groups.push({ label: name, nums });
+    }
+    if (groups.filter((g) => g.nums.length === 0).length > 1) {
+        return fail('groups: at most one group with nums [] ("nothing")');
+    }
+    Object.assign(p, { groups, at: nowOf(o), sel: null, selAt: null, granted: [], grantedAt: null });
+    save(tool, o, p);
+    const lines = groups.flatMap((g) => [g.label, `  ${g.nums.length === 0 ? '(nothing)' : g.nums.map((x) => `${x}. ${live.get(x)?.what ?? ''}`).join('; ')}`]);
+    return { code: 0, out: lines.join('\n') };
+}
+
+// A multiSelect answer is the ticked labels joined with ", ", so a label may hold a comma: take the longest label the rest starts with.
+// Null when the text is not made of labels alone (the person typed numbers into Other): the caller reads it as numbers.
+function fromGroups(answer: string, groups: readonly Group[]): Answer | null {
+    const by = groups.map((g) => ({ g, key: norm(g.label) })).sort((x, y) => y.key.length - x.key.length);
+    let rest = norm(answer);
+    const ticked: Group[] = [];
+    while (rest !== '') {
+        const head = rest;
+        const hit = by.find((x) => head.startsWith(x.key));
+        if (hit === undefined) {
+            return null;
+        }
+        ticked.push(hit.g);
+        rest = rest.slice(hit.key.length).replace(/^[\s,;]+/u, '');
+    }
+    const empty = ticked.find((g) => g.nums.length === 0);
+    if (empty !== undefined) {
+        return ticked.length > 1 ? { err: `ask again: «${empty.label}» was ticked together with other groups` } : { none: true };
+    }
+    return ticked.length === 0 ? null : { nums: [...new Set(ticked.flatMap((g) => g.nums))].sort((x, y) => x - y) };
+}
+
 export function select(tool: string, o: Opts = {}): Result {
     const p = load(tool, o);
     if (p === null) {
@@ -409,7 +496,7 @@ export function select(tool: string, o: Opts = {}): Result {
     }
     const ru = /[а-яё]/iu.test(a);
     const live = p.items.filter((i) => i.held === undefined);
-    const r = parseAnswer(a, live.length, live.filter((i) => i.byName !== true).map((i) => i.n ?? 0));
+    const r = (p.groups === undefined ? null : fromGroups(a, p.groups)) ?? parseAnswer(a, live.length, live.filter((i) => i.byName !== true).map((i) => i.n ?? 0));
     if ('err' in r) {
         return fail(r.err);
     }
@@ -854,6 +941,80 @@ function selftest(): void {
         check('x', ['a'], { ...o(), scope: ['B', 'A'] });
         delete process.env[SID];
 
+        // groups: the ticked labels of a multiSelect question map back to item numbers
+        const mk = (gs: unknown, plan2: readonly PlanItemIn[] = items): Result => {
+            t += 10e3;
+            makePlan('x', plan2, o());
+            t += 1e3;
+            return setGroups('x', gs, o());
+        };
+        const tick = (a: string): Result => {
+            ask(a, t + 1e3);
+            t += 2e3;
+            return select('x', o());
+        };
+        const G = [{ label: 'Кэши', nums: [1, 3] }, { label: 'Кэши браузеров', nums: [4] }, { label: 'Ничего', nums: [] }, { label: 'Alpha', nums: [2] }];
+        r = mk(G);
+        assert.equal(r.code, 0);
+        assert.equal(r.out, 'Кэши\n  1. A; 3. C\nКэши браузеров\n  4. D\nНичего\n  (nothing)\nAlpha\n  2. B');
+        assert.match(tick('Кэши').out, /GRANTED: a c$/u, 'one label');
+        mk(G);
+        assert.match(tick('Alpha, Кэши').out, /GRANTED: a b c$/u, 'two labels');
+        mk(G);
+        assert.match(tick('Кэши браузеров').out, /Выбрано 1 из 5[\s\S]*GRANTED: d$/u, 'the longer label wins over the label that is its prefix');
+        mk(G);
+        assert.match(tick('Кэши, Кэши браузеров').out, /GRANTED: a c d$/u, 'a prefix label and the longer one together');
+        mk(G);
+        assert.match(tick('Alpha (Recommended)').out, /GRANTED: b$/u, 'the Recommended marker is dropped');
+        mk(G);
+        r = tick('Ничего');
+        assert.equal(r.code, 0);
+        assert.match(r.out, /ничего не будет удалено/u, 'the empty group alone: nothing');
+        assert.deepEqual(loaded().sel, []);
+        mk(G);
+        r = tick('Ничего, Кэши');
+        assert.equal(r.code, 2);
+        assert.match(r.out, /^ask again: «Ничего» was ticked together with other groups$/u);
+        mk(G);
+        assert.match(tick('1 3').out, /GRANTED: a c$/u, 'numbers typed into Other still work on a plan with groups');
+        mk(G);
+        assert.match(tick('все').out, /Выбрано 5 из 5/u, '"все" still works on a plan with groups');
+        mk(G);
+        assert.equal(tick('Кэши и что-то ещё').code, 2, 'text that is not labels falls back to the numbers grammar');
+        // an answer given before the groups were fixed does not count
+        t += 10e3;
+        makePlan('x', items, o());
+        ask('Кэши', t + 0.5e3);
+        t += 1e3;
+        assert.equal(setGroups('x', G, o()).code, 0);
+        t += 1e3;
+        assert.match(select('x', o()).out, /no answer/u);
+        assert.deepEqual(loaded().groups?.[0], { label: 'Кэши', nums: [1, 3] });
+        // groups refuse: a held number, a number twice, a byName item in a bigger group, five groups, a missing plan, a bad shape
+        assert.match(mk([{ label: 'H', nums: [6] }]).out, /not a live item number/u);
+        assert.match(mk([{ label: 'X', nums: [1] }, { label: 'Y', nums: [1] }]).out, /1 is in two groups/u);
+        assert.match(mk([{ label: 'X', nums: [1] }, { label: 'x', nums: [2] }]).out, /used twice/u);
+        assert.match(mk([{ label: ' ', nums: [1] }]).out, /non-empty label/u);
+        assert.match(mk([{ label: 'X', nums: [] }, { label: 'Y', nums: [] }]).out, /at most one group with nums \[\]/u);
+        assert.match(mk([{ label: 'X', nums: ['1'] }]).out, /needs nums/u);
+        assert.equal(mk([]).code, 2);
+        assert.equal(mk({ label: 'X', nums: [1] }).code, 2);
+        r = mk([1, 2, 3, 4, 5].map((n) => ({ label: `G${n}`, nums: [n] })));
+        assert.equal(r.code, 2, 'five groups');
+        assert.match(r.out, /1 to 4/u);
+        assert.equal(mk([1, 2, 3, 4].map((n) => ({ label: `G${n}`, nums: [n] }))).code, 0, 'four groups');
+        assert.equal(mk([{ label: 'X', nums: [2, 4] }], own).code, 2, 'a byName item in a two-item group');
+        r = mk([{ label: 'X', nums: [2, 4] }], own);
+        assert.match(r.out, /picked by name only/u);
+        assert.equal(mk([{ label: 'X', nums: [2] }, { label: 'Y', nums: [1, 3, 4] }], own).code, 0, 'a byName item alone in its group');
+        assert.match(tick('X').out, /GRANTED: b$/u);
+        assert.equal(setGroups('nothing-here', [{ label: 'X', nums: [1] }], o()).code, 2, 'no plan');
+        // a new plan drops the old groups; a plan file without groups reads and selects as before
+        t += 10e3;
+        makePlan('x', items, o());
+        assert.equal(loaded().groups, undefined);
+        assert.match(tick('1,3').out, /GRANTED: a c$/u);
+
         // a repeated id is held, not an error
         const d = makePlan('x', [item(0), { ...item(1), id: 'a' }, item(2)], { ...o(), dup: 'same trash id in another repo' });
         assert.deepEqual(d.lines, ['1. C - 409.6 MB - можно вернуть/can be restored [c]', '- A - held: same trash id in another repo', '- B - held: same trash id in another repo']);
@@ -877,8 +1038,8 @@ function main(argv: readonly string[]): void {
         selftest();
         return;
     }
-    if (cmd === undefined || !['plan', 'select', 'grant'].includes(cmd) || !/^[\w-]+$/u.test(tool ?? '') || (cmd === 'plan' && (src === undefined || src === ''))) {
-        console.error('usage: node confirm.mts plan <tool> <items.json | -> | select <tool> | grant <tool> | --selftest');
+    if (cmd === undefined || !['plan', 'groups', 'select', 'grant'].includes(cmd) || !/^[\w-]+$/u.test(tool ?? '') || ((cmd === 'plan' || cmd === 'groups') && (src === undefined || src === ''))) {
+        console.error('usage: node confirm.mts plan <tool> <items.json | -> | groups <tool> <groups.json | -> | select <tool> | grant <tool> | --selftest');
         process.exitCode = 2;
         return;
     }
@@ -888,6 +1049,20 @@ function main(argv: readonly string[]): void {
     if (cmd === 'plan') {
         const parsed: unknown = JSON.parse(readFileSync(src === '-' ? 0 : (src ?? ''), 'utf8'));
         console.log(makePlan(tool, asList(parsed).map(asRec)).lines.join('\n'));
+        return;
+    }
+    if (cmd === 'groups') {
+        let parsed: unknown = null;
+        try {
+            parsed = JSON.parse(readFileSync(src === '-' ? 0 : (src ?? ''), 'utf8'));
+        } catch (e) {
+            console.error(`groups: cannot read the JSON: ${errMsg(e)}`);
+            process.exitCode = 2;
+            return;
+        }
+        const g = setGroups(tool, parsed);
+        (g.code === 0 ? console.log : console.error)(g.out);
+        process.exitCode = g.code;
         return;
     }
     const r = (cmd === 'select' ? select : grant)(tool);

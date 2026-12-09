@@ -1,5 +1,21 @@
 # Changelog
 
+## makarasty-tools 1.20.112 — 2026-12-09
+
+- **A delete list is picked by ticking named groups, never by typing numbers.** On 2026-12-09 a LifeLines prune ask
+  followed the skill to the letter ("Все" / "Ничего", numbers through Other), ask-guard refused it twice (a wall of
+  text, then «пункт 11»), and the chat fell back to prose: «ответь номерами из списка выше», then, after the Stop
+  reminder, «этот вопрос не пропустила проверка вопросов» and the same numbers again. The owner: «непонятные циферки
+  вместо адекватного текста и просто тупо мешает» (C41).
+  - `confirm.mts groups <tool> <json | ->` fixes up to 4 option labels in plain words, each standing for item numbers;
+    `select` reads the ticked labels of a `multiSelect` answer back into numbers (longest label first), and still
+    reads typed "все", "ничего" or numbers. An item picked by name only sits alone in its group; an answer given
+    before the groups were fixed does not count.
+  - prune and cleanup: show the list grouped in words, run `groups`, ask one `multiSelect` question with those labels.
+  - ask-guard refuses a question that asks the person to type numbers (`TYPED_PICK`), before the wall and numbering
+    checks, with the multiSelect recipe; every refusal and the Stop reminder now say never to tell the person a check
+    refused it and never to ask for numbers from a list.
+
 ## makarasty-tools 1.20.111 — 2026-12-09
 
 - **The page shell is the «Лента».** The owner picked it on 2026-12-09 among four formats built on the same real LifeLines
