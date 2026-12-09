@@ -151,7 +151,8 @@ still not be the design.
 part (no invented numbers, no emoji or sparkle decoration, states, focus, contrast) and a short PASS/FAIL gate.
 It filters and never gives a direction: on its own it ships a safe, grey draft, which the owner rejected on
 2026-12-09. Direction comes from the project's own design file or the brief, else from Anthropic's `frontend-design`
-skill (plugin `frontend-design@claude-plugins-official`), which the antislop skill loads or installs first. On two briefs it removed
+skill (plugin `frontend-design@claude-plugins-official`), which the antislop skill loads or installs first; then `/impeccable critique` and `polish` (a plain skill copy
+in `~/.claude/skills/impeccable`, no hooks, telemetry off) refine what was built. On two briefs it removed
 every counted tell at 1.3 times the cost of no rules, once its pointer stopped loading every rule file
 [M47].
 

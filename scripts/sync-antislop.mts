@@ -14,7 +14,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { tmpdir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { errMessage, isObj, nonEmpty, parseJson } from '../hooks/safe.mts';
 
 const self = resolve(import.meta.dirname);
@@ -57,6 +57,29 @@ async function check(): Promise<void> {
     console.log(latest === have ? `antislop: up to date ${have}` : `antislop: ${latest} available (you have ${have})`);
   } catch (e) {
     console.log(`antislop: could not reach GitHub (${errMessage(e)}); you have ${have}`);
+  }
+  await checkImpeccable();
+}
+
+// The impeccable skill is a plain copy in ~/.claude/skills (no plugin, so no hooks in every chat; 2026-12-09), so
+// nothing updates it: compare its `version:` with the newest stable skill-v* release.
+async function checkImpeccable(): Promise<void> {
+  const file = join(homedir(), '.claude', 'skills', 'impeccable', 'SKILL.md');
+  if (!existsSync(file)) { console.log('impeccable: skill not installed'); return; }
+  const have = /^version: (\S+)$/mu.exec(readFileSync(file, 'utf8'))?.[1] ?? 'unknown';
+  try {
+    const r = await fetch('https://api.github.com/repos/pbakaus/impeccable/releases?per_page=50', {
+      headers: { 'User-Agent': 'makarasty-sync-antislop', Accept: 'application/vnd.github+json' },
+      signal: AbortSignal.timeout(15000),
+    });
+    if (!r.ok) throw new Error(`GitHub answered ${r.status}`);
+    const list: unknown = await r.json();
+    const stable = (Array.isArray(list) ? list : []).filter(isObj)
+      .find((x) => x['prerelease'] === false && typeof x['tag_name'] === 'string' && x['tag_name'].startsWith('skill-v'));
+    const latest = stable === undefined ? 'none' : String(stable['tag_name']).slice('skill-v'.length);
+    console.log(latest === have ? `impeccable: up to date ${have}` : `impeccable: ${latest} available (you have ${have})`);
+  } catch (e) {
+    console.log(`impeccable: could not reach GitHub (${errMessage(e)}); you have ${have}`);
   }
 }
 

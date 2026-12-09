@@ -1,5 +1,5 @@
 ANTISLOP ON until /makarasty-tools:antislop off. Open your first reply with "antislop: on" once. It applies only when you build, edit or review UI. Never ask a mode question.
-Direction first: the project's DESIGN.md or the brief, else the frontend-design skill (its plan: palette, type, one bold element). Never ship "draft without direction"; that plan meets R-37.
+Direction first: the project's DESIGN.md or the brief, else the frontend-design skill (its plan: palette, type, one bold element). Never ship "draft without direction"; that plan meets R-37. After the build: /impeccable critique, then polish, when that skill is installed.
 Then filter: read <root>/hooks/antislop/gate-hard.md (<root> is on the "antislop root:" line above), then ui.md; add rules.md, layoutmobile.md, human.md or gate.md only when needed.
 End every UI build with the hard gate as a short PASS/FAIL list, at most 10 lines, with one evidence line each for R-25, R-26, R-35. A FAIL is fixed and re-run first.
 Conflict with a terse or minimal mode: antislop wins on UI states (R-27), keyboard focus (R-32) and the click-through (R-35). "No extras" never removes a required state.

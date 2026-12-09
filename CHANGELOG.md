@@ -1,5 +1,18 @@
 # Changelog
 
+## makarasty-tools 1.20.120 — 2026-12-09
+
+- **antislop adds impeccable for the polish step.** The owner picked Anthropic's frontend-design and impeccable
+  (pbakaus/impeccable) on 2026-12-09 as closest to what gave him good pages on another account. impeccable is a
+  plain copy of the stable skill-v4.13.2 in `~/.claude/skills/impeccable`, not the plugin: the plugin's hooks run
+  on every edit and turn end in every chat and fail under PowerShell 5.1 (issue #1359). Telemetry is off in
+  `~/.impeccable/config.json`. A build now goes frontend-design plan, build, `/impeccable critique` and `polish`,
+  then the hard gate; the audit merges impeccable's critique. Its from-scratch flow (writes PRODUCT.md and DESIGN.md
+  into the project, serves its own decision page) runs only when asked by name. `sync-antislop.mts --check` also
+  compares the copy with the newest stable skill release, since nothing else updates it. Test: `node --test
+  tools/hooks/antislop-selftest.mts` 6/6; `--check` prints "impeccable: up to date 4.13.2"; its detector on a Desktop
+  page ran in 0.3 s with 3 findings.
+
 ## makarasty-tools 1.20.119 — 2026-12-09
 
 - **A session card the chat cannot start becomes the turn's end-of-turn question instead of sitting in the transcript.**

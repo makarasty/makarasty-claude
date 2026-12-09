@@ -421,7 +421,7 @@ screenshot per candidate), `fleet-naive-user` (a first-time user with no code ac
 | `walk` | Parallel visual walk of a whole web app in headless windows (shots, probes, hovers, safe clicks, load film), judged by parallel agents; a UI complaint becomes a catalogued defect kind with a detector and an app-wide sweep |
 | `report` | Explains a result, plan or decision to a reader who saw none of the work: the story first, a picture where it helps, numbered questions; chat text or a calm HTML page from Markdown; a blind reader agent is the acceptance |
 | `video` | A short vertical explainer video: local voice (ru, en, uk), a new look each time, burned-in captions, sound checked for dropouts |
-| `antislop` | UI that does not look AI-made: a direction from the `frontend-design` skill, then a rule set as the filter [M47]; also audits existing UI |
+| `antislop` | UI that does not look AI-made: a direction from the `frontend-design` skill, polish with `impeccable`, then a rule set as the filter [M47]; also audits existing UI |
 | `forge` | How to build or check a skill, command, hook, agent or plugin, with an A/B script |
 | `grill` | Rounds of questions on a plan until nothing is assumed, before any code |
 | `unslop` | Strips assistant tics from text; a fact lock keeps numbers, paths and negations |
