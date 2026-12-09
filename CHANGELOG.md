@@ -1,5 +1,27 @@
 # Changelog
 
+## makarasty-tools 1.20.121 — 2026-12-09
+
+- **Kaguya reads the whole turn, runs only when asked, and has a replay.** The shadow of 2026-12-08/09 judged 25 demands and
+  9 were false. Three of them were traced: the report reached the judge as the turn's last text block only (a 9-row table
+  written two minutes before a short closing line; a check run in the same turn), and his words that came mid-turn or as a
+  bare paste were lost (the page answers sat in the chat, the judge read an empty `[O2]`). Now the dossier's `[R]` is every
+  text block of the turn and `[O]` is his messages since the last judged hand-over, read from `$.session.messages()` at the
+  turn's end (queued messages the app inlines in a tool result, and a paste with no words around it, included); the hook's
+  own record stays when the rows cannot be read. One pure function (`readTurn`, `fromMessages`, `noteTask` in
+  kaguya-dossier.mts) serves the hook and the replay. `entries()` also keeps a transcript's `queued_command` lines and an
+  isMeta peer message as a turn start. Automatic judging at a turn's end and at a doubt is now off unless
+  `MAKARASTY_KAGUYA=live` (live judges and logs only; no send-back is built); `/kaguya check`, `why`, a question and
+  `off`/`on` work as before. `MAKARASTY_KAGUYA_DIR` replaces `<config>/makarasty/kaguya` (hook and kaguya-cli.mts), so a
+  test or a replay never writes to the real ledger. New `kaguya-replay.mts <outdir> [--n 320] [--days 30] [--old]`: samples
+  hand-over turns of the last days from ~/.claude/projects, rebuilds each dossier with the same functions, labels and
+  judges them headless (6 at a time, 240 s a call) and writes rows.jsonl and summary.json outside the repo; `--old` reads the
+  turn the shadow's way so one sample gives before and after. Test: `node tools/hooks/kaguya-selftest.mts` 26 passed, 0
+  failed; `claude plugin test tools` 840 pass, 1 fail (inbox-reports.test.ts, not Kaguya). Replay smoke, `--n 12` (13 turns
+  incl. 1 the gate refuses; 12 of 2235 transcripts' 8931 turns, 2813 through the gate), same sample both ways: 8 judged, new 7
+  send-backs and 1 pass, old 7 and 1 (the verdict flipped on 2 turns, a pass where the old read sent back, and the reverse);
+  mean 37 s a turn, $2.05 new and $2.35 old for 13 turns.
+
 ## makarasty-tools 1.20.120 — 2026-12-09
 
 - **antislop adds impeccable for the polish step.** The owner picked Anthropic's frontend-design and impeccable

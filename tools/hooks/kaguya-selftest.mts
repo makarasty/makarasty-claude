@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import * as D from './kaguya-dossier.mts'
 import { ownWords, pastes } from './own-words.mts'
-import { agree, carryEarlier, dossier, entries, mergeBlock, freshTask, mask, turnMatches, maskedJson, parseConsult, parseLookup, parseVerdict, quoteHolds, readable, recordWrite, verify, type DossierIn } from './kaguya-dossier.mts'
+import { agree, carryEarlier, dossier, entries, fromMessages, mergeBlock, noteTask, readTurn, shipped, freshTask, mask, turnMatches, maskedJson, parseConsult, parseLookup, parseVerdict, quoteHolds, readable, recordWrite, verify, type DossierIn } from './kaguya-dossier.mts'
 // the slot script arrives with round 2; before it, the slot case fails on an empty script
 const SLOT_SCRIPT = 'SLOT_SCRIPT' in D && typeof D.SLOT_SCRIPT === 'string' ? D.SLOT_SCRIPT : ''
 
@@ -224,6 +224,132 @@ ok('entries: his words, the app\'s own turn starters, calls and output; sidechai
     JSON.stringify({ type: 'assistant', uuid: '5', isSidechain: true, message: { content: [{ type: 'text', text: 'noise' }] } }),
   ])
   assert.deepEqual(e.map((x) => x.kind), ['owner', 'tool', 'result', 'start'])
+})
+
+// ---- the three false shadow demands of 2026-12-08, cut small (names masked; the shapes are the real transcripts')
+const line = (o: object): string => JSON.stringify(o)
+const userLine = (content: unknown, at: string, extra: object = {}): string => line({ type: 'user', uuid: `u${at}`, timestamp: `2026-12-08T${at}Z`, message: { role: 'user', content }, ...extra })
+const textLine = (text: string, at: string): string => line({ type: 'assistant', uuid: `a${at}`, timestamp: `2026-12-08T${at}Z`, message: { role: 'assistant', content: [{ type: 'text', text }] } })
+const toolLine = (name: string, args: object, id: string, at: string): string => line({ type: 'assistant', uuid: `t${at}`, timestamp: `2026-12-08T${at}Z`, message: { role: 'assistant', content: [{ type: 'tool_use', id, name, input: args }] } })
+const resultLine = (id: string, text: string, at: string, isError = false): string => userLine([{ type: 'tool_result', tool_use_id: id, content: text, is_error: isError }], at)
+const queuedLine = (prompt: unknown, at: string, origin: object = { kind: 'human' }): string => line({ type: 'attachment', uuid: `q${at}`, timestamp: `2026-12-08T${at}Z`, attachment: { type: 'queued_command', prompt, commandMode: 'prompt', origin } })
+const PASTE = '\n\n<pasted_content id="5cf7">\nмои ответы со страницы «Превью»\n1. Блок — не отвечено\n2. Встреча: длинное имя — Верно (Так и оставить.)\n</pasted_content>\n'
+
+ok('entries: a message of his that arrived mid-turn is `queued` (a queued_command line, or inlined in a tool result), a machine note is not', () => {
+  const e = entries([
+    userLine('сделай вариант A', '10:00:00.000'),
+    toolLine('Bash', { command: 'npm test' }, 'c1', '10:00:01.000'),
+    queuedLine('нет, делай B', '10:00:02.000'),
+    queuedLine('<task-notification>agent done</task-notification>', '10:00:02.500', { kind: 'task-notification' }),
+    queuedLine([{ type: 'image', source: {} }, { type: 'text', text: PASTE }], '10:00:03.000'),
+    resultLine('c1', `ok\n<system-reminder>\nThe user sent a new message while you were working:\n\nещё и тесты\n\nThis is how Claude Code surfaces messages the user sends mid-turn — within the running turn.\n</system-reminder>`, '10:00:04.000'),
+  ])
+  assert.deepEqual(e.map((x) => x.kind), ['owner', 'tool', 'queued', 'queued', 'result', 'queued'])
+  assert.equal(e[2]?.text, 'нет, делай B')
+  assert.equal(e[3]?.text, '')
+  assert.match(e[3]?.pasted ?? '', /^мои ответы со страницы/u)
+  assert.equal(e[4]?.text, 'ok')
+  assert.equal(e[5]?.text, 'ещё и тесты')
+  assert.deepEqual([e[1]?.ref, e[4]?.ref], ['c1', 'c1'])
+})
+
+ok('entries: a message that is only his paste opens a turn as his (it was `start`: an empty [O2] in the shadow); a peer message in an isMeta line is a turn start', () => {
+  const e = entries([
+    userLine(PASTE, '15:32:19.000'),
+    textLine('Усі випадки позначені', '15:32:25.000'),
+    userLine('Another Claude session sent a message:\n<agent-message from="a1">\n[Subagent hand-back] report\n</agent-message>', '15:33:10.000', { isMeta: true }),
+    userLine('<system-reminder>\n<tools-used-before-summary>WebFetch</tools-used-before-summary>\n</system-reminder>', '15:33:11.000', { isMeta: true }),
+  ])
+  assert.deepEqual(e.map((x) => x.kind), ['owner', 'text', 'start'])
+  assert.equal(e[0]?.text, '')
+  assert.match(e[0]?.pasted ?? '', /2\. Встреча: длинное имя — Верно/u)
+})
+
+ok('readTurn: the report is every text block of the turn, in order (a table, then a short closing line); his words since the last judged end', () => {
+  const all = entries([
+    userLine('сделай письмо', '18:00:00.000'),
+    textLine('Старый отчёт предыдущего хода.', '18:00:10.000'),
+    userLine('теперь собери документ', '18:20:00.000'),
+    textLine('Красная команда закончила; правлю письмо.', '18:21:00.000'),
+    toolLine('Write', { file_path: '/d/letter.md', content: 'Dear vendor' }, 'w1', '18:22:00.000'),
+    resultLine('w1', 'ok', '18:22:01.000'),
+    queuedLine('и русская копия тоже', '18:23:00.000'),
+    textLine('| Было | Что не так | Стало |\n|---|---|---|\n| «24 ноября» | не дословно | исправлено |', '18:27:00.000'),
+    toolLine('mcp__ccd_turn__wrap_up', { recap: 'Письмо готово' }, 'w2', '18:28:00.000'),
+    resultLine('w2', 'Nothing is pending', '18:28:01.000'),
+    textLine('Жду четвёртого проверяющего.', '18:29:00.000'),
+  ])
+  const r = readTurn(all, 0)
+  assert.equal(r.report, 'Красная команда закончила; правлю письмо.\n\n| Было | Что не так | Стало |\n|---|---|---|\n| «24 ноября» | не дословно | исправлено |\n\nЖду четвёртого проверяющего.')
+  assert.deepEqual(r.owner.map((p) => [p.text, p.origin]), [['сделай письмо', 'composer'], ['теперь собери документ', 'composer'], ['и русская копия тоже', 'queued']])
+  // from the end of the first turn: only his words after it
+  const later = readTurn(all, 2)
+  assert.deepEqual(later.owner.map((p) => p.text), ['теперь собери документ', 'и русская копия тоже'])
+  assert.equal(later.asked, 'и русская копия тоже')
+  // rows that were compacted away: a mark past the chain reads from the start
+  assert.equal(readTurn(all, 999).owner.length, 3)
+  assert.equal(readTurn([], 0).report, '')
+})
+
+ok('fromMessages: the engine\'s rows read like the transcript: text, tool calls, results, a mid-turn message inside a result; a reminder is no turn start', () => {
+  const e = fromMessages([
+    { role: 'user', text: 'исправь и проверь' },
+    { role: 'assistant', text: 'Запускаю проверки.', toolUses: [{ tool_use_id: 'x1', tool: 'Bash', input: { command: 'npm run typecheck' } }] },
+    { role: 'user', text: '<system-reminder>\nSome app reminder.\n</system-reminder>', toolResults: [{ tool_use_id: 'x1', text: '0 errors', isError: false }] },
+    { role: 'user', text: '', toolResults: [{ tool_use_id: 'x2', text: `done\n<system-reminder>\nThe user sent a new message while you were working:\n\nи ещё линт\n\nThis is how Claude Code surfaces messages the user sends mid-turn — x.\n</system-reminder>`, isError: false }] },
+    { role: 'assistant', text: 'Готово: типы чисты.' },
+  ])
+  assert.deepEqual(e.map((x) => x.kind), ['owner', 'text', 'tool', 'result', 'result', 'queued', 'text'])
+  assert.equal(e[5]?.text, 'и ещё линт')
+  const r = readTurn(e, 0)
+  assert.equal(r.report, 'Запускаю проверки.\n\nГотово: типы чисты.')
+  assert.deepEqual(r.owner.map((p) => p.text), ['исправь и проверь', 'и ещё линт'])
+})
+
+ok('the three real cases: the dossier now holds what each false demand said was missing', () => {
+  // 91afb406: his page answers came as a paste with no words; the report was a long block, then wrap_up, then a short line
+  const a = entries([
+    userLine(PASTE, '15:32:19.000'),
+    textLine('Усі випадки позначені «Верно», тож переробляти нічого.', '15:32:25.000'),
+    toolLine('mcp__ccd_turn__wrap_up', { recap: 'Переробляти нічого' }, 'a1', '15:32:34.000'), resultLine('a1', 'Nothing is pending', '15:32:34.500'),
+    textLine('Переробляти нічого: усі 15 крайніх випадків ти позначив «Верно».', '15:32:40.000'),
+  ])
+  const ra = readTurn(a, 0)
+  const da = dossier({ task: { ...freshTask(), owner: ra.owner }, facts, diff: '', names: '', final: ra.report, recap: '', ask: '', blocked: false, rulings: [], lookups: [] })
+  assert.ok(quoteHolds({ src: 'O1', quote: '2. Встреча: длинное имя — Верно (Так и оставить.)' }, da.sections), 'his answers are quotable')
+  assert.ok(quoteHolds({ src: 'R', quote: 'Усі випадки позначені «Верно», тож переробляти нічого.' }, da.sections), 'the first block is in [R]')
+  // 08b83d5b: his answers came mid-turn (a queued line, pasted), after the chat's checks; the report was three blocks
+  const b = entries([
+    userLine('Another Claude session sent a message:\n<agent-message from="a1">hand-back</agent-message>', '15:33:10.000', { isMeta: true }),
+    textLine('› Судья: квадрат закрыт полностью; поправляю показ.', '15:33:26.000'),
+    queuedLine(PASTE, '15:34:08.000'),
+    textLine('Servers closed.', '15:36:32.000'),
+    textLine('Готово: правки в ветке, проверка типов фронтенда прошла.', '15:36:58.000'),
+  ])
+  const rb = readTurn(b, 0)
+  assert.deepEqual(rb.owner.map((p) => p.text), [''])
+  assert.match(rb.owner[0]?.pasted ?? '', /Блок — не отвечено/u)
+  assert.equal(rb.report.split('\n\n').length, 3)
+  // a315c2a9: a 9-row table written minutes before a short line
+  const rows = Array.from({ length: 9 }, (_, i) => `| пункт ${i + 1} | не так | исправлено |`).join('\n')
+  const c = entries([userLine('собери письмо', '18:20:00.000'), textLine(`Что нашла красная команда:\n${rows}`, '18:27:00.000'), textLine('Кагуя дала PASS по строке «жду четвёртого».', '18:29:00.000')])
+  const dc = dossier({ task: freshTask(), facts, diff: '', names: '', final: readTurn(c, 0).report, recap: '', ask: '', blocked: false, rulings: [], lookups: [] })
+  assert.ok(quoteHolds({ src: 'R', quote: '| пункт 9 | не так | исправлено |' }, dc.sections))
+})
+
+ok('noteTask: one call line, a written file, a subagent hand-back, the open plan; a failed call writes nothing', () => {
+  const t = freshTask()
+  noteTask(t, { tool: 'Write', input: { file_path: '/d/letter.md', content: 'Dear vendor' }, ok: true, out: 'ok', turn: 3 })
+  noteTask(t, { tool: 'Write', input: { file_path: '/d/lost.md', content: 'x' }, ok: false, out: 'refused', turn: 3 })
+  noteTask(t, { tool: 'Agent', input: { description: 'check facts' }, ok: true, out: 'FINDINGS: none', turn: 3 })
+  noteTask(t, { tool: 'mcp__ccd_turn__update_plan', input: { items: [{ content: 'ship', status: 'pending' }, { content: 'done', status: 'completed' }] }, ok: true, out: '', turn: 3 })
+  assert.deepEqual(t.calls.map((c) => [c.tool, c.target, c.ok]), [['Write', '/d/letter.md', true], ['Write', '/d/lost.md', false], ['Agent', 'check facts', true], ['mcp__ccd_turn__update_plan', '', true]])
+  assert.deepEqual([t.files.map((f) => f.path), t.handbacks, t.plan], [['/d/letter.md'], ['FINDINGS: none'], ['ship']])
+})
+
+ok('shipped: commit ids and the id a push moved a branch to, from shell output', () => {
+  const s = shipped([{ tool: 'Bash', target: 'git commit', ok: true, out: '[master 79af7191] fix: x\n 2 files changed' }, { tool: 'Bash', target: 'git push', ok: true, out: '   e85a63b2..79af7191  master -> master' }, { tool: 'Read', target: 'f', ok: true, out: '[master deadbeef] not a commit' }])
+  assert.deepEqual(s, { commits: ['79af7191'], pushes: ['79af7191'] })
 })
 
 ok('mask table: every review sample (rounds 1-4) is masked, every keep sample stays as it is', () => {

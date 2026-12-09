@@ -16,7 +16,8 @@ const root = (): string => {
   const common = r.status === 0 ? r.stdout.trim() : ''
   return /[\\/]\.git$/u.test(common) ? dirname(common) : process.cwd()
 }
-const dir = join(env('CLAUDE_CONFIG_DIR') || join(homedir(), '.claude'), 'makarasty', 'kaguya', basename(root()).replace(/[^\w.-]/gu, '_'))
+// MAKARASTY_KAGUYA_DIR replaces <config>/makarasty/kaguya, as in the hook (kaguya.ts): a test or a replay has its own ledger
+const dir = join(env('MAKARASTY_KAGUYA_DIR') || join(env('CLAUDE_CONFIG_DIR') || join(homedir(), '.claude'), 'makarasty', 'kaguya'), basename(root()).replace(/[^\w.-]/gu, '_'))
 
 type Line = Record<string, unknown>
 const parse = (t: string): Line => { const v: unknown = JSON.parse(t); return typeof v === 'object' && v !== null ? Object.fromEntries(Object.entries(v)) : {} }

@@ -4,7 +4,7 @@ import { ownWords, pastes } from './own-words.mts'
 import { chatFacts } from './title-status.ts'
 import { liveChats } from './push-wave.ts'
 import { DOUBT_MAX, DOUBT_MODEL, DOUBT_SYSTEM, JUDGED, LABEL_MODEL, LABEL_SYSTEM, freshTurn, gate, labelPrompt, noteCall, parseDoubt, parseLabel, type Turn } from './kaguya-trigger.mts'
-import { SLOT_SCRIPT, agree, carryEarlier, checksLine, mergeBlock, dossier, insideRepo, freshTask, keepEnds, maskedJson, parseLookup, quoteHolds, turnMatches, parseConsult, parseVerdict, readable, recordWrite, verify, type Consult, type Lookup, type LookupResult, type Task, type Verdict } from './kaguya-dossier.mts'
+import { SLOT_SCRIPT, agree, carryEarlier, checksLine, mergeBlock, dossier, fromMessages, insideRepo, freshTask, maskedJson, noteTask, parseLookup, quoteHolds, readTurn, shipped, turnMatches, parseConsult, parseVerdict, readable, verify, type Consult, type Lookup, type LookupResult, type Prompt, type SessionRow, type Task, type Verdict } from './kaguya-dossier.mts'
 
 // Kaguya, the strict second reader of a hand-over (owner, 2026-12-07: a checker that refuses «не проверено» when the
 // check can run, demands the unfixed findings, argues with facts, also with him). Shape from the Fable review of that day
@@ -12,12 +12,19 @@ import { SLOT_SCRIPT, agree, carryEarlier, checksLine, mergeBlock, dossier, insi
 // tool calls and one Sonnet label whether the turn hands work over (kaguya-trigger.mts), builds a bounded dossier from
 // what this hook recorded (kaguya-dossier.mts), and asks Opus in process through $.model.complete; the judge has no
 // shell, only a closed list of look-ups the hook runs, at most 2 rounds. Every quote is checked word for word before a
-// demand counts. Shadow (the default until he rates a week): the verdict is written to the log and nothing reaches the
-// chat. Everything is started after `next(e)` and never awaited; a failure of any kind is a log line, never a held turn
-// (a probe of 2026-12-07: un-awaited work in turn.complete finishes after the handler returns, $ still usable [M103]).
+// demand counts. The judge reads the whole turn (every text block of it, and his messages since the last judged hand-over,
+// the ones that came mid-turn too), not the last block: the shadow of 2026-12-08/09 judged 25 demands and 9 were false, for
+// that reason. Automatic judging at a turn's end and at his doubts is OFF by default since 2026-12-09 (a permanent
+// shadow costs Opus calls and its false demands made it a poor measure; kaguya-replay.mts measures old transcripts in one
+// run instead); MAKARASTY_KAGUYA=live switches it on, and today live judges and logs only: no send-back reaches the chat,
+// that waits for the replay's numbers. By hand (`/kaguya check`, a question, why) works either way. Everything automatic
+// is started after `next(e)` and never awaited; a failure of any kind is a log line, never a held turn (a probe of
+// 2026-12-07: un-awaited work in turn.complete finishes after the handler returns, $ still usable [M103]).
 // The first build's headless agent was dropped after the A/B of that day: 2 false demands and 6 of 10 good reports sent
 // back against 0 and 2 for this reading, at twice the cost and 250-485 MB a run [M103].
-// MAKARASTY_KAGUYA=off drops it; `kaguya off` (the skill) drops it for one chat.
+// MAKARASTY_KAGUYA=off drops all of it, by hand too; `kaguya off` (the skill) drops the automatic part for one chat.
+// MAKARASTY_KAGUYA_DIR replaces <config>/makarasty/kaguya (log, budget, slots): tests and replays never touch the real one
+// (2026-12-07: e2e runs wrote the projects "repo" and "shop" into it).
 
 type D = Pick<EngineInterface, 'env' | 'fs' | 'process' | 'plugin' | 'session' | 'clock' | 'model'>
 
@@ -28,11 +35,14 @@ let firstSeen = false
 let turnNo = 0
 let sessionOff = false
 const judged = new Set<string>()
-type Snapshot = { turn: Turn; task: Task; final: string; asked: string; at: number; said: string[] }
+// `final` is the turn's last answer (the label and the repeat check read it); `report` every text block of the turn, what the dossier's [R] holds; `owner`, when the session's rows gave it, replaces task.owner in the dossier.
+type Snapshot = { turn: Turn; task: Task; final: string; asked: string; at: number; said: string[]; owner?: Prompt[]; report?: string }
 // The answers of this session's earlier main turns: the dossier's [S] (what was already reported).
 let said: string[] = []
 let previous: Snapshot | undefined
 let turnOrigin = 'composer'
+// where the chain of the session's rows stood when the last hand-over was judged: his words since then are the dossier's [O]
+let lastEnd = 0
 let prunedDay = ''
 
 const hash = (s: string): string => { let h = 5381; for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) | 0; return (h >>> 0).toString(36) }
@@ -44,9 +54,16 @@ async function base($: Pick<D, 'env'>): Promise<string | undefined> {
   const home = filled(await $.env.get('USERPROFILE')) ?? (await $.env.get('HOME'))
   return home != null && home !== '' ? `${home}/.claude` : undefined
 }
-async function mode($: Pick<D, 'env'>): Promise<'off' | 'shadow'> {
-  // live is not built yet: it is the owner's call after the shadow week (review 2.5); until then live reads as shadow
-  return (await $.env.get('MAKARASTY_KAGUYA')) === 'off' || sessionOff ? 'off' : 'shadow'
+// Automatic judging only when MAKARASTY_KAGUYA=live. Live sends nothing back yet (review 2.5: his call, after the replay).
+async function mode($: Pick<D, 'env'>): Promise<'off' | 'live'> {
+  return (await $.env.get('MAKARASTY_KAGUYA')) === 'live' && !sessionOff ? 'live' : 'off'
+}
+/** The ledger folder: log, budget, slots. */
+async function ledger($: Pick<D, 'env'>): Promise<string | undefined> {
+  const own = filled(await $.env.get('MAKARASTY_KAGUYA_DIR'))
+  if (own !== undefined) return own.replaceAll('\\', '/')
+  const b = await base($)
+  return b === undefined ? undefined : `${b}/makarasty/kaguya`
 }
 async function git($: Pick<D, 'process'>, dir: string, args: string[], ms = 5000): Promise<string> {
   const r = await $.process.run(['git', '-C', dir, ...args], { timeoutMs: ms, env: { GIT_OPTIONAL_LOCKS: '0' } }).catch(() => undefined)
@@ -72,18 +89,18 @@ async function prune($: D, dir: string, now: number): Promise<void> {
   for (let i = 0; i < Math.min(old.length, 600); i += 150) await $.process.run(['node', '-e', 'for (const f of process.argv.slice(1)) require("fs").rmSync(f, { force: true })', ...old.slice(i, i + 150)], { timeoutMs: 10000 }).catch(() => undefined)
 }
 async function logEntry($: D, repo: Repo, kind: 'triggers' | 'verdicts' | 'rulings' | 'manual' | 'consults', entry: Record<string, unknown>): Promise<void> {
-  const b = await base($)
+  const b = await ledger($)
   if (b === undefined) return
   const now = await $.clock.now()
   const sid = (await $.session.id().catch(() => 'x')).slice(0, 8)
-  const dir = `${b}/makarasty/kaguya/${projectName(repo.main)}`
+  const dir = `${b}/${projectName(repo.main)}`
   const name = kind === 'manual' ? `${sid}.json` : `${new Date(now).toISOString().replace(/[:.]/gu, '-')}-${sid}-${hash(JSON.stringify(entry)).slice(0, 6)}.json`
   await $.fs.write(`${dir}/${kind}/${name}`, maskedJson({ ts: new Date(now).toISOString(), session: await $.session.id().catch(() => ''), ...entry })).catch(() => undefined)
   const day = new Date(now).toISOString().slice(0, 10)
   if (prunedDay !== day) {
     prunedDay = day
     for (const k of ['triggers', 'verdicts', 'consults']) await prune($, `${dir}/${k}`, now)
-    await prune($, `${b}/makarasty/kaguya/budget`, now)
+    await prune($, `${b}/budget`, now)
   }
 }
 
@@ -91,10 +108,10 @@ async function logEntry($: D, repo: Repo, kind: 'triggers' | 'verdicts' | 'rulin
 // outward class and doubts, 250 hard, 12 a chat; the small model's labels 1500 a day, 200 a chat. A read-modify-write
 // without a lock: two chats at the same second may both pass, which costs one call.
 async function spend($: D, cls: string, kind: 'opus' | 'small'): Promise<string | undefined> {
-  const b = await base($)
+  const b = await ledger($)
   if (b === undefined) return undefined
   const day = new Date(await $.clock.now()).toISOString().slice(0, 10)
-  const f = `${b}/makarasty/kaguya/budget/${day}.json`
+  const f = `${b}/budget/${day}.json`
   const sid = await $.session.id().catch(() => '')
   let o: Record<string, unknown> = {}
   try { o = fieldsOf(JSON.parse(await $.fs.read(f))) } catch { /* the day's first call */ }
@@ -117,9 +134,9 @@ async function spend($: D, cls: string, kind: 'opus' | 'small'): Promise<string 
 // available", said as such to the judge.
 type Slot = { touch: () => Promise<void> }
 async function withSlot<T>($: D, fallback: T, run: (slot: Slot) => Promise<T>): Promise<T> {
-  const b = await base($)
+  const b = await ledger($)
   if (b === undefined) return run({ touch: () => Promise.resolve() })
-  const dir = `${b}/makarasty/kaguya/slots`
+  const dir = `${b}/slots`
   const me = `${await $.session.id().catch(() => 'x')}-${hash(`${await $.clock.now()}-${Math.random()}`)}`
   const node = async (args: string[]): Promise<string> => (await $.process.run(['node', '-e', SLOT_SCRIPT, ...args], { timeoutMs: 5000 }).catch(() => undefined))?.stdout.trim() ?? ''
   // a wait looks at the lock files through the engine first: a node start only when a slot looks free or stale, at most
@@ -190,8 +207,7 @@ async function measured($: D, repo: Repo, s: Snapshot): Promise<Measured> {
     const r = p.slice(top.length + 1)
     if (!(await generated($, top, r))) rel.push(r)
   }
-  const commits = s.task.calls.flatMap((c) => (c.tool === 'Bash' || c.tool === 'PowerShell') ? [...c.out.matchAll(/^\[[^\]\s]+ ([0-9a-f]{7,40})\]/gmu)].map((m) => m[1] ?? '') : []).filter(Boolean)
-  const pushes = s.task.calls.flatMap((c) => [...c.out.matchAll(/\b[0-9a-f]{7,40}\.\.([0-9a-f]{7,40})\s+\S+\s+->\s+\S+/gu)].map((m) => m[1] ?? '')).filter(Boolean)
+  const { commits, pushes } = shipped(s.task.calls)
   // the push hold needs no slot (push-wave's own check): read it first, so no slot never reads as "not held"
   const pushHeld = await liveChats($, repo.main, await $.session.id().catch(() => '')).catch(() => 0)
   return withSlot<Measured>($, { diff: '', names: '', ci: '', pushHeld, commits, pushes, diffState: 'not available (no look-up slot in 10 s): do not demand what the diff would show', checks: 'not available (no look-up slot in 10 s)' }, async (slot) => {
@@ -234,9 +250,9 @@ async function rules($: D, repo: Repo): Promise<string> {
   return `OWNER RULES\n\n${global}\n\n--- project CLAUDE.md ---\n${project}`
 }
 async function rulingsFor($: D, repo: Repo, paths: string[]): Promise<string[]> {
-  const b = await base($)
+  const b = await ledger($)
   if (b === undefined) return []
-  const dir = `${b}/makarasty/kaguya/${projectName(repo.main)}/rulings`
+  const dir = `${b}/${projectName(repo.main)}/rulings`
   const out: string[] = []
   for (const f of (await $.fs.list(dir).catch(() => [])).slice(-200)) {
     try {
@@ -251,7 +267,7 @@ async function rulingsFor($: D, repo: Repo, paths: string[]): Promise<string[]> 
 }
 
 function dossierOf(s: Snapshot, m: Measured, cls: string, label: string, rulings: string[], lookups: LookupResult[], left: number) {
-  return dossier({ task: s.task, facts: { edits: s.turn.edits.length, commits: m.commits, pushes: m.pushes, ci: m.ci, agents: s.turn.agents, plan: s.task.plan, pushHeld: m.pushHeld, batch: 0, truncated: false, lookupsLeft: left, cls, label, ...(m.diffState === undefined ? {} : { diffState: m.diffState }), checks: m.checks }, diff: m.diff, names: m.names, final: s.final, recap: s.turn.recap, ask: s.turn.ask, blocked: s.turn.blocked, rulings, lookups, said: s.said })
+  return dossier({ task: s.owner === undefined ? s.task : { ...s.task, owner: s.owner }, facts: { edits: s.turn.edits.length, commits: m.commits, pushes: m.pushes, ci: m.ci, agents: s.turn.agents, plan: s.task.plan, pushHeld: m.pushHeld, batch: 0, truncated: false, lookupsLeft: left, cls, label, ...(m.diffState === undefined ? {} : { diffState: m.diffState }), checks: m.checks }, diff: m.diff, names: m.names, final: s.report ?? s.final, recap: s.turn.recap, ask: s.turn.ask, blocked: s.turn.blocked, rulings, lookups, said: s.said })
 }
 
 /** One judgement, start to log. Never throws; every way out is a log line. */
@@ -381,6 +397,24 @@ async function consult($: D, s: Snapshot, question: string): Promise<string> {
   return noteOfConsult(c, Array.isArray(line['readings']) ? line['readings'].map((x: unknown) => (typeof x === 'number' ? x : null)) : [])
 }
 
+/** The snapshot's report and his words from the session's rows (`$.session.messages()`): every text block of the turn, and
+ *  his messages since the last judged hand-over, those that came mid-turn and a bare paste too. The hook's own record of
+ *  his prompts (task.owner) stays when the rows give none: a prompt it saw placeholder-only ("[Pasted text #1]") is whole in
+ *  the rows (shadow 2026-12-08: the judge read an empty [O2] and demanded the answers it held). Never throws. */
+async function wholeTurn($: D, snap: Snapshot, answer: string, closes: boolean): Promise<void> {
+  const rows: unknown = await $.session.messages().catch(() => undefined)
+  if (!Array.isArray(rows)) return
+  const all = fromMessages(rows.filter((m): m is SessionRow => typeof m === 'object' && m !== null && 'role' in m && 'text' in m))
+  const read = readTurn(all, lastEnd)
+  // the rows may not hold the closing answer yet: it is part of the report either way
+  const tail = answer.trim()
+  const report = tail === '' || read.report.includes(tail) ? read.report : `${read.report}\n\n${tail}`.trim()
+  if (report !== '') snap.report = report
+  if (read.owner.length > 0) { snap.owner = read.owner; if (read.asked !== '') snap.asked = read.asked }
+  if (said.at(-1) === answer.slice(0, 8000) && report !== '') said = [...said.slice(0, -1), report.slice(0, 8000)]
+  if (closes) lastEnd = all.length
+}
+
 /** A turn of his chat ended with an answer: the gate, the label, and the judge, all after the turn is over. */
 async function atTurnEnd($: D, s: Snapshot): Promise<void> {
   if ((await mode($)) === 'off' || !chatFacts().mine) return
@@ -431,8 +465,8 @@ const noteOfConsult = (c: Consult | undefined, readings: readonly (number | null
     ...(c.against ? [`Strongest point against: ${c.against}`] : []), ...(c.unknown.length ? [`Not checked: ${c.unknown.join('; ')}`] : []),
     'Give this to the person as it is. This chat may add one line under it where it disagrees, with a fact.'].join('\n')
 async function lastVerdicts($: D): Promise<string> {
-  const b = await base($), repo = await repoOf($).catch((): Repo => ({ top: '', main: '' })), sid = (await $.session.id().catch(() => '')).slice(0, 8)
-  const dir = `${b ?? ''}/makarasty/kaguya/${projectName(repo.main)}/verdicts`
+  const b = await ledger($), repo = await repoOf($).catch((): Repo => ({ top: '', main: '' })), sid = (await $.session.id().catch(() => '')).slice(0, 8)
+  const dir = `${b ?? ''}/${projectName(repo.main)}/verdicts`
   const mine = (await $.fs.list(dir).catch(() => [])).map((f) => f.name).filter((n) => n.includes(`-${sid}-`)).sort().slice(-3)
   const lines: string[] = []
   for (const n of mine) {
@@ -454,7 +488,7 @@ function liveSnap(): Snapshot | undefined {
   if (p?.task === task) return p
   const own = (xs: Task['owner']): Task['owner'] => xs.filter((x) => !(p?.task.owner.includes(x) ?? false))
   const merged: Task = p === undefined ? task : { ...((p.task.first ?? task.first) === undefined ? {} : { first: p.task.first ?? task.first }), owner: [...p.task.owner, ...own(task.owner)], other: [...p.task.other, ...task.other], calls: [...p.task.calls, ...calls], handbacks: [...p.task.handbacks, ...task.handbacks], plan: task.plan, earlier: p.task.earlier, files: [...p.task.files.filter((f) => !task.files.some((g) => g.path === f.path)), ...task.files] }
-  return { turn: p === undefined ? turn : { ...p.turn, edits: [...p.turn.edits, ...turn.edits] }, task: merged, final: p?.final ?? '', asked: task.owner.at(-1)?.text ?? p?.asked ?? '', at: p?.at ?? 0, said: p?.said ?? said.slice(-4) }
+  return { turn: p === undefined ? turn : { ...p.turn, edits: [...p.turn.edits, ...turn.edits] }, task: merged, final: p?.final ?? '', ...(p?.report === undefined ? {} : { report: p.report }), asked: task.owner.at(-1)?.text ?? p?.asked ?? '', at: p?.at ?? 0, said: p?.said ?? said.slice(-4), ...(p?.owner === undefined ? {} : { owner: [...p.owner, ...own(task.owner)] }) }
 }
 /** The skill: `kaguya` / `kaguya check` re-reads the turn before and answers with the verdict; `why` lists the last
  *  verdicts; `off` and `on` switch this chat; anything else is the person's question, answered by `consult`. The keywords
@@ -464,7 +498,7 @@ async function manual($: D, args: string): Promise<string | undefined> {
   const a = args.trim().toLowerCase()
   const word = (w: string): boolean => new RegExp(`^(?:${w})[\\s.!?]*$`, 'u').test(a)
   if (word('off|выкл\\p{L}*|вимк\\p{L}*')) { sessionOff = true; return 'Kaguya is off for this chat.' }
-  if (word('on|вкл\\p{L}*|увімк\\p{L}*')) { sessionOff = false; return 'Kaguya is on for this chat.' }
+  if (word('on|вкл\\p{L}*|увімк\\p{L}*')) { sessionOff = false; return `Kaguya is on for this chat.${(await $.env.get('MAKARASTY_KAGUYA')) === 'live' ? '' : " Automatic judging at a turn's end is off (MAKARASTY_KAGUYA is not live); a check by hand works."}` }
   if (word('why')) return lastVerdicts($)
   if ((await $.env.get('MAKARASTY_KAGUYA')) === 'off') return 'Kaguya is off (MAKARASTY_KAGUYA=off).'
   const check = a === '' || word('check'), prev = previous
@@ -480,7 +514,7 @@ async function manual($: D, args: string): Promise<string | undefined> {
 }
 
 export const register: Register = (on) => {
-  task = freshTask(); turn = freshTurn(); turnNo = 0; previous = undefined; said = []; firstSeen = false; sessionOff = false; prunedDay = ''; judged.clear(); reading = undefined
+  task = freshTask(); turn = freshTurn(); turnNo = 0; previous = undefined; said = []; firstSeen = false; sessionOff = false; lastEnd = 0; prunedDay = ''; judged.clear(); reading = undefined
 
   // Who opened the turn: only composer and bridge prompts are his words; the rest is data about the turn.
   on('prompt.submit', { text: /[\s\S]?/u }, async ($, e, next) => {
@@ -527,14 +561,8 @@ export const register: Register = (on) => {
     const input = fieldsOf(e)
     const ok = !('deny' in r) && r.isError !== true
     if (ok) noteCall(turn, e.tool, input)
-    // the text the chat wrote, wherever it went: an outward letter lives in a file, not in the report
-    if (ok && /^(Write|Edit|MultiEdit)$/u.test(e.tool)) task.files = recordWrite(task.files, e.tool, input, turnNo)
-    const target = asText(input['command'] ?? input['file_path'] ?? input['pattern'] ?? input['description'] ?? input['skill'] ?? input['url'] ?? input['recap'] ?? '')
-    const out = 'deny' in r ? `refused: ${asText(r.deny)}` : asText(r.text ?? r.result ?? '')
-    task.calls.push({ tool: e.tool, target: target.slice(0, 300), ok, out: keepEnds(out) })
-    if (task.calls.length > 600) task.calls = task.calls.slice(-600)
-    if (ok && /^(Agent|Task)$/u.test(e.tool)) task.handbacks.push(out.slice(0, 1200))
-    if (ok && e.tool === 'mcp__ccd_turn__update_plan' && Array.isArray(input['items'])) task.plan = input['items'].map(fieldsOf).filter((i) => i['status'] !== 'completed').map((i) => asText(i['content'])).slice(0, 12)
+    // the call's line, the text the chat wrote (an outward letter lives in a file, not in the report), hand-backs, the plan
+    noteTask(task, { tool: e.tool, input, ok, out: 'deny' in r ? `refused: ${asText(r.deny)}` : asText(r.text ?? r.result ?? ''), turn: turnNo })
     // the model called the skill: the reading's verdict rides back on the call's result, for the chat to show
     if (ok && e.tool === 'Skill' && /kaguya$/u.test(asText(input['skill']))) {
       const note = await manual($, asText(input['args'])).catch(() => undefined)
@@ -552,8 +580,13 @@ export const register: Register = (on) => {
     previous = snap
     turn = freshTurn()
     // a judged hand-over closes the task: the next one starts from the person's next words
-    if (gate(snap.turn).eligible) task = { ...freshTask(), ...(task.first === undefined ? {} : { first: task.first }), earlier: carryEarlier(task) }
-    void atTurnEnd($, snap).catch(() => undefined)
+    const closes = gate(snap.turn).eligible
+    if (closes) task = { ...freshTask(), ...(task.first === undefined ? {} : { first: task.first }), earlier: carryEarlier(task) }
+    void (async () => {
+      // the whole turn is read from the session's own rows once the turn is over; the answer stays the report when they fail
+      await wholeTurn($, snap, e.answer, closes)
+      await atTurnEnd($, snap)
+    })().catch(() => undefined)
     return r
   }).catch((_$, e, next) => next(e))
 }

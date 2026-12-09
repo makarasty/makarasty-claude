@@ -1,5 +1,5 @@
 import { expect, test } from 'claude-code/testing'
-import type { On } from 'claude-code'
+import type { On, SessionMessage } from 'claude-code'
 import type { Engine } from 'claude-code/testing'
 import { freshTurn, gate, noteCall, parseDoubt, parseLabel } from './kaguya-trigger.mts'
 import { must } from './narrow.mts'
@@ -16,14 +16,15 @@ const SEND_BACK = (quote: string) => json({
     { level: 'MUST', kind: 'run-check', do: 'run the suite', evidence: [{ src: 'R', quote: 'a sentence that is nowhere in the report' }], harm: 'x', proof: 'y' },
   ],
 })
-type World = { label?: string; doubt?: string; verdicts?: string[]; fail?: boolean; hang?: boolean; env?: Record<string, string>; cwd?: string; top?: string; files?: Record<string, string>; exists?: string[]; old?: string[]; tick?: number; slotsHeld?: boolean; tracked?: string; workflows?: string; bashOut?: string; fullSha?: string }
+type World = { rows?: SessionMessage[] | 'denied'; live?: boolean; label?: string; doubt?: string; verdicts?: string[]; fail?: boolean; hang?: boolean; env?: Record<string, string>; cwd?: string; top?: string; files?: Record<string, string>; exists?: string[]; old?: string[]; tick?: number; slotsHeld?: boolean; tracked?: string; workflows?: string; bashOut?: string; fullSha?: string }
 const fieldsOfJson = (v: string): Record<string, unknown> => { const x: unknown = JSON.parse(v); return typeof x === 'object' && x !== null ? Object.fromEntries(Object.entries(x)) : {} }
 
 // The engine beneath the plugin: a repository, an in-memory disk, the small model's label, the judge's answers in order,
 // every process start kept, every other guard switched off.
 function world(on: On, o: World = {}) {
   for (const ev of ['Stop', 'UserPromptSubmit'] as const) on(`classic.${ev}`, () => ({}))
-  const vars: Record<string, string> = { CLAUDE_CONFIG_DIR: '/cfg', MAKARASTY_SCREEN: 'off', MAKARASTY_VERIFY_GUARD: 'off', MAKARASTY_ROUTES: 'off', MAKARASTY_ASK_GUARD: 'off', MAKARASTY_PUSH_WAVE: 'off', ...o.env }
+  // automatic judging is off unless MAKARASTY_KAGUYA=live (2026-12-09): the tests that read the turn-end judgement turn it on
+  const vars: Record<string, string> = { CLAUDE_CONFIG_DIR: '/cfg', ...(o.live === false ? {} : { MAKARASTY_KAGUYA: 'live' }), MAKARASTY_SCREEN: 'off', MAKARASTY_VERIFY_GUARD: 'off', MAKARASTY_ROUTES: 'off', MAKARASTY_ASK_GUARD: 'off', MAKARASTY_PUSH_WAVE: 'off', ...o.env }
   on('env.get', (_$, e) => ({ value: vars[e.name] }))
   let t = 1_800_000_000_000
   on('clock.now', () => ({ value: (t += o.tick ?? 1) }))
@@ -32,7 +33,7 @@ function world(on: On, o: World = {}) {
   const cwd = o.cwd ?? '/work'
   on('session.id', () => ({ value: 'sess0001' }))
   on('session.cwd', () => ({ value: cwd }))
-  on('session.messages', () => ({ value: [] }))
+  on('session.messages', () => (o.rows === 'denied' ? { deny: 'no transcript' } : { value: o.rows ?? [] }))
   on('tool.call', (_$, e) => ({ result: e.tool === 'Bash' ? (o.bashOut ?? 'ok') : 'ok' }))
   on('prompt.submit', (_$, e) => ({ text: e.text, ...(e.context ? { context: e.context } : {}) }))
   on('turn.start', (_$, e) => ({ turnId: e.turnId }))
@@ -89,7 +90,7 @@ function world(on: On, o: World = {}) {
     if (e.model !== 'opus') return { value: { isAnswered: true as const, text: /Facts:/u.test(e.prompt) ? (o.label ?? 'HANDOVER') : (o.doubt ?? 'OTHER'), usage } }
     return { value: { isAnswered: true as const, text: queue.shift() ?? '{"verdict":"PASS","why":"fine"}', usage } }
   })
-  const logs = (project: string, kind: string) => [...disk].filter(([p]) => p.startsWith(`/cfg/makarasty/kaguya/${project}/${kind}/`)).map(([, v]) => fieldsOfJson(v))
+  const logs = (project: string, kind: string, root = '/cfg/makarasty/kaguya') => [...disk].filter(([p]) => p.startsWith(`${root}/${project}/${kind}/`)).map(([, v]) => fieldsOfJson(v))
   return { disk, reads, writes, runs, calls, logs, systems, opus: () => calls.filter((c) => c.model === 'opus') }
 }
 const settle = () => new Promise((r) => { setTimeout(r, 120) })
@@ -475,4 +476,82 @@ test('the CI fact asks gh about the full sha of a push line, not the abbreviated
   const gh = w.runs.filter((a) => a[0] === 'gh')
   expect(gh.length).toBeGreaterThan(0)
   expect(gh.every((a) => a.includes(full) && !a.includes('57564c9'))).toBe(true)
+})
+
+// ---- the whole turn, automatic judging off by default, the ledger folder (2026-12-09)
+const TABLE = ['| Было в письме | Что не так | Стало |', '|---|---|---|', ...Array.from({ length: 9 }, (_, i) => `| пункт ${i + 1} | не сходится ${i + 1} | исправлено ${i + 1} |`)].join('\n')
+const CLOSING = 'Готово, остальное в таблице выше.'
+const MID_NOTE = (body: string) => `<system-reminder>\nThe user sent a new message while you were working:\n\n\n${body}\n\n\nThis is how Claude Code surfaces messages the user sends mid-turn — within the running turn, often alongside the next tool result, rather than as a separate conversation turn. Address the message above as you continue this turn.\n</system-reminder>`
+const rowsOf = (mid: string): SessionMessage[] => [
+  { role: 'user', text: 'исправь находки и запушь', toolUses: [] },
+  { role: 'assistant', text: TABLE, toolUses: [{ tool_use_id: 'u1', tool: 'Edit', input: { file_path: '/work/src/a.ts' } }] },
+  { role: 'user', text: mid, toolUses: [], toolResults: [{ tool_use_id: 'u1', text: 'ok', isError: false }] },
+  { role: 'assistant', text: '', toolUses: [{ tool_use_id: 'u2', tool: 'mcp__ccd_turn__wrap_up', input: { recap: 'Done.' } }] },
+  { role: 'user', text: '', toolUses: [], toolResults: [{ tool_use_id: 'u2', text: 'Nothing is pending', isError: false }] },
+  { role: 'assistant', text: CLOSING, toolUses: [] },
+]
+
+test('the judge reads every text block of the turn, not the last one; the label still reads the last answer', async ($, on) => {
+  const w = world(on, { rows: rowsOf('') })
+  await turn($, CLOSING)
+  const prompt = w.opus()[0]?.prompt ?? ''
+  const r = prompt.slice(prompt.indexOf('[R] '))
+  expect([r.includes('| пункт 9 | не сходится 9 | исправлено 9 |'), r.includes(CLOSING), r.indexOf(TABLE.slice(0, 40)) < r.indexOf(CLOSING)]).toEqual([true, true, true])
+  expect(w.calls[0]?.prompt).toContain(CLOSING)
+  expect(w.calls[0]?.prompt).not.toContain('пункт 9')
+})
+
+test('a message he sent mid-turn (inlined in a tool result) and a paste with no words reach [O]', async ($, on) => {
+  const paste = '<pasted_content id="7346">\n1. Панель открывается плавно — Оставить так\n</pasted_content>'
+  const w = world(on, { rows: [...rowsOf(MID_NOTE(paste)), { role: 'user', text: '', toolUses: [], toolResults: [{ tool_use_id: 'u3', text: `ok\n${MID_NOTE('делай вариант B, не A')}`, isError: false }] }, { role: 'assistant', text: CLOSING, toolUses: [] }] })
+  await turn($, CLOSING)
+  const prompt = w.opus()[0]?.prompt ?? ''
+  expect(prompt).toMatch(/\[O\d+\] \n--- he pasted \(material he gave, not his words\) ---\n1\. Панель открывается плавно — Оставить так/u)
+  expect(prompt).toMatch(/\[O\d+\] делай вариант B, не A/u)
+  expect(prompt).not.toContain('This is how Claude Code surfaces')
+})
+
+test('rows that cannot be read leave the answer as the report and the hook\'s own record of his prompts', async ($, on) => {
+  const w = world(on, { rows: 'denied' })
+  await turn($)
+  const prompt = w.opus()[0]?.prompt ?? ''
+  expect(prompt).toContain(`[R] ${REPORT}`)
+  expect(prompt).toContain('] исправь находки и запушь')
+})
+
+test('automatic judging is off unless MAKARASTY_KAGUYA=live; a check by hand, its why and off/on still work', async ($, on) => {
+  const w = world(on, { live: false, label: 'TALK', verdicts: [SEND_BACK('остальные записал в findings')] })
+  await turn($)
+  await $.prompt.submit(promptInput({ text: 'ти впевнений?', origin: { kind: 'composer' } }))
+  await settle()
+  expect(w.calls).toHaveLength(0)
+  expect(w.logs('work', 'triggers')).toHaveLength(0)
+  const r = await $.prompt.submit(promptInput({ text: typed('check'), origin: { kind: 'composer' } }))
+  expect(w.opus()).toHaveLength(1)
+  expect(context(r)).toContain("Kaguya's verdict on the report before the person's call: SEND_BACK")
+  expect(context(await $.prompt.submit(promptInput({ text: '/kaguya why', origin: { kind: 'composer' } })))).toContain('SEND_BACK (manual)')
+  expect(context(await $.prompt.submit(promptInput({ text: '/kaguya on', origin: { kind: 'composer' } })))).toContain('Automatic judging at a turn\'s end is off')
+})
+
+test('MAKARASTY_KAGUYA=live judges a hand-over at the turn end', async ($, on) => {
+  const w = world(on, { env: { MAKARASTY_KAGUYA: 'live' } })
+  await turn($)
+  expect(w.opus()).toHaveLength(1)
+})
+
+test('MAKARASTY_KAGUYA=off also stops a check by hand', async ($, on) => {
+  const w = world(on, { env: { MAKARASTY_KAGUYA: 'off' } })
+  await turn($)
+  expect(context(await $.prompt.submit(promptInput({ text: typed('check'), origin: { kind: 'composer' } })))).toContain('MAKARASTY_KAGUYA=off')
+  expect(w.opus()).toHaveLength(0)
+})
+
+test('MAKARASTY_KAGUYA_DIR is the ledger: log, budget and slots go there and nothing goes under the config folder', async ($, on) => {
+  const w = world(on, { env: { MAKARASTY_KAGUYA_DIR: '/ledger' }, verdicts: [json({ verdict: 'LOOKUP', lookups: ['GLOB *.md'] }), '{"verdict":"PASS","why":"ok"}'] })
+  await turn($)
+  expect(w.logs('work', 'verdicts', '/ledger')).toHaveLength(1)
+  expect(w.logs('work', 'triggers', '/ledger')).toHaveLength(1)
+  expect([...w.disk.keys()].some((p) => p.startsWith('/ledger/budget/'))).toBe(true)
+  expect(w.writes.some((p) => p.startsWith('/ledger/slots/'))).toBe(true)
+  expect([...w.disk.keys(), ...w.writes].filter((p) => p.startsWith('/cfg/makarasty/kaguya'))).toEqual([])
 })

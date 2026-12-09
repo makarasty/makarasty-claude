@@ -1,7 +1,8 @@
 // kaguya-dossier.mts - the pure parts of Kaguya (the Fable review of 2026-12-07, sections 2.3, 2.5-2.7): the dossier the
 // judge reads, with section ids it cites; the closed list of look-ups it may ask for; the verdict's JSON; the verbatim
 // check of every quote; the masking applied before anything is written. No node:fs: the hook engine imports this file.
-import { ownWords, PLUGIN_FRAME } from './own-words.mts'
+import { asText, fieldsOf, filled } from './narrow.mts'
+import { ownWords, pastes, PLUGIN_FRAME } from './own-words.mts'
 
 export type Call = { tool: string; target: string; ok: boolean; out: string }
 /** `pasted`: what he pasted into that prompt. Shadow 2026-12-08: a prompt that was only his pasted page answers reached the
@@ -348,33 +349,124 @@ export function mask(text: string): string {
  *  and leave invalid JSON. */
 export const maskedJson = (o: unknown): string => JSON.stringify(o, (_k, v: unknown) => (typeof v === 'string' ? mask(v) : v))
 
-// ---- a transcript's main chain (for the measurement script and the eval set) ----
-export type Entry = { kind: 'owner' | 'start' | 'text' | 'tool' | 'result'; text: string; at: string; uuid: string }
+// ---- a transcript's main chain (the hook's turn reading, the replay, the measurement script and the eval set) ----
+/** `queued`: his message that arrived while a turn ran (the app inlines it into the next tool result, or a transcript keeps
+ *  it as a queued_command line); it opens no turn. `pasted`: what he pasted. `ref`: a tool call's id, on its tool entry and
+ *  on the result entry that answers it. */
+export type Entry = { kind: 'owner' | 'start' | 'queued' | 'text' | 'tool' | 'result'; text: string; at: string; uuid: string; pasted?: string; ref?: string; error?: boolean }
 const MACHINE = /^\s*<(side-sessions-event|ci-monitor-event|task-notification)\b/u
+// The app's wrapper around a message he sent mid-turn (a real one, 2026-12-08: a queued_command line of a transcript has
+// the same words in `rendered`); the capture is his message, the app's closing sentence ends the wrapper.
+const MID = /<system-reminder>\s*The user sent a new message while you were working:\s*([\s\S]*?)\s*This is how Claude Code surfaces messages the user sends mid-turn[\s\S]*?(?:<\/system-reminder>|$)/gu
+/** What one user text is: the mid-turn messages inlined in it, then the rest as his message (words, or only a paste), or
+ *  as the app's own turn start. A mid-turn message that is a machine note is dropped. Shadow 2026-12-08: a message that was
+ *  only his pasted page answers became a `start`, and the judge read an empty [O2]. */
+function userEntries(raw: string, at: string, uuid: string, mid: boolean): Entry[] {
+  const out: Entry[] = []
+  const rest = raw.replace(MID, (_m, body: string) => { out.push(...userEntries(body, at, uuid, true)); return '' })
+  if (rest.trim() === '') return out
+  const own = ownWords(rest).trim(), paste = pastes(rest)
+  if (!PLUGIN_FRAME.test(rest) && !MACHINE.test(rest) && (own !== '' || paste !== '')) out.push({ kind: mid ? 'queued' : 'owner', text: own, at, uuid, ...(paste === '' ? {} : { pasted: paste }) })
+  else if (!mid) out.push({ kind: 'start', text: rest, at, uuid })
+  return out
+}
+/** A tool's result as an entry, with a message of his that rode in on it taken out as `queued` entries after it. */
+function resultEntries(text: string, at: string, uuid: string, ref: string, error: boolean): Entry[] {
+  const mid: Entry[] = []
+  const rest = text.replace(MID, (_m, body: string) => { mid.push(...userEntries(body, at, uuid, true)); return '' })
+  return [{ kind: 'result', text: mid.length > 0 ? rest.trimEnd() : rest, at, uuid, ...(ref === '' ? {} : { ref }), ...(error ? { error } : {}) }, ...mid]
+}
+const textOf = (v: unknown): string => (typeof v === 'string' ? v : list(v).map((x) => s(rec(x)['text'])).join('\n'))
 /** The main chain of a transcript, in order: the person's words, machine turn starts, the chat's text, tool calls, output. */
 export function entries(lines: readonly string[]): Entry[] {
   const out: Entry[] = []
   for (const l of lines) {
     let o: Record<string, unknown>
     try { o = rec(JSON.parse(l)) } catch { continue }
-    if (o['isSidechain'] === true || o['isMeta'] === true) continue
+    if (o['isSidechain'] === true || (o['isMeta'] === true && o['type'] !== 'user')) continue
     const at = s(o['timestamp']), uuid = s(o['uuid'])
     const c = rec(o['message'])['content']
-    if (o['type'] === 'user') {
+    if (o['type'] === 'attachment') {
+      const a = rec(o['attachment'])
+      // a message he sent while the turn ran (the task notifications and peer messages of this type are not his)
+      if (a['type'] === 'queued_command' && a['commandMode'] === 'prompt' && rec(a['origin'])['kind'] === 'human') out.push(...userEntries(textOf(a['prompt']), at, uuid, true))
+    } else if (o['type'] === 'user') {
       const parts = typeof c === 'string' ? [{ type: 'text', text: c }] : list(c).map(rec)
       for (const b of parts) {
-        if (b['type'] === 'tool_result') out.push({ kind: 'result', text: typeof b['content'] === 'string' ? b['content'] : list(b['content']).map((x) => s(rec(x)['text'])).join('\n'), at, uuid })
-        else if (b['type'] === 'text') {
-          const raw = s(b['text']), own = ownWords(raw).trim()
-          out.push(own !== '' && !PLUGIN_FRAME.test(raw) && !MACHINE.test(raw) ? { kind: 'owner', text: own, at, uuid } : { kind: 'start', text: raw, at, uuid })
-        }
+        // an isMeta user line is the app's own wrapper, except another session's message or a notification: those open a
+        // turn when the chat is idle (replay 2026-12-09: without them a hand-back's turn ran on into the next one)
+        if (o['isMeta'] === true) { const raw = s(b['text']); if (b['type'] === 'text' && (PLUGIN_FRAME.test(raw) || MACHINE.test(raw))) out.push({ kind: 'start', text: raw, at, uuid }) }
+        else if (b['type'] === 'tool_result') out.push(...resultEntries(textOf(b['content']), at, uuid, s(b['tool_use_id']), b['is_error'] === true))
+        else if (b['type'] === 'text') out.push(...userEntries(s(b['text']), at, uuid, false))
       }
     } else if (o['type'] === 'assistant') {
       for (const b of list(c).map(rec)) {
         if (b['type'] === 'text' && s(b['text']).trim() !== '') out.push({ kind: 'text', text: s(b['text']), at, uuid })
-        else if (b['type'] === 'tool_use') out.push({ kind: 'tool', text: `${s(b['name'])} ${JSON.stringify(b['input'] ?? {})}`, at, uuid })
+        else if (b['type'] === 'tool_use') out.push({ kind: 'tool', text: `${s(b['name'])} ${JSON.stringify(b['input'] ?? {})}`, at, uuid, ref: s(b['id']) })
       }
     }
   }
   return out
+}
+
+/** The rows `$.session.messages()` returns, as far as this reads them (the engine's SessionMessage fits). */
+export type SessionRow = {
+  role: 'user' | 'assistant'
+  text: string
+  toolUses?: readonly { tool_use_id?: string; tool: string; input?: unknown }[]
+  toolResults?: readonly { tool_use_id?: string; text: string; isError?: boolean }[]
+}
+/** The same chain from the session's own rows, so the hook and the replay read a turn with one function. A user row that
+ *  carries tool results is no turn start, whatever else it holds: only a mid-turn message of his is taken from its text. */
+export function fromMessages(rows: readonly SessionRow[]): Entry[] {
+  const out: Entry[] = []
+  for (const [i, m] of rows.entries()) {
+    const at = '', uuid = String(i)
+    if (m.role === 'assistant') {
+      if (m.text.trim() !== '') out.push({ kind: 'text', text: m.text, at, uuid })
+      for (const u of m.toolUses ?? []) out.push({ kind: 'tool', text: `${u.tool} ${JSON.stringify(u.input ?? {})}`, at, uuid, ...(u.tool_use_id === undefined ? {} : { ref: u.tool_use_id }) })
+    } else if (m.toolResults !== undefined && m.toolResults.length > 0) {
+      for (const r of m.toolResults) out.push(...resultEntries(r.text, at, uuid, r.tool_use_id ?? '', r.isError === true))
+      out.push(...userEntries(m.text, at, uuid, false).filter((e) => e.kind === 'queued'))
+    } else out.push(...userEntries(m.text, at, uuid, false))
+  }
+  return out
+}
+
+/** One turn read from the chain: everything the chat wrote in it, and his words since the last judged hand-over. */
+export type Reading = { report: string; owner: Prompt[]; asked: string }
+/** The report is every text block of the turn (from the last turn start to the end) in order, not the last block: shadow
+ *  2026-12-08, 9 of 25 demands false, among them a 9-row findings table written two minutes before a short closing line, and
+ *  a typecheck and tests run an hour before it. `owner`: his messages from entry `lastEnd` on (the end of the last judged
+ *  turn): the ones that opened turns, the ones that came mid-turn, and a paste with no words around it. A `lastEnd` past
+ *  the chain (the rows were compacted) reads from the start. */
+export function readTurn(all: readonly Entry[], lastEnd = 0): Reading {
+  const from = lastEnd > all.length || lastEnd < 0 ? 0 : lastEnd
+  let open = -1
+  for (let i = all.length - 1; i >= 0; i--) { const k = all[i]?.kind; if (k === 'owner' || k === 'start') { open = i; break } }
+  const first = Math.max(open + 1, from)
+  const report = all.slice(first).filter((e) => e.kind === 'text').map((e) => e.text.trim()).join('\n\n')
+  const owner = all.slice(from).filter((e) => e.kind === 'owner' || e.kind === 'queued').map((e): Prompt => ({ at: Date.parse(e.at) || 0, text: e.text, origin: e.kind === 'queued' ? 'queued' : 'composer', ...(e.pasted === undefined ? {} : { pasted: e.pasted }) }))
+  const last = owner.at(-1)
+  return { report, owner, asked: filled(last?.text) ?? (last?.pasted ?? '').slice(0, 600) }
+}
+
+/** What one finished main-loop call adds to the task: its line, a written file, a subagent's hand-back, the plan. The hook
+ *  and the replay both record calls with this. `out` is the call's output as the hook saw it. */
+export function noteTask(t: Task, c: { tool: string; input: Record<string, unknown>; ok: boolean; out: string; turn: number }): void {
+  const { tool, input, ok, out } = c
+  if (ok && /^(Write|Edit|MultiEdit)$/u.test(tool)) t.files = recordWrite(t.files, tool, input, c.turn)
+  const target = asText(input['command'] ?? input['file_path'] ?? input['pattern'] ?? input['description'] ?? input['skill'] ?? input['url'] ?? input['recap'] ?? '')
+  t.calls.push({ tool, target: target.slice(0, 300), ok, out: keepEnds(out) })
+  if (t.calls.length > 600) t.calls = t.calls.slice(-600)
+  if (ok && /^(Agent|Task)$/u.test(tool)) t.handbacks.push(out.slice(0, 1200))
+  if (ok && tool === 'mcp__ccd_turn__update_plan' && Array.isArray(input['items'])) t.plan = input['items'].map(fieldsOf).filter((i) => i['status'] !== 'completed').map((i) => asText(i['content'])).slice(0, 12)
+}
+
+/** The commit ids a task's shell calls printed (`[branch abc1234] subject`) and the ids a push moved a branch to
+ *  (`old..new  branch -> branch`): the dossier's facts, read from the calls alone. */
+export function shipped(calls: readonly Call[]): { commits: string[]; pushes: string[] } {
+  const commits = calls.flatMap((c) => (c.tool === 'Bash' || c.tool === 'PowerShell') ? [...c.out.matchAll(/^\[[^\]\s]+ ([0-9a-f]{7,40})\]/gmu)].map((m) => m[1] ?? '') : []).filter(Boolean)
+  const pushes = calls.flatMap((c) => [...c.out.matchAll(/\b[0-9a-f]{7,40}\.\.([0-9a-f]{7,40})\s+\S+\s+->\s+\S+/gu)].map((m) => m[1] ?? '')).filter(Boolean)
+  return { commits, pushes }
 }
