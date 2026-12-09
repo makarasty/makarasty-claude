@@ -1,5 +1,19 @@
 # Changelog
 
+## makarasty-tools 1.20.118 — 2026-12-09
+
+- **antislop takes its design direction from Anthropic's `frontend-design` skill; the rules move to anti-slop v4.1.0.**
+  The owner rejected every mockup built with antislop on 2026-12-09, while a machine without this plugin fetched the
+  most popular community design plugin and got a good page at once. Cause: antislop is a filter that never gives a
+  direction, and with none it shipped "a draft without direction" (ENERGY 1 / RHYTHM 1 / MOTION 1); the pinned rules
+  were also two months and a major version behind (v3.2.21, 2026-10-20). The skill now has a build branch: load
+  `frontend-design` (plugin `frontend-design@claude-plugins-official`: 1.1M installs on its marketplace page, #1 in the
+  design rankings, one 9 KB SKILL.md and no code; installed without asking when missing), follow its plan, then run the
+  hard gate. The audit reads frontend-design's list of current tells too. The mode pointer says the same in one line.
+  `sync-antislop.mts` now slices v4.x (the contrast MCP section goes like the script did, and ui.md's "ask once, else
+  a draft without direction" and the unvendored `antislop-pixel` are replaced by the frontend-design step); 40 rules,
+  the gate is 19 items. Test: `node --test tools/hooks/antislop-selftest.mts` 6/6.
+
 ## makarasty-tools 1.20.117 — 2026-12-09
 
 - **An end-of-turn question on the phone carries the turn's recap.** The owner could not answer a Telegram box («нечего

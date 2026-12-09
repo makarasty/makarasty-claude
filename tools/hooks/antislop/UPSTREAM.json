@@ -1,31 +1,31 @@
 {
   "source": "https://github.com/miqdadbadjuber/anti-slop",
-  "tag": "v3.2.21",
-  "commit": "77e1920ad5e540816ccec3b2142128d95ef12bcb",
-  "fetched": "2026-10-20",
+  "tag": "v4.1.0",
+  "commit": "aff9f88931fd0b168d4d350e6a94c17cd9682c7e",
+  "fetched": "2026-12-09",
   "rules": {
-    "count": 38,
-    "ids": "R-01,R-02,R-03,R-04,R-05,R-06,R-07,R-08,R-09,R-10,R-11,R-12,R-13,R-14,R-15,R-16,R-17,R-18,R-19,R-20,R-21,R-22,R-23,R-24,R-25,R-26,R-27,R-28,R-29,R-30,R-31,R-32,R-33,R-34,R-35,R-36,R-37,R-38"
+    "count": 40,
+    "ids": "R-01,R-02,R-03,R-04,R-05,R-06,R-07,R-08,R-09,R-10,R-11,R-12,R-13,R-14,R-15,R-16,R-17,R-18,R-19,R-20,R-21,R-22,R-23,R-24,R-25,R-26,R-27,R-28,R-29,R-30,R-31,R-32,R-33,R-34,R-35,R-36,R-37,R-38,R-39,R-40"
   },
   "files": {
     "gate-hard.md": {
-      "sha256": "b83b8798ab08146646517983c58ea8532b49f65cd52bd7aeb9355a568c51bad7",
-      "bytes": 3238,
+      "sha256": "e47f2ba07c44c3d5c3652da33523e40a50566e3c59c78e68ef90046601c16373",
+      "bytes": 3898,
       "from": "skills/antislop/SKILL.md (Design Read, Delivery Gate Block 1)"
     },
     "rules.md": {
-      "sha256": "b872bf25689eb9691723f95af9a5d8bea228944ddb39de96cae2a0570a4acec5",
-      "bytes": 19325,
+      "sha256": "2806854941cf37d44304aecaa465d52ddc60b3bcec664367bf928437dd3dd500",
+      "bytes": 21857,
       "from": "skills/antislop/SKILL.md (Part 2)"
     },
     "gate.md": {
-      "sha256": "821e8feed9d0d8345ab7f489a6d0f1f4c1cc678f32c8474a226947c67cd921a5",
-      "bytes": 13316,
+      "sha256": "ec06995ed9595c681dbf7eaa121d31b29ce1db29a52610a714c9b94120a880d7",
+      "bytes": 14896,
       "from": "skills/antislop/SKILL.md (Core Principle to Craftsmanship Standard, Part 3 to the end)"
     },
     "ui.md": {
-      "sha256": "3c2f4cc29e2aa219fc20973b5056607356bb273dfae5219f4ae14219421f3007",
-      "bytes": 26731,
+      "sha256": "60b10ca1e8aab34bdce7bbb340f3cf50f0cfaa3b271ef592f315a9c2380ca28f",
+      "bytes": 31153,
       "from": "skills/antislop-ui/SKILL.md"
     },
     "layoutmobile.md": {
@@ -34,13 +34,13 @@
       "from": "skills/antislop-layoutmobile/SKILL.md"
     },
     "human.md": {
-      "sha256": "77000fcdcf54954eaa52224dcafa4b84feb3c3977a95402b945e5f9c329ba0c7",
-      "bytes": 10382,
+      "sha256": "d2a19fb86568dfddd695851d4744bd2e076956751126c33a8e9c7f369d582def",
+      "bytes": 14990,
       "from": "skills/antislop-human/SKILL.md"
     },
     "rule-index.md": {
-      "sha256": "0466f7cbd9215035979373a4963c01528466d4db372430aafebdd848cf8df9ac",
-      "bytes": 4624,
+      "sha256": "54d28a4c266c38f95def526d0c66ea70126504c3b1cd4e75d9fd52b716c7ce60",
+      "bytes": 4908,
       "from": "skills/antislop/SKILL.md (Part 2 headings)"
     },
     "LICENSE-antislop": {

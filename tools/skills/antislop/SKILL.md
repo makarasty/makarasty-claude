@@ -1,13 +1,35 @@
 ---
-description: "Keeps UI work from looking AI-made and audits an existing screen or path for it. antislop, audit the UI look / антислоп, проверь интерфейс на слоп, сделай UI без нейровида, не как у нейросети. Not for text (unslop)."
-argument-hint: on | off | status | audit <path or url>
-allowed-tools: Bash(node:*), Read, Grep, Glob
+description: "Makes UI that does not look AI-made: a design direction from Anthropic's frontend-design skill, then this rule set as the filter; also audits an existing screen or path. antislop, redo this UI, audit the UI look / антислоп, переделай интерфейс, проверь интерфейс на слоп, сделай UI без нейровида, не как у нейросети. Not for text (unslop)."
+argument-hint: on | off | status | audit <path or url> | <what to build or redo>
+allowed-tools: Bash(node:*), Bash(claude plugin install:*), Skill, Read, Grep, Glob
 ---
 
-The rules are a pinned snapshot in `${CLAUDE_PLUGIN_ROOT}/hooks/antislop/`; its license sits beside it.
-`UPSTREAM.json` there holds the tag and hashes; `rule-index.md` lists every R-ID in one line. The mode's hook
-and this command read the pointer `${CLAUDE_PLUGIN_ROOT}/hooks/antislop.txt`. Nothing loads while the mode is
-off, and no one is ever asked a mode question.
+Two parts, never one without the other on a build:
+
+- **Direction**: Anthropic's `frontend-design` skill (plugin `frontend-design@claude-plugins-official`, the most
+  installed design skill, text only, updated by Claude Code itself). It picks the subject, palette, type and the one
+  bold element. The rule set below never gives a direction: on its own it yields a safe, grey draft. On 2026-12-09
+  the owner rejected every mockup built that way, while a machine without this plugin fetched the most popular
+  community design plugin and got a good page at once.
+- **Filter**: a pinned snapshot of the anti-slop rules in `${CLAUDE_PLUGIN_ROOT}/hooks/antislop/` (license beside
+  it; `UPSTREAM.json` holds the tag and hashes; `rule-index.md` lists every R-ID in one line). The mode's hook and
+  this command read the pointer `${CLAUDE_PLUGIN_ROOT}/hooks/antislop.txt`. Nothing loads while the mode is off,
+  and no one is ever asked a mode question.
+
+**R-37 (direction required) is met by the frontend-design plan.** The rule files' "no direction and nobody to
+ask: draft without direction, ENERGY 1 / RHYTHM 1 / MOTION 1" never applies here: run frontend-design instead.
+A project's own `DESIGN.md`, design kit or the brief still win over frontend-design's taste.
+
+## Getting frontend-design
+
+Load it with the Skill tool (`frontend-design:frontend-design`). Not listed in this session: read
+`~/.claude/plugins/cache/claude-plugins-official/frontend-design/*/skills/frontend-design/SKILL.md` (newest
+version folder) and follow it. Not on disk either: install it without asking (the owner asked on 2026-12-09 that
+the popular design plugin be fetched, not worked around), then read that file:
+
+```bash
+claude plugin install frontend-design@claude-plugins-official
+```
 
 ## `on`, `off`, `status`: only when the argument is exactly that one word
 
@@ -24,12 +46,24 @@ SessionStart hook injects the pointer once per session (also after `/clear` and 
   one line.
 - `status`: reply with the state line only.
 
+## Anything else: build or redo UI
+
+1. Get frontend-design (above) and follow its process: the written plan (subject, audience, 4-6 named hex
+   colours, type, layout with an ASCII sketch, the one bold element), the review of that plan against the brief,
+   then the build. Where the project has `DESIGN.md`, a design kit or tokens, the plan works inside them.
+2. Build, and look at the result in the browser pane while building (screenshots), as frontend-design asks.
+3. Filter: read `gate-hard.md`, check each item against what was built, fix every FAIL. Add `ui.md` for a whole
+   screen, `layoutmobile.md` when the width matters, `human.md` for contrast, keys, focus and states.
+4. Finish with the plan's palette and bold element in one line, then the gate block below.
+
 ## `audit <path or url>`: look at UI that already exists
 
 Works whether the mode is on or off. It reads and reports; it changes nothing until the person picks numbers.
 
 1. Read `${CLAUDE_PLUGIN_ROOT}/hooks/antislop/gate-hard.md` and `rules.md`. Add `ui.md` for a whole screen,
-   `layoutmobile.md` when the width matters, `human.md` for contrast, keys, focus and states.
+   `layoutmobile.md` when the width matters, `human.md` for contrast, keys, focus and states. Read frontend-design's
+   SKILL.md (above) too: its calibration list (cream and terracotta, near-black with one acid accent, the SaaS-card
+   kit, eyebrow labels, `A · B · C` meta strings, `→` on links) names today's tells the pinned rules predate.
 2. A path: read its UI files. A URL or a running app: open it in the browser pane and read the page; if no
    browser tool exists, say so and audit the source only. On a URL also run the pinned detector,
    `node "${CLAUDE_SKILL_DIR}/impeccable.mts" scan <url>` (`--viewport 390x844` for a phone width). A page behind a
@@ -42,20 +76,27 @@ Works whether the mode is on or off. It reads and reports; it changes nothing un
 3. Check the hard-gate list, then the purpose-gate and quality-lock blocks in `gate.md`. Look for the
    tell, never for taste: a finding names the place it breaks.
 4. Print a numbered list, worst first: `n. R-xx [HIGH|MED|LOW] where - what breaks - fix`. Hard-gate rule =
-   HIGH, purpose-gate = MEDIUM, quality lock = LOW. `where` is a file:line or a selector.
-5. End with one question: which numbers to fix. Fix only those, then re-run the hard gate. Write no audit
-   file unless asked.
+   HIGH, purpose-gate = MEDIUM, quality lock = LOW, a frontend-design tell = MED with `FD` for the R-ID. `where`
+   is a file:line or a selector.
+5. End with one question: which numbers to fix. Fix only those (with frontend-design loaded when a fix changes the
+   look), then re-run the hard gate. Write no audit file unless asked.
 
-## While the mode is on: the end of every UI build
+## The end of every UI build (a build above, or any build while the mode is on)
 
-Read `gate-hard.md`, check each item against what was built, fix every FAIL, and finish with this and nothing
-longer (at most 10 lines):
+Finish with this and nothing longer (at most 10 lines):
 
 ```
-antislop gate: 17/17 (N/A counts as pass)
+direction: <palette hexes> / <type> / <the bold element>   (frontend-design plan, or DESIGN.md)
+antislop gate: 19/19 (N/A counts as pass)
 R-25: <the worst text/background pair and its ratio>
 R-26: <what every control does>
 R-35: <what was run and clicked, or why the code was read instead>
 ```
 
 A remaining FAIL is listed by R-ID with the reason, and the work is not called done.
+
+## Keeping it current
+
+The rules are a pinned copy, so they age. `node scripts/sync-antislop.mts --check` (from this repo) prints the
+upstream release against the pin; `--apply <tag> --rules <n>` re-slices it. frontend-design updates with Claude
+Code's plugin auto-update and needs nothing here.

@@ -127,16 +127,30 @@ function build(src: string): { pieces: Record<string, Piece>; ids: string[] } {
   const hard = `${slice(core, '### Design Read', '## Functional Patterns')}\n\n---\n\n${slice(core, '### Block 1:', '### Block 2:')}`;
 
   const pointTo = (t: string, where: string): string => replaceAll(t, '`antislop.md`', '`rules.md` and `gate.md`', where);
-  const ui = pointTo(body(r('skills/antislop-ui/SKILL.md')), 'ui.md');
+  let ui = pointTo(body(r('skills/antislop-ui/SKILL.md')), 'ui.md');
+  // v4.0+ asks the person for a direction and otherwise ships "a draft without direction", and offers
+  // antislop-pixel, which is not vendored. The owner disliked those drafts (2026-12-09): direction comes from
+  // the frontend-design skill instead, and this file stays the filter.
+  const noDir = ui.indexOf('- **Without direction:**');
+  const visual = ui.indexOf('## Visual & Color');
+  if (noDir >= 0) {
+    if (visual < noDir) fail('ui.md: "## Visual & Color" not found after the direction block');
+    ui = `${ui.slice(0, noDir)}- **Without direction:** never ask and never ship a draft without direction. Run the \`frontend-design\` skill (plugin \`frontend-design@claude-plugins-official\`): its plan (subject, 4-6 hex palette, type, layout, the one bold element) is the direction, then apply this file as the filter.\n\n${ui.slice(visual)}`;
+    ui = replaceAll(ui, ' from `antislop-pixel`', '', 'ui.md');
+  }
+  if (/antislop-pixel/u.test(ui)) fail('ui.md: leftover "antislop-pixel" after the cut; the transform needs a look');
   const mobile = pointTo(body(r('skills/antislop-layoutmobile/SKILL.md')), 'layoutmobile.md');
 
-  // No python in the plugin: the contrast checker script and its section go, the formula and table stay.
+  // No python and no MCP server in the plugin: the checker's script and tool sections go, the formula and table
+  // stay. v4.0 put an MCP tool section before the script one; older tags start at the script.
   let human = pointTo(body(r('skills/antislop-human/SKILL.md')), 'human.md');
-  const cutFrom = human.indexOf('**The script.**');
+  const mcpAt = human.indexOf('**The MCP tool.**');
+  const cutFrom = mcpAt >= 0 ? mcpAt : human.indexOf('**The script.**');
   const cutTo = human.indexOf('**The formula (WCAG 2.x).**');
   if (cutFrom < 0 || cutTo < cutFrom) fail('human.md: contrast checker script section not found');
   human = human.slice(0, cutFrom) + human.slice(cutTo);
-  human = replaceAll(human, 'Three layers, from most to least convenient:', 'No script ships in this copy, so the formula and the table are the checker:', 'human.md');
+  const layers = /(?:Three|Four) layers, from most to least convenient:/u.exec(human)?.[0] ?? 'Three layers, from most to least convenient:';
+  human = replaceAll(human, layers, 'No script ships in this copy, so the formula and the table are the checker:', 'human.md');
   human = replaceAll(human, '(formula + reference table + script)', '(formula + reference table)', 'human.md');
   const left = /python|contrast-check|contrast-mcp|\.py\b/iu.exec(human);
   if (left) fail(`human.md: leftover "${left[0]}" after the cut; the transform needs a look`);
