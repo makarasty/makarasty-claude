@@ -35,6 +35,9 @@ const count = (v: unknown): number => (typeof v === 'number' && !Number.isNaN(v)
 
 const at = Number(process.env['MAKARASTY_HANDOFF_AT'] ?? 700000);
 const step = Number(process.env['MAKARASTY_HANDOFF_STEP'] ?? 150000) || 150000;
+// The soft line between the marks is gates.ts's alone; here it only keeps its level from being cleared.
+const softIn = Number(process.env['MAKARASTY_HANDOFF_SOFT_AT'] ?? 500000);
+const arm = softIn > 0 && softIn < at ? softIn : at;
 
 // The last assistant usage, or the size a /compact left when its boundary comes later (a /compact fires
 // no UserPromptSubmit, so the next prompt is the first to see it). Read backwards in 2 MB chunks, since
@@ -137,10 +140,11 @@ try {
   }
   const dir = join(base, 'context');
   const file = join(dir, sid);
-  if (tokens < at) {
+  if (tokens < arm) {
     rmSync(file, { force: true }); // back under after a /compact: the next crossing reminds again
     process.exit(0);
   }
+  if (tokens < at) process.exit(0);
   let last = 0;
   try { last = Number(readFileSync(file, 'utf8')) || 0; } catch {}
   if (tokens < last - step) last = 0;

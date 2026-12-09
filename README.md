@@ -341,9 +341,11 @@ More hooks change behaviour without refusing:
 - **Review loop.** A hand-briefed "review, score, fix, repeat" loop gets a pointer to the review skill's section 10 (ledger,
   plateau, eight-round cap) at its 1st, 2nd, 4th, 8th and 16th scoring brief [M83]. `MAKARASTY_REVIEW_LOOP=off`.
 
-- **Context.** Past 700k tokens, and every 150k above, the chat is told to state its context size and save
-  its notes. A handoff is offered only if you asked. `MAKARASTY_HANDOFF_AT`, `MAKARASTY_HANDOFF_STEP`;
-  `MAKARASTY_HANDOFF_AT=0` turns it off. Why 700k: strict corrections ("перепроверь", "не работает") did not rise with context up to 800k [M49].
+- **Context.** At 500k tokens the chat says once, in one line, that the next natural break is a good point to hand
+  off; nothing happens by itself. Past 700k, and every 150k above, it saves its notes and, with your standing answer
+  in `answers.md`, relaunches itself with a handoff. `MAKARASTY_HANDOFF_SOFT_AT`, `MAKARASTY_HANDOFF_AT`,
+  `MAKARASTY_HANDOFF_STEP`; 0 turns each off. Why handoffs and not Claude Code's compaction near 400k, with the
+  numbers: `docs/CONTEXT.md` [M49] [M64] [M113].
 - **Model router.** A subagent that Opus or Fable spawns without naming a model runs on Sonnet when its
   description starts with `[exec]` and on Haiku with `[mech]`. Untagged work and a named model are never
   changed; `Explore` and `fleet-reviewer` are never moved. `/router` shows what it changed;

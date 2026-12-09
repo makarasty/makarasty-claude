@@ -23,7 +23,8 @@ const finishLines = (f: ReturnType<typeof chatFacts>): boolean => f.mine && f.ti
 // 2. The handoff reminder (context.mts). The engine already knows the context size (`$.session.usage().context.tokens`:
 //    the last response's input + cache read + cache write, the figure context.mts summed from the transcript tail), so a
 //    prompt under the threshold costs one call. Same rules as context.mts: the first reminder at MAKARASTY_HANDOFF_AT
-//    (700000; 0 = off), again every MAKARASTY_HANDOFF_STEP (150000), once per level; a /compact that drops the size
+//    (700000; 0 = off), again every MAKARASTY_HANDOFF_STEP (150000), once per level, and one soft line at
+//    MAKARASTY_HANDOFF_SOFT_AT (500000; 0 = off) before it; a /compact that drops the size
 //    re-arms it; a prompt that already asks for the handoff gets none; a live fleet session or a collecting hold gets
 //    none. State is the same
 //    file, makarasty/context/<session>.
@@ -108,6 +109,13 @@ export const reminder = (tokens: number, standing?: string): string => {
     `Offer a handoff with /makarasty-tools:handoff only if the person asked for one: a handoff costs answer quality in the next chat's first prompts [M49]. ` +
     `A fleet worker or coordinator ignores this line; its marks come from the watch (COORDINATOR CONTEXT), and its relaunch is in fleet-plan 8b. Do not offer or run a handoff unasked.`
 }
+
+// The soft mark below the relaunch (owner, 2026-12-09: «уменьшить до 500, но не критически, не автоматически»): one line,
+// once, nothing done by itself [M113].
+export const softReminder = (tokens: number): string =>
+  `This chat's context is at ${Math.round(tokens / 1000)}k tokens, past the soft mark. Nothing automatic: answer and keep working, no handoff and no question now. ` +
+  `Once, in this turn's closing message, add one plain line for the person: the context size, and that the next natural break (the task done and committed, nothing open) is a good point to hand off to a fresh chat if they say so («хендофф»). ` +
+  `The automatic relaunch stays at the hard mark. A fleet worker or coordinator ignores this line.`
 
 export const afterCompact = (transcript: string): string =>
   `This chat was just compacted. The full conversation before it is still on disk, one JSON object ` +
@@ -323,6 +331,9 @@ async function fleetLive($: Dollar, dir: string, sid: string): Promise<boolean> 
 async function remind($: Dollar, e: { prompt: string; session_id: string; transcript_path: string }): Promise<string | undefined> {
   const at = Number((await $.env.get('MAKARASTY_HANDOFF_AT')) ?? 700000)
   const step = Number((await $.env.get('MAKARASTY_HANDOFF_STEP')) ?? 150000) || 150000
+  const softIn = Number((await $.env.get('MAKARASTY_HANDOFF_SOFT_AT')) ?? 500000)
+  const soft = softIn > 0 && softIn < at ? softIn : 0
+  const arm = soft || at
   if (!(at > 0) || !e.transcript_path || !e.session_id) return undefined
   if (asksForHandoff(e.prompt || '')) return undefined
 
@@ -338,11 +349,17 @@ async function remind($: Dollar, e: { prompt: string; session_id: string; transc
   const file = `${dir}/context/${sid}`
   let lastIn = 0
   try { lastIn = Number(await $.fs.read(file)) || 0 } catch { /* no level yet */ }
-  if (tokens < at && lastIn === 0) return undefined // the common prompt: nothing to do
+  if (tokens < arm && lastIn === 0) return undefined // the common prompt: nothing to do
 
   if (await fleetLive($, dir, sid)) return undefined
-  if (tokens >= at && (await holding($, dir, sid))) return undefined // the level stays unwritten: it reminds after the codeword
-  if (tokens < at) { await $.fs.write(file, '0'); return undefined } // back under after a /compact: the next crossing reminds again
+  if (tokens >= arm && (await holding($, dir, sid))) return undefined // the level stays unwritten: it reminds after the codeword
+  if (tokens < arm) { await $.fs.write(file, '0'); return undefined } // back under after a /compact: the next crossing reminds again
+  if (tokens < at) {
+    // Between the marks: the soft line once; a /compact that dropped a level by more than a step re-arms it.
+    if (lastIn > 0 && tokens >= lastIn - step) return undefined
+    await $.fs.write(file, String(soft))
+    return softReminder(tokens)
+  }
   const level = levelFor(tokens, at, step, lastIn)
   if (!level) return undefined
   await $.fs.write(file, String(level))

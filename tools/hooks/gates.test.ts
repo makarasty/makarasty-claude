@@ -1,6 +1,6 @@
 import { expect, mock, test } from 'claude-code/testing'
 import type { On } from 'claude-code'
-import { PROFILE_MAX, afterCompact, asking, claims, asksForHandoff, delivery, economy, findings, habits, levelFor, literal, parallel, plans, reminder, standingRelaunch } from './gates.ts'
+import { PROFILE_MAX, afterCompact, asking, claims, asksForHandoff, delivery, economy, findings, habits, levelFor, literal, parallel, plans, reminder, softReminder, standingRelaunch } from './gates.ts'
 import { must } from './narrow.mts'
 import { parsed } from './test-events.ts'
 
@@ -304,6 +304,43 @@ test('MAKARASTY_HANDOFF_AT and _STEP are honoured', async ($, on) => {
   const w = world(on, { tokens: 450000, env: { MAKARASTY_HANDOFF_AT: '400000', MAKARASTY_HANDOFF_STEP: '100000' } })
   expect((await $.classic.UserPromptSubmit(prompt())).additionalContext).toEqual([reminder(450000)])
   expect(w.writes['/cfg/makarasty/context/s1']).toBe('400000')
+})
+
+test('between the soft mark and the relaunch: one soft line, and its level is kept', async ($, on) => {
+  const w = world(on, { tokens: 520000 })
+  expect((await $.classic.UserPromptSubmit(prompt())).additionalContext).toEqual([softReminder(520000)])
+  expect(w.writes['/cfg/makarasty/context/s1']).toBe('500000')
+  expect(softReminder(520000)).toContain('Nothing automatic')
+})
+
+test('the soft level on disk: no second soft line', async ($, on) => {
+  const w = world(on, { tokens: 640000, level: '500000' })
+  expect((await $.classic.UserPromptSubmit(prompt())).additionalContext).toBeUndefined()
+  expect(w.writes).toEqual({})
+})
+
+test('past 700K after the soft line: the relaunch still comes', async ($, on) => {
+  const w = world(on, { tokens: 724400, level: '500000', answers: `${RELAUNCH}\n` })
+  expect((await $.classic.UserPromptSubmit(prompt())).additionalContext).toEqual([reminder(724400, RELAUNCH)])
+  expect(w.writes['/cfg/makarasty/context/s1']).toBe('700000')
+})
+
+test('a /compact from past the relaunch down between the marks gives the soft line again', async ($, on) => {
+  const w = world(on, { tokens: 560000, level: '850000' })
+  expect((await $.classic.UserPromptSubmit(prompt())).additionalContext).toEqual([softReminder(560000)])
+  expect(w.writes['/cfg/makarasty/context/s1']).toBe('500000')
+})
+
+test('MAKARASTY_HANDOFF_SOFT_AT=0 drops the soft line', async ($, on) => {
+  const w = world(on, { tokens: 600000, env: { MAKARASTY_HANDOFF_SOFT_AT: '0' } })
+  expect((await $.classic.UserPromptSubmit(prompt())).additionalContext).toBeUndefined()
+  expect(w.writes).toEqual({})
+})
+
+test('a collecting hold holds the soft line too', async ($, on) => {
+  const w = world(on, { tokens: 600000, hold: 'collecting абрикос\n' })
+  expect((await $.classic.UserPromptSubmit(prompt())).additionalContext).toBeUndefined()
+  expect(w.writes).toEqual({})
 })
 
 test('MAKARASTY_HANDOFF_AT=0 turns it off', async ($, on) => {

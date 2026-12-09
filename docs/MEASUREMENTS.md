@@ -2450,3 +2450,36 @@ classifier lets a start through on a turn whose words do not name it. Re-count w
   its fixes and re-rounds, so the loop may close part of the gap; 7 cases picked after the fact.
 - **Status:** `ship` keeps the red team after the review: on these cases it adds 2 of 9 known bugs and about 70 %
   more real findings for about 2.5x the review's cost and time.
+
+## M113 — Compaction near 400K against the 700K handoff, on 20 days of real chats (2026-12-09)
+- **Why:** Claude Code (about 2.1.334, "rolling out") moved its auto-compaction on 1M models to near 400K and offers
+  it with a one-time prompt; the owner asked whether it is worth turning on, and whether a chat forgets his asks after
+  a compaction while a handoff keeps them.
+- **Source:** 2,121 main-chain transcripts modified 2026-11-20 to 12-09 (1,254 owner prompts after deduping forks),
+  plus the same code over all history (2026-06-25 on). Compaction kind from the `compact_boundary` line (idle =
+  `precomputed` and 11-146 ms; threshold at 968K+; manual; compact-old = a manual one after a handoff successor
+  started). Strict regex rebuilt from M49's word list (its exact text is not on disk), so rates compare only inside
+  this entry. Wilson 95% CIs, too narrow since prompts in one chat are not independent.
+- **Events in the window:** 12 compact-old (725-895K, no owner prompt after), 5 idle (244-600K), 1 threshold (968K),
+  1 typed (762K), 29 handoffs (source median 754K). Chats crossing 400K: 113 (84 with owner prompts), 700K: 45, 900K: 2.
+  362 owner prompts (29%) were typed at 400-700K. A 400K default would have compacted about 84-113 times.
+- **Strict corrections, first 10 owner prompts after the event (all history):** after a compaction 2.3% [0.9-5.9]
+  (n 171); 10 before those compactions 6.5%; after a handoff 8.9% [6.1-12.7] (n 293); 10 before those 7.1%; event-free
+  chats' first 10 prompts past 400K 4.9% [3.9-6.2] (n 1,387); all prompts but a chat's first 5.3%. In the window,
+  event-free prompts at 400-700K 7.2% [4.9-10.3] against 7.6% for all. Continuation chats start new work (a confound).
+- **"Forgot what I asked" (я же просил, забыл, опять, мы же договорились, Ukrainian forms):** every hit after an event
+  read by hand: 10 regex hits plus 9 from a softer pass, 0 real losses, 2 unclear (a 2026-10-02 handoff where «цифры
+  разбивали правильно» was not in the brief; one wish the brief already carried). Silent loss is not counted.
+- **History on disk:** in 4 compacted sessions every line before the boundary is still in the `.jsonl` (the boundary
+  has `parentUuid` null and a `logicalParentUuid` to the last old line); `history.mts session` returns a prompt from
+  before the boundary.
+- **Upstream, from the Claude Code changelog:** setting `autoCompactWindow` (minimum 100000, capped at the model's
+  window), env `CLAUDE_CODE_AUTO_COMPACT_WINDOW` wins over it; `idleCompaction` default true (interactive, 1-hour
+  cache, 200K+, about an hour idle); 2.1.333 stopped re-attaching uploaded files and saved tool results after a
+  compaction. The 400K version number and the prompt's wording were not confirmed in official text.
+- **Not measured:** silent loss at 400-500K (no chat was compacted there; [M64] ran at 720-742K); other machines.
+**Rule:** keep `autoCompactWindow` 1000000 and the 700K relaunch; add one soft line at 500K
+(`MAKARASTY_HANDOFF_SOFT_AT`) that does nothing by itself (owner, 2026-12-09: «уменьшить до 500, но не критически, не
+автоматически»). Recount on 2026-12-23 (soft lines, handoffs at 500-700K, corrections in continuation chats, cache
+reads above 500K); drop the line without an effect. `docs/CONTEXT.md`.
+**Status:** scripts in the scratchpad of session 51d5cc1b (scan/scan.mjs, analyze.mjs, soft.mjs), not kept.

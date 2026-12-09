@@ -1,5 +1,17 @@
 # Changelog
 
+## makarasty-tools 1.20.115 — 2026-12-09
+
+- **A soft context line at 500K; the 700K relaunch and the 1M compaction window stay.** The owner asked whether to take
+  Claude Code's new compaction near 400K: 20 days of real chats showed no rise in corrections at 400-700K, 0 real
+  "forgot what I asked" cases after compactions or handoffs, and a 400K default would have compacted 84-113 times
+  against 29 handoffs [M113]; the blind recall test still favours a handoff with the person's words over compaction
+  [M64]. His answer: «уменьшить до 500, но не критически, не автоматически». At `MAKARASTY_HANDOFF_SOFT_AT` (500000,
+  0 = off) the chat now says once, in one line, that the next natural break is a good point to hand off; it does
+  nothing by itself, and the 700K line still comes. `context.mts` keeps that level instead of clearing it. New
+  `docs/CONTEXT.md`: every mark, setting and measurement in one page, with what is still unmeasured and the
+  2026-12-23 recount.
+
 ## makarasty-tools 1.20.114 — 2026-12-09
 
 - **A bench for review against red team, and its first result: `ship` keeps the red team.** `tools/skills/review/bench/stack.mts`
