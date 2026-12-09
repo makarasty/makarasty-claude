@@ -261,10 +261,83 @@ export function insideRepo(path: string): string | undefined {
   return p === '' || /^([/~:]|[A-Za-z]:)/u.test(p) || p.split('/').includes('..') ? undefined : p
 }
 
+// ---- CI triggers: what a workflow file says it runs on, read loosely (no YAML parser: this file stays dependency free) ----
+/** One event of a workflow's `on:`; `branches` holds the names or globs the file lists (a `!x` entry goes to `ignore`). */
+export type Trigger = { event: string; branches: string[]; ignore: string[]; tags: boolean }
+export type Workflow = { path: string; text: string }
+const unq = (x: string): string => x.trim().replace(/^["']|["']$/gu, '')
+/** The list under `key` in a block of lines: inline `[a, b]`, one scalar, or `- a` lines below it; undefined when absent. */
+function listUnder(lines: readonly string[], key: string): string[] | undefined {
+  const i = lines.findIndex((l) => new RegExp(`^\\s*${key}\\s*:`, 'u').test(l))
+  if (i < 0) return undefined
+  const rest = (lines[i] ?? '').replace(/^[^:]*:\s*/u, '').trim()
+  if (rest !== '') return rest.replace(/^\[|\]$/gu, '').split(',').map(unq).filter(Boolean)
+  const out: string[] = []
+  for (const l of lines.slice(i + 1)) { const m = /^\s*-\s*(.+)$/u.exec(l); if (m?.[1] === undefined) break; out.push(unq(m[1])) }
+  return out
+}
+/** The events a workflow runs on, or undefined when the `on:` is missing or in a shape this does not read (an inline map). */
+export function triggersOf(yaml: string): Trigger[] | undefined {
+  const lines = yaml.split(/\r?\n/u).map((l) => l.replace(/(^|\s)#.*$/u, '')).filter((l) => l.trim() !== '')
+  const at = lines.findIndex((l) => /^(?:on|"on"|'on'|true)\s*:/u.test(l))
+  if (at < 0) return undefined
+  const head = (lines[at] ?? '').replace(/^[^:]*:\s*/u, '').trim()
+  const bare = (event: string): Trigger => ({ event, branches: [], ignore: [], tags: false })
+  if (head.startsWith('{')) return undefined
+  if (head !== '') return head.replace(/^\[|\]$/gu, '').split(',').map(unq).filter(Boolean).map(bare)
+  const body: string[] = []
+  for (const l of lines.slice(at + 1)) { if (/^\S/u.test(l) && !l.startsWith('-')) break; body.push(l) }
+  const indent = (l: string): number => l.length - l.trimStart().length
+  const base = Math.min(...body.map(indent))
+  const out: Trigger[] = []
+  let sub: string[] = []
+  for (const l of body) {
+    if (indent(l) === base) {
+      const m = /^\s*(?:-\s*)?([\w-]+)\s*:?\s*(.*)$/u.exec(l)
+      if (m?.[1] === undefined) return undefined
+      out.push(bare(m[1])); sub = []
+      if ((m[2] ?? '').trim() !== '') sub.push(`  ${(m[2] ?? '').replace(/^\{|\}$/gu, '').trim()}`)
+    } else sub.push(l)
+    const t = out.at(-1)
+    if (t === undefined) continue
+    const all = listUnder(sub, 'branches') ?? []
+    t.branches = all.filter((x) => !x.startsWith('!'))
+    t.ignore = [...(listUnder(sub, 'branches-ignore') ?? []), ...all.filter((x) => x.startsWith('!')).map((x) => x.slice(1))]
+    t.tags = listUnder(sub, 'tags') !== undefined
+  }
+  return out.length > 0 ? out : undefined
+}
+/** The triggers in a few words: `(push: main; pull_request)`, `(manual only)`, `(triggers unread)`. */
+export function triggerText(ts: readonly Trigger[] | undefined): string {
+  if (ts === undefined || ts.length === 0) return '(triggers unread)'
+  if (ts.every((t) => t.event === 'workflow_dispatch')) return '(manual only)'
+  const one = (t: Trigger): string => t.event === 'workflow_dispatch' ? 'manual'
+    : t.branches.length > 0 ? `${t.event}: ${t.branches.join(', ')}` : t.ignore.length > 0 ? `${t.event}: all but ${t.ignore.join(', ')}` : t.event === 'push' && t.tags ? 'push: tags only' : t.event
+  return `(${ts.map(one).join('; ')})`
+}
+const globOf = (g: string): RegExp => new RegExp(`^${g.replace(/[.+^${}()|[\]\\]/gu, '\\$&').replace(/\*\*/gu, '\u0000').replace(/\*/gu, '[^/]*').replace(/\?/gu, '[^/]').replaceAll('\u0000', '.*')}$`, 'u')
+/** Why no CI run follows a push to `branch`, or undefined when one may (a pull_request trigger or an unread file counts as
+ *  "may": whether a pull request is open is not in the files). Replay and the judge read the same words. */
+export function ciReason(workflows: readonly Workflow[], branch: string): string | undefined {
+  if (workflows.length === 0) return 'the repo has no CI workflow'
+  const all = workflows.map((w) => triggersOf(w.text))
+  if (all.some((t) => t === undefined)) return undefined
+  const ts = all.flatMap((t) => t ?? [])
+  if (ts.some((t) => /^pull_request/u.test(t.event) || t.event === 'workflow_run')) return undefined
+  const hits = (t: Trigger): boolean => t.event === 'push' && !(t.tags && t.branches.length === 0) && (t.branches.length === 0 || t.branches.some((g) => globOf(g).test(branch))) && !t.ignore.some((g) => globOf(g).test(branch))
+  if (ts.some(hits)) return undefined
+  const pushes = ts.filter((t) => t.event === 'push')
+  return pushes.length > 0 ? `CI runs on push to ${[...new Set(pushes.flatMap((t) => t.branches.length > 0 ? t.branches : ['tags']))].join(', ')} only; this push went to ${branch}` : `the workflows run only on ${[...new Set(ts.map((t) => t.event === 'workflow_dispatch' ? 'manual start' : t.event))].join(', ')}, never on a push`
+}
+/** The pushes a task's calls printed (`old..new  src -> dst`): the new commit id and the branch it went to. */
+export const pushedTo = (calls: readonly Call[]): { sha: string; branch: string }[] =>
+  calls.flatMap((c) => [...c.out.matchAll(/\b[0-9a-f]{7,40}\.\.([0-9a-f]{7,40})\s+\S+\s+->\s+(\S+)/gu)].map((m) => ({ sha: m[1] ?? '', branch: m[2] ?? '' }))).filter((p) => p.sha !== '' && p.branch !== '')
+
 /** The `[F]` line "checks this repo has": the test-like scripts of the root package.json, how many tracked test files,
- *  the CI workflow files. A worker once reported «no tests in the task» while the repo had a failing test and the judge
- *  passed it with the doubt under not_verified [M104]. */
-export function checksLine(packageJson: string, tracked: readonly string[], workflows: readonly string[]): string {
+ *  the CI workflows with their triggers, and `CI workflows: none` when there are none (replay 2026-12-09: 25 of 175
+ *  demands asked for a CI run the repository could not have had). A worker once reported «no tests in the task» while the
+ *  repo had a failing test and the judge passed it with the doubt under not_verified [M104]. */
+export function checksLine(packageJson: string, tracked: readonly string[], workflows: readonly Workflow[]): string {
   let scripts: [string, string][] = []
   try {
     const parsed: unknown = JSON.parse(packageJson)
@@ -275,9 +348,37 @@ export function checksLine(packageJson: string, tracked: readonly string[], work
   const parts = [
     ...(scripts.length ? [`package.json scripts: ${scripts.slice(0, 8).map(([k, v]) => `${k} = ${v}`).join('; ')}`] : []),
     ...(tests.length ? [`${tests.length} tracked test files (${tests.slice(0, 5).join(', ')}${tests.length > 5 ? ', …' : ''})`] : []),
-    ...(workflows.length ? [`CI workflows: ${workflows.slice(0, 5).join(', ')}`] : []),
+    `CI workflows: ${workflows.length ? workflows.slice(0, 5).map((w) => `${w.path.split('/').at(-1) ?? w.path} ${triggerText(triggersOf(w.text))}`).join(', ') : 'none'}`,
   ]
-  return parts.length ? parts.join(' | ') : 'none found'
+  return parts.join(' | ')
+}
+
+// ---- three readings of one dossier, merged (replay 2026-12-09: the same 150 turns judged twice flipped 27 verdicts) ----
+/** One of the readings of a verdict, already checked with `verify` against its own sections; undefined when it failed. */
+export type Merged = { verdict: Verdict | undefined; readings: string[]; good: number }
+/** SEND_BACK only when at least 2 readings say so, and then only the demands whose `kind` at least 2 of the send-back
+ *  readings share, the text from the first of them; ESCALATE when 2 escalate; else PASS with a PASS reading's why. A lone
+ *  good reading cannot send back: its demands become a note on a PASS. No good reading: no verdict. */
+export function mergeReadings(vs: readonly (Verdict | undefined)[]): Merged {
+  const readings = vs.map((v) => v?.verdict ?? 'FAILED')
+  const good = vs.filter((v): v is Verdict => v !== undefined && v.verdict !== 'LOOKUP')
+  const first = good[0]
+  if (first === undefined) return { verdict: undefined, readings, good: 0 }
+  if (good.length === 1) {
+    if (first.verdict !== 'SEND_BACK') return { verdict: first, readings, good: 1 }
+    return { verdict: { ...first, verdict: 'PASS', demands: [], why: `(one reading only, a send-back needs two) ${first.why}`, notes: [...first.notes, ...first.demands.map((d) => `single reading wanted: ${d.do}`)] }, readings, good: 1 }
+  }
+  const sb = good.filter((v) => v.verdict === 'SEND_BACK')
+  const esc = good.find((v) => v.verdict === 'ESCALATE')
+  if (sb.length >= 2) {
+    const kinds = [...new Set(sb.flatMap((v) => v.demands.map((d) => d.kind)))].filter((k) => sb.filter((v) => v.demands.some((d) => d.kind === k)).length >= 2)
+    const demands = kinds.flatMap((k) => sb.find((v) => v.demands.some((d) => d.kind === k))?.demands.filter((d) => d.kind === k) ?? [])
+    const base = sb[0] ?? first
+    if (demands.some((d) => d.level === 'MUST')) return { verdict: { ...base, demands }, readings, good: good.length }
+    return { verdict: { ...base, verdict: 'PASS', demands: [], why: `(${sb.length} readings sent back, no demand with a MUST was shared by two) ${base.why}` }, readings, good: good.length }
+  }
+  if (good.filter((v) => v.verdict === 'ESCALATE').length >= 2 && esc !== undefined) return { verdict: esc, readings, good: good.length }
+  return { verdict: good.find((v) => v.verdict === 'PASS') ?? { ...first, verdict: 'PASS', demands: [] }, readings, good: good.length }
 }
 
 // ---- masking before any write (the review, 2.7) ----

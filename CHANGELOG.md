@@ -1,5 +1,27 @@
 # Changelog
 
+## makarasty-tools 1.20.123 — 2026-12-09
+
+- **Kaguya: the judge is told what CI the repository really has, and a send-back needs two of three readings.** The replay
+  of 320 hand-over turns sent back 68 % (target 10-40 %); agents checked its 175 demands: 72 true, 51 partly, 52 false, and
+  25 of the false ones asked for a CI run the repository could not have had (no workflow, a manual-only one, or CI only on
+  push to main while the push went to another branch). The same 150 turns judged twice flipped 27 verdicts. Now `[F]` always
+  says `CI workflows: none` or each workflow with its triggers (`ci.yml (push: main; pull_request)`, `deploy.yml (manual
+  only)`, `(triggers unread)` for a shape it does not parse); the hook reads each workflow's text, not only its name. The
+  replay reads the same line from the project folder on disk (the transcript's `cwd`; `not available (replay)` when the
+  folder is gone) and fills `ci:` with `no CI run applies (<reason>)` for a push whose branch no workflow runs on, `not asked
+  (replay)` otherwise (a pull_request trigger or an unread file counts as "may run"; limit: the folder is today's, not the
+  turn's). At a turn end and at a doubt the judge reads three times in parallel, each with its own look-up rounds
+  (`MAKARASTY_KAGUYA_READINGS=1` for one; a check by hand is always one): `mergeReadings` sends back only when 2 of the good
+  readings do, keeps only the demands whose `kind` 2 send-back readings share (text of the first), escalates on 2, and
+  otherwise passes with a PASS reading's why; one good reading cannot send back (a PASS that lists what it wanted under
+  `notes`); none good is a failure. The verdict line logs `readings: [..]` and `goodReadings`. The budget counts every call:
+  `spend` now runs one call at a time, or three parallel readings would have been counted as one. `kaguya-replay.mts` gets
+  `--readings 3` (1 = the old single reading). Replay smoke `--n 12` (12 through the gate, 9 judged): 3 send-backs, 6 passes,
+  0 failures; one turn had 1 of 3 readings sending back and passed; mean 34 s a turn, $6.90 for the 13 turns (3 readings
+  each). Test: `node tools/hooks/kaguya-selftest.mts` 30 passed, 0 failed; `claude plugin test tools` 841 pass, 2 fail (a
+  guard fuzz test and an inbox wake test, neither Kaguya).
+
 ## makarasty-tools 1.20.122 — 2026-12-09
 
 - **The chat title's status mark has a colour per need, and every chat that waits on the owner gets one.**

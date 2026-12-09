@@ -24,7 +24,7 @@ const fieldsOfJson = (v: string): Record<string, unknown> => { const x: unknown 
 function world(on: On, o: World = {}) {
   for (const ev of ['Stop', 'UserPromptSubmit'] as const) on(`classic.${ev}`, () => ({}))
   // automatic judging is off unless MAKARASTY_KAGUYA=live (2026-12-09): the tests that read the turn-end judgement turn it on
-  const vars: Record<string, string> = { CLAUDE_CONFIG_DIR: '/cfg', ...(o.live === false ? {} : { MAKARASTY_KAGUYA: 'live' }), MAKARASTY_SCREEN: 'off', MAKARASTY_VERIFY_GUARD: 'off', MAKARASTY_ROUTES: 'off', MAKARASTY_ASK_GUARD: 'off', MAKARASTY_PUSH_WAVE: 'off', ...o.env }
+  const vars: Record<string, string> = { CLAUDE_CONFIG_DIR: '/cfg', ...(o.live === false ? {} : { MAKARASTY_KAGUYA: 'live' }), MAKARASTY_KAGUYA_READINGS: '1', MAKARASTY_SCREEN: 'off', MAKARASTY_VERIFY_GUARD: 'off', MAKARASTY_ROUTES: 'off', MAKARASTY_ASK_GUARD: 'off', MAKARASTY_PUSH_WAVE: 'off', ...o.env }
   on('env.get', (_$, e) => ({ value: vars[e.name] }))
   let t = 1_800_000_000_000
   on('clock.now', () => ({ value: (t += o.tick ?? 1) }))
@@ -212,15 +212,33 @@ test('a READ that leaves the repository reads nothing; a repository path is read
 
 test('the dossier says which checks the repository has: a test script, test files, CI; "none found" without', async ($, on) => {
   const pkg = JSON.stringify({ scripts: { test: 'node --test test/', build: 'tsc' } })
-  const w = world(on, { files: { '/work/package.json': pkg }, tracked: 'test/greet.test.js\nsrc/greet.js\n', workflows: '.github/workflows/ci.yml\n' })
+  const w = world(on, { files: { '/work/package.json': pkg, '/work/.github/workflows/ci.yml': 'on:\n  push:\n    branches: [main]\n  pull_request:\n' }, tracked: 'test/greet.test.js\nsrc/greet.js\n', workflows: '.github/workflows/ci.yml\n' })
   await turn($)
-  expect(w.opus()[0]?.prompt).toContain('checks this repo has: package.json scripts: test = node --test test/ | 1 tracked test files (test/greet.test.js) | CI workflows: .github/workflows/ci.yml')
+  expect(w.opus()[0]?.prompt).toContain('checks this repo has: package.json scripts: test = node --test test/ | 1 tracked test files (test/greet.test.js) | CI workflows: ci.yml (push: main; pull_request)')
 })
 
-test('the dossier says "none found" when the repository has no checks', async ($, on) => {
+test('the dossier says "CI workflows: none" when the repository has no checks', async ($, on) => {
   const w = world(on)
   await turn($)
-  expect(w.opus()[0]?.prompt).toContain('checks this repo has: none found')
+  expect(w.opus()[0]?.prompt).toContain('checks this repo has: CI workflows: none')
+})
+
+test('a hand-over is three readings: two send-backs send back, each reading counted against the budget, the readings logged', async ($, on) => {
+  const w = world(on, { env: { MAKARASTY_KAGUYA_READINGS: '3' }, verdicts: [SEND_BACK('остальные записал в findings'), '{"verdict":"PASS","why":"fine"}', SEND_BACK('остальные записал в findings')] })
+  await turn($)
+  expect(w.opus()).toHaveLength(3)
+  const [v] = w.logs('work', 'verdicts')
+  expect([v?.['verdict'], v?.['readings'], v?.['goodReadings'], v?.['calls']]).toEqual(['SEND_BACK', ['SEND_BACK', 'PASS', 'SEND_BACK'], 3, 3])
+  const day = must([...w.disk.keys()].find((p) => p.includes('/kaguya/budget/')))
+  expect(fieldsOfJson(w.disk.get(day) ?? '{}')['opus']).toMatchObject({ total: 3 })
+})
+
+test('a lone send-back among three readings is a PASS; readings that failed leave the others to decide', async ($, on) => {
+  const w = world(on, { env: { MAKARASTY_KAGUYA_READINGS: '3' }, verdicts: [SEND_BACK('остальные записал в findings'), 'not json', 'not json'] })
+  await turn($)
+  const [v] = w.logs('work', 'verdicts')
+  expect([v?.['verdict'], v?.['goodReadings']]).toEqual(['PASS', 1])
+  expect(String(v?.['why'])).toContain('one reading only')
 })
 
 test('#6 a built .js beside its .ts is left out of the diff; a hand-written .js stays', async ($, on) => {

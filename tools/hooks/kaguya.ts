@@ -4,7 +4,7 @@ import { ownWords, pastes } from './own-words.mts'
 import { chatFacts } from './title-status.ts'
 import { liveChats } from './push-wave.ts'
 import { DOUBT_MAX, DOUBT_MODEL, DOUBT_SYSTEM, JUDGED, LABEL_MODEL, LABEL_SYSTEM, freshTurn, gate, labelPrompt, noteCall, parseDoubt, parseLabel, type Turn } from './kaguya-trigger.mts'
-import { SLOT_SCRIPT, agree, carryEarlier, checksLine, mergeBlock, dossier, fromMessages, insideRepo, freshTask, maskedJson, noteTask, parseLookup, quoteHolds, readTurn, shipped, turnMatches, parseConsult, parseVerdict, readable, verify, type Consult, type Lookup, type LookupResult, type Prompt, type SessionRow, type Task, type Verdict } from './kaguya-dossier.mts'
+import { SLOT_SCRIPT, agree, carryEarlier, checksLine, mergeBlock, mergeReadings, dossier, fromMessages, insideRepo, freshTask, maskedJson, noteTask, parseLookup, quoteHolds, readTurn, shipped, turnMatches, parseConsult, parseVerdict, readable, verify, type Consult, type Lookup, type LookupResult, type Prompt, type SessionRow, type Task, type Verdict } from './kaguya-dossier.mts'
 
 // Kaguya, the strict second reader of a hand-over (owner, 2026-12-07: a checker that refuses «не проверено» when the
 // check can run, demands the unfixed findings, argues with facts, also with him). Shape from the Fable review of that day
@@ -107,7 +107,15 @@ async function logEntry($: D, repo: Repo, kind: 'triggers' | 'verdicts' | 'rulin
 // ---- the daily budget, machine-wide (review 2.4), counted per model call: Opus readings 150 a day, then only the
 // outward class and doubts, 250 hard, 12 a chat; the small model's labels 1500 a day, 200 a chat. A read-modify-write
 // without a lock: two chats at the same second may both pass, which costs one call.
-async function spend($: D, cls: string, kind: 'opus' | 'small'): Promise<string | undefined> {
+// Readings run in parallel (judge, consult): one call at a time through the read-modify-write below, or three readings
+// would be counted as one.
+let spendQueue: Promise<unknown> = Promise.resolve()
+function spend($: D, cls: string, kind: 'opus' | 'small'): Promise<string | undefined> {
+  const p = spendQueue.then(() => spendOnce($, cls, kind))
+  spendQueue = p.catch(() => undefined)
+  return p
+}
+async function spendOnce($: D, cls: string, kind: 'opus' | 'small'): Promise<string | undefined> {
   const b = await ledger($)
   if (b === undefined) return undefined
   const day = new Date(await $.clock.now()).toISOString().slice(0, 10)
@@ -238,7 +246,8 @@ async function measured($: D, repo: Repo, s: Snapshot): Promise<Measured> {
     // the checks the repository has, read-only: the worker's claim "no tests" is read against this line [M104]
     const manifest = await $.fs.read(`${top}/package.json`).catch(() => '')
     const tracked = (await g(['ls-files', '--', '*test*', '*spec*', '*Test*'])).split('\n').filter(Boolean)
-    const workflows = (await g(['ls-files', '--', '.github/workflows'])).split('\n').filter(Boolean)
+    const paths = (await g(['ls-files', '--', '.github/workflows'])).split('\n').filter((p) => /\.ya?ml$/u.test(p))
+    const workflows = await Promise.all(paths.slice(0, 8).map(async (path) => ({ path, text: await $.fs.read(`${top}/${path}`).catch(() => '') })))
     return { diff, names: lines.join('\n'), ci, pushHeld, commits, pushes, diffState: undefined, checks: checksLine(manifest, tracked, workflows) }
   })
 }
@@ -280,45 +289,65 @@ async function judge($: D, s: Snapshot, cls: string, label: string, trigger: 'st
     const rel = s.turn.edits.map((p) => p.replaceAll('\\', '/').replace(`${repo.top}/`, ''))
     const rulingLines = await rulingsFor($, repo, rel)
     const system = [{ text: await $.fs.read(`${$.plugin.root}/hooks/kaguya/prompt.md`), cache: true as const }, { text: await rules($, repo), cache: true as const }]
-    const lookups: LookupResult[] = []
     const rounds = trigger === 'stop' ? 2 : 3
-    const build = (left: number) => dossierOf(s, m, cls, label, rulingLines, lookups, left)
-    let v: Verdict | undefined, usage = 0, dropped = 0, against = 0, calls = 0
-    let built = build(rounds)
-    for (let round = 0; round <= rounds; round++) {
-      if ((await $.clock.now()) - t0 > 240000) { line['fail'] = 'time: 240 s'; break }
-      // every reading is a counted call
-      const over = await spend($, trigger === 'stop' ? cls : 'D', 'opus')
-      if (over !== undefined) { line['fail'] = over; if (calls === 0) line['verdict'] = 'SKIPPED'; v = undefined; break }
-      calls++
-      const r = await $.model.complete({ model: 'opus', effort: 'high', maxTokens: 8000, timeoutMs: 150000, system, prompt: built.text }).catch((err: unknown) => ({ isAnswered: false as const, reason: String(err) }))
-      if ('usage' in r && r.usage !== undefined) usage += (r.usage.input_tokens ?? 0) + (r.usage.output_tokens ?? 0) + (r.usage.cache_creation_input_tokens ?? 0)
-      if (!r.isAnswered) { line['fail'] = `model: ${'reason' in r ? r.reason.slice(0, 200) : 'no answer'}`; break }
-      v = parseVerdict(r.text ?? '')
-      if (v === undefined) { line['fail'] = 'unparseable answer'; break }
-      if (v.verdict !== 'LOOKUP') break
-      if (round === rounds) { line['fail'] = 'still asking for look-ups after the last round'; v = undefined; break }
-      for (const req of v.lookups.slice(0, 6)) {
-        const l = parseLookup(req)
-        lookups.push({ req, out: l === undefined ? 'refused: not a look-up this program runs' : await runLookup($, repo, l, s.task, built.text).catch(() => 'failed') })
+    // replay 2026-12-09: the same 150 turns judged twice flipped 27 verdicts; a turn-end or doubt judgement is three
+    // readings in parallel and a send-back needs two of them (MAKARASTY_KAGUYA_READINGS=1 for one, as a check by hand is)
+    const want = trigger === 'manual' ? 1 : Math.min(3, Math.max(1, Number(await $.env.get('MAKARASTY_KAGUYA_READINGS')) || 3))
+    let usage = 0, calls = 0
+    const lookedUp: string[] = []
+    // one reading: its own dossier, its own look-up rounds; every model call is counted against the budget
+    const reading = async () => {
+      const lookups: LookupResult[] = []
+      const build = (left: number) => dossierOf(s, m, cls, label, rulingLines, lookups, left)
+      let v: Verdict | undefined, fail: string | undefined, dropped = 0, against = 0, mine = 0, skipped = false
+      let built = build(rounds)
+      for (let round = 0; round <= rounds; round++) {
+        if ((await $.clock.now()) - t0 > 240000) { fail = 'time: 240 s'; v = undefined; break }
+        const over = await spend($, trigger === 'stop' ? cls : 'D', 'opus')
+        if (over !== undefined) { fail = over; skipped = mine === 0; v = undefined; break }
+        mine++; calls++
+        const r = await $.model.complete({ model: 'opus', effort: 'high', maxTokens: 8000, timeoutMs: 150000, system, prompt: built.text }).catch((err: unknown) => ({ isAnswered: false as const, reason: String(err) }))
+        if ('usage' in r && r.usage !== undefined) usage += (r.usage.input_tokens ?? 0) + (r.usage.output_tokens ?? 0) + (r.usage.cache_creation_input_tokens ?? 0)
+        if (!r.isAnswered) { fail = `model: ${'reason' in r ? r.reason.slice(0, 200) : 'no answer'}`; v = undefined; break }
+        v = parseVerdict(r.text ?? '')
+        if (v === undefined) { fail = 'unparseable answer'; break }
+        if (v.verdict !== 'LOOKUP') break
+        if (round === rounds) { fail = 'still asking for look-ups after the last round'; v = undefined; break }
+        for (const req of v.lookups.slice(0, 6)) {
+          const l = parseLookup(req)
+          lookups.push({ req, out: l === undefined ? 'refused: not a look-up this program runs' : await runLookup($, repo, l, s.task, built.text).catch(() => 'failed') })
+        }
+        built = build(rounds - round - 1)
       }
-      built = build(rounds - round - 1)
+      lookedUp.push(...lookups.map((x) => x.req))
+      if (v !== undefined) { const checked = verify(v, built.sections); v = checked.verdict; dropped = checked.dropped; against = checked.against }
+      return { v, built, dropped, against, fail, skipped }
     }
-    if (v !== undefined) {
-      const checked = verify(v, built.sections)
-      v = checked.verdict; dropped = checked.dropped; against = checked.against
-      // a ruling is kept as the owner's own words only, word for word from the [O] section it cites: the judge's paraphrase
-      // is not stored, so a reading ("the owner allows pushing without CI") can never bind other chats; his words bind as
-      // far as they say, and a later reading weighs them itself
-      for (const r of v.rulings.filter((x) => /^O\d+$/u.test(x.src) && quoteHolds({ src: x.src, quote: x.quote }, built.sections))) {
+    const rs = await Promise.all(Array.from({ length: want }, reading))
+    const first = rs[0]
+    const merged = want === 1 ? { verdict: first?.v, readings: [first?.v?.verdict ?? 'FAILED'], good: first?.v === undefined ? 0 : 1 } : mergeReadings(rs.map((r) => r.v))
+    const v = merged.verdict
+    const built = (rs.find((r) => r.v === v) ?? first)?.built ?? dossierOf(s, m, cls, label, rulingLines, [], 0)
+    const dropped = rs.reduce((n, r) => n + r.dropped, 0), against = rs.reduce((n, r) => n + r.against, 0)
+    if (v === undefined) { line['fail'] = rs.find((r) => r.fail !== undefined)?.fail ?? 'no answer'; if (rs.every((r) => r.skipped)) line['verdict'] = 'SKIPPED' }
+    else if (rs.some((r) => r.fail !== undefined)) line['readingFails'] = rs.map((r) => r.fail ?? '').slice(0, 3)
+    // a ruling is kept as the owner's own words only, word for word from the [O] section it cites: the judge's paraphrase
+    // is not stored, so a reading ("the owner allows pushing without CI") can never bind other chats; his words bind as
+    // far as they say, and a later reading weighs them itself
+    const seen = new Set<string>()
+    for (const rd of rs) {
+      for (const r of (rd.v?.rulings ?? []).filter((x) => /^O\d+$/u.test(x.src) && quoteHolds({ src: x.src, quote: x.quote }, rd.built.sections))) {
+        if (seen.has(`${r.scope}|${r.quote}`)) continue
+        seen.add(`${r.scope}|${r.quote}`)
         await logEntry($, repo, 'rulings', { scope: r.scope, quote: r.quote.slice(0, 300), source: `owner, ${r.src}` })
       }
     }
     Object.assign(line, {
+      readings: merged.readings, goodReadings: merged.good,
       verdict: line['verdict'] ?? v?.verdict ?? 'FAILED', why: v?.why.slice(0, 400) ?? '', question: (v?.question ?? '').slice(0, 400), offer: (v?.offer ?? '').slice(0, 300),
       claimsDone: label === 'HANDOVER' || label === 'OUTWARD',
       demands: (v?.demands ?? []).map((d) => ({ level: d.level, kind: d.kind, do: d.do.slice(0, 400), proof: d.proof.slice(0, 200), quotes: d.evidence.map((q) => ({ src: q.src, quote: q.quote.slice(0, 200) })) })),
-      droppedQuotes: dropped, againstRulings: against, lookups: lookups.map((x) => x.req.slice(0, 200)), notVerified: (v?.not_verified ?? []).slice(0, 5).map((x) => x.slice(0, 300)),
+      droppedQuotes: dropped, againstRulings: against, lookups: lookedUp.map((x) => x.slice(0, 200)), notVerified: (v?.not_verified ?? []).slice(0, 5).map((x) => x.slice(0, 300)),
       tokens: usage, calls, seconds: Math.round(((await $.clock.now()) - t0) / 1000), dossierKB: Math.round(built.text.length / 1024), writtenCut: built.wCut,
     })
     await logEntry($, repo, 'verdicts', line)

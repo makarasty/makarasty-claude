@@ -177,13 +177,86 @@ ok('look-up paths: nothing leaves the repository, in any spelling; a normal path
   assert.deepEqual(parseLookup('GREP foo src/**'), { op: 'GREP', re: 'foo', glob: 'src/**' })
 })
 
-ok('checks this repo has: test scripts, tracked test files, CI workflows; none found when there are none', () => {
+const wf = (path: string, text: string): D.Workflow => ({ path, text })
+const CI_MAIN = 'name: ci\non:\n  push:\n    branches: [main]\n  pull_request:\njobs: {}\n'
+const MANUAL = 'name: deploy\non:\n  workflow_dispatch:\n    inputs:\n      env:\n        required: true\njobs: {}\n'
+
+ok('checks this repo has: test scripts, tracked test files, CI workflows with their triggers; CI none says so', () => {
   const pkg = JSON.stringify({ scripts: { test: 'node --test test/', build: 'tsc', lint: 'oxlint', start: 'node x' } })
-  const line = D.checksLine(pkg, ['test/greet.test.js', 'src/greet.js', 'README.md'], ['.github/workflows/ci.yml'])
-  assert.equal(line, 'package.json scripts: test = node --test test/; lint = oxlint | 1 tracked test files (test/greet.test.js) | CI workflows: .github/workflows/ci.yml')
-  assert.equal(D.checksLine('', ['src/a.ts'], []), 'none found')
-  assert.equal(D.checksLine('{not json', [], []), 'none found')
+  const line = D.checksLine(pkg, ['test/greet.test.js', 'src/greet.js', 'README.md'], [wf('.github/workflows/ci.yml', CI_MAIN)])
+  assert.equal(line, 'package.json scripts: test = node --test test/; lint = oxlint | 1 tracked test files (test/greet.test.js) | CI workflows: ci.yml (push: main; pull_request)')
+  assert.equal(D.checksLine('', ['src/a.ts'], []), 'CI workflows: none')
+  assert.equal(D.checksLine('{not json', [], []), 'CI workflows: none')
   assert.ok(dossier(input({ facts: { ...input().facts, checks: line } })).sections.get('F')?.includes(`checks this repo has: ${line}`) === true)
+})
+
+ok('CI triggers: none, manual only, push to main only, mixed, a string, a list, a branch list, tags, unknown shape', () => {
+  const line = (text: string): string => D.checksLine('', [], [wf('.github/workflows/x.yml', text)])
+  assert.equal(D.checksLine('', [], []), 'CI workflows: none')
+  assert.equal(line(MANUAL), 'CI workflows: x.yml (manual only)')
+  assert.equal(line('on:\n  push:\n    branches:\n      - main\n      - "release/*"\n'), 'CI workflows: x.yml (push: main, release/*)')
+  assert.equal(line('on: push\njobs: {}\n'), 'CI workflows: x.yml (push)')
+  assert.equal(line('on: [push, pull_request]\n'), 'CI workflows: x.yml (push; pull_request)')
+  assert.equal(line('on:\n  push:\n    tags: ["v*"]\n  workflow_dispatch:\n  schedule:\n    - cron: "0 3 * * *"\n'), 'CI workflows: x.yml (push: tags only; manual; schedule)')
+  assert.equal(line('on:\n  push:\n    branches-ignore: [wip]\n'), 'CI workflows: x.yml (push: all but wip)')
+  assert.equal(line('on: { push: { branches: [main] } }\n'), 'CI workflows: x.yml (triggers unread)')
+  assert.equal(line('name: no trigger here\n'), 'CI workflows: x.yml (triggers unread)')
+  assert.equal(line(''), 'CI workflows: x.yml (triggers unread)')
+  // a comment line and a trailing comment do not count
+  assert.equal(line('on:\n  # push:\n  workflow_dispatch: # by hand\n'), 'CI workflows: x.yml (manual only)')
+  assert.equal(D.checksLine('', [], [wf('.github/workflows/ci.yml', CI_MAIN), wf('.github/workflows/deploy.yml', MANUAL)]), 'CI workflows: ci.yml (push: main; pull_request), deploy.yml (manual only)')
+})
+
+ok('CI reason for a push: no workflow, manual only, push to main only while the push went elsewhere; a pull_request or an unread file may run', () => {
+  assert.match(D.ciReason([], 'main') ?? '', /no CI workflow/u)
+  assert.match(D.ciReason([wf('d.yml', MANUAL)], 'main') ?? '', /only on manual start/u)
+  assert.equal(D.ciReason([wf('c.yml', 'on:\n  push:\n    branches: [main]\n')], 'main'), undefined)
+  assert.match(D.ciReason([wf('c.yml', 'on:\n  push:\n    branches: [main]\n')], 'feature/x') ?? '', /push to main only; this push went to feature\/x/u)
+  assert.equal(D.ciReason([wf('c.yml', 'on:\n  push:\n    branches: ["release/**"]\n')], 'release/1.2/rc'), undefined)
+  assert.equal(D.ciReason([wf('c.yml', 'on: push\n')], 'anything'), undefined)
+  assert.match(D.ciReason([wf('c.yml', 'on:\n  push:\n    branches-ignore: [wip]\n')], 'wip') ?? '', /this push went to wip/u)
+  assert.equal(D.ciReason([wf('c.yml', CI_MAIN)], 'feature/x'), undefined) // a pull_request trigger: a PR may be open
+  assert.equal(D.ciReason([wf('c.yml', 'on: { push: {} }')], 'x'), undefined) // unread: not claimed
+  assert.deepEqual(D.pushedTo([{ tool: 'Bash', target: 'git push', ok: true, out: 'To github.com:o/r.git\n   a1b2c3d..e4f5a6b  HEAD -> feature/x\n' }]), [{ sha: 'e4f5a6b', branch: 'feature/x' }])
+})
+
+const dem = (kind: D.Demand['kind'], text: string, level: D.Demand['level'] = 'MUST'): D.Demand => ({ level, kind, do: text, evidence: [], harm: '', proof: '', against: '' })
+const verdictOf = (verdict: D.Verdict['verdict'], why: string, demands: D.Demand[] = []): D.Verdict => ({ verdict, why, asked: [], demands, lookups: [], question: '', offer: '', pushback_ok: '', rulings: [], notes: [], not_verified: [] })
+
+ok('three readings: a send-back needs two; kinds kept only with two votes; text from the first reading that has the kind', () => {
+  const run = dem('run-check', 'run the suite'), fin = dem('finish', 'fix the four'), run2 = dem('run-check', 'run the tests again')
+  const m = D.mergeReadings([verdictOf('SEND_BACK', 'a', [run, fin]), verdictOf('PASS', 'fine'), verdictOf('SEND_BACK', 'c', [run2])])
+  assert.deepEqual([m.verdict?.verdict, m.readings, m.good], ['SEND_BACK', ['SEND_BACK', 'PASS', 'SEND_BACK'], 3])
+  assert.deepEqual(m.verdict?.demands.map((d) => [d.kind, d.do]), [['run-check', 'run the suite']]) // finish had one vote only
+  // two send-backs that share no kind: nothing is demanded, so it is a PASS
+  const split = D.mergeReadings([verdictOf('SEND_BACK', 'a', [fin]), verdictOf('SEND_BACK', 'b', [run]), verdictOf('PASS', 'p')])
+  assert.deepEqual([split.verdict?.verdict, split.verdict?.demands.length], ['PASS', 0])
+  // one send-back of three is a PASS with the PASS reading's why
+  const one = D.mergeReadings([verdictOf('PASS', 'first pass'), verdictOf('SEND_BACK', 'x', [run]), verdictOf('PASS', 'second pass')])
+  assert.deepEqual([one.verdict?.verdict, one.verdict?.why], ['PASS', 'first pass'])
+  // a shared kind with only SHOULD demands is no send-back
+  assert.equal(D.mergeReadings([verdictOf('SEND_BACK', 'a', [dem('finish', 'x', 'SHOULD')]), verdictOf('SEND_BACK', 'b', [dem('finish', 'y', 'SHOULD')]), verdictOf('PASS', 'p')]).verdict?.verdict, 'PASS')
+  // two escalations escalate; one does not
+  assert.equal(D.mergeReadings([verdictOf('ESCALATE', 'e1'), verdictOf('PASS', 'p'), verdictOf('ESCALATE', 'e2')]).verdict?.verdict, 'ESCALATE')
+  assert.equal(D.mergeReadings([verdictOf('ESCALATE', 'e1'), verdictOf('PASS', 'p'), verdictOf('PASS', 'p2')]).verdict?.verdict, 'PASS')
+})
+
+ok('three readings: failed readings, one good reading, all failed', () => {
+  const run = dem('run-check', 'run the suite')
+  // two good readings must agree to send back
+  const both = D.mergeReadings([verdictOf('SEND_BACK', 'a', [run]), undefined, verdictOf('SEND_BACK', 'c', [run])])
+  assert.deepEqual([both.verdict?.verdict, both.good, both.readings], ['SEND_BACK', 2, ['SEND_BACK', 'FAILED', 'SEND_BACK']])
+  assert.equal(D.mergeReadings([verdictOf('SEND_BACK', 'a', [run]), undefined, verdictOf('PASS', 'p')]).verdict?.verdict, 'PASS')
+  // one good reading: its verdict is kept, a send-back is downgraded to a PASS that says so
+  const lone = D.mergeReadings([undefined, verdictOf('SEND_BACK', 'wants', [run]), undefined])
+  assert.deepEqual([lone.verdict?.verdict, lone.good, lone.verdict?.demands.length], ['PASS', 1, 0])
+  assert.match(lone.verdict?.why ?? '', /one reading only/u)
+  assert.deepEqual(lone.verdict?.notes, ['single reading wanted: run the suite'])
+  assert.equal(D.mergeReadings([undefined, verdictOf('PASS', 'ok'), undefined]).verdict?.verdict, 'PASS')
+  assert.equal(D.mergeReadings([undefined, verdictOf('ESCALATE', 'e'), undefined]).verdict?.verdict, 'ESCALATE')
+  // all failed, or only a look-up left: no verdict
+  const none = D.mergeReadings([undefined, undefined, verdictOf('LOOKUP', '')])
+  assert.deepEqual([none.verdict, none.good, none.readings], [undefined, 0, ['FAILED', 'FAILED', 'LOOKUP']])
 })
 
 ok('slots: the claim is an exclusive create; a stale one is taken over; a release frees only its own', () => {
