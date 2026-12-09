@@ -1,6 +1,6 @@
 import { expect, mock, test } from 'claude-code/testing'
 import type { On } from 'claude-code'
-import { NOTE } from './cards.ts'
+import { BOX, NOTE, PROPOSED } from './cards.ts'
 import { promptInput } from './test-events.ts'
 import { fieldsOf } from './narrow.mts'
 
@@ -31,7 +31,7 @@ test('a card proposed on a turn a notice began is named at his next message, onc
   app(on)
   await $.prompt.submit(notice)
   const r = await $.tool.call(propose('Relaunch A'))
-  expect(r.context ?? []).toEqual([])
+  expect(r.context?.at(-1)).toBe(PROPOSED('Relaunch A'))
   const id = `task_c${n}`
   const next = await $.prompt.submit(typed('как дела?'))
   expect(next.context?.at(-1)).toBe(NOTE([[id, 'Relaunch A']]))
@@ -54,11 +54,30 @@ test('a card proposed on his own turn is named at once; a click, a dismiss and t
   expect((await $.prompt.submit(typed('ok'))).context ?? []).toEqual([])
 })
 
+const wrap = (ask = '') => ({ tool: 'mcp__ccd_turn__wrap_up' as const, recap: 'r', ...(ask ? { ask } : {}) })
+
+test('a wrap_up that leaves an open card unasked is sent back once; one that asks about it, a dismiss or a second try pass', async ($, on) => {
+  app(on)
+  await $.prompt.submit(notice)
+  await $.tool.call(propose('Relaunch F'))
+  const f = `task_c${n}`
+  expect((await $.tool.call(wrap())).deny).toBe(BOX([[f, 'Relaunch F']]))
+  expect((await $.tool.call(wrap())).deny).toBeUndefined()
+  await $.tool.call(propose('Follow-up G'))
+  const g = `task_c${n}`
+  expect((await $.tool.call({ ...wrap('Запустить новую сессию «Follow-up G»?'), recap: 'Карточка Follow-up G ждёт.' })).deny).toBeUndefined()
+  await $.tool.call(propose('Follow-up H'))
+  await $.tool.call({ tool: 'mcp__ccd_session__dismiss_task', task_id: `task_c${n}` })
+  await $.tool.call({ tool: 'mcp__ccd_session__dismiss_task', task_id: g })
+  expect((await $.tool.call(wrap())).deny).toBeUndefined()
+})
+
 test('a reminder-only prompt, a plugin message and MAKARASTY_CARDS=off name nothing', async ($, on) => {
   app(on, { MAKARASTY_CARDS: 'off' })
   await $.prompt.submit(notice)
-  await $.tool.call(propose('D'))
+  expect((await $.tool.call(propose('D'))).context ?? []).toEqual([])
   expect((await $.prompt.submit(typed('привет'))).context ?? []).toEqual([])
+  expect((await $.tool.call(wrap())).deny).toBeUndefined()
 })
 
 test('the reminder-only and plugin prompts are not his turn', async ($, on) => {

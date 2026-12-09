@@ -562,7 +562,16 @@ async function muted($: D, a: { root: string; session: string }): Promise<boolea
   const host = await $.env.get('CLAUDE_CODE_HOST_SESSION_ID')
   return $.fs.exists(`${a.root}/muted/${safe(filled(host) ?? a.session)}`)
 }
-const silent = async ($: D, a: { dir: string; root: string; session: string }) => (await muted($, a).catch(() => false)) || (await holding($, a).catch(() => false)) || !(await enrolled($, a).catch(() => false))
+// A declaration, not an arrow: cards.ts reaches it through filesCards, and the hook bundler follows $ across files only
+// into function declarations.
+async function silent($: D, a: { dir: string; root: string; session: string }): Promise<boolean> {
+  return (await muted($, a).catch(() => false)) || (await holding($, a).catch(() => false)) || !(await enrolled($, a).catch(() => false))
+}
+// This chat's session cards already go to the inbox and on to his phone (cards.ts then asks nothing a second time).
+export async function filesCards($: D): Promise<boolean> {
+  const a = await active($).catch(() => undefined)
+  return a !== undefined && !(await silent($, a))
+}
 
 // The chat asks the same dialog again (an Esc, a retry): its earlier open copy leaves the inbox, so the person sees it once.
 async function supersede($: D, a: { dir: string; root: string; session: string }, questions: readonly { question: string }[]): Promise<void> {

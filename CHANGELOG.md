@@ -1,5 +1,17 @@
 # Changelog
 
+## makarasty-tools 1.20.119 — 2026-12-09
+
+- **A session card the chat cannot start becomes the turn's end-of-turn question instead of sitting in the transcript.**
+  The Eligibility chat proposed its relaunch card on a turn a subagent's hand-back began (the app refuses a start
+  there), then did the hub's next task itself and never withdrew it; the owner found it by chance. The 1.20.100 note
+  only fires when he types in that chat. Now `cards.ts` tells a chat that proposes a card on such a turn to end the
+  turn with `wrap_up` blocked and the ask «Запустить новую сессию «title»?» (his answer is his own message, on which a
+  start by proposal_id is accepted), and sends a `wrap_up` back once while a card is open and its ask does not name
+  it: dismiss it, start it, or ask. A chat the inbox watches is left alone (its card is already an inbox item that
+  reaches his phone; `inbox.ts` exports `filesCards`). Scan of the last 7 days of transcripts: 10 cards proposed, 9 started or dismissed,
+  1 left (a Kaguya consult-mode card of 2026-12-07 whose work has shipped; it expires on its own). Docs: COMPLAINTS C42.
+
 ## makarasty-tools 1.20.118 — 2026-12-09
 
 - **antislop takes its design direction from Anthropic's `frontend-design` skill; the rules move to anti-slop v4.1.0.**
