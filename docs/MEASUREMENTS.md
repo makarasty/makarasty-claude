@@ -2431,3 +2431,22 @@ classifier lets a start through on a turn whose words do not name it. Re-count w
   Sonnet backgrounds on its own. Small sample; the field count of foreground wait loops (48 h this week) is the measure to re-take.
 - **Status:** R048 now asks for long commands and waits in the background (makarasty-tools 1.20.113); stack.md rejects faster shells and
   Rust coreutils for this job. Scripts: scratchpad of session be6a8149 (shelltime/shelltime.mts, bench/shellbench.mts).
+
+## M112 — A red team on top of the review: known bugs caught and cost, on M94's 7 commits (2026-12-09)
+- **Why:** `ship`'s review path runs `redteam --fix` after `review --loop`; Claude Code's team found a second reviewer
+  on top of the first often worse than tuning the first [M109].
+- **Method:** `tools/skills/review/bench/stack.mts`, cases in `cases.json` beside it: M94's 7 commits with 9 bugs a
+  later commit fixed, each as a fresh repo (`main` = parent tree, `change` = the commit, no history). Per case 2 runs
+  of `/makarasty-tools:review change` and 2 of `/makarasty-tools:redteam` on the same diff, report only, `claude -p`
+  Opus 5.5 with the plugin's skills and hooks (Kaguya, phone and router off). One Opus judge per case saw the bug list,
+  the fix diff and the 4 reports blind (R1..R4, no arm names) and marked each bug caught, partial or missed.
+- **Known bugs caught (of 9):** review 4.5 per run, 6 in either run; red team 5 per run, 8 in either run. Only the red
+  team: c3 K1 (a yes under a question without the word push), caught in both its runs, and c6 K2 (a brief re-sent
+  for 30 minutes), caught in one. Only the review: none. Review and red team together: 8 of 9. Nobody: c5 K1
+  (engine behaviour, not in the diff). Per-run spread is wide: the red team missed both c2 bugs in one run.
+- **Other findings per run, all 7 cases:** review 28.5 real, 0.5 wrong; red team 49.5 real, 2.5 wrong (judge's count).
+- **Cost per run:** review $1.38 and 2.7 min; red team $3.40 and 7.6 min (one red-team run took 33 min).
+- **Read with care:** 2 runs per arm, one judge who knew the target bugs; the review ran one pass, not `--loop` with
+  its fixes and re-rounds, so the loop may close part of the gap; 7 cases picked after the fact.
+- **Status:** `ship` keeps the red team after the review: on these cases it adds 2 of 9 known bugs and about 70 %
+  more real findings for about 2.5x the review's cost and time.

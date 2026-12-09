@@ -1,0 +1,12 @@
+{
+ "note": "M94's set: commits of this repo with a later fix commit that names the bug. bad = the commit under review, fix = the commit that fixed it (judge only).",
+ "cases": [
+  { "id": "c1", "bad": "3432a8b", "fix": "26b3547", "bugs": { "K1": "Old answered asks that lack the new 'delivered' mark are sent to the chat again after a plugin update or reload (up to a day of answered questions come back)." } },
+  { "id": "c2", "bad": "86f30d5", "fix": "b987b1c", "bugs": { "K1": "A send that never left the machine (ENETUNREACH, connect timeout, TLS error) is treated as 'maybe delivered' and the message is lost.", "K2": "An unconfirmed ask is left with no record, so the phone's reply to it is never matched." } },
+  { "id": "c3", "bad": "4451955", "fix": "b1b2f61", "bugs": { "K1": "A yes such as 'Да, пушь' given under a question whose text lacks the word push is not counted as consent to the push." } },
+  { "id": "c5", "bad": "e03dcb1", "fix": "4451955", "bugs": { "K1": "The reader of the framed answer is unreachable: the engine hands the plugin's prompt past the hook, so the phone or inbox yes still never counts (engine behaviour, not visible in the diff)." } },
+  { "id": "c6", "bad": "1065860", "fix": "2870fb6", "bugs": { "K1": "A message the plugin itself sent into a chat is counted as the owner's words and closes open questions.", "K2": "A new chat's brief is sent again and again for 30 minutes instead of once." } },
+  { "id": "c7", "bad": "ed33a91", "fix": "cea464d", "bugs": { "K1": "A bare 'да' on a one-item list picks an item chosen by name (a game, a personal file) for deletion." } },
+  { "id": "c8", "bad": "408aedb", "fix": "49fd43c", "bugs": { "K1": "The telegram command branch sits after the item-id check in main and can never run." } }
+ ]
+}

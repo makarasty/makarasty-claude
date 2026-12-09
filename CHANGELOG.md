@@ -1,5 +1,14 @@
 # Changelog
 
+## makarasty-tools 1.20.114 — 2026-12-09
+
+- **A bench for review against red team, and its first result: `ship` keeps the red team.** `tools/skills/review/bench/stack.mts`
+  runs `review` and `redteam` (report only, headless Opus 5.5) on M94's 7 commits whose bugs a later commit fixed,
+  each as a history-free repo, and a blind Opus judge marks the 9 known bugs per run. Review: 4.5 per run, 6 in
+  either run, $1.38 and 2.7 min a run; red team: 5 per run, 8 in either run, $3.40 and 7.6 min; only the red team
+  caught c3 K1 and c6 K2, only the review caught none [M112]. The cases live in `cases.json` beside the script, so
+  the set is no longer lost with a chat's scratchpad. Selftest: `node stack.mts --selftest`.
+
 ## makarasty-tools 1.20.113 — 2026-12-09
 
 - **Long commands and waits start in the background.** A 7-day measurement of agent shell time [M111]: calls over 60 s
