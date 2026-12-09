@@ -354,11 +354,11 @@ const ANSWER = (quote: string) => json({
 })
 const context = (r: object): string => JSON.stringify('context' in r ? r.context ?? [] : [])
 
-test('a typed /kaguya <question> is Kaguya\'s own answer: one opus call with consult.md, the question last, a false-quote fact dropped and counted', async ($, on) => {
-  const w = world(on, { label: 'TALK', verdicts: [ANSWER('остальные записал в findings')] })
+test('a typed /kaguya <question> is Kaguya\'s own answer: three readings with consult.md that agree, the question last, a false-quote fact dropped and counted', async ($, on) => {
+  const w = world(on, { label: 'TALK', verdicts: [ANSWER('остальные записал в findings'), ANSWER('остальные записал в findings'), ANSWER('остальные записал в findings')] })
   await turn($)
   const r = await $.prompt.submit(promptInput({ text: `/kaguya ${Q}`, origin: { kind: 'composer' } }))
-  expect(w.opus()).toHaveLength(1)
+  expect(w.opus()).toHaveLength(3)
   expect(w.systems[1]).toContain('KAGUYA CONSULT')
   expect(w.opus()[0]?.prompt.endsWith(`[Q] ${Q}`)).toBe(true)
   const note = context(r)
@@ -366,11 +366,26 @@ test('a typed /kaguya <question> is Kaguya\'s own answer: one opus call with con
   expect(note).toContain('остальные записал в findings')
   expect(note).not.toContain('nowhere in the report')
   const [c] = w.logs('work', 'consults')
-  expect([c?.['factsKept'], c?.['factsDropped'], c?.['calls']]).toEqual([1, 1, 1])
+  expect([c?.['factsKept'], c?.['factsDropped'], c?.['calls'], c?.['readings']]).toEqual([1, 1, 3, 'agree'])
+})
+
+test('readings that differ in the sum go to one merge call with every item quote marked, and its answer is the one given', async ($, on) => {
+  const A = (demand: number, quote: string) => json({ verdict: 'ANSWER', position: `Требуйте ${demand}`, answer: 'a', items: [{ what: 'setup fee', amount: demand, src: 'R', quote }], demand, floor: 100 })
+  const w = world(on, { label: 'TALK', verdicts: [A(199, 'остальные записал в findings'), A(355, 'a line the report never had'), A(199, 'остальные записал в findings'), A(554, 'остальные записал в findings')] })
+  await turn($)
+  const r = await $.prompt.submit(promptInput({ text: `/kaguya ${Q}`, origin: { kind: 'composer' } }))
+  expect(w.opus()).toHaveLength(4)
+  const merge = w.opus()[3]?.prompt ?? ''
+  expect(merge).toContain(`[Q] ${Q}\n\n[M]\nReading 1:`)
+  expect(merge).toContain('[R: "a line the report never had"] holds: no')
+  expect(context(r)).toContain("Kaguya's answer to the person's question: Требуйте 554")
+  expect(context(r)).toContain('Three independent readings gave 199, 355, 199; this answer merges them, floor 100.')
+  const [c] = w.logs('work', 'consults')
+  expect([c?.['readings'], c?.['calls']]).toEqual([[199, 355, 199], 4])
 })
 
 test('/kaguya why and /kaguya off stay keywords; a question that starts with one is still a question; no turn yet says so', async ($, on) => {
-  const w = world(on, { label: 'TALK', verdicts: [ANSWER('остальные записал в findings')] })
+  const w = world(on, { label: 'TALK', verdicts: [ANSWER('остальные записал в findings'), ANSWER('остальные записал в findings'), ANSWER('остальные записал в findings')] })
   expect(context(await $.prompt.submit(promptInput({ text: `/kaguya ${Q}`, origin: { kind: 'composer' } })))).toContain('no finished turn yet to take facts from')
   await turn($)
   expect(context(await $.prompt.submit(promptInput({ text: '/kaguya why', origin: { kind: 'composer' } })))).toContain('no verdict in this chat yet')
@@ -378,15 +393,15 @@ test('/kaguya why and /kaguya off stay keywords; a question that starts with one
   expect(w.opus()).toHaveLength(0)
   expect(context(await $.prompt.submit(promptInput({ text: '/kaguya on', origin: { kind: 'composer' } })))).toContain('Kaguya is on for this chat')
   expect(context(await $.prompt.submit(promptInput({ text: '/kaguya why so much?', origin: { kind: 'composer' } })))).toContain("Kaguya's answer")
-  expect(w.opus()).toHaveLength(1)
+  expect(w.opus()).toHaveLength(3)
 })
 
 test('the same question for the same turn, typed and then as a Skill call, is answered once; a failed call says so', async ($, on) => {
-  const w = world(on, { label: 'TALK', verdicts: [ANSWER('остальные записал в findings')] })
+  const w = world(on, { label: 'TALK', verdicts: [ANSWER('остальные записал в findings'), ANSWER('остальные записал в findings'), ANSWER('остальные записал в findings')] })
   await turn($)
   const p = await $.prompt.submit(promptInput({ text: `/kaguya ${Q}`, origin: { kind: 'composer' } }))
   const skill = await $.tool.call({ tool: 'Skill', skill: 'makarasty-tools:kaguya', args: Q })
-  expect(w.opus()).toHaveLength(1)
+  expect(w.opus()).toHaveLength(3)
   expect(context(p)).toContain("Kaguya's answer")
   expect(JSON.stringify(skill)).not.toContain("Kaguya's answer")
 })

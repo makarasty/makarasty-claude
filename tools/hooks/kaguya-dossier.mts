@@ -16,10 +16,17 @@ export type Task = {
   handbacks: string[]
   plan: string[] // open items of the last update_plan
   files: Written[] // the text of files the chat wrote or edited, oldest write first
+  /** The calls of this session's earlier tasks, reads left out, newest last. Shadow 2026-12-09: 5 of 8 false send-backs
+   *  demanded a check or an answer the chat had run or given in an earlier turn of the same session. */
+  earlier: Call[]
 }
 /** One file of the chat's own output: the last version of a Write, or the new text of its Edits, bounded at 12 KB. */
 export type Written = { path: string; text: string; size: number; cut: boolean; turn: number; secret: boolean }
-export const freshTask = (): Task => ({ owner: [], other: [], calls: [], handbacks: [], plan: [], files: [] })
+export const freshTask = (): Task => ({ owner: [], other: [], calls: [], handbacks: [], plan: [], files: [], earlier: [] })
+/** A shell call that runs a check (tests, types, lint, a build, a guard): kept longest when a section is over its cap. */
+export const isCheck = (c: Call): boolean => /^(Bash|PowerShell)$/u.test(c.tool) && /\b(test|tests|vitest|jest|pytest|typecheck|tsc|lint|oxlint|eslint|build|check|guard|selftest)\b/iu.test(c.target)
+/** A closed task's calls kept for the next ones: no reads, at most 200. */
+export const carryEarlier = (t: Task): Call[] => [...t.earlier, ...t.calls.filter((c) => !/^(Read|Grep|Glob)$/u.test(c.tool))].slice(-200)
 
 const MAX_FILE = 12000
 const MAX_FILES_TOTAL = 40000
@@ -68,8 +75,20 @@ export function dossier(d: DossierIn): Dossier {
   let calls = d.task.calls.map((c) => ({ c, line: `${c.tool} ${cap(c.target.replace(/\s+/gu, ' '), 100)} -> ${c.ok ? 'ok' : 'error'}: ${headTail(c.out.replace(/\s+/gu, ' '), 80, 100)}` }))
   const size = (): number => calls.reduce((n, x) => n + x.line.length + 8, 0)
   if (size() > 24000) calls = calls.filter((x) => !/^(Read|Grep|Glob)$/u.test(x.c.tool))
-  while (size() > 24000) calls = calls.slice(1)
+  // the checks go last: shadow 2026-12-08 (a 355-call side session) lost its typecheck run of 50 min before to this cap,
+  // and the judge demanded it
+  while (size() > 24000) {
+    const i = calls.findIndex((x) => !isCheck(x.c))
+    calls = i < 0 ? calls.slice(1) : [...calls.slice(0, i), ...calls.slice(i + 1)]
+  }
   calls.forEach((x, i) => { add(`T${i + 1}`, x.line) })
+  // earlier tasks of this session, newest kept: a check run there still counts unless this task changed the code since
+  let earlier = d.task.earlier.map((c) => ({ c, line: `${c.tool} ${cap(c.target.replace(/\s+/gu, ' '), 100)} -> ${c.ok ? 'ok' : 'error'}: ${headTail(c.out.replace(/\s+/gu, ' '), 60, 100)}` }))
+  while (earlier.reduce((n, x) => n + x.line.length + 8, 0) > 12000) {
+    const i = earlier.findIndex((x) => !isCheck(x.c))
+    earlier = i < 0 ? earlier.slice(1) : [...earlier.slice(0, i), ...earlier.slice(i + 1)]
+  }
+  earlier.forEach((x, i) => { add(`E${i + 1}`, x.line) })
   d.task.handbacks.slice(-6).forEach((t, i) => { add(`H${i + 1}`, cap(t, 1200)) })
   // the worker's earlier reports in this session: an item reported there is reported (a real turn of 2026-12-07 got a
   // false demand for a re-measure plan its previous report already held)
@@ -145,7 +164,19 @@ export function parseVerdict(text: string): Verdict | undefined {
 
 // ---- the consult: the owner's question, answered by Kaguya herself (hooks/kaguya/consult.md) ----
 export type Fact = { src: string; quote: string; shows: string }
-export type Consult = { verdict: 'ANSWER' | 'LOOKUP'; position: string; answer: string; facts: Fact[]; against: string; unknown: string[]; lookups: string[] }
+/** One item of an amount the consult answers with, and the quote that carries it. */
+export type Item = { what: string; amount: number; src: string; quote: string }
+/** `demand` and `floor` are null when the question is not about an amount. */
+export type Consult = { verdict: 'ANSWER' | 'LOOKUP'; position: string; answer: string; facts: Fact[]; items: Item[]; demand: number | null; floor: number | null; against: string; unknown: string[]; lookups: string[] }
+const amount = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null)
+/** Three readings agree when each answered and their demands are equal to the cent (all null counts as equal). */
+export const agree = (cs: readonly (Consult | undefined)[]): boolean =>
+  cs.every((c) => c !== undefined) && new Set(cs.map((c) => (c?.demand === null || c?.demand === undefined ? 'none' : c.demand.toFixed(2)))).size === 1
+/** The `[M]` block the merge reading gets: each reading's position, demand, floor and items, every item quote marked by the program. */
+export function mergeBlock(cs: readonly (Consult | undefined)[], sections: ReadonlyMap<string, string>): string {
+  return cs.map((c, i) => c === undefined ? `Reading ${i + 1}: no answer` : [`Reading ${i + 1}: position: ${c.position}`, `demand: ${String(c.demand)}, floor: ${String(c.floor)}`,
+    ...c.items.map((it) => `- ${it.what}: ${it.amount} [${it.src}: "${it.quote}"] holds: ${quoteHolds({ src: it.src, quote: it.quote }, sections) ? 'yes' : 'no'}`)].join('\n')).join('\n\n')
+}
 /** The consult's JSON object, bare or fenced; undefined when there is none, the verdict is neither ANSWER nor LOOKUP, or an
  *  ANSWER has neither a position nor an answer. A fact that is not an object with a string source and quote is dropped. */
 export function parseConsult(text: string): Consult | undefined {
@@ -153,7 +184,8 @@ export function parseConsult(text: string): Consult | undefined {
   const verdict = (['ANSWER', 'LOOKUP'] as const).find((v) => v === o?.['verdict'])
   if (o === undefined || verdict === undefined) return undefined
   const facts = list(o['facts']).map(rec).flatMap((f) => (typeof f['src'] === 'string' && f['src'] !== '' && typeof f['quote'] === 'string' ? [{ src: f['src'], quote: f['quote'], shows: s(f['shows']) }] : []))
-  const c: Consult = { verdict, position: s(o['position']), answer: s(o['answer']), facts, against: s(o['against']), unknown: strs(o['unknown']), lookups: strs(o['lookups']) }
+  const items = list(o['items']).map(rec).flatMap((x) => (typeof x['what'] === 'string' && amount(x['amount']) !== null ? [{ what: x['what'], amount: amount(x['amount']) ?? 0, src: s(x['src']), quote: s(x['quote']) }] : []))
+  const c: Consult = { verdict, position: s(o['position']), answer: s(o['answer']), facts, items, demand: amount(o['demand']), floor: amount(o['floor']), against: s(o['against']), unknown: strs(o['unknown']), lookups: strs(o['lookups']) }
   return verdict === 'ANSWER' && c.position === '' && c.answer === '' ? undefined : c
 }
 

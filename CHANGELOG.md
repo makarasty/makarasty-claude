@@ -1,5 +1,18 @@
 # Changelog
 
+## makarasty-tools 1.20.110 — 2026-12-09
+
+- **Kaguya counts what ran earlier in the session.** A judged hand-over closed the task and dropped its calls, so a check or an answer from one turn
+  before was "not run": 5 of the 8 false send-backs in the 2026-12-08 shadow (cards 7, 8, 10, 14, 19). `carryEarlier()` keeps the closed task's calls
+  (no reads, at most 200) in `task.earlier`; the dossier shows them as `[E…]` (12 KB), the TURN look-up searches them, and the prompt says a check
+  there counts unless this task changed the code since. Over the `[T]` and `[E]` caps the checks go last (`isCheck()`): a 355-call turn lost its
+  typecheck run to the cap. A background agent's notification now reaches `[H]` (as in Kaguya v2). Replay on 5 real turns [M110]: card 7's false
+  send-back 1/3 to 0/3, real demands on cards 6 and 15 kept, one source demand on card 15 moved to not_verified (3/3 to 0/3).
+- **The consult answers from three readings.** Three readings run in parallel; when their sums differ, a fourth call merges them, keeping each item
+  a reading carried with a quote the program found word for word. The JSON gained `items`, `demand` and `floor`; the note now says what the three
+  readings gave. On the two real questions the merge brought q2 to 2 of 3 equal ($2,535.42) and left q1 spread ($564-$823) [M110]. Cost: 3-4 Opus
+  calls instead of 1, up to 480 s.
+
 ## makarasty-tools 1.20.109 — 2026-12-09
 
 - **selfreview shows how much subagent work goes to checking.** New rows: subagents, review/check subagents (by agent

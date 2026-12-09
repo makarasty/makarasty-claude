@@ -4,7 +4,7 @@ import { ownWords, pastes } from './own-words.mts'
 import { chatFacts } from './title-status.ts'
 import { liveChats } from './push-wave.ts'
 import { DOUBT_MAX, DOUBT_MODEL, DOUBT_SYSTEM, JUDGED, LABEL_MODEL, LABEL_SYSTEM, freshTurn, gate, labelPrompt, noteCall, parseDoubt, parseLabel, type Turn } from './kaguya-trigger.mts'
-import { SLOT_SCRIPT, checksLine, dossier, insideRepo, freshTask, keepEnds, maskedJson, parseLookup, quoteHolds, turnMatches, parseConsult, parseVerdict, readable, recordWrite, verify, type Consult, type Lookup, type LookupResult, type Task, type Verdict } from './kaguya-dossier.mts'
+import { SLOT_SCRIPT, agree, carryEarlier, checksLine, mergeBlock, dossier, insideRepo, freshTask, keepEnds, maskedJson, parseLookup, quoteHolds, turnMatches, parseConsult, parseVerdict, readable, recordWrite, verify, type Consult, type Lookup, type LookupResult, type Task, type Verdict } from './kaguya-dossier.mts'
 
 // Kaguya, the strict second reader of a hand-over (owner, 2026-12-07: a checker that refuses «не проверено» when the
 // check can run, demands the unfixed findings, argues with facts, also with him). Shape from the Fable review of that day
@@ -155,7 +155,7 @@ async function runLookup($: D, repo: Repo, l: Lookup, t: Task, allowedUrls: stri
     const text = await $.fs.read(`${repo.top}/${path}`).catch(() => undefined)
     return text === undefined ? 'no such file' : text.split('\n').slice(l.from - 1, l.to).map((x, i) => `${l.from + i}: ${x}`).join('\n').slice(0, 12000)
   }
-  if (l.op === 'TURN') return turnMatches(t.calls, l.re)
+  if (l.op === 'TURN') return turnMatches([...t.calls, ...t.earlier.map((c) => ({ ...c, tool: `(earlier task) ${c.tool}` }))], l.re)
   if (l.op === 'FETCH' && !allowedUrls.includes(l.url)) return 'refused: the URL is not in the material'
   return withSlot($, 'not available: two look-ups of other chats are running', async () => {
     // one process each, well inside the 30 s stale line
@@ -327,31 +327,50 @@ async function consult($: D, s: Snapshot, question: string): Promise<string> {
     const m = await measured($, repo, s)
     const rulingLines = await rulingsFor($, repo, s.turn.edits.map((p) => p.replaceAll('\\', '/').replace(`${repo.top}/`, '')))
     const system = [{ text: await $.fs.read(`${$.plugin.root}/hooks/kaguya/consult.md`), cache: true as const }, { text: await rules($, repo), cache: true as const }]
-    const lookups: LookupResult[] = []
-    const rounds = 3
-    const build = (left: number) => { const d = dossierOf(s, m, 'D', 'CONSULT', rulingLines, lookups, left); return { text: `${d.text}\n\n[Q] ${q}`, sections: new Map(d.sections).set('Q', q), wCut: d.wCut } }
-    let built = build(rounds)
-    for (let round = 0; round <= rounds; round++) {
-      if ((await $.clock.now()) - t0 > 240000) { line['fail'] = 'time: 240 s'; break }
-      const over = await spend($, 'D', 'opus')
-      if (over !== undefined) { line['fail'] = over; break }
-      calls++
-      const r = await $.model.complete({ model: 'opus', effort: 'high', maxTokens: 8000, timeoutMs: 150000, system, prompt: built.text }).catch((err: unknown) => ({ isAnswered: false as const, reason: String(err) }))
-      if ('usage' in r && r.usage !== undefined) usage += (r.usage.input_tokens ?? 0) + (r.usage.output_tokens ?? 0) + (r.usage.cache_creation_input_tokens ?? 0)
-      if (!r.isAnswered) { line['fail'] = `model: ${'reason' in r ? r.reason.slice(0, 200) : 'no answer'}`; break }
-      c = parseConsult(r.text ?? '')
-      if (c === undefined) { line['fail'] = 'unparseable answer'; break }
-      if (c.verdict !== 'LOOKUP') break
-      if (round === rounds) { line['fail'] = 'still asking for look-ups after the last round'; c = undefined; break }
-      for (const req of c.lookups.slice(0, 6)) {
-        const l = parseLookup(req)
-        lookups.push({ req, out: l === undefined ? 'refused: not a look-up this program runs' : await runLookup($, repo, l, s.task, built.text).catch(() => 'failed') })
+    // one reading: the dossier, the question, look-up rounds; `merge` is the [M] block of three earlier readings
+    const reading = async (merge: string): Promise<{ c: Consult | undefined; sections: Map<string, string>; wCut: number; fail?: string }> => {
+      const lookups: LookupResult[] = []
+      const rounds = merge === '' ? 3 : 0
+      const build = (left: number) => { const d = dossierOf(s, m, 'D', 'CONSULT', rulingLines, lookups, left); return { text: `${d.text}\n\n[Q] ${q}${merge === '' ? '' : `\n\n[M]\n${merge}`}`, sections: new Map(d.sections).set('Q', q), wCut: d.wCut } }
+      let built = build(rounds), r1: Consult | undefined
+      for (let round = 0; round <= rounds; round++) {
+        if ((await $.clock.now()) - t0 > 480000) return { c: undefined, ...built, fail: 'time: 480 s' }
+        const over = await spend($, 'D', 'opus')
+        if (over !== undefined) return { c: undefined, ...built, fail: over }
+        calls++
+        const r = await $.model.complete({ model: 'opus', effort: 'high', maxTokens: 8000, timeoutMs: 150000, system, prompt: built.text }).catch((err: unknown) => ({ isAnswered: false as const, reason: String(err) }))
+        if ('usage' in r && r.usage !== undefined) usage += (r.usage.input_tokens ?? 0) + (r.usage.output_tokens ?? 0) + (r.usage.cache_creation_input_tokens ?? 0)
+        if (!r.isAnswered) return { c: undefined, ...built, fail: `model: ${'reason' in r ? r.reason.slice(0, 200) : 'no answer'}` }
+        r1 = parseConsult(r.text ?? '')
+        if (r1 === undefined) return { c: undefined, ...built, fail: 'unparseable answer' }
+        if (r1.verdict !== 'LOOKUP') return { c: r1, ...built }
+        if (round === rounds) return { c: undefined, ...built, fail: 'still asking for look-ups after the last round' }
+        for (const req of r1.lookups.slice(0, 6)) {
+          const l = parseLookup(req)
+          lookups.push({ req, out: l === undefined ? 'refused: not a look-up this program runs' : await runLookup($, repo, l, s.task, built.text).catch(() => 'failed') })
+        }
+        built = build(rounds - round - 1)
       }
-      built = build(rounds - round - 1)
+      return { c: undefined, ...built, fail: 'no answer' }
+    }
+    // M108 (2026-12-09): one reading gave $1,432 to $2,535 on the same question across runs; three readings and a merge
+    // that keeps every item a holding quote carries make the same material give one answer
+    const three = await Promise.all([reading(''), reading(''), reading('')])
+    const got = three.filter((x) => x.c !== undefined)
+    let built = three[0] ?? { c: undefined, sections: new Map<string, string>(), wCut: 0 }
+    if (got.length === 0) line['fail'] = three.find((x) => x.fail !== undefined)?.fail ?? 'no answer'
+    else if (agree(three.map((x) => x.c))) { built = got[0] ?? built; c = built.c; line['readings'] = 'agree' }
+    else {
+      const merged = await reading(mergeBlock(three.map((x) => x.c), built.sections))
+      line['readings'] = three.map((x) => x.c?.demand ?? null)
+      built = merged.c === undefined ? (got[0] ?? built) : merged
+      c = built.c
+      if (merged.c === undefined) line['mergeFail'] = merged.fail ?? 'no answer'
     }
     wCut = built.wCut
     if (c !== undefined) {
-      const facts = c.facts.filter((f) => quoteHolds(f, built.sections))
+      const sections = built.sections
+      const facts = c.facts.filter((f) => quoteHolds(f, sections))
       kept = facts.length; dropped = c.facts.length - facts.length
       c = { ...c, facts }
     }
@@ -359,7 +378,7 @@ async function consult($: D, s: Snapshot, question: string): Promise<string> {
   Object.assign(line, { position: (c?.position ?? '').slice(0, 300), answer: (c?.answer ?? '').slice(0, 1500), factsKept: kept, factsDropped: dropped, lookups: [], writtenCut: wCut, tokens: usage, calls, seconds: Math.round(((await $.clock.now()) - t0) / 1000) })
   await logEntry($, repo, 'consults', line).catch(() => undefined)
   if (c === undefined) await logEntry($, repo, 'verdicts', { trigger: 'consult', verdict: 'FAILED', fail: line['fail'] ?? 'no answer' }).catch(() => undefined)
-  return noteOfConsult(c)
+  return noteOfConsult(c, Array.isArray(line['readings']) ? line['readings'].map((x: unknown) => (typeof x === 'number' ? x : null)) : [])
 }
 
 /** A turn of his chat ended with an answer: the gate, the label, and the judge, all after the turn is over. */
@@ -404,10 +423,11 @@ const noteOf = (v: Verdict | undefined): string => v === undefined
     ...v.demands.map((d, i) => `${i + 1}. ${d.do} (proof wanted: ${d.proof})`),
     ...(v.question ? [`Question for the person: ${v.question}`] : []), ...(v.offer ? [`Offer: ${v.offer}`] : []),
     'Give this to the person as it is; for each demand say in one line whether this chat does it now or disputes it with a fact.'].join('\n')
-const noteOfConsult = (c: Consult | undefined): string => c === undefined
+const noteOfConsult = (c: Consult | undefined, readings: readonly (number | null)[] = []): string => c === undefined
   ? 'Kaguya: no answer (the model call failed or the budget is spent). The log has the reason.'
   : [`Kaguya's answer to the person's question: ${c.position}`, '', c.answer, '',
     ...(c.facts.length ? ['Facts:', ...c.facts.map((f) => `- ${f.shows} [${f.src}: "${f.quote}"]`)] : []),
+    ...(readings.length ? [`Three independent readings gave ${readings.map((x) => (x === null ? 'no sum' : String(x))).join(', ')}; this answer merges them${c.floor === null ? '' : `, floor ${c.floor}`}.`] : []),
     ...(c.against ? [`Strongest point against: ${c.against}`] : []), ...(c.unknown.length ? [`Not checked: ${c.unknown.join('; ')}`] : []),
     'Give this to the person as it is. This chat may add one line under it where it disagrees, with a fact.'].join('\n')
 async function lastVerdicts($: D): Promise<string> {
@@ -433,7 +453,7 @@ function liveSnap(): Snapshot | undefined {
   if (p === undefined && calls.length === 0 && turn.edits.length === 0) return undefined
   if (p?.task === task) return p
   const own = (xs: Task['owner']): Task['owner'] => xs.filter((x) => !(p?.task.owner.includes(x) ?? false))
-  const merged: Task = p === undefined ? task : { ...((p.task.first ?? task.first) === undefined ? {} : { first: p.task.first ?? task.first }), owner: [...p.task.owner, ...own(task.owner)], other: [...p.task.other, ...task.other], calls: [...p.task.calls, ...calls], handbacks: [...p.task.handbacks, ...task.handbacks], plan: task.plan, files: [...p.task.files.filter((f) => !task.files.some((g) => g.path === f.path)), ...task.files] }
+  const merged: Task = p === undefined ? task : { ...((p.task.first ?? task.first) === undefined ? {} : { first: p.task.first ?? task.first }), owner: [...p.task.owner, ...own(task.owner)], other: [...p.task.other, ...task.other], calls: [...p.task.calls, ...calls], handbacks: [...p.task.handbacks, ...task.handbacks], plan: task.plan, earlier: p.task.earlier, files: [...p.task.files.filter((f) => !task.files.some((g) => g.path === f.path)), ...task.files] }
   return { turn: p === undefined ? turn : { ...p.turn, edits: [...p.turn.edits, ...turn.edits] }, task: merged, final: p?.final ?? '', asked: task.owner.at(-1)?.text ?? p?.asked ?? '', at: p?.at ?? 0, said: p?.said ?? said.slice(-4) }
 }
 /** The skill: `kaguya` / `kaguya check` re-reads the turn before and answers with the verdict; `why` lists the last
@@ -481,7 +501,12 @@ export const register: Register = (on) => {
         const paste = pastes(e.text).slice(0, 12000)
         task.owner.push({ at, text: ownWords(e.text).slice(0, 8000), origin: kind, ...(paste === '' ? {} : { pasted: paste }) })
       }
-      else if (e.turnId === undefined) task.other.push({ at, text: e.text.slice(0, 300), origin: kind })
+      else if (e.turnId === undefined) {
+        // what a background agent hands back arrives as a notification: kept for [H], not cut to a line (as Kaguya v2)
+        const isNote = /<task-notification\b/u.test(e.text)
+        task.other.push({ at, text: e.text.slice(0, isNote ? 3000 : 300), origin: kind })
+        if (isNote) task.handbacks.push(e.text.slice(0, 1200))
+      }
       if (e.turnId === undefined) turnOrigin = kind
       if (cmd === undefined && ownerOrigin(kind) && e.turnId === undefined) void atPrompt($, e.text).catch(() => undefined)
     }
@@ -527,7 +552,7 @@ export const register: Register = (on) => {
     previous = snap
     turn = freshTurn()
     // a judged hand-over closes the task: the next one starts from the person's next words
-    if (gate(snap.turn).eligible) task = { ...freshTask(), ...(task.first === undefined ? {} : { first: task.first }) }
+    if (gate(snap.turn).eligible) task = { ...freshTask(), ...(task.first === undefined ? {} : { first: task.first }), earlier: carryEarlier(task) }
     void atTurnEnd($, snap).catch(() => undefined)
     return r
   }).catch((_$, e, next) => next(e))

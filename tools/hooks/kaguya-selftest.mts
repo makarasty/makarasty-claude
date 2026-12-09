@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import * as D from './kaguya-dossier.mts'
 import { ownWords, pastes } from './own-words.mts'
-import { dossier, entries, freshTask, mask, maskedJson, parseConsult, parseLookup, parseVerdict, quoteHolds, readable, recordWrite, verify, type DossierIn } from './kaguya-dossier.mts'
+import { agree, carryEarlier, dossier, entries, mergeBlock, freshTask, mask, turnMatches, maskedJson, parseConsult, parseLookup, parseVerdict, quoteHolds, readable, recordWrite, verify, type DossierIn } from './kaguya-dossier.mts'
 // the slot script arrives with round 2; before it, the slot case fails on an empty script
 const SLOT_SCRIPT = 'SLOT_SCRIPT' in D && typeof D.SLOT_SCRIPT === 'string' ? D.SLOT_SCRIPT : ''
 
@@ -41,6 +41,26 @@ ok('dossier: a prompt that is only his paste keeps the paste under his section a
   assert.equal(pastes('исправь <system-reminder>x</system-reminder>'), '')
 })
 
+ok('dossier: calls of the session\'s earlier tasks show as [E], reads left out, capped; TURN finds them', () => {
+  const closed = { ...freshTask(), calls: [{ tool: 'Read', target: '/a.ts', ok: true, out: 'x' }, { tool: 'Bash', target: 'npm run typecheck', ok: true, out: 'exit 0' }] }
+  const earlier = carryEarlier(closed)
+  assert.deepEqual(earlier.map((c) => c.tool), ['Bash'])
+  const d = dossier(input({ task: { ...freshTask(), earlier } }))
+  assert.equal(d.sections.get('E1'), 'Bash npm run typecheck -> ok: exit 0')
+  const many = Array.from({ length: 400 }, (_, i) => ({ tool: 'Bash', target: `cmd ${i}`, ok: true, out: 'y'.repeat(300) }))
+  const big = dossier(input({ task: { ...freshTask(), earlier: carryEarlier({ ...freshTask(), calls: many }) } }))
+  const e = [...big.sections].filter(([k]) => /^E\d+$/u.test(k))
+  assert.ok(e.reduce((sum, [, v]) => sum + v.length + 8, 0) <= 12000 && (e.at(-1)?.[1] ?? '').startsWith('Bash cmd 399'))
+  assert.match(turnMatches([...freshTask().calls, ...earlier.map((c) => ({ ...c, tool: `(earlier task) ${c.tool}` }))], 'typecheck'), /^\(earlier task\) Bash npm run typecheck/u)
+})
+
+ok('dossier: over the [T] cap the oldest non-check calls go first, an old typecheck run stays', () => {
+  const calls = [{ tool: 'Bash', target: 'npm run typecheck', ok: true, out: 'exit 0' }, ...Array.from({ length: 300 }, (_, i) => ({ tool: 'Edit', target: `/f${i}.ts`, ok: true, out: 'z'.repeat(200) }))]
+  const d = dossier(input({ task: { ...freshTask(), calls } }))
+  assert.equal(d.sections.get('T1'), 'Bash npm run typecheck -> ok: exit 0')
+  assert.ok(!(d.sections.get('T2') ?? '').startsWith('Edit /f0.ts'))
+})
+
 ok('dossier: the call list keeps its cap by dropping reads first, the whole stays under 100 KB', () => {
   const calls = [...Array.from({ length: 400 }, (_, i) => ({ tool: 'Read', target: `/f${i}.ts`, ok: true, out: 'x'.repeat(200) })), { tool: 'Bash', target: 'git push', ok: true, out: 'pushed' }]
   const d = dossier(input({ task: { ...freshTask(), owner: [], other: [], calls }, final: 'y'.repeat(50000), diff: 'z'.repeat(40000) }))
@@ -67,6 +87,19 @@ ok('consult: the JSON bare or fenced; a non-string fact and a missing field are 
   assert.equal(parseConsult('{"verdict":"ANSWER"}'), undefined)
   assert.equal(parseConsult('{"verdict":"PASS","position":"p"}'), undefined)
   assert.equal(parseConsult('no json'), undefined)
+})
+
+ok('consult: items, demand and floor parsed; readings agree only on equal demands; the merge block marks each item quote', () => {
+  const one = (d: number | null, q = 'вернуть деньги за все'): string => JSON.stringify({ verdict: 'ANSWER', position: 'p', items: [{ what: 'setup fee', amount: 199, src: 'O1', quote: q }, { what: 'bad', amount: 'x' }], demand: d, floor: 100 })
+  const a = parseConsult(one(199)), b = parseConsult(one(199.001)), c = parseConsult(one(355, 'a quote that is not there'))
+  assert.deepEqual(a?.items, [{ what: 'setup fee', amount: 199, src: 'O1', quote: 'вернуть деньги за все' }])
+  assert.equal(a?.floor, 100)
+  assert.equal(parseConsult('{"verdict":"ANSWER","position":"p","demand":"lots"}')?.demand, null)
+  assert.ok(agree([a, b, a]) && !agree([a, c, a]) && !agree([a, undefined, a]) && agree([parseConsult('{"verdict":"ANSWER","position":"p"}'), parseConsult('{"verdict":"ANSWER","position":"q"}')]))
+  const block = mergeBlock([a, undefined, c], new Map([['O1', 'мы хотим вернуть деньги за все, реально']]))
+  assert.match(block, /^Reading 1: position: p\ndemand: 199, floor: 100\n- setup fee: 199 \[O1: "вернуть деньги за все"\] holds: yes/u)
+  assert.match(block, /Reading 2: no answer/u)
+  assert.match(block, /Reading 3:[\s\S]*holds: no$/u)
 })
 
 ok('written files: a Write is the last version, Edits add their new text, a secret path keeps none, the cap leaves out the oldest', () => {

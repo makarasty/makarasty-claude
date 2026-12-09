@@ -2398,3 +2398,16 @@ classifier lets a start through on a turn whose words do not name it. Re-count w
 - **Status:** rules kept; `rules.mts` now drops a run whose reply holds a tool call written as text from the tally
   and the judge, and R019 allows the tools its rule asks for. Open: Kaguya's shadow judge after every hand-over turn
   (5 of 15 send-backs right on 2026-12-09, changelog 1.20.108); `ship`'s red team stacked on `review --loop`.
+
+## M110 — Kaguya: earlier-task calls on replayed shadow turns, and the consult as three readings plus a merge (2026-12-09)
+- **Earlier-task calls (`[E]`), replay:** 5 real shadow turns of 2026-12-08 rebuilt from their transcripts (cards 6, 7, 8, 10, 15 of the 20 marked
+  in marks.jsonl), the committed prompt and dossier against the new ones, `claude -p --model opus --effort high`, 3 runs each, $4.10. A replay
+  cannot rebuild the live task window (the hook's state since its last judged hand-over), so card 8's false demand did not reproduce in either arm
+  (PASS 3/3 both) and card 10 drew a CI demand in both arms instead of its live one. Card 7 (false send-back): sent back 1/3 -> 0/3. Card 6 (real
+  demands): sent back 3/3 -> 3/3, the goodwill rewrite kept 3/3. Card 15 (real demands): the Russian-PDF check kept 3/3 -> 3/3; a second source
+  demand (the Sept 17 opt-out email) 3/3 -> 0/3, moved to not_verified; no `[E]` line names it, so it is a shift of the judge, not a settled fact.
+- **Consult sum, three readings and a merge** (the same two questions as M108, 3 procedures each = 9 readings and 3 merges per question, $9.40):
+  q1 merged $822.51, $564.20, $798.51 (readings 433-798); q2 merged $1,631.37, $2,535.42, $2,535.42 (readings 1,432-2,535). One reading per run
+  (M108, 1.20.107): q1 $564-$788, q2 $1,432-$2,535. The merge brings q2 to 2 of 3 equal and leaves q1 as wide: the material does not fix one number.
+- **Status:** 1.20.110 ships `[E]` and the three-reading consult, whose note now shows the three sums, so the spread is visible to the owner instead
+  of one sampled number. Open: a consult that gives one number on material that does not fix one.

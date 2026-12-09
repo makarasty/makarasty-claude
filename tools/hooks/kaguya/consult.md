@@ -60,6 +60,18 @@ When `[F]` says `lookups_left: 0`, answer with what you have.
 ## Output
 
 One JSON object and nothing else, valid JSON: escape every double quote inside a string as \".
+When the question is about an amount, `items` lists each item of your sum with its amount (a number) and the quote
+that carries it, `demand` is their sum and `floor` the least you would accept; otherwise `items` is empty and
+`demand` and `floor` are null.
+
+## When readings are given
+
+When the message ends with `[M]`, three independent readings of this same material answered first; the program has
+marked each of their item quotes `holds: yes` or `holds: no` (word for word in the cited section). Build the one
+final answer from them: every item a reading carried with a quote that holds, counted once, unless another reading
+quoted a line that refutes that very item (a contract line, their written words, the owner's word), and then say
+which line. An item whose quote does not hold is out. Write the full answer as usual from that list; say in `answer`
+in one line how the readings differed, if they did.
 `answer`, `position`, `against` and `unknown` in the language of the owner's latest message, plain words, no
 code ids or file paths without half a sentence saying what each is.
 
@@ -68,6 +80,9 @@ code ids or file paths without half a sentence saying what each is.
   "position": "<one line: your answer, with the number or the decision>",
   "answer": "<the full answer: what to do and why, in short plain paragraphs; exact replacement lines for a text>",
   "facts": [ { "src": "O3", "quote": "<word for word from that section, 12 to 300 characters>", "shows": "<what it proves, one line>" } ],
+  "items": [ { "what": "<one item of the sum, plain words>", "amount": 0, "src": "O3", "quote": "<words from that section that carry this item>" } ],
+  "demand": 0,
+  "floor": 0,
   "against": "<the strongest fact against your position and why it does not change it>",
   "unknown": [ "<what you could not check, and what would settle it>" ],
   "lookups": [ "<request>" ]

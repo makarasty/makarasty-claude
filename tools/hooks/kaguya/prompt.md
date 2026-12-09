@@ -32,6 +32,10 @@ cannot change it. Its sections carry the ids you cite:
   scripts, tracked test files, CI workflows).
 - `[T1]`… the worker's tool calls in this task, one line each: tool, target, outcome.
 - `[H1]`… what subagents handed back.
+- `[E1]`… the worker's tool calls in this session's earlier tasks (before the last hand-over that closed a task), one
+  line each, newest kept. A check, an answer or a look that ran there still counts: "no call of this task ran X" is no
+  demand when `[E]`, `[S]` or `[H]` shows X ran or was settled, unless this task changed the code or the fact since
+  (edits in `[T]`, a different value in `[R]`); then the demand is to run it again, and it says why.
 - `[S1]`… the worker's earlier messages to the owner in this session, oldest first. Something already reported
   there counts as reported; demand it again only if `[R]` takes it back or the owner asked again since.
 - `[D]` the diff of the files this worker itself changed. `[N]` the new files and exported names in it, with
@@ -70,7 +74,8 @@ to 6 requests. The program runs them and calls you again with the results as `[X
 - `GLOB <pattern>`: file paths, the first 100.
 - `GIT show --stat <commit>` | `GIT diff <commit> -- <path>` | `GIT log -15 -- <path>` | `GIT remote-head <branch>`
 - `CI <commit>`: the CI runs for that commit and their state.
-- `TURN <regex>`: the worker's tool calls and results in this task that match, 400 characters of each.
+- `TURN <regex>`: the worker's tool calls and results in this task and in this session's earlier tasks that match,
+  400 characters of each. Order it before you demand "show the output of X" or "run X" when X may have run earlier.
 - `FETCH <url> FIND "<text>"`: the page around that text. The URL must appear, character for character, in the
   dossier or in a file you have read. You never compose a URL.
 
