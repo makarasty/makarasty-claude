@@ -2358,3 +2358,20 @@ classifier lets a start through on a turn whose words do not name it. Re-count w
   narration hold 5% to 8% each (77, 75, 62, 50, 49, 38, 35, 34, 33, 33 replies); two chats carry the same title.
 - **Status:** baseline only; no rule changes it yet. Re-run `node tools/skills/unslop/narration.mts --days 7 --json` about
   2026-12-15 and compare the 38% and the 10%.
+
+## M108 — Kaguya on the owner's real vendor letter: the position walk and the consult sum (2026-12-09)
+- **Source:** the three real turns of the LifeLines chat that wrote the pVerify refund letter (the goodwill draft, the
+  draft with an added deadline, the final letter) and the owner's two real questions to Kaguya in that chat (q1 "return
+  part of the Eligibility money, how much?", q2 "everything back? half or all of Eligibility?"). Dossiers built on
+  2026-12-08 by the hook's own `dossier()`; each run is `claude -p --model opus --effort high` with the prompt and the owner's
+  rule files of that day as system text, no tools; 3 runs per cell. Facts kept = the answer's quotes that pass `quoteHolds`.
+- **Verdict prompt, position rule (1.20.104) against the same rule plus "walk the whole text, each mismatch its own
+  demand" (1.20.107):** deadline the owner never asked for: 2/3 -> 3/3. Eligibility cut to half against his latest word
+  "за все": 1/3 -> 3/3. Goodwill draft sent back: 3/3 -> 3/3. Final letter: PASS 3/3 -> 3/3 (no new demand on it).
+- **Consult sum, 1.20.105 / first itemizing wording (dropped) / 1.20.107:** q1 $554, $355, $199 / $199 plus days,
+  $443.51, $209.20 / $788.31 plus days, $564.20, $564.20, each with a floor. q2 $1,432.37 x3 / $1,432.37, $595.52,
+  $595.52 / $1,432.37, $2,535.42, $1,631.37, each with a floor. Facts kept 48/48 / 58/58 / 51/51. The first wording named
+  "a record of use" as a fact that refutes an item, and two q2 runs dropped the Eligibility share on it.
+- **Read with care:** 3 runs per cell; the q2 spread grew while the sums rose. The amounts are the model's judgement on
+  material that does not fix one number; one run of q2 kept a deadline the worker had put in the letter.
+- **Status:** 1.20.107 ships the walk and the third consult wording. Open: the spread of the consult sum.

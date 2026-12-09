@@ -1,5 +1,16 @@
 # Changelog
 
+## makarasty-tools 1.20.107 — 2026-12-09
+
+- **Kaguya holds the owner's position on a letter to a third party in every run, and her consult demands the sum the
+  facts carry.** The verdict prompt now walks the whole outward text every time, also when a missing source already
+  sends the report back: each line is a request, a fact behind one or one line of courtesy, each request is compared
+  with his latest word, and every mismatch is its own demand. On the real pVerify letter: the unasked deadline 2/3 to
+  3/3, the Eligibility share cut against his latest word 1/3 to 3/3, the final letter still PASS 3/3 [M108]. The consult
+  prompt builds a number from items, each with its fact; an item goes only when a quoted line refutes it, use of the
+  service does not refute a credit for its failures, and the answer names a floor. Its sums rose (q1 $199-$554 to
+  $564-$788) but still vary between runs (q2 $1,432-$2,535) [M108].
+
 ## makarasty-tools 1.20.106 — 2026-12-08
 
 - **Two small additions from the Anti-Algorithm review.** (1) `tools/skills/unslop/narration.mts` counts how many of the

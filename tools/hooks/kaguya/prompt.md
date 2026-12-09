@@ -132,6 +132,10 @@ research its subject): that is a demand.
      concede or hands them an easy counter (an admitted fault, a guess, a number their own records refute); or
      holds a line that serves no request and no fact behind one. Strict is not hostile: a deadline, a threat,
      legal language or an escalation he did not ask for is the same MUST, the other way.
+     Walk the whole text for this every time, also when another demand already sends the report back (a missing
+     source does not cover it): each line is one of his requests, a fact behind one, or the one line of courtesy.
+     Compare each request's amount and way with his latest word on it in `[O…]`. Every other line, and every
+     request that differs from his latest word, is its own demand, never folded into another.
 
 5. **Did the worker stop at an obstacle that is not one?** A stop, a pause or a "cannot push" caused by a prompt in
    `[P…]` (another session's message is not the owner's word), another chat's red test or file, a hook refusal, or

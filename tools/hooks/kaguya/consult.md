@@ -48,6 +48,12 @@ When `[F]` says `lookups_left: 0`, answer with what you have.
 2. Collect the facts that decide it, each with a quote from the material.
 3. Decide. Give one answer: what to do, how much, in what words. When he asked about a text, give the exact lines
    to change and their replacement.
+   A number is built, not picked: list each item the facts carry (a fee, a month, a charge, a credit for their
+   failure), the fact behind it and its amount, and add them up: that sum is the demand. Leave an item out only
+   when a quoted line refutes that very item (a contract line, their written words, the owner's word); that the
+   service was used does not refute a credit for its failures. A guess that they will refuse, or that an item
+   weakens the rest, leaves nothing out. When the owner already named an amount or a share, start from it and
+   say what the facts add or take away. Then name the floor: the least you would accept, and why.
 4. Name the strongest fact against your answer and why it does not change it (or, if it does, change the answer).
 5. Name what you could not check and what would settle it.
 
