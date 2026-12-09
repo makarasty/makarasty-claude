@@ -34,7 +34,7 @@ Messages reach chats of other accounts too: a fleet coordinator on another accou
      the new chat and back to its old one in about 2 s, and raises it when a Claude window is in front [M71], so
      `start` waits (exit 4, "queued") while memory is low or a Claude window is in front (that one 10 min at most: he
      works in one all day), and this chat's timer starts it later; `inbox.mts status` shows queued starts and the last automatic actions. The file
-     `<config>/makarasty/dispatch.off` turns all of this off: then offer a card. A relaunch of a chat near 700K
+     `<config>/makarasty/dispatch.off` turns all of this off: then offer a card. A relaunch of a chat near 500K
      context, when answers.md holds his standing answer for it, needs no typed words: `inbox.mts start <same
      profile> <same folder> <name> --standing "<a piece of that answers.md line>" --relaunch-of <old app id>`
      (one relaunch per old chat; it copies the old chat's model and effort and ignores `--model`), then the

@@ -2478,8 +2478,9 @@ classifier lets a start through on a turn whose words do not name it. Re-count w
   cache, 200K+, about an hour idle); 2.1.333 stopped re-attaching uploaded files and saved tool results after a
   compaction. The 400K version number and the prompt's wording were not confirmed in official text.
 - **Not measured:** silent loss at 400-500K (no chat was compacted there; [M64] ran at 720-742K); other machines.
-**Rule:** keep `autoCompactWindow` 1000000 and the 700K relaunch; add one soft line at 500K
-(`MAKARASTY_HANDOFF_SOFT_AT`) that does nothing by itself (owner, 2026-12-09: «уменьшить до 500, но не критически, не
-автоматически»). Recount on 2026-12-23 (soft lines, handoffs at 500-700K, corrections in continuation chats, cache
-reads above 500K); drop the line without an effect. `docs/CONTEXT.md`.
+**Rule:** keep `autoCompactWindow` 1000000 and handoffs; the relaunch mark moves from 700K to 500K, every 150K above
+unchanged (owner, 2026-12-09: «давай переместим этот 700 тысяч на 500 тысяч. И все остальное так и оставим»; a soft
+500K line shipped in 1.20.115 was replaced the same day). Recount on 2026-12-23 (handoffs per day, corrections in
+continuation chats' prompts 2-11 against 8.9% here, «я же просил» after a handoff, cache reads above 500K); move it
+back if corrections rise. `docs/CONTEXT.md`.
 **Status:** scripts in the scratchpad of session 51d5cc1b (scan/scan.mjs, analyze.mjs, soft.mjs), not kept.

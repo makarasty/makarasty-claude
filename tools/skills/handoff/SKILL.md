@@ -149,7 +149,7 @@ handoff file (a fresh context, a fleet coordinator, `from <chat>`). A card you s
 
 `mcp__ccd_session__start_session`, with `context` "fresh", `use_worktree` false (the prompt below moves
 to the checkout itself), `initiation` "user_asked" on any turn the person's own message started (his standing
-answers: relaunch at 700K «Да, все чаты», 2026-11-12; a needed card is started, not left, 2026-12-08), else
+answers: relaunch at 500K «Да, все чаты», 2026-11-12, mark moved from 700K on 2026-12-09; a needed card is started, not left, 2026-12-08), else
 "own_initiative" (the app refuses a start on a turn a background notice or another session started; the tools hook
 `cards.ts` names the card again at his next message, and you start it then with `proposal_id`):
 

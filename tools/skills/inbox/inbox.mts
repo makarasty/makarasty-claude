@@ -29,7 +29,7 @@
 //                                           A closed window of that profile is opened first (launch-claude.ps1), up to 60 s.
 //   node inbox.mts start <profile> <folder> <name> --standing "<words>" --relaunch-of <local_app id>
 //                                           the other consent, for a chat relaunching itself at ~700K context: <words> (15+ chars) must be
-//                                           in a line of <config>/makarasty/answers.md about a relaunch at 700K; the old chat must be live,
+//                                           in a line of <config>/makarasty/answers.md about a relaunch at a context mark (NNNK); the old chat must be live,
 //                                           on <profile>, in <folder>; one standing start per old chat. Not together with --said.
 //   node inbox.mts start --drain            retry queued starts, oldest first (and failed ones under 3 tries, 10 min apart); stops after the first that runs
 //   node inbox.mts starts                   queued and recent starts
@@ -535,13 +535,13 @@ function saveJournal(j: Journal): void {
 }
 const ledgerFile = (): string => join(base, 'coord', 'dispatch.jsonl')
 type Consent = { why?: string | undefined; id?: string | undefined; line?: string | undefined }
-// The standing answer: {id, line} when `standing` is in a line of answers.md that is about a relaunch at 700K, and `old` is a live
+// The standing answer: {id, line} when `standing` is in a line of answers.md that is about a relaunch at a context mark (NNNK), and `old` is a live
 // chat of this profile and folder that has not been relaunched yet (<root>/standing-used/<its app id>, one per old chat). Else {why}.
 function standingConsent(standing: string, old: string, profile: string, folder: string, mark: boolean, key = ''): Consent {
   const q = squash(standing)
   const flat = (s: string): string => s.replace(/\\/gu, '/').replace(/\/+$/u, '').toLowerCase()
-  const line = q.length < 15 ? '' : readOr(join(base, 'answers.md')).split(/\r?\n/u).find((l) => /relaunch|перезапус/iu.test(l) && /700/u.test(l) && squash(l).includes(q))
-  if (!has(line)) return { why: 'no line of answers.md about a relaunch at 700K contains those words (15+ characters): offer a card' }
+  const line = q.length < 15 ? '' : readOr(join(base, 'answers.md')).split(/\r?\n/u).find((l) => /relaunch|перезапус/iu.test(l) && /\d{3}\s?[kк](?![a-zа-я])/iu.test(l) && squash(l).includes(q))
+  if (!has(line)) return { why: 'no line of answers.md about a relaunch at a context mark (NNNK) contains those words (15+ characters): offer a card' }
   const chat = chats().find((c) => !c.archived && c.host === old)
   if (chat === undefined) return { why: `--relaunch-of ${old} is no live chat: offer a card` }
   if (chat.profile !== profile || flat(chat.cwd) !== flat(folder)) return { why: `${old} is in profile ${chat.profile}, folder ${chat.cwd}: a relaunch stays on its account and folder: offer a card` }

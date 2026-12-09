@@ -1,6 +1,6 @@
 import { expect, mock, test } from 'claude-code/testing'
 import type { On } from 'claude-code'
-import { PROFILE_MAX, afterCompact, asking, claims, asksForHandoff, delivery, economy, findings, habits, levelFor, literal, parallel, plans, reminder, softReminder, standingRelaunch } from './gates.ts'
+import { PROFILE_MAX, afterCompact, asking, claims, asksForHandoff, delivery, economy, findings, habits, levelFor, literal, parallel, plans, reminder, standingRelaunch } from './gates.ts'
 import { must } from './narrow.mts'
 import { parsed } from './test-events.ts'
 
@@ -260,10 +260,10 @@ test('under the threshold with no level on disk: nothing is written, no node, no
 })
 
 test('past the threshold: one reminder and the level is kept', async ($, on) => {
-  const w = world(on, { tokens: 724400 })
+  const w = world(on, { tokens: 524400 })
   const r = await $.classic.UserPromptSubmit(prompt())
-  expect(r.additionalContext).toEqual([reminder(724400)])
-  expect(w.writes).toEqual({ '/cfg/makarasty/context/s1': '700000' })
+  expect(r.additionalContext).toEqual([reminder(524400)])
+  expect(w.writes).toEqual({ '/cfg/makarasty/context/s1': '500000' })
   expect(w.runs).toEqual([])
 })
 
@@ -289,7 +289,7 @@ test('a relaunch line that says no, never or ask is no standing answer', () => {
 })
 
 test('the same level on disk: no second reminder', async ($, on) => {
-  const w = world(on, { tokens: 724400, level: '700000' })
+  const w = world(on, { tokens: 524400, level: '500000' })
   expect((await $.classic.UserPromptSubmit(prompt())).additionalContext).toBeUndefined()
   expect(w.writes).toEqual({})
 })
@@ -304,43 +304,6 @@ test('MAKARASTY_HANDOFF_AT and _STEP are honoured', async ($, on) => {
   const w = world(on, { tokens: 450000, env: { MAKARASTY_HANDOFF_AT: '400000', MAKARASTY_HANDOFF_STEP: '100000' } })
   expect((await $.classic.UserPromptSubmit(prompt())).additionalContext).toEqual([reminder(450000)])
   expect(w.writes['/cfg/makarasty/context/s1']).toBe('400000')
-})
-
-test('between the soft mark and the relaunch: one soft line, and its level is kept', async ($, on) => {
-  const w = world(on, { tokens: 520000 })
-  expect((await $.classic.UserPromptSubmit(prompt())).additionalContext).toEqual([softReminder(520000)])
-  expect(w.writes['/cfg/makarasty/context/s1']).toBe('500000')
-  expect(softReminder(520000)).toContain('Nothing automatic')
-})
-
-test('the soft level on disk: no second soft line', async ($, on) => {
-  const w = world(on, { tokens: 640000, level: '500000' })
-  expect((await $.classic.UserPromptSubmit(prompt())).additionalContext).toBeUndefined()
-  expect(w.writes).toEqual({})
-})
-
-test('past 700K after the soft line: the relaunch still comes', async ($, on) => {
-  const w = world(on, { tokens: 724400, level: '500000', answers: `${RELAUNCH}\n` })
-  expect((await $.classic.UserPromptSubmit(prompt())).additionalContext).toEqual([reminder(724400, RELAUNCH)])
-  expect(w.writes['/cfg/makarasty/context/s1']).toBe('700000')
-})
-
-test('a /compact from past the relaunch down between the marks gives the soft line again', async ($, on) => {
-  const w = world(on, { tokens: 560000, level: '850000' })
-  expect((await $.classic.UserPromptSubmit(prompt())).additionalContext).toEqual([softReminder(560000)])
-  expect(w.writes['/cfg/makarasty/context/s1']).toBe('500000')
-})
-
-test('MAKARASTY_HANDOFF_SOFT_AT=0 drops the soft line', async ($, on) => {
-  const w = world(on, { tokens: 600000, env: { MAKARASTY_HANDOFF_SOFT_AT: '0' } })
-  expect((await $.classic.UserPromptSubmit(prompt())).additionalContext).toBeUndefined()
-  expect(w.writes).toEqual({})
-})
-
-test('a collecting hold holds the soft line too', async ($, on) => {
-  const w = world(on, { tokens: 600000, hold: 'collecting абрикос\n' })
-  expect((await $.classic.UserPromptSubmit(prompt())).additionalContext).toBeUndefined()
-  expect(w.writes).toEqual({})
 })
 
 test('MAKARASTY_HANDOFF_AT=0 turns it off', async ($, on) => {
@@ -370,7 +333,7 @@ test('an old record with a run folder touched in the last two days still exempts
 test('a fleet record not rewritten for two days does not exempt', async ($, on) => {
   const w = world(on, { tokens: 800000, fleet: '/runs/r1', fleetAge: 3 * DAY })
   expect((await $.classic.UserPromptSubmit(prompt())).additionalContext).toEqual([reminder(800000)])
-  expect(w.writes['/cfg/makarasty/context/s1']).toBe('700000')
+  expect(w.writes['/cfg/makarasty/context/s1']).toBe('800000')
 })
 
 test('a collecting hold gets none and leaves the level, so the reminder comes after the codeword', async ($, on) => {
@@ -394,19 +357,19 @@ test('a collecting hold in the folder layout (hold/<session>/index.md) gets none
 test('a released folder-layout hold does not exempt', async ($, on) => {
   const w = world(on, { tokens: 800000, holdIndex: 'released абрикос\n01 | done | отступ | \n' })
   expect((await $.classic.UserPromptSubmit(prompt())).additionalContext).toEqual([reminder(800000)])
-  expect(w.writes['/cfg/makarasty/context/s1']).toBe('700000')
+  expect(w.writes['/cfg/makarasty/context/s1']).toBe('800000')
 })
 
 test('a released hold list does not exempt', async ($, on) => {
   const w = world(on, { tokens: 800000, hold: 'released абрикос\n1. отступ\n' })
   expect((await $.classic.UserPromptSubmit(prompt())).additionalContext).toEqual([reminder(800000)])
-  expect(w.writes['/cfg/makarasty/context/s1']).toBe('700000')
+  expect(w.writes['/cfg/makarasty/context/s1']).toBe('800000')
 })
 
 test('a hold list untouched for a day does not exempt', async ($, on) => {
   const w = world(on, { tokens: 800000, hold: 'collecting абрикос\n', holdAge: 2 * DAY })
   expect((await $.classic.UserPromptSubmit(prompt())).additionalContext).toEqual([reminder(800000)])
-  expect(w.writes['/cfg/makarasty/context/s1']).toBe('700000')
+  expect(w.writes['/cfg/makarasty/context/s1']).toBe('800000')
 })
 
 test('no reading yet (fresh, resumed or compacted window): context.mts answers from the transcript', async ($, on) => {

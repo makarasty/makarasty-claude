@@ -826,12 +826,12 @@ const ctx = (prompt = 'go on', at?: string) => sh(ctxCmd, {
 }).out;
 const pad = (bytes: number) =>{  appendFileSync(tr, `{"type":"user","pad":"${'x'.repeat(bytes)}"}\n`); };
 const c0 = () => sh(ctxCmd, { input: `{"session_id":"c0","transcript_path":"${tr}","prompt":"go on"}`, env: { MAKARASTY_HANDOFF_AT: undefined } }).out;
-turn(false, 10, 660000);
+turn(false, 10, 460000);
 out = c0();
-if (out === '') ok('by default silent at 660k'); else bad('by default silent at 660k', out);
-turn(false, 10, 710000);
+if (out === '') ok('by default silent at 460k'); else bad('by default silent at 460k', out);
+turn(false, 10, 510000);
 out = c0();
-check('and first fires at 700k', 'context is at 710k', out);
+check('and first fires at 500k', 'context is at 510k', out);
 writeFileSync(tr, '');
 turn(false, 10, 100000);
 out = ctx(); if (out === '') ok('silent under the threshold'); else bad('silent under the threshold', out);

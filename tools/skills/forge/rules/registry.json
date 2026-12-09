@@ -964,8 +964,8 @@
   },
   {
    "id": "R020",
-   "rule": "At about 700K context every chat relaunches itself with a handoff, no question (standing yes 2026-11-12); a reminder fires at 700K and every +150K.",
-   "ru": "На ~700K контекста чат сам перезапускается с handoff, без вопросов (моё «да, все чаты» от 12.11).",
+   "rule": "At about 500K context every chat relaunches itself with a handoff, no question (standing yes 2026-11-12, mark moved from 700K on 2026-12-09); a reminder fires at 500K and every +150K.",
+   "ru": "На ~500K контекста чат сам перезапускается с handoff, без вопросов (моё «да, все чаты» от 12.11, порог 700K → 500K с 09.12).",
    "layer": "plugin",
    "enforced": "hook+text",
    "enforcer": "tools/hooks/gates.ts remind, standingRelaunch; inbox.mts start --standing",
@@ -2232,7 +2232,7 @@
   },
   {
    "id": "R059",
-   "rule": "No handoff to a new chat unless he asks: finish in this chat; a handoff doc and chip only on request (the 700K relaunch is the standing exception); chips only for one real defect with a Done when.",
+   "rule": "No handoff to a new chat unless he asks: finish in this chat; a handoff doc and chip only on request (the 500K relaunch is the standing exception); chips only for one real defect with a Done when.",
    "ru": "Handoff без просьбы не делай: заканчивай в этом чате. Чипы только для одного реального дефекта с «готово, когда».",
    "layer": "memory",
    "enforced": "text",

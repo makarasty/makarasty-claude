@@ -1,5 +1,14 @@
 # Changelog
 
+## makarasty-tools 1.20.116 — 2026-12-09
+
+- **The relaunch mark moves from 700K to 500K; the soft 500K line of 1.20.115 is gone.** The owner: «давай переместим
+  этот 700 тысяч на 500 тысяч. И все остальное так и оставим». `MAKARASTY_HANDOFF_AT` now defaults to 500000 in
+  `gates.ts` and `context.mts`; the step (150K), the standing relaunch, `autoCompactWindow` 1M and compact-old are
+  unchanged. `inbox.mts start --standing` accepted only an `answers.md` relaunch line containing "700"; it now takes
+  any NNNK mark, and the owner's line says ~500K. The rules registry, handoff skill, inbox coordinate text, plugin description
+  and `docs/CONTEXT.md` say 500K; the 2026-12-23 recount watches corrections after handoffs [M113].
+
 ## makarasty-tools 1.20.115 — 2026-12-09
 
 - **A soft context line at 500K; the 700K relaunch and the 1M compaction window stay.** The owner asked whether to take

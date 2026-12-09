@@ -8,11 +8,11 @@
 //
 // Context, not quota, is the limit people hit: over 2026-09, 208 of 533 chats passed 400k tokens and 94
 // passed 600k. At 400k the reminder came too often for the operator's taste on 1M-context models, so since
-// makarasty-tools 1.5.5 it fired at 600k, and since 1.5.6 at 700k, where the operator draws the yellow line;
+// makarasty-tools 1.5.5 it fired at 600k, since 1.5.6 at 700k, and since 1.20.116 at 500k (owner, 2026-12-09) [M113];
 // auto-compaction starts a little past 900k.
 //
 // The size is the last main-chain assistant turn's input + cache read + cache creation tokens, read from
-// the tail of the transcript. The first reminder fires at MAKARASTY_HANDOFF_AT (default 700000), again
+// the tail of the transcript. The first reminder fires at MAKARASTY_HANDOFF_AT (default 500000), again
 // every MAKARASTY_HANDOFF_STEP (default 150000) above that, once each. A /compact that drops it under the
 // threshold, or by more than a step, re-arms it. 0 turns it off. A prompt that already asks for the
 // handoff gets no reminder and does not use the level up.
@@ -33,11 +33,8 @@ const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'obj
 const prop = (v: unknown, k: string): unknown => (isRecord(v) ? v[k] : undefined);
 const count = (v: unknown): number => (typeof v === 'number' && !Number.isNaN(v) ? v : 0);
 
-const at = Number(process.env['MAKARASTY_HANDOFF_AT'] ?? 700000);
+const at = Number(process.env['MAKARASTY_HANDOFF_AT'] ?? 500000);
 const step = Number(process.env['MAKARASTY_HANDOFF_STEP'] ?? 150000) || 150000;
-// The soft line between the marks is gates.ts's alone; here it only keeps its level from being cleared.
-const softIn = Number(process.env['MAKARASTY_HANDOFF_SOFT_AT'] ?? 500000);
-const arm = softIn > 0 && softIn < at ? softIn : at;
 
 // The last assistant usage, or the size a /compact left when its boundary comes later (a /compact fires
 // no UserPromptSubmit, so the next prompt is the first to see it). Read backwards in 2 MB chunks, since
@@ -140,11 +137,10 @@ try {
   }
   const dir = join(base, 'context');
   const file = join(dir, sid);
-  if (tokens < arm) {
+  if (tokens < at) {
     rmSync(file, { force: true }); // back under after a /compact: the next crossing reminds again
     process.exit(0);
   }
-  if (tokens < at) process.exit(0);
   let last = 0;
   try { last = Number(readFileSync(file, 'utf8')) || 0; } catch {}
   if (tokens < last - step) last = 0;

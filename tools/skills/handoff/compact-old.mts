@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// compact-old.mts - compacts the chat a handoff left behind, so its later wakes read a summary instead of ~700K.
+// compact-old.mts - compacts the chat a handoff left behind, so its later wakes read a summary instead of its whole context (500K and up).
 //
 //   node compact-old.mts check <local_id>   exit 0 "ok: ..." when the chat may be archived and compacted; 3 "skip: <why>"
 //   node compact-old.mts run <local_id>     the chat must be archived (its process stopped); runs /compact on its
