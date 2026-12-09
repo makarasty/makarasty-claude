@@ -167,7 +167,7 @@ const where = (item: Item, account?: string): string => (account === undefined |
 const acct = (account?: string): { account?: string } => (account === undefined || account === '' ? {} : { account })
 const from = (item: Item, lang?: string): string => (chatName(item) === '' ? '' : t(lang, 'fromChat', { name: chatName(item) }))
 
-export type PhoneAsk = { item: string; html: string; message: { from: string; question: string; meta: string; note: string }; short: string; options: string[]; reply: boolean; account?: string; q?: string; of?: number; later?: boolean; multi?: boolean }
+export type PhoneAsk = { item: string; html: string; message: { from: string; question: string; context?: string; meta: string; note: string }; short: string; options: string[]; reply: boolean; account?: string; q?: string; of?: number; later?: boolean; multi?: boolean }
 
 /**
  * The phone message (notify.mts ask): which question, which options, whether a tap or a reply is a whole answer. Buttons
@@ -184,7 +184,7 @@ export function phoneAsk(item: Item, now = Date.now(), lang?: string, account?: 
   const options = only === undefined ? (item.kind === 'choice' ? (item.actions ?? []) : []) : (only.options ?? []).map((o) => o.label)
   const noteText = item.kind === 'ask' && qs.length > 1 ? t(lang, 'moreQuestions', { n: qs.length - 1 }) : item.kind === 'card' ? t(lang, 'cardNote') : ''
   const kind = t(lang, { ask: 'kindAsk', choice: 'kindChoice', card: 'kindCard' }[item.kind])
-  const message = { from: from(item, lang), question: first, meta: `${where(item, account)} · ${kind} · ${age(lang ?? 'en', now - item.at)}`, note: noteText }
+  const message = { from: from(item, lang), question: first, context: item.kind === 'choice' ? (item.recap ?? '') : '', meta: `${where(item, account)} · ${kind} · ${age(lang ?? 'en', now - item.at)}`, note: noteText }
   return { item: item.id, html: phoneHtml(message), message, short: cut(first, 90), options, reply: only !== undefined || item.kind === 'choice', ...acct(account), ...(only?.multiSelect === true ? { multi: true } : {}) }
 }
 

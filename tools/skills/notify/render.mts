@@ -42,9 +42,12 @@ export function rich(s: string, md = false): string {
  * The phone message of an inbox item, the owner's pick B3 (2026-11-17): the question first and bold, so a lock screen shows
  * it; "project · kind · age" small under it, and a note under that when the phone cannot answer it whole.
  */
-export function phoneHtml(m: { from?: string | undefined; question: string; meta: string; note?: string | undefined }): string {
+export function phoneHtml(m: { from?: string | undefined; question: string; context?: string | undefined; meta: string; note?: string | undefined }): string {
   // Who asks, above the question (owner, 2026-12-01: a chat's "мои коммиты" and the assistant's "я" read as one speaker).
-  return `${m.from === undefined || m.from === '' ? '' : `<i>${esc(m.from)}</i>\n`}<b>${rich(cut(m.question, 600))}</b>\n<i>${esc(m.meta)}${m.note === undefined || m.note === '' ? '' : esc(`\n${m.note}`)}</i>`
+  // The context (a box's turn recap) under the question: 2026-12-09 the owner could not answer a box whose recap the
+  // desktop showed and the phone did not, and ask-guard counts the recap's words as seen.
+  const context = m.context === undefined || m.context === '' ? '' : `${rich(cut(m.context, 700))}\n`
+  return `${m.from === undefined || m.from === '' ? '' : `<i>${esc(m.from)}</i>\n`}<b>${rich(cut(m.question, 600))}</b>\n${context}<i>${esc(m.meta)}${m.note === undefined || m.note === '' ? '' : esc(`\n${m.note}`)}</i>`
 }
 
 /**

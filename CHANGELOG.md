@@ -1,5 +1,13 @@
 # Changelog
 
+## makarasty-tools 1.20.117 — 2026-12-09
+
+- **An end-of-turn question on the phone carries the turn's recap.** The owner could not answer a Telegram box («нечего
+  не понял»): the desktop showed the recap above the question, the phone showed the question alone, and ask-guard lets
+  a question lean on words the recap holds. `phoneAsk` (inbox `core.mts`) now passes a box's recap as `context`, and
+  `phoneHtml` (notify `render.mts`) prints it plain under the bold question, cut to 700 characters; the lock-screen
+  line stays the question. Asks and cards are unchanged. Test: `tools/hooks/strings.test.ts`.
+
 ## makarasty-tools 1.20.116 — 2026-12-09
 
 - **The relaunch mark moves from 700K to 500K; the soft 500K line of 1.20.115 is gone.** The owner: «давай переместим
