@@ -569,7 +569,8 @@ export function parseStream(text: string): { reply: unknown; tools: string[]; fa
                 if (!isRecord(b) || b['type'] !== 'tool_use') continue;
                 const input = b['input'];
                 const command = isRecord(input) ? input['command'] : undefined;
-                tools.push(`${asText(b['name'])}: ${typeof command === 'string' ? command : json(input).slice(0, 200)}`);
+                const bg = isRecord(input) && input['run_in_background'] === true ? ' [bg]' : '';
+                tools.push(`${asText(b['name'])}: ${typeof command === 'string' ? command : json(input).slice(0, 200)}${bg}`);
                 const id = message['id'] ?? `#${n++}`;
                 const key = asText(id);
                 calls.set(key, (calls.get(key) ?? 0) + 1);

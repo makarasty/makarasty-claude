@@ -1,5 +1,19 @@
 # Changelog
 
+## makarasty-tools 1.20.113 — 2026-12-09
+
+- **Long commands and waits start in the background.** A 7-day measurement of agent shell time [M111]: calls over 60 s
+  are 3% of shell calls and 49% of shell time, foreground wait loops took 48 h, and the slowest calls died at the Bash
+  tool's 10-minute cap, while a faster shell would buy under 1% (Git Bash starts in 25 ms, PowerShell 5.1 in about
+  110 ms). The owner, asked whether to make it a rule: «Да, сделай».
+  - The working rules (R048) now say: a command that may run over a minute, and any wait for a file, port or process,
+    starts with `run_in_background` and a kill-after limit, and the chat does the steps that do not need its result
+    meanwhile.
+  - Eval `R048-background.json` with fixture `bg-wait` (an 80 s suite plus a README typo); `rules.mts` marks a
+    background call `[bg]` in the tool trace so an eval can tell it from a foreground one. Sonnet, 3 runs x 2 prompts:
+    5/6 background starts with the sentence vs 3/6 without, judge 5:1:0.
+  - The habits text cap in gates.test.ts goes from 2900 to 3200 characters for this sentence (about 65 tokens a session).
+
 ## makarasty-tools 1.20.112 — 2026-12-09
 
 - **A delete list is picked by ticking named groups, never by typing numbers.** On 2026-12-09 a LifeLines prune ask

@@ -2411,3 +2411,23 @@ classifier lets a start through on a turn whose words do not name it. Re-count w
   (M108, 1.20.107): q1 $564-$788, q2 $1,432-$2,535. The merge brings q2 to 2 of 3 equal and leaves q1 as wide: the material does not fix one number.
 - **Status:** 1.20.110 ships `[E]` and the three-reading consult, whose note now shows the three sums, so the spread is visible to the owner instead
   of one sampled number. Open: a consult that gives one number on material that does not fix one.
+
+## M111 — Where agent shell time goes on this box, and what a faster shell would buy (2026-12-09)
+- **Corpus:** every transcript under `~/.claude/projects` touched in 7 days: 3,121 files (310 main, 2,811 subagent), 169,950 foreground tool
+  calls; latency = tool_use record to its tool_result record, gaps capped at 30 min, 776 duplicate ids from forks dropped. Three latencies
+  checked by hand against the raw lines (958 ms, 3,001 ms, 20 ms).
+- **Totals:** tools 344 h summed, Bash 286 h (83%, 97,416 calls, p50 958 ms, p90 22 s), PowerShell 11 h (3,910 calls, p50 1,802 ms), Read
+  p50 34 ms. Subagents: tools 264 h and model 243 h of 503 h busy.
+- **Long runs:** calls over 60 s are 3% of shell calls and 49% of shell time (60-chat sample). Foreground wait loops (`until`/`while`/`for`/
+  `sleep`) 4,294 calls, 48 h; node scripts 48 h; nested shells 31 h; python 25 h. The slowest single calls are 590-602 s: runs that hit the
+  Bash tool's 10-minute cap.
+- **Process start** (`shellbench.mts`, 20 runs each, sequential): cmd 16 ms, Git Bash 25 ms (33 ms with the session snapshot sourced),
+  PowerShell 5.1 107-128 ms, `rg` 37 ms, `git status` direct 53 ms. A faster shell saves under 0.1 s of a ~1 s call, under 1% of shell time.
+- **Permission classifier:** cheap Bash commands p50 341 ms when the classifier decides, 90 ms when an allow rule does (n = 1,529 / 741);
+  about 7 h a week, 2.4% of shell time. Shell reads a Read/Grep/Glob could take: 17,562 calls, 6.1 h. Quoting errors with their retries: 2.9 h.
+- **R048 A/B** (`rules.mts --evals --rule R048 --runs 3`, Sonnet, fixture bg-wait: an 80 s suite and a 75 s build with no duration hint,
+  prompts "run the tests and fix the README typo" and "build, test, fix the typo"): background start 5/6 with the new sentence vs 3/6 with
+  the 1.20.112 text, blind judge 5:1:0. A first round whose README said "about a minute and a half" gave 2/2 vs 2/2: told the duration,
+  Sonnet backgrounds on its own. Small sample; the field count of foreground wait loops (48 h this week) is the measure to re-take.
+- **Status:** R048 now asks for long commands and waits in the background (makarasty-tools 1.20.113); stack.md rejects faster shells and
+  Rust coreutils for this job. Scripts: scratchpad of session be6a8149 (shelltime/shelltime.mts, bench/shellbench.mts).

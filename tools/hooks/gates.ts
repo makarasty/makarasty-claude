@@ -212,8 +212,12 @@ const findingsOn = async ($: Dollar) => (await $.env.get('MAKARASTY_FINDINGS')) 
 // had become an exit for checks the chat could run («Непроверено означает не доведено до конца», 11-11); no shipped rule
 // said to stop what a chat started or clear its temp files; the app's own "say what you're doing" reminder (1,443 times in
 // 178 of 192 sessions in 7 days) drew paragraphs; a push was held for another chat's red test (12-02). [M100]
+// 2026-12-09, owner's yes in this repo's chat «Tools: agent shell time analysis»: calls over 60 s were 3% of shell calls
+// and 49% of shell time, foreground wait loops 48 h in 7 days, while a faster shell would save under 1%. [M111]
 export const habits =
-  "Working rules: Wait for a task's completion notice; never poll. " +
+  'Working rules: A command that may run over a minute (tests, builds, renders) and any wait for a file, port or process start with ' +
+  "run_in_background and a kill-after limit; do what does not need the result meanwhile and wait for its completion notice, never poll: " +
+  'a foreground run blocks the chat and dies at the 10-minute cap. ' +
   'Between tool calls write one short line only when the phase changes, starting with «›», in the same message as the next tool call ' +
   '(a text-only message can end the turn); the app\'s "say what you\'re doing" reminder gets one such line («› жду CI, ~10 мин»), never a paragraph. ' +
   'What failed or was retried on the way goes in the final answer as one line «По пути: ...». ' +

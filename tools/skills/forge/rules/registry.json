@@ -1851,12 +1851,14 @@
   },
   {
    "id": "R048",
-   "rule": "Wait for a task's completion notice; never poll.",
-   "ru": "Жди уведомления о завершении задачи, не опрашивай в цикле.",
+   "rule": "Wait for a task's completion notice; never poll. Start a command that may run over a minute, and any wait for a file, port or process, with run_in_background and a kill-after limit, and do the steps that do not need its result meanwhile.",
+   "ru": "Жди уведомления о завершении задачи, не опрашивай в цикле. Команду дольше минуты и любое ожидание файла, порта или процесса запускай в фоне с лимитом времени и делай пока то, что от неё не зависит.",
    "layer": "plugin",
    "enforced": "text",
    "enforcer": null,
-   "complaints": [],
+   "complaints": [
+    "owner 2026-12-09 (chat «Tools: agent shell time analysis»): «долгие команды и ожидания запускать в фоне?» - «Да, сделай»"
+   ],
    "complaintChats": null,
    "conflicts": [
     "R010",
@@ -1871,8 +1873,21 @@
     {
      "file": "docs/MEASUREMENTS.md",
      "anchor": "M52"
+    },
+    {
+     "file": "docs/MEASUREMENTS.md",
+     "anchor": "M111",
+     "date": "2026-12-09"
     }
-   ]
+   ],
+   "inForce": [
+    {
+     "text": "gates:habits",
+     "has": "run_in_background and a kill-after limit"
+    }
+   ],
+   "eval": "evals/R048-background.json",
+   "measured": "2026-12-09 [M111]: Sonnet, fixture bg-wait (80 s suite, 75 s build, no duration hint), 3 runs x 2 prompts: background start 5/6 with the sentence vs 3/6 without, judge 5:1:0. Small sample; the field count of foreground wait loops is the real measure."
   },
   {
    "id": "R049",

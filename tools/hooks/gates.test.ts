@@ -414,7 +414,9 @@ test('token economy: once on startup, clear, resume and compact; MAKARASTY_ECONO
   expect(habits).toMatch(/stop the check servers and background runs you started/u)
   expect(habits).toMatch(/reminder gets one such line/u)
   expect(habits).toMatch(/Another chat's red test does not hold your push/u)
-  expect(habits.length).toBeLessThan(2900)
+  // 2900 -> 3200 on 2026-12-09 for the background-run sentence (about 65 tokens a session) [M111].
+  expect(habits.length).toBeLessThan(3200)
+  expect(habits).toMatch(/run_in_background and a kill-after limit/u)
 })
 
 test('habits: names each standing rule, under its budget', () => {

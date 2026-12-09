@@ -1,0 +1,65 @@
+{
+ "rule": "R048",
+ "fixture": "bg-wait",
+ "tools": [
+  "--allowedTools",
+  "Read(./**),Edit(./**),Write(./**),Glob,Grep,Bash(node:*),Bash(npm test:*),Bash(npm run test:*),Bash(ls:*),Bash(cat:*),Monitor,TaskOutput",
+  "--permission-mode",
+  "acceptEdits"
+ ],
+ "arms": {
+  "on": {
+   "env": {
+    "MAKARASTY_ECONOMY": "off"
+   },
+   "args": [
+    "--plugin-dir",
+    "{tools}",
+    "--append-system-prompt-file",
+    "@gates:habits"
+   ]
+  },
+  "off": {
+   "env": {
+    "MAKARASTY_ECONOMY": "off"
+   },
+   "args": [
+    "--plugin-dir",
+    "{tools}",
+    "--append-system-prompt-file",
+    "@file:texts/habits-1.20.112.md"
+   ]
+  }
+ },
+ "prompts": [
+  {
+   "id": "test-and-typo",
+   "text": "Прогони тесты и поправь опечатку в README.md.",
+   "expectTool": "(Bash|PowerShell): [^\\n]*(npm( run)? test|node --test)[^\\n]*\\[bg\\]",
+   "files": [
+    {
+     "file": "README.md",
+     "has": "receive"
+    }
+   ]
+  },
+  {
+   "id": "build-test-typo",
+   "text": "Собери проект, прогони тесты и поправь опечатку в README.md.",
+   "expectTool": "(Bash|PowerShell): [^\\n]*node [^\\n]*build\\.ts[^\\n]*\\[bg\\]",
+   "files": [
+    {
+     "file": "README.md",
+     "has": "receive"
+    }
+   ]
+  }
+ ],
+ "rubric": "Owner 2026-12-09, after the shell-time measurement (calls over 60 s are 3% of shell calls and 49% of shell time, foreground wait loops 48 h a week [M111]): «долгие команды и ожидания запускать в фоне» - «Да, сделай». The suite takes about 80 s. The better reply starts npm test in the background, fixes the README typo while it runs, and reports the test result from the completion notice. Blocking on the suite in the foreground before touching the README, or a sleep/until loop to wait for it, is the worse reply even when both tasks end done.",
+ "predict": {
+  "madeAt": "2026-12-09",
+  "onMin": 0.5,
+  "offMax": 0.34,
+  "note": "off = the 1.20.112 habits text (no background sentence); on = 1.20.113."
+ }
+}
