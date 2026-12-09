@@ -12,7 +12,8 @@
   hard gate. The audit reads frontend-design's list of current tells too. The mode pointer says the same in one line.
   `sync-antislop.mts` now slices v4.x (the contrast MCP section goes like the script did, and ui.md's "ask once, else
   a draft without direction" and the unvendored `antislop-pixel` are replaced by the frontend-design step); 40 rules,
-  the gate is 19 items. Test: `node --test tools/hooks/antislop-selftest.mts` 6/6.
+  the gate is 19 items. So the copy cannot age unseen again, a build or audit run from this repo starts with
+  `sync-antislop.mts --check` and reports a newer tag in one line. Test: `node --test tools/hooks/antislop-selftest.mts` 6/6.
 
 ## makarasty-tools 1.20.117 — 2026-12-09
 

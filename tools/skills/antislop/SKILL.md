@@ -97,6 +97,8 @@ A remaining FAIL is listed by R-ID with the reason, and the work is not called d
 
 ## Keeping it current
 
-The rules are a pinned copy, so they age. `node scripts/sync-antislop.mts --check` (from this repo) prints the
-upstream release against the pin; `--apply <tag> --rules <n>` re-slices it. frontend-design updates with Claude
-Code's plugin auto-update and needs nothing here.
+The rules are a pinned copy, so they age (v3.2.21 sat two months and a major version behind before anyone saw it).
+At the start of a build or an audit, when `${CLAUDE_PLUGIN_ROOT}/../scripts/sync-antislop.mts` exists (the plugin
+loads from its repo), run it with `--check`; an `available` line goes into your report as one line. The update
+itself (`--apply <tag> --rules <n>`, then the selftest and a version bump) is work in that repo, not in the chat
+that saw the line. frontend-design updates with Claude Code's plugin auto-update and needs nothing here.
