@@ -1,7 +1,7 @@
 import { expect, mock, test } from 'claude-code/testing'
 import type { AgentInfo, On } from 'claude-code'
 import type { Engine } from 'claude-code/testing'
-import { WAIT, WORK, endsOnQuestion, launchedAsync, titled } from './title-status.ts'
+import { ACTION, ANSWER, ERROR, STUCK, WORK, endsOnQuestion, launchedAsync, markOfLabel, titled } from './title-status.ts'
 import { promptInput, turnInput } from './test-events.ts'
 import { asText, fieldsOf } from './narrow.mts'
 
@@ -15,7 +15,7 @@ const settle = async (): Promise<void> => { for (let i = 0; i < 300; i++) await 
 
 // The desktop app beneath the hooks: one title, renamed as set_session_title asks; get_session answers like the app.
 // agents: what $.agent.list() answers (a function, so a test can change it between turns), or 'deny' when the list fails.
-function app(on: On, o: { parent?: string; pinned?: boolean; decline?: boolean; env?: Record<string, string>; agents?: () => AgentInfo[] | 'deny'; title?: string; failGets?: number } = {}) {
+function app(on: On, o: { label?: () => string | Promise<string>; parent?: string; pinned?: boolean; decline?: boolean; env?: Record<string, string>; agents?: () => AgentInfo[] | 'deny'; title?: string; failGets?: number } = {}) {
   let title = o.title ?? 'Chats: status icon'
   let failGets = o.failGets ?? 0
   const titles: string[] = []
@@ -48,13 +48,17 @@ function app(on: On, o: { parent?: string; pinned?: boolean; decline?: boolean; 
   on('turn.start', (_$, e) => ({ turnId: e.turnId }))
   on('turn.complete', (_$, e) => ({ text: e.answer }))
   on('session.messages', () => ({ value: [] }))
+  // The status label's reply; a test without one gets no answer, as when the model call fails.
+  on('model.complete', async () => (o.label === undefined ? { deny: 'no model in this test' } : { value: { isAnswered: true as const, text: await o.label(), usage: { input_tokens: 1, output_tokens: 1, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 } } }))
   on('agent.list', () => { const rows = o.agents?.() ?? []; return rows === 'deny' ? { deny: 'agent list unavailable' } : { value: rows } })
   return { titles, title: () => title, sets: () => sets, clock }
 }
 
 test('the mark replaces any old mark and keeps the title', () => {
   expect(titled('Chats: x', WORK)).toBe('🟡 Chats: x')
-  expect(titled('🟡 🔵 Chats: x', WAIT)).toBe('🔵 Chats: x')
+  expect(titled('🟡 🔵 🟠 Chats: x', ANSWER)).toBe('🔵 Chats: x')
+  expect(titled('🔴 Chats: x', STUCK)).toBe('🟠 Chats: x')
+  expect(titled('Chats: x', ERROR)).toBe('🔴 Chats: x')
   expect(titled('🔵 Chats: x', '')).toBe('Chats: x')
   expect(titled('Chats: 🟡 in the middle', '')).toBe('Chats: 🟡 in the middle')
 })
@@ -80,7 +84,7 @@ test('yellow while the turn runs, no mark when it ends with nothing for the pers
   expect(a.title()).toBe('Chats: status icon')
 })
 
-test('a wrap_up question or a page turns it blue until the person writes again', async ($, on) => {
+test('a wrap_up question turns it blue, a page purple, until the person writes again', async ($, on) => {
   const a = app(on)
   await $.turn.start({ text: 'сделай', turnId: 't1' })
   await $.tool.call({ tool: 'mcp__ccd_turn__wrap_up', recap: 'Страница готова, ничего не закоммичено.', ask: 'Какой вариант оставить?', actions: [{ label: 'Первый' }, { label: 'Второй' }] })
@@ -93,22 +97,22 @@ test('a wrap_up question or a page turns it blue until the person writes again',
   await $.tool.call({ tool: 'SendUserFile', files: ['page.html'], status: 'normal' })
   await $.turn.complete(turnInput('Страница на рабочем столе.', { turnId: 't2' }))
   await settle()
-  expect(a.title()).toBe('🔵 Chats: status icon')
+  expect(a.title()).toBe('🟣 Chats: status icon')
 })
 
 // 2026-12-07: the report page's four questions were still open when his «Да, пушь» turn ended, and the mark went white.
-test('a page stays blue over his other turns until his answers from it come back', async ($, on) => {
+test('a page stays purple over his other turns until his answers from it come back', async ($, on) => {
   const a = app(on)
   await $.turn.start({ text: 'дай отчёт', turnId: 't1' })
   await $.tool.call({ tool: 'PowerShell', command: 'node "C:/x/tools/skills/report/report.mts" r.md "C:/Users/me/Desktop/Правила.html"' })
   await $.turn.complete(turnInput('Отчёт на рабочем столе.', { turnId: 't1' }))
   await settle()
-  expect(a.title()).toBe('🔵 Chats: status icon')
+  expect(a.title()).toBe('🟣 Chats: status icon')
   await $.prompt.submit(promptInput({ text: 'Да, пушь', origin: { kind: 'composer' } }))
   await $.turn.start({ text: 'Да, пушь', turnId: 't2' })
   await $.turn.complete(turnInput('Запушено.', { turnId: 't2' }))
   await settle()
-  expect(a.title()).toBe('🔵 Chats: status icon')
+  expect(a.title()).toBe('🟣 Chats: status icon')
   const answers = 'Чат «Rules» (аккаунт main): мои ответы со страницы «Чаты чаще доделывают работу»\n1. Отправить? — Да'
   await $.prompt.submit(promptInput({ text: answers, origin: { kind: 'composer' } }))
   await $.turn.start({ text: answers, turnId: 't3' })
@@ -205,7 +209,7 @@ test('a background dev server, an agent id printed by a grep, or a grep of repor
   expect(a.title()).toBe('Chats: status icon')
 })
 
-test('an interrupted turn drops the mark; an error asks for the person', async ($, on) => {
+test('an interrupted turn drops the mark; an error turns it red', async ($, on) => {
   const a = app(on)
   await $.turn.start({ text: 'сделай', turnId: 't1' })
   await $.turn.complete(turnInput('', { reason: 'aborted', isAborted: true }))
@@ -214,19 +218,35 @@ test('an interrupted turn drops the mark; an error asks for the person', async (
   await $.turn.start({ text: 'ещё раз', turnId: 't2' })
   await $.turn.complete(turnInput('', { reason: 'error', turnId: 't2' }))
   await settle()
-  expect(a.title()).toBe('🔵 Chats: status icon')
+  expect(a.title()).toBe('🔴 Chats: status icon')
 })
 
-test('a chat another session started is left alone until he writes in it', async ($, on) => {
+// 2026-12-09: 7 of 18 chats that waited on him had no mark because a hub had started them.
+test('a chat another session started is marked as well', async ($, on) => {
   const kid = app(on, { parent: 'local_parent' })
   await $.turn.start({ text: 'сделай', turnId: 't1' })
-  await $.turn.complete(turnInput('Готово.'))
-  await settle()
-  expect(kid.titles).toEqual([])
-  await $.prompt.submit(promptInput({ text: 'а что с тестами?', origin: { kind: 'composer' } }))
-  await $.turn.start({ text: 'а что с тестами?', turnId: 't2' })
   await settle()
   expect(kid.title()).toBe('🟡 Chats: status icon')
+  await $.turn.complete(turnInput('Какой вариант оставить?'))
+  await settle()
+  expect(kid.title()).toBe('🔵 Chats: status icon')
+})
+
+test('a question stays blue over a turn a task notification began, until he writes', async ($, on) => {
+  const a = app(on, { label: () => 'DONE' })
+  await $.turn.start({ text: 'сделай', turnId: 't1' })
+  await $.tool.call({ tool: 'mcp__ccd_turn__wrap_up', recap: 'Страница с макетами на рабочем столе.', ask: 'Ответишь на вопросы на странице с макетами?' })
+  await $.turn.complete(turnInput('Жду ответов со страницы.'))
+  await $.prompt.submit(promptInput({ text: ENDED, origin: { kind: 'task-notification' } }))
+  await $.turn.start({ text: ENDED, turnId: 't2' })
+  await $.turn.complete(turnInput('Агент закончил: ветка обновлена, в ней 26 коммитов, коллега берёт её последнюю версию.', { turnId: 't2' }))
+  await settle()
+  expect(a.title()).toBe('🔵 Chats: status icon')
+  await $.prompt.submit(promptInput({ text: 'первый вариант', origin: { kind: 'composer' } }))
+  await $.turn.start({ text: 'первый вариант', turnId: 't3' })
+  await $.turn.complete(turnInput('Готово: взял первый вариант, запушено, CI зелёный, больше ничего не осталось.', { turnId: 't3' }))
+  await settle()
+  expect(a.title()).toBe('Chats: status icon')
 })
 
 // 2026-12-07: after /reload-plugins two finished chats kept 🟡; the reloaded module remembers no typed prompt.
@@ -282,4 +302,77 @@ test('MAKARASTY_TITLE_STATUS=off leaves the title alone', async ($, on) => {
   await $.turn.start({ text: 'сделай', turnId: 't1' })
   await settle()
   expect(a.titles).toEqual([])
+})
+
+// The 2026-12-09 chat he showed: work done, push left to another chat, nothing asked; it kept no mark.
+const LEFT = 'Пуш: защита потребовала твоего слова на пуш в master, а потом не дала задать вопрос, потому что в этом репо работает ещё один чат. Коммиты лежат локально, их запушит последний чат, который закончит работу в репо.'
+
+test('a label names the mark; a reply with no label names none', () => {
+  expect(markOfLabel('STUCK')).toBe(STUCK)
+  expect(markOfLabel(' action\n')).toBe(ACTION)
+  expect(markOfLabel('DONE')).toBe('')
+  expect(markOfLabel('RUNNING')).toBe(WORK)
+  expect(markOfLabel('не знаю')).toBeUndefined()
+})
+
+test('a long final with nothing asked takes the colour its label names', async ($, on) => {
+  let label = 'STUCK'
+  const a = app(on, { label: () => label })
+  await $.turn.start({ text: 'сделай', turnId: 't1' })
+  await $.turn.complete(turnInput(LEFT))
+  await settle()
+  expect(a.title()).toBe('🟠 Chats: status icon')
+  label = 'ACTION'
+  await $.turn.start({ text: 'дальше', turnId: 't2' })
+  await $.turn.complete(turnInput('Запусти в своём терминале npm run login и войди под рабочим аккаунтом, дальше я подхвачу.', { turnId: 't2' }))
+  await settle()
+  expect(a.title()).toBe('🟣 Chats: status icon')
+  label = 'DONE'
+  await $.turn.start({ text: 'ок', turnId: 't3' })
+  await $.turn.complete(turnInput('Готово: три файла поправлены, тесты 12 из 12, запушено в ветку, CI зелёный.', { turnId: 't3' }))
+  await settle()
+  expect(a.title()).toBe('Chats: status icon')
+})
+
+test('a short final or a failed label leaves no mark, as before', async ($, on) => {
+  const a = app(on)
+  await $.turn.start({ text: 'сделай', turnId: 't1' })
+  await $.turn.complete(turnInput(LEFT))
+  await settle()
+  expect(a.title()).toBe('Chats: status icon')
+})
+
+test('"it goes on by itself" is yellow only when something of its own runs; otherwise it is stuck', async ($, on) => {
+  const a = app(on, { label: () => 'RUNNING' })
+  await $.turn.start({ text: 'сделай', turnId: 't1' })
+  await $.turn.complete(turnInput('Жду, пока соседний чат закончит слияние, потом продолжу и запушу всё сам.'))
+  await settle()
+  expect(a.title()).toBe('🟠 Chats: status icon')
+  await $.turn.start({ text: 'дальше', turnId: 't2' })
+  await $.tool.call({ tool: 'Bash', command: 'gh run watch 123', run_in_background: true })
+  await $.turn.complete(turnInput('CI идёт, около десяти минут; как закончится, проверю результат и доложу.', { turnId: 't2' }))
+  await settle()
+  expect(a.title()).toBe('🟡 Chats: status icon')
+})
+
+test('a wrap_up that says it is blocked on him is blue even without a question', async ($, on) => {
+  const a = app(on, { label: () => 'DONE' })
+  await $.turn.start({ text: 'сделай', turnId: 't1' })
+  await $.tool.call({ tool: 'mcp__ccd_turn__wrap_up', recap: 'Жду решения по базе.', blocked: true })
+  await $.turn.complete(turnInput(LEFT))
+  await settle()
+  expect(a.title()).toBe('🔵 Chats: status icon')
+})
+
+test('a label that comes back after he wrote again does not overwrite the working mark', async ($, on) => {
+  let release = (): void => undefined
+  const a = app(on, { label: () => new Promise<string>((done) => { release = () => done('STUCK') }) })
+  await $.turn.start({ text: 'сделай', turnId: 't1' })
+  await $.turn.complete(turnInput(LEFT))
+  await settle()
+  await $.turn.start({ text: 'ещё', turnId: 't2' })
+  await settle()
+  release()
+  await settle()
+  expect(a.title()).toBe('🟡 Chats: status icon')
 })

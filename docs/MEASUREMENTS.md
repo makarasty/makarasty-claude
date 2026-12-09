@@ -2484,3 +2484,22 @@ unchanged (owner, 2026-12-09: «давай переместим этот 700 т�
 continuation chats' prompts 2-11 against 8.9% here, «я же просил» after a handoff, cache reads above 500K); move it
 back if corrections rise. `docs/CONTEXT.md`.
 **Status:** scripts in the scratchpad of session 51d5cc1b (scan/scan.mjs, analyze.mjs, soft.mjs), not kept.
+
+## M114 — Sidebar status marks: which chats waiting on the owner showed none, and the status label on their last turns (2026-12-09)
+- **Why:** the owner: chats that wait for his answer or left their task unfinished show no mark; he wants a colour per
+  need and to ignore every chat without one.
+- **Source:** the last turn of the 26 most recent non-running desktop chats (2026-12-07..09), read from the transcripts
+  by a Sonnet agent and classed by hand: DONE 10, ANSWER 5, ACTION 7, UNFINISHED 4 (the agent's first pass said 18
+  waiting; two of its rows were turns whose earlier question or page was the open item). Under 1.20.121 all of the
+  waiting ones showed no mark.
+- **Why they had none:** 7 were started by another chat (a hub) and the hook marked only "his" chats, the "he typed
+  here" memory being lost on a reload; 7 waited without a "?" and with an empty wrap_up ask («жду твоего слова»,
+  «Если нужна вся сумма, скажи, и я поменяю», «Запусти её и напиши свой выбор уже там»); 3 left work to another chat
+  and asked nothing; 1 lost its question when a task notification began the next turn.
+- **Label (title-status.ts STATUS_SYSTEM, Sonnet, via `claude -p` with the instruction in the message):** shipped text,
+  one run: 0 of 10 DONE turns marked; 12 of 16 waiting turns marked (exact colour 8 of 16). Unmarked: two "my commits
+  stay local, the last chat in the repo pushes them" (by design of the push wave, so left as done), one "worth passing
+  to Rost", one "Max not pushed, the UI chat's checks hold it". Earlier texts on the same set: 17/26 and 17/26 exact;
+  between runs 2 of 26 rows changed label. Not blind: the text was tuned on these 26.
+- **Status:** scripts in the scratchpad of session d45e624d (finals.mts, label-measure.mts), not kept. Recount after a
+  week of use: chats he opens that turn out to wait on him with no mark, and marks on chats that need nothing.

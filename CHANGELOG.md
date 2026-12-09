@@ -1,5 +1,18 @@
 # Changelog
 
+## makarasty-tools 1.20.122 — 2026-12-09
+
+- **The chat title's status mark has a colour per need, and every chat that waits on the owner gets one.**
+  🟡 works (its own background work included), 🔵 waits for his answer, 🟣 waits for a step only he can do (a page or
+  file to open, a command, a sign-in, a text to pass on), 🟠 stopped with work left and asked nothing, 🔴 the turn broke
+  off with an error; no mark: done. Of the 26 latest chats, 16 waited on him and none had a mark [M114]. Now
+  `title-status.ts` marks every desktop chat, a chat a hub started included (`mine` still decides the phone line and
+  Kaguya); a wrap_up with `blocked` counts as a question; a question stays blue over a turn a task notification
+  began; a page or file shown is 🟣; and a final message of 60+ characters with no question is read by one Sonnet label
+  after the turn (DONE / ANSWER / ACTION / STUCK / RUNNING; RUNNING with nothing of its own in the background is 🟠).
+  On the 26 turns: 0 of 10 finished chats marked, 12 of 16 waiting ones marked. A failed label leaves no mark.
+  Docs: COMPLAINTS C44.
+
 ## makarasty-tools 1.20.121 — 2026-12-09
 
 - **Kaguya reads the whole turn, runs only when asked, and has a replay.** The shadow of 2026-12-08/09 judged 25 demands and
