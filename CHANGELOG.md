@@ -1,5 +1,20 @@
 # Changelog
 
+## makarasty-tools 1.20.125 — 2026-12-10
+
+- **antislop's `impeccable.mts scan` and walk's `--impeccable` run the impeccable skill's engine, not a second one.** Since
+  2026-12-09 the full skill sits in `~/.claude/skills/impeccable` and its launcher downloads and sha256-checks engine
+  0.1.36 into `~/.impeccable/bin/`; ours pinned 0.1.32 (24 MB, `~/.claude/makarasty/impeccable/`), so two binaries did
+  one job and ours aged. `scan` now runs `sh <skill>/scripts/impeccable detect --json --no-config --no-design-system ...`
+  (Git for Windows' `sh`) when the skill is there, with no `IMPECCABLE_HOME` override so telemetry stays off through
+  `~/.impeccable/config.json`; the pinned binary and `fetch` stay only as the path for a machine without the skill, and
+  `unusable()` (walk's gate) is clear when the skill's launcher exists. The 0.1.36 JSON has the same fields
+  (`antipattern`, `selector`, `snippet`, `severity`), so the flagged/advice split of [M96] is unchanged. Report lines name
+  the engine that ran («impeccable skill 4.13.2»). Checked: `impeccable-selftest.mts` passes (two new cases: a fake skill
+  launcher gets detect's exact arguments and its output is split; the report and `where` name the skill); a scan of a local
+  page printed 1 flagged + 2 advice through engine 0.1.36 in 4.4 s; `walk run --quick --impeccable` filled `impeccable`
+  in its row (scanned, 1 flagged, 2 advice rules); a 1.5 s timeout ended with `scanned: false` and no `impeccable.exe` left.
+
 ## makarasty-tools 1.20.124 — 2026-12-10
 
 - **Kaguya round 3: the judge no longer loses a hand-back's tail, his words of earlier tasks, or the CI fact.** Round 2

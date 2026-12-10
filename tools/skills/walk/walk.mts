@@ -2,7 +2,7 @@
 // Parallel visual walk of a running web app: N headless Chromium windows share one sign-in and walk every route.
 //   node walk.mts run <outDir> [--project <dir>] [--config <file>] [--origin <url>] [--workers 6] [--filter <substr> | --routes /a,/b]
 //        [--limit <n>] [--quick] [--film] [--hover] [--clicks] [--no-hover] [--no-clicks] [--batch <n>] [--max-minutes 40] [--allow-remote]
-//        [--impeccable]   also run the pinned impeccable detector on each route as shown (antislop/impeccable.mts, flagged rules + advice)
+//        [--impeccable]   also run the impeccable detector on each route as shown (antislop/impeccable.mts, flagged rules + advice)
 //   node walk.mts login [--project <dir>]   a visible window opens; the person signs in by hand; the session is saved
 //   node walk.mts batches <outDir>          rebuilds batch-NN.json and summary.json from a walk.jsonl (a cut-short run)
 //   node walk.mts config [--project <dir>]  prints the resolved config

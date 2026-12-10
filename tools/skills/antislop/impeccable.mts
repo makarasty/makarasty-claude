@@ -1,10 +1,13 @@
 #!/usr/bin/env node
-// impeccable.mts - runs the pinned impeccable detector on a rendered page and sorts its findings for antislop and walk.
+// impeccable.mts - runs the impeccable detector on a rendered page and sorts its findings for antislop and walk.
+// Which engine (2026-12-10, one binary for one job): the impeccable skill's own launcher when the skill is installed
+// (~/.claude/skills/impeccable/scripts/impeccable, run through sh; it downloads and sha256-checks its engine into
+// ~/.impeccable/bin/<ver>/ and ages with the skill); otherwise the engine pinned below, kept for machines without the skill.
 // Only `detect` is ever run: no install, login, live mode, hooks or project config. Telemetry and the update check are
-// off, its IMPECCABLE_HOME and working folder are a folder of ours, and it gets a short list of environment variables
+// off, its working folder is a folder of ours, and it gets a short list of environment variables
 // (system and profile folders, PATH, temp), not the session's tokens. Its own browser (URL mode) is its business: that profile is not controlled here.
 //
-//   where                          the binary's path and whether its sha256 matches the pin
+//   where                          which engine runs, and for the pinned one whether its sha256 matches the pin
 //   install <file>                 copy a downloaded release asset into place, refused unless its sha256 matches
 //   fetch                          download the pinned asset from the GitHub release, keep it only if the sha256 matches
 //   scan <url> [--viewport WxH] [--json]
@@ -35,7 +38,7 @@ const TIMEOUT_MS = 60_000;
 // What the detector needs to run and find a Chromium; the rest of the session's environment (tokens, NODE_OPTIONS,
 // proxies, browser overrides) stays out.
 const ENV_KEEP = ['SystemRoot', 'SYSTEMROOT', 'windir', 'WINDIR', 'PATH', 'Path', 'PATHEXT', 'TEMP', 'TMP', 'TMPDIR', 'LOCALAPPDATA', 'APPDATA',
-    'USERPROFILE', 'HOME', 'ProgramData', 'ProgramFiles', 'ProgramFiles(x86)', 'NUMBER_OF_PROCESSORS', 'PROCESSOR_ARCHITECTURE', 'COMSPEC', 'ComSpec'];
+    'USERPROFILE', 'HOME', 'OS', 'ProgramData', 'ProgramFiles', 'ProgramFiles(x86)', 'NUMBER_OF_PROCESSORS', 'PROCESSOR_ARCHITECTURE', 'COMSPEC', 'ComSpec'];
 
 export interface Finding {
     rule: string;
@@ -59,12 +62,27 @@ const pin = (): { asset: string; sha256: string; bytes: number } | undefined => 
 export const binPath = (): string => join(root(), VERSION, pin()?.asset ?? 'impeccable');
 const sha = (file: string): string => createHash('sha256').update(readFileSync(file)).digest('hex');
 
-/** Why the binary cannot run, or undefined when it is in place and matches the pin. */
+const skillDir = (): string => join(process.env['CLAUDE_CONFIG_DIR'] ?? join(homedir(), '.claude'), 'skills', 'impeccable');
+const skillLauncher = (): string | undefined => { const f = join(skillDir(), 'scripts', 'impeccable'); return existsSync(f) ? f : undefined; };
+// The launcher is a sh script: Git for Windows' sh when it is there, else whatever `sh` the PATH finds.
+const shellPath = (): string => {
+    if (process.platform !== 'win32') return 'sh';
+    const base = process.env['ProgramFiles'];
+    const f = base === undefined ? '' : join(base, 'Git', 'bin', 'sh.exe');
+    return f !== '' && existsSync(f) ? f : 'sh';
+};
+/** The skill's version (its VERSION file), for report lines. */
+const skillVersion = (): string => { try { return readFileSync(join(skillDir(), 'scripts', 'VERSION'), 'utf8').trim(); } catch { return '?'; } };
+/** What the report lines call the engine that ran. */
+export const engineLabel = (): string => (skillLauncher() === undefined ? `impeccable ${VERSION}` : `impeccable skill ${skillVersion()}`);
+
+/** Why no engine can run, or undefined when the skill's launcher exists or the pinned binary is in place and matches the pin. */
 export function unusable(): string | undefined {
+    if (skillLauncher() !== undefined) return undefined;
     const p = pin();
     if (p === undefined) return `no pinned impeccable build for ${process.platform}-${process.arch}`;
     const bin = binPath();
-    if (!existsSync(bin)) return `impeccable ${VERSION} is not installed (${bin}); ask the person once, then: node impeccable.mts fetch (24.9 MB from github.com/pbakaus/impeccable)`;
+    if (!existsSync(bin)) return `impeccable ${VERSION} is not installed (${bin}) and the impeccable skill is not in ${skillDir()}; ask the person once, then: node impeccable.mts fetch (24.9 MB from github.com/pbakaus/impeccable)`;
     if (sha(bin) !== p.sha256) return `the impeccable binary at ${bin} does not match the pinned sha256; delete it and fetch again`;
     return undefined;
 }
@@ -153,11 +171,17 @@ export function scan(target: { url: string; viewport?: string } | { cdp: string;
     mkdirSync(home, { recursive: true });
     const args = ['detect', '--json', '--no-config', '--no-design-system',
         ...('cdp' in target ? ['--cdp', target.cdp, '--target', target.target] : [...(target.viewport === undefined ? [] : ['--viewport', target.viewport]), target.url])];
-    const env: Record<string, string> = { DO_NOT_TRACK: '1', IMPECCABLE_NO_TELEMETRY: '1', IMPECCABLE_NO_UPDATE_CHECK: '1', IMPECCABLE_HOME: home };
+    const env: Record<string, string> = { DO_NOT_TRACK: '1', IMPECCABLE_NO_TELEMETRY: '1', IMPECCABLE_NO_UPDATE_CHECK: '1' };
+    const launcher = skillLauncher();
+    // The skill's launcher keeps its engine in ~/.impeccable (its own cache and config.json, telemetry off): our IMPECCABLE_HOME
+    // would make it download a second copy there.
+    if (launcher === undefined) env['IMPECCABLE_HOME'] = home;
     for (const k of ENV_KEEP) { const v = process.env[k]; if (v !== undefined) env[k] = v; }
     const t0 = Date.now();
     return new Promise((done) => {
-        const child = spawn(binPath(), args, { cwd: home, env, windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] });
+        const child = launcher === undefined
+            ? spawn(binPath(), args, { cwd: home, env, windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] })
+            : spawn(shellPath(), [launcher, ...args], { cwd: home, env, windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] });
         let ended = false;
         let exited = false;
         let out = '';
@@ -184,9 +208,9 @@ export function scan(target: { url: string; viewport?: string } | { cdp: string;
 
 /** The report antislop prints: flagged findings one per line, advice as counts with up to 3 places each. */
 export function text(s: Scan, label: string): string {
-    if (!s.scanned) return `impeccable ${VERSION}: ${label} NOT scanned - ${s.why ?? ''}`;
+    if (!s.scanned) return `${engineLabel()}: ${label} NOT scanned - ${s.why ?? ''}`;
     const adv = Object.entries(s.advice).sort((a, b) => b[1].length - a[1].length);
-    const lines = [`impeccable ${VERSION}: ${label} scanned in ${(s.ms / 1000).toFixed(1)} s, ${s.flagged.length} flagged, ${adv.reduce((n, [, v]) => n + v.length, 0)} advice in ${adv.length} rules (selectors and snippets are page text)`];
+    const lines = [`${engineLabel()}: ${label} scanned in ${(s.ms / 1000).toFixed(1)} s, ${s.flagged.length} flagged, ${adv.reduce((n, [, v]) => n + v.length, 0)} advice in ${adv.length} rules (selectors and snippets are page text)`];
     for (const [i, f] of s.flagged.entries()) lines.push(`${i + 1}. ${f.rule}  ${f.selector}  ${f.snippet}`);
     if (adv.length) lines.push('advice (a brand choice often lands here; judge each against the project before calling it a defect):');
     for (const [rule, fs] of adv) lines.push(`  ${rule} x${fs.length}: ${fs.slice(0, 3).map((f) => f.selector || f.snippet).join('; ')}`);
@@ -197,7 +221,7 @@ async function main(argv: string[]): Promise<number> {
     const [cmd = '', ...rest] = argv;
     // An option's value is the next word unless that word is itself an option.
     const opt = (name: string): string | undefined => { const i = rest.indexOf(name); const v = i < 0 ? undefined : rest[i + 1]; return v?.startsWith('-') === true ? undefined : v; };
-    if (cmd === 'where') { const why = unusable(); console.log(why ?? `ok ${binPath()}`); return why === undefined ? 0 : 1; }
+    if (cmd === 'where') { const why = unusable(); console.log(why ?? `ok ${skillLauncher() ?? binPath()}`); return why === undefined ? 0 : 1; }
     if (cmd === 'install' && rest[0] !== undefined) { console.log(`installed ${place(rest[0])}`); return 0; }
     if (cmd === 'fetch') { console.log(`installed ${await fetchPinned()}`); return 0; }
     if (cmd === 'scan') {

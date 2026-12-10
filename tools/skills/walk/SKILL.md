@@ -59,12 +59,12 @@ and charts (the tooltip again after a resize), console errors and failed calls, 
 (`:id`) are filled from links. Flags: `--film` (cold load under a 50 ms recorder: skeleton cascades, remounts, jumps,
 mismatches of box or list rows, loaders over skeletons, blank, shifts), `--quick` (light shot and probes only;
 add `--film`, `--hover` or `--clicks` for a detector that needs them), `--routes /a,/b` (exactly these) or
-`--filter <s>` (only matching routes), `--no-hover`, `--no-clicks`, `--impeccable` (the pinned impeccable detector on
+`--filter <s>` (only matching routes), `--no-hover`, `--no-clicks`, `--impeccable` (the impeccable detector, run through the impeccable skill's launcher, on
 each route's wide light view, through the walker's own signed-in window, 5-20 s a route; `impeccable` in each row and
 batch: flagged findings to confirm on the shot, advice counts that often name a brand choice [M96]; `scanned: false`
 or no `impeccable` is not scanned: `impeccableNotScanned` in summary.json counts those among routes without an error,
 and a route with an error was not scanned either. It opens a DevTools port on 127.0.0.1 for the walk's length, through
-which any local process could act as the signed-in user, so run it only on the person's own machine. Installed by antislop's `impeccable.mts`). It ends with `summary.json` and `batch-NN.json`
+which any local process could act as the signed-in user, so run it only on the person's own machine. Antislop's `impeccable.mts` picks the engine: the skill's, else its own pinned one). It ends with `summary.json` and `batch-NN.json`
 files (ceil(routes / 20) routes, at least 5, at most 150 pictures each). A run cut off by `--max-minutes` writes them
 for what it finished; `walk.mts batches <dir>` rebuilds them from any `walk.jsonl`. A lost session stops the walk and
 `summary.json` names the last action before it.

@@ -100,8 +100,9 @@ designed - the skeleton, the transition, the empty list. So a critique task name
 looked at, and the worker files an `unreached` line for any it could not reach rather than reporting the
 loaded screen and calling the screen clean.
 
-impeccable's detector is a third instrument, pinned by the tools plugin
-(`tools/skills/antislop/impeccable.mts scan <url>`, or `walk.mts run --impeccable` for a signed-in page). Its flagged
+impeccable's detector is a third instrument, run by the tools plugin through the impeccable skill's own launcher
+(a pinned engine only on a machine without the skill; `tools/skills/antislop/impeccable.mts scan <url>`, or
+`walk.mts run --impeccable` for a signed-in page). Its flagged
 rules (contrast incl. placeholders and text on gradients, line length, tiny text) had real hits on the owner's screens;
 every other rule is advice and often names a brand choice [M96]. File a flagged finding through the same gate with the
 rule id as evidence; never stop because the binary is not installed, and never read `NOT scanned` as clean.

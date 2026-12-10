@@ -15,8 +15,8 @@ const tmp = join(tmpdir(), `impeccable-selftest-${process.pid}`);
 mkdirSync(tmp, { recursive: true });
 let bad = 0;
 const check = (ok: boolean, what: string): void => { if (ok) console.log(`ok   ${what}`); else { bad++; console.log(`FAIL ${what}`); } };
-const run = (args: string[]): { code: number; out: string } => {
-    const r = spawnSync(process.execPath, [tool, ...args], { encoding: 'utf8', env: { ...process.env, CLAUDE_CONFIG_DIR: join(tmp, 'cfg') }, timeout: 180_000 });
+const run = (args: string[], cfg = 'cfg'): { code: number; out: string } => {
+    const r = spawnSync(process.execPath, [tool, ...args], { encoding: 'utf8', env: { ...process.env, CLAUDE_CONFIG_DIR: join(tmp, cfg) }, timeout: 180_000 });
     return { code: r.status ?? -1, out: `${r.stdout}${r.stderr}` };
 };
 
@@ -38,6 +38,16 @@ try {
     writeFileSync(join(tmp, 'fake.exe'), 'not the release');
     const fake = run(['install', join(tmp, 'fake.exe')]);
     check(fake.code === 1 && /not the pinned/u.test(fake.out), 'install refuses a file whose sha256 is not the pin');
+
+    // With the impeccable skill installed its launcher runs, with detect's arguments, and the pinned binary is not needed.
+    const skillScripts = join(tmp, 'cfg-skill', 'skills', 'impeccable', 'scripts');
+    mkdirSync(skillScripts, { recursive: true });
+    writeFileSync(join(skillScripts, 'VERSION'), '9.9.9\n');
+    writeFileSync(join(skillScripts, 'impeccable'), '#!/bin/sh\ncase "$*" in "detect --json --no-config --no-design-system --viewport 390x844 http://127.0.0.1:9/") ;; *) echo "bad args: $*" >&2; exit 1 ;; esac\necho \'[{"antipattern":"tiny-text","selector":"p","snippet":"9px","severity":"warning"},{"antipattern":"gradient-text","selector":"h1","snippet":"x","severity":"warning"}]\'\nexit 2\n');
+    const viaSkill = run(['scan', 'http://127.0.0.1:9/', '--viewport', '390x844', '--json'], 'cfg-skill');
+    const sk: unknown = JSON.parse(viaSkill.out.trim().split('\n').at(-1) ?? '{}');
+    check(viaSkill.code === 2 && typeof sk === 'object' && sk !== null && Reflect.get(sk, 'scanned') === true && Array.isArray(Reflect.get(sk, 'flagged')) && Reflect.get(sk, 'flagged').length === 1, 'skill installed: scan runs its launcher with detect arguments and keeps the flagged/advice split');
+    check(/impeccable skill 9\.9\.9/u.test(run(['scan', 'http://127.0.0.1:9/'], 'cfg-skill').out) && /^ok .*impeccable$/mu.test(run(['where'], 'cfg-skill').out), 'skill installed: the report names the skill version and `where` names the launcher');
 
     const exe = process.env['IMPECCABLE_SELFTEST_EXE'] ?? '';
     if (exe === '') console.log('skip live scan: IMPECCABLE_SELFTEST_EXE is not set');
