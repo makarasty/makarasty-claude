@@ -15,6 +15,7 @@ import type { BuildOptions, BuildResult } from './report.mts';
 import { build as rawBuild, chartSvg } from './report.mts';
 import { plan, parseClip } from './clipfit.mts';
 import { findFfmpeg } from './record.mts';
+import { encodeRaw } from './crop.mts';
 
 const started = Date.now();
 const example = readFileSync(new URL('example.md', import.meta.url), 'utf8');
@@ -184,6 +185,19 @@ check('ask: a #box with labels and a dpr is clean; a #box needs a PNG', build(sh
 const u32 = (n: number): Buffer => { const b = Buffer.alloc(4); b.writeUInt32BE(n); return b; };
 writeFileSync(join(pngDir, 'clip.webm'), Buffer.from('1a45dfa3', 'hex'));
 check('ask: a mark on a video is refused', /needs a PNG/u.test(build(shot('#box=1,1,2,2').replace('s.png', 'clip.webm'), pngDir).errors.join(' ')));
+
+// A before and after that differ in a few pixels read as two same pictures (the LifeLines row-click pair, 0.22 %).
+const grey = (name: string, spot: number): void => {
+  const pix = Buffer.alloc(200 * 100 * 3, 0x20);
+  for (let i = 0; i < spot; i++) pix.fill(0xf0, i * 3, i * 3 + 3);
+  writeFileSync(join(pngDir, name), encodeRaw({ w: 200, h: 100, colorType: 2, ch: 3, pix }));
+};
+grey('g0.png', 0);
+grey('g-tiny.png', 100); // 0.5 % of 20000
+grey('g-big.png', 400); // 2 %
+const pairErr = (a: string, b: string, opt = false): string => build(askMd(opt ? `? А?\n![Было](${a})\n* Оставить | x | высокая: y\n  ![Стало](${b})\n- Вернуть | z` : `? А?\n~ Визит\n![Было](${a}) ![Стало](${b})\n* Оставить | x | высокая: y\n- Вернуть | z`), pngDir).errors.join(' | ');
+check('ask error: a pair under 1 % apart on one ~ line, and a question shot with its option shot', /differ in 0\.50 % of their pixels/u.test(pairErr('g0.png', 'g-tiny.png')) && /read as two same pictures/u.test(pairErr('g0.png', 'g-tiny.png', true)), pairErr('g0.png', 'g-tiny.png'));
+check('ask: a pair 2 % apart is clean', pairErr('g0.png', 'g-big.png') === '', pairErr('g0.png', 'g-big.png'));
 
 // meta.dpr: the density the build read from a file name or a PNG header; the page applies a #dpr= itself.
 writeFileSync(join(pngDir, 'r@2x.png'), png);
@@ -379,7 +393,7 @@ else {
   const mdA = `# Выбор оформления: пять вопросов в двух чатах\n\nВся история для того, кто ничего не знает.\n\n## Подробности\n\nПодробный текст ниже вопросов.\n\n${F}ask Hub: cards | dev\n${q1}\n${q2}\n${F}\n\nСередина.\n\n${F}ask Pulse | main\n${q3}\n${q4}\n${q5}\n${F}\n\n## Чем проверено\n\n- открыл страницу.\n- телефон не смотрел — не доказано.\n`;
   const pageA = build(mdA, bdir);
   check('browser: the five-question two-chat page builds', pageA.errors.length === 0 && pageA.questions === 5 && pageA.chats.join() === 'Hub: cards,Pulse', pageA.errors.join(' | '));
-  const mdB = `# Правки готовы: два изменения, нужно подтверждение\n\nВся история для того, кто ничего не знает.\n\n${F}ask\n? Календарь без пустой полосы\n![Было](s1.png#box=10,10,200,100:полоса)\n* Оставить так | Остаётся как стало. | высокая: снимки до и после\n  ![Стало](s2.png)\n- Вернуть как было | Правка откатится.\n? Шапка не прыгает\n![Before](s1.png) ![After](s2.png)\n* Keep | Стоит. | high: записал\n- Revert | Прыгает.\n${F}\n\n## Чем проверено\n\n- снимки до и после.\n`;
+  const mdB = `# Правки готовы: два изменения, нужно подтверждение\n\nВся история для того, кто ничего не знает.\n\n${F}ask\n? Календарь без пустой полосы\n![Было](s1.png#box=10,10,200,100:полоса)\n* Оставить так | Остаётся как стало. | высокая: снимки до и после\n  ![Стало](s2.png)\n- Вернуть как было | Правка откатится.\n? Шапка не прыгает\n![Before](s1.png) ![After](s2.png)\n* Keep | Стоит. | high: записал\n- Revert | Прыгает.\n? Протокол открывается кликом по строке\n~ Визит\n![Было](s1.png) ![Стало](s2.png)\n~ Счёт\n![Было](s2.png) ![Стало](s3.png)\n* Оставить | Клик открывает. | высокая: снимки\n- Вернуть | Три пути.\n${F}\n\n## Чем проверено\n\n- снимки до и после.\n`;
   const pageB = build(mdB, bdir);
   const mdC = `# Объяснение без вопросов\n\nВся история для того, кто ничего не знает.\n\n## Живой пример\n\n${F}html\n<div style="height:300px;background:#123">x</div>\n${F}\n\n${F}\nnpm test\n${F}\n\n## Чем проверено\n\n- открыл.\n`;
   const pageC = build(mdC, bdir);
@@ -475,9 +489,10 @@ else {
       const g = await json(p, `({ kind: document.body.dataset.kind, label: document.querySelector('.mast .kind').textContent, sub: document.querySelector('.mast .sub').textContent, strip: document.querySelector('.sr.hd .t').textContent, cols: ${COLS} })`);
       const qb = list(field(g, 'cols'));
       const shape = (q: unknown): unknown => list(field(q, 'cols')).map((c) => [field(c, 'label'), field(c, 'today'), field(c, 'title'), field(c, 'shots')]);
-      check('browser 1440: a page of keep-or-revert questions is "report": Done, "2 changes", the strip says Change, no console error', field(g, 'kind') === 'report' && field(g, 'label') === 'Done' && field(g, 'sub') === '2 changes, each with a recommendation' && field(g, 'strip') === 'Change' && errors.length === 0, JSON.stringify(g).slice(0, 300) + errors.join(' | '));
+      check('browser 1440: a page of keep-or-revert questions is "report": Done, "3 changes", the strip says Change, no console error', field(g, 'kind') === 'report' && field(g, 'label') === 'Done' && field(g, 'sub') === '3 changes, each with a recommendation' && field(g, 'strip') === 'Change' && errors.length === 0, JSON.stringify(g).slice(0, 300) + errors.join(' | '));
       check('browser 1440: Было binds to the option that takes it back and is shown as Before, the option\'s own Стало is the recommendation shown as After', JSON.stringify(shape(qb[0])) === JSON.stringify([['Вернуть как было', true, 'Before', [ 's1.png' ]], ['Оставить так', false, 'After', ['s2.png']]]), JSON.stringify(shape(qb[0])));
       check('browser 1440: Before and After in English bind the same way (Revert is today, Keep the recommendation)', JSON.stringify(shape(qb[1])) === JSON.stringify([['Revert', true, 'Before', ['s1.png']], ['Keep', false, 'After', ['s2.png']]]), JSON.stringify(shape(qb[1])));
+      check('browser 1440: a bare «Вернуть» is today too, so «Было» over ~ cases binds to it: two columns, not a third «Было» beside «Вернуть»', JSON.stringify(shape(qb[2])) === JSON.stringify([['Вернуть', true, 'Before', ['s1.png', 's2.png']], ['Оставить', false, 'After', ['s2.png', 's3.png']]]), JSON.stringify(shape(qb[2])));
       await p.close();
     }
 

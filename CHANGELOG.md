@@ -1,5 +1,19 @@
 # Changelog
 
+## makarasty-tools 1.20.137 — 2026-12-10
+
+- **report: a before and after that look the same is refused, and a bare «Вернуть» is today's option.** The owner,
+  2026-12-10, on a LifeLines done page: «2 одинаковых вариантов? баг». Two causes. (a) The row-click change was shown as
+  two still 1440-wide viewports 0.22 % apart (only a Preview button gone), so the eye saw one picture twice. `build`
+  now decodes each today shot (Было, Сейчас, Before, Now) and the shot after it, and refuses a pair where under 1 % of
+  the pixels moved (a channel by more than 8): crop to the spot, and a click change shows the screen after the click.
+  Measured on that page's pairs: the complained one and two more (0.88 %, 0.13 %) fail, a new header field (1.1 %) and a
+  claim row (7 %) pass. (b) `page.ts` took only «как было» / revert as today's option, so «Вернуть» alone left «Было» as
+  a third column beside it, two columns meaning the same. Now a label starting «Вернуть» / «Откатить» / roll back is
+  today, as `report.mts` already read it. Test: `node tools/skills/report/selftest.mts` with Playwright 201 passed, new
+  cases for both; the real page source rebuilt with the new check gives those three errors. Not checked: the LifeLines
+  page itself, which its own chat has to rebuild with a real after-click shot.
+
 ## makarasty-tools 1.20.136 — 2026-12-10
 
 - **Kaguya as one method for checks and advice (`docs/KAGUYA.md`), her own message in the chat, a per-chat switch.**

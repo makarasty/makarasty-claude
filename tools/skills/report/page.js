@@ -251,7 +251,9 @@
         }
         return { chat: info, qs };
     }
-    const isToday = (l) => /как сейчас|как было|keep as is|as it was|revert/iu.test(l);
+    /* A bare «Вернуть» takes the change back too (2026-12-10: it missed here, so «Было» became its own column beside
+       «Вернуть» and the owner saw two same variants); report.mts reads the same labels as keep-or-revert. */
+    const isToday = (l) => /как сейчас|как было|keep as is|as it was|revert|roll back|^\s*(?:вернуть|откатить)/iu.test(l);
     // Shell keywords of the source format, shown in English: the page UI has no Russian (owner 2026-12-10).
     const TODAY_CAP = /^(сейчас|было|now|before)$/iu;
     const AFTER_CAP = /^(стало|after)$/iu;

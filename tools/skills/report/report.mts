@@ -9,6 +9,7 @@
 import { readFileSync, writeFileSync, mkdirSync, existsSync, renameSync, realpathSync } from 'node:fs';
 import { dirname, resolve, extname, basename, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { decodeRaw, type Raw8 } from './crop.mts';
 
 export interface BuildOptions {
   readonly chat?: string | undefined;
@@ -233,6 +234,24 @@ const cssSize = (buf: Buffer, name: string, hint: number): [number, number] | nu
   return [Math.round(buf.readUInt32BE(16) / d), Math.round(buf.readUInt32BE(20) / d)];
 };
 
+/* A before/after pair whose changed pixels are under this share reads as two same pictures. Measured 2026-12-10 on the
+   LifeLines pairs: a row-click change shown as two still viewports differed in 0.22 % and the owner saw "two same
+   variants"; a new header field (1.1 %) and a claim row change (7 %) were seen. A crop to the spot clears it. */
+const SAME_SHARE = 0.01;
+// Share of pixels where a colour channel moved by more than 8, or null when the two cannot be compared.
+const changedShare = (a: Raw8, b: Raw8): number | null => {
+  if (a.w !== b.w || a.h !== b.h || a.ch !== b.ch) return null;
+  const n = a.w * a.h;
+  const cc = Math.min(3, a.ch);
+  let moved = 0;
+  for (let i = 0; i < n; i++) {
+    for (let c = 0; c < cc; c++) {
+      if (Math.abs((a.pix[i * a.ch + c] ?? 0) - (b.pix[i * b.ch + c] ?? 0)) > 8) { moved++; break; }
+    }
+  }
+  return moved / n;
+};
+
 // The length of the whitespace a line starts with.
 const lead = (s: string): number => /^\s*/u.exec(s)?.[0].length ?? 0;
 
@@ -355,6 +374,19 @@ export function build(md: string, baseDir = '.', options: BuildOptions = {}): Bu
      #w=640&h=360 is its CSS size (default 1280x800). */
   const media = new Map<string, string>();
   const density = new Map<string, number>();
+  const raws = new Map<string, Raw8 | null>();
+  const rawOf = (file: string): Raw8 | null => {
+    let r = raws.get(file);
+    if (r === undefined) {
+      try {
+        r = existsSync(file) ? decodeRaw(readFileSync(file)) : null;
+      } catch {
+        r = null; // a broken PNG is reported by the shot check, not here
+      }
+      raws.set(file, r);
+    }
+    return r;
+  };
   const sceneUrl = (buf: Buffer): string => {
     const csp = '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; script-src \'unsafe-inline\'; style-src \'unsafe-inline\'; img-src data: blob:; media-src data: blob:; font-src data:">';
     const head = `<!doctype html><meta charset="utf-8">${csp}<meta name="color-scheme" content="dark"><style>html{color-scheme:dark;background:#0a0e13;color:#e9eef3;font:16px/1.5 system-ui,sans-serif}body{margin:0;overflow:hidden}</style>`;
@@ -511,6 +543,19 @@ export function build(md: string, baseDir = '.', options: BuildOptions = {}): Bu
       if (qWords > 22) notes.push(`question ${x.n} is ${qWords} words: keep the question short, the rest goes in the line under it`);
       if ([...x.ctx, ...x.opts.map((y) => y.what)].some((t) => PATH.test(t))) notes.push(`question ${x.n} names a file path: the owner reads what changed, not where; drop the path`);
       for (const r of x.refs) useRef(x.n, r);
+      // A today shot (Было, Сейчас, Before, Now) and the shot after it are a pair, on one line or the question's and an option's.
+      for (let i = 1; i < x.refs.length; i++) {
+        const before = x.refs[i - 1];
+        const after = x.refs[i];
+        if (before === undefined || after === undefined || !/^(?:сейчас|было|now|before)$/iu.test(before.cap.trim())) continue;
+        const a = tryDecode(decodeURI, before.file.trim());
+        const b = tryDecode(decodeURI, after.file.trim());
+        if (!/\.png$/iu.test(a) || !/\.png$/iu.test(b)) continue;
+        const ra = rawOf(resolve(baseDir, a));
+        const rb = rawOf(resolve(baseDir, b));
+        const s = ra === null || rb === null ? null : changedShare(ra, rb);
+        if (s !== null && s < SAME_SHARE) errors.push(`question ${x.n}: shots "${a}" and "${b}" differ in ${(s * 100).toFixed(2)} % of their pixels and read as two same pictures: crop both to the changed spot (#box, crop.mts), and a change in what a click does shows the screen after the click`);
+      }
     }
     const same = asks.find((a) => a.to === to);
     if (same === undefined) {
