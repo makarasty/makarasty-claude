@@ -122,6 +122,28 @@ test('a page stays purple over his other turns until his answers from it come ba
   expect(a.title()).toBe('Chats: status icon')
 })
 
+// 2026-12-10: the report-shell chat rebuilt sample pages into its scratch folder and stayed 🟣; a chat that got his answers
+// from the new page (chat name, then "n. question: answer") stayed 🟣 too.
+test('a page build outside the Desktop is no page for him; answers in the new page format clear the purple', async ($, on) => {
+  const a = app(on)
+  await $.turn.start({ text: 'почини оболочку', turnId: 't1' })
+  await $.tool.call({ tool: 'Bash', command: 'S=C:/Users/me/AppData/Local/Temp/claude/x/scratchpad; R=C:/Users/me/Desktop/LiveProjects/mk/tools/skills/report; node $R/report.mts $MK/note.md "$S/ll/Протокол визита.html" --chat "x"' })
+  await $.turn.complete(turnInput('Проверки зелёные, коммичу.', { turnId: 't1' }))
+  await settle()
+  expect(a.title()).toBe('Chats: status icon')
+  await $.turn.start({ text: 'дай макеты', turnId: 't2' })
+  await $.tool.call({ tool: 'Bash', command: 'R=C:/Users/me/Desktop/LiveProjects/mk/tools/skills/report; node $R/report.mts a.md "C:/Users/me/Desktop/Протокол визита.html" --chat-id 2b5f' })
+  await $.turn.complete(turnInput('Страница на рабочем столе.', { turnId: 't2' }))
+  await settle()
+  expect(a.title()).toBe('🟣 Chats: status icon')
+  const answers = '<pasted_content id="bc36">\nUI overhaul: findings merge, coverage, BP7\n1. Как выбирать период показаний на вкладке RPM и в окне: B: переключатель\n</pasted_content>'
+  await $.prompt.submit(promptInput({ text: answers, origin: { kind: 'composer' } }))
+  await $.turn.start({ text: answers, turnId: 't3' })
+  await $.turn.complete(turnInput('Принял.', { turnId: 't3' }))
+  await settle()
+  expect(a.title()).toBe('Chats: status icon')
+})
+
 // 2026-12-10: a handed-off chat he compacted by hand kept 🔵 from its last question.
 test('his /compact of an idle chat clears its mark and the open question; a compaction mid-turn keeps the yellow', async ($, on) => {
   const a = app(on)

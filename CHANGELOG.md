@@ -1,5 +1,14 @@
 # Changelog
 
+## makarasty-tools 1.20.130 — 2026-12-10
+
+- **title-status: 🟣 only for a page on his Desktop, and his answers from the new page take it off.** Two chats showed
+  🟣 ("a page waits on you") while nothing waited on him. The report-shell chat rebuilt its sample pages into its own
+  scratch folder, and every `report.mts` run counted as a page for him; now only a page written straight into a
+  Desktop folder does (the skill's usage is `"<Desktop>/<Topic>.html"`). The UI-overhaul chat got his pasted answers
+  in the 1.20.127 page format (the chat name, then `n. question: answer`, no «мои ответы со страницы» header), so the
+  purple never cleared; a numbered `n. …: …` line now counts as his answers too. Test in `title-status.test.ts`.
+
 ## makarasty-tools 1.20.129 — 2026-12-10
 
 - **report page: nothing below moves when other screens are chosen, Side by side by default, a zoom.** A LifeLines

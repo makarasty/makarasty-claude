@@ -34,6 +34,9 @@ export const launchedAsync = (text: string): boolean => LAUNCHED.test(text.trim(
 
 // What makes a finished turn wait on the person: a question or a page to look at.
 const PAGE = /\bnode\b[^\n|;&]*[\s"'/\\](?:report|shots)\.mts\b/u
+// A page for him lands on the Desktop (the report skill's own usage: "<Desktop>/<Topic>.html"); a build into a scratch or
+// test folder is the chat's own check (2026-12-10: the report-shell chat stayed 🟣 while rebuilding its sample pages).
+const FOR_HIM = /[\\/]Desktop[\\/][^\\/"'\n]+\.html\b/u
 export const endsOnQuestion = (answer: string): boolean => /\?[\s*_)»"'`]*$/u.test(answer.trim().split('\n').filter((l) => l.trim() !== '').at(-1) ?? '')
 
 // The rest is read from the final message by one small-model label, in any language: words alone cannot tell "pushed"
@@ -106,7 +109,9 @@ let landed = false // the last write left the title as wished (read back or rena
 // A page or file made for him to read keeps 🟣 over later turns until his answers from it come back: 2026-12-07 a report
 // page with four questions went white after his next «Да, пушь» turn («я обязан был посмотреть HTML-документ»).
 let pagePending = false
-export const PAGE_ANSWERS = /мои ответы со страницы|my answers from the page/u
+// The page runtime of 1.20.127 (page.ts answersText) copies "<chat name>\n<n>. <question>: <answer>" with no header phrase,
+// so the numbered "n. …: …" line counts too (2026-12-10: his pasted answers left a chat 🟣 for good).
+export const PAGE_ANSWERS = /мои ответы со страницы|my answers from the page|^\s*\d+\.\s[^\n]*:\s*\S/mu
 
 // What the phone's finish line needs (gates.ts, at the Stop): whose chat, its name, what it did, whether it waits on him, how long the turn ran.
 export const chatFacts = (): { mine: boolean; title: string; recap: string; waits: boolean; ms: number | undefined; startedAt: number | undefined } => ({ mine: mine === true || typed, title: bareTitle, recap, waits, ms: turnMs, startedAt })
@@ -238,7 +243,7 @@ export const register: Register = (on) => {
     // What wakes this chat again by itself: a background shell or monitor ends, a session it started or messaged reports back.
     if (/^(Monitor|SendMessage|mcp__ccd_session__start_session)$/u.test(e.tool) || ((e.tool === 'Bash' || e.tool === 'PowerShell') && i['run_in_background'] === true)) ownBackground = true
     if (e.tool === 'SendUserFile' || (e.tool === 'Artifact' && (i['action'] === undefined || i['action'] === 'publish'))) waits = pagePending = true
-    if ((e.tool === 'Bash' || e.tool === 'PowerShell') && PAGE.test(asText(i['command'] ?? ''))) waits = pagePending = true
+    if ((e.tool === 'Bash' || e.tool === 'PowerShell') && PAGE.test(asText(i['command'] ?? '')) && FOR_HIM.test(asText(i['command'] ?? ''))) waits = pagePending = true
     return r
   }).catch((_$, e, next) => next(e))
 
