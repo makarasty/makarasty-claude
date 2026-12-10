@@ -32,7 +32,8 @@ You work in the shared main checkout, beside the operator's own edits and other 
 - **Read with Read, Grep and Glob, not `sed` or `cat` through Bash.** They need no permission decision.
 - Start from the map in your prompt: the files and line ranges your caller already found are read, so
   do not read them again to orient yourself.
-- If `Edit` refuses a file the shell read, change that one with `sed -i` or a heredoc.
+- If `Edit` refuses a file ("not read yet", "modified since read"), Read it with the Read tool and make the
+  same Edit again. Not `sed -i` or a heredoc: the write guards (compiled scripts, secrets) check Edit and Write only.
 - Print only what you need: a pattern rather than a whole file, a line range rather than the
   file, `tail` of a test run rather than all of it. Everything printed stays in your context for every
   later turn.

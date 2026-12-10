@@ -423,7 +423,7 @@ Read the Card section of `docs/ONECHAT.md` now, before the first claim; the rest
 
 **Cold read, between writing `RULES.md` and registering the slots; skip it for a queue of two tasks or
 fewer.** Nobody tests that a task file can be started by someone who was not in the interview, and a
-worker cannot ask. Spawn one fresh `Agent`, `subagent_type: Explore` (it only reads files, and starts at 40k
+worker cannot ask. Spawn one fresh `Agent`, `subagent_type: Explore` (no Edit or Write, and it starts at 40k
 tokens where `general-purpose` starts at 79k [M51]), with `model` named (Haiku under Maximum economy, Sonnet
 otherwise), given the paths of `RULES.md` and two or three task files (the longest, the first wave's) and
 nothing else. It returns the questions it would still need answered to start, one line each, where a wrong

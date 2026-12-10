@@ -95,7 +95,8 @@ export function dispatch(c: Ctx, chip: string, lane: string): number {
   }
 
   // d. deadline, epoch seconds
-  writeFileSync(`${d}/deadline`, `${Math.floor(Date.now() / 1000 + budget * calint(c, 'budget_multiplier', 2) * 60)}\n`);
+  const multiplier = calint(c, 'budget_multiplier', 2);
+  writeFileSync(`${d}/deadline`, `${Math.floor(Date.now() / 1000 + budget * multiplier * 60)}\n`);
   writeFileSync(`${d}/heartbeat`, `${now()}\n`);
   mkdirSync(`${run}/reports`, { recursive: true });
 
@@ -132,6 +133,7 @@ export function dispatch(c: Ctx, chip: string, lane: string): number {
     `Findings: sh "${fsh}" find "${ar}" ${chip}, one JSON finding on stdin (a browser agent writes it to a file with Write and redirects it, < file && rm -f file, no heredoc); it files, it is no probe. Heartbeat: sh "${fsh}" beat "${ar}" ${chip} ${id}.`,
     'Never next, finish, drained, commit, git add -A, stash, checkout --, switch.',
     `Scratch: every folder you create outside the checkout (temp output, caches, copies) is one line appended to ${ar}/scratch.list as you make it; at DISK LOW the coordinator offers only those to the operator.`,
+    `Budget: ${budget} min. The coordinator stops this task at ${multiplier} times that, at the epoch second in ${ar}/tasks/claimed/${id}/deadline (\`date +%s\` is now), and re-spawns once from what is on disk: write the report before then, the rest under "unreached".`,
     `Write your full report (files changed, test result, what is left) to ${ar}/reports/${id}.md. Reply with at most 3 lines and 400 characters; the last line is DONE, DONE_WITH_CONCERNS: <one line> or BLOCKED: <one line>.`,
   ].join('\n') + '\n');
 

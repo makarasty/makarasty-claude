@@ -24,7 +24,7 @@ const DONE =/(готово|сделано|сделал|закрыт[ыо]?|вы�
 
 export const MAIN =
   'Not finished: these lines name a finding, a skipped item or an unchecked claim with no destination. Give each one its ' +
-  'destination in the same line: fixed now (your own files, a few minutes, nothing on the ask-first list), asked (the ' +
+  'destination in the same line: fixed now (only what your change broke or the task covers; any other defect is named, not fixed unasked), asked (the ' +
   "turn's one question), recorded (a line in the project's open-findings file, docs/FINDINGS-OPEN.md if the project has " +
   "one, else ~/.claude/makarasty/findings/<project>.md, which unfinished reads), or handed (which chat, card or person). " +
   'A check of a minute is run, not named. Lines:'

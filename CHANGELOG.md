@@ -1,5 +1,23 @@
 # Changelog
 
+## makarasty-tools 1.20.131, makarasty 1.18.29 — 2026-12-10
+
+Fixes from Anthropic's `/claude-api prompt-audit` and `harness-audit` run over both plugins (owner's ask, 2026-12-10):
+- **Session and subagent rules:** subagents now get the owner's comment ban (`comments` in `gates.ts`); comment-guard
+  had refused 355 such writes in 35 days, most by subagents [M77]. The economy line names `makarasty:fleet-coder` /
+  `makarasty:fleet-reviewer` (the bare names are not agent types) and sends only noisy work with a short result to a
+  subagent; one probe stays in the chat. The past-chats line named `${CLAUDE_PLUGIN_ROOT}`, which hook text never
+  expands; it now names the history skill.
+- **routes.ts:** the end-of-turn refusal no longer allows "fixed now" for defects outside the task (the owner: a defect
+  beyond the ask is named, never fixed unasked). **pace.ts:** a red CI run is fixed in the task also when another
+  chat's commit made it red.
+- **git-guard:** a hook or signature skip is refused with its own reason, not "cannot be undone"; the missing space
+  before `MAKARASTY_GIT_GUARD=off` is back.
+- **fleet:** `fleet-coder` reads and re-edits a file Edit refused instead of `sed -i` (which skipped the write guards);
+  a dispatched worker's prompt says its budget and the epoch second the coordinator stops it.
+- **skills:** Explore is no longer called "read-only by its tools" (it has Bash); cleanup drops a branch for plugin
+  versions older than 1.5.14.
+
 ## makarasty-tools 1.20.130 — 2026-12-10
 
 - **title-status: 🟣 only for a page on his Desktop, and his answers from the new page take it off.** Two chats showed

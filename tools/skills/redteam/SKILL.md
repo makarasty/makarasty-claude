@@ -16,7 +16,7 @@ step the plan cannot do, a prompt the skill misfires on). "Исправь", "п�
 
 ## 2. Attack
 
-Three to five subagents in parallel, `subagent_type: Explore` (read-only by its tools), `model: "sonnet"`, `effort: "high"`,
+Three to five subagents in parallel, `subagent_type: Explore` (no Edit or Write, but it has Bash: the contract below says read only), `model: "sonnet"`, `effort: "high"`,
 each with its own angle chosen for this target. Angles that tend to pay:
 
 - **a plan or idea**: the assumption it rests on that is false here; a case it does not cover; an

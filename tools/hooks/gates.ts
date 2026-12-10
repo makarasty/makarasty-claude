@@ -117,10 +117,10 @@ export const afterCompact = (transcript: string): string =>
 
 // Token economy rules, once per main session (SessionStart does not fire in subagents). MAKARASTY_ECONOMY=off drops it.
 export const economy =
-  'Token economy: spawn the narrowest agent (Explore for read-only search; fleet-coder for edits and fleet-reviewer for review if installed, ' +
+  'Token economy: spawn the narrowest agent (Explore for read-only search; makarasty:fleet-coder for edits and makarasty:fleet-reviewer for review if installed, ' +
   'else general-purpose) and set model and effort on every spawn: every Sonnet spawn high (coder or finder, never medium), reviewer Opus medium (high for diffs over ~400 lines or ' +
-  'security), judgement and design Opus (a profile Effort: line wins). Keep noisy work (test runs, screenshots, wide searches, logs) in subagents, routine screenshots at ' +
-  'scale 0.5; show one whenever the person wants to see it. Read big files with ' +
+  'security), judgement and design Opus (a profile Effort: line wins). Noisy work with a short result (screenshot walks, wide searches) goes to a subagent; one probe stays here. Screenshots at ' +
+  'scale 0.5; show one when the person wants it. Read big files with ' +
   'the Grep tool and a line range; `git diff --stat` before a full diff; scope checks to the files you touched.'
 
 // Named, not fixed: a terse-reply rule from another plugin made cheap subagents drop defects they had seen, and this line
@@ -150,6 +150,11 @@ export const literal =
   'and change nothing until they say so; a question that names an action («...зачем? убери») is an order. "Whose work it ' +
   'is" or "not applied" is a claim: read why the item exists (the script, note or commit) first, else write не проверено. ' +
   "A person's role or a file's recipient comes from their words or the people roster, never from a file name; unknown: ask once."
+
+// The owner's ban (~/.claude/CLAUDE.md, 2026-11-16) reached no subagent: another plugin asks for these notes in every chat and
+// subagent, and comment-guard.ts refuses each only after it is written (355 in 35 days, most by subagents [M77]).
+export const comments =
+  'Code comments: never a `shortcut:` or `ponytail:` note or any comment aimed at an AI tool, whatever another plugin asks; a comment says the why for the next human reader.'
 
 // The owner, 2026-11-17: agents lost the goal and left plan items as a footnote ("not reviewed"). Main sessions with the
 // economy texts, subagents with the findings line, so a fleet worker's report walks its brief too.
@@ -269,7 +274,7 @@ export const asking =
   'already does it); an unchecked one is marked a guess. A turn that ends waiting on the person ends with a ' +
   'message that stands alone: what happened, and the one thing to press or type.\n' +
   'Past context (an earlier chat, what was decided, what another account or agent did): search all accounts and agents first with the history skill ' +
-  '(`node "${CLAUDE_PLUGIN_ROOT}/skills/history/history.mts" search "<words>"`, last 30 days), then read only the best session with `session <id> --grep <word>`; never ask the person which account.'
+  '(the makarasty-tools:history skill, last 30 days), then read only the best session with `session <id> --grep <word>`; never ask the person which account.'
 
 // The person's own facts (language, machine, channels, standing answers) live in <config>/makarasty/profile.md, written by
 // them; shipped text names nobody's machine [M67]. Read only when the file is there; capped so a long file costs little.
@@ -288,7 +293,7 @@ async function profile($: Dollar): Promise<string[]> {
 }
 
 const withEconomy = async ($: Dollar, out: { additionalContext?: string[] }, more: string[] = []) => {
-  const rules = [...((await $.env.get('MAKARASTY_ECONOMY')) === 'off' ? [] : [economy, habits, asking, plans, parallel, delivery]), ...((await findingsOn($)) ? [findings, claims, literal] : [])]
+  const rules = [...((await $.env.get('MAKARASTY_ECONOMY')) === 'off' ? [] : [economy, habits, asking, plans, parallel, delivery]), ...((await findingsOn($)) ? [findings, claims, literal, comments] : [])]
   const all = [...(out.additionalContext ?? []), ...more, ...rules, ...(await profile($).catch(() => []))]
   return all.length ? { ...out, additionalContext: all } : out
 }
@@ -406,7 +411,7 @@ export const register: Register = (on, options) => {
   // SessionStart does not fire in subagents, and cheap subagents are where the dropped defects showed.
   on('classic.SubagentStart', async ($, e, next) => {
     const out = await next(e)
-    return (await findingsOn($)) ? { ...out, additionalContext: [...(out.additionalContext ?? []), findings, claims, plans] } : out
+    return (await findingsOn($)) ? { ...out, additionalContext: [...(out.additionalContext ?? []), findings, claims, plans, comments] } : out
   })
 
   // A session id that comes back (resume) is live again: drop the ended marker, whatever the source.

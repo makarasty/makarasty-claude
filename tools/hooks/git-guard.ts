@@ -516,10 +516,12 @@ export function denial(command: string, off: boolean, tool = 'Bash', where: Wher
   if (off || !worth(command)) return null
   const why = check(command, tool, where)
   if (why != null && why !== '' && /^git \S+ piped into /u.test(why)) return `Blocked by makarasty-tools git-guard: ${why}.`
+  // A skipped hook or signature loses no work, so the work-loss reason below would name the wrong one.
+  if (why === SKIP) return `Blocked by makarasty-tools git-guard: ${why}. MAKARASTY_GIT_GUARD=off turns this off.`
   // No command is named as a way round: a discard by another route (`git show HEAD:f > f`) loses the same work.
   return why == null || why === '' ? why : `Blocked by makarasty-tools git-guard: ${why}. It is refused because it cannot be undone and other chats' uncommitted work may share this tree. ` +
     'Safe ways: commit your own change or copy the file aside first; undo your own edit by changing only the lines you edited; ' +
-    'or ask them to run it themselves with `!`. No answer in the chat releases this guard, so do not ask for a yes: it would be refused again (2026-11-17). A discard (reset --hard, checkout --) in your own `.claude/worktrees/` worktree or a temp clone is not guarded, and stash only in a temp clone (refs/stash is shared by every worktree); `add -A` and `commit -a` are also not guarded in a C:\\wt* worktree, but a discard there still is.' +
+    'or ask them to run it themselves with `!`. No answer in the chat releases this guard, so do not ask for a yes: it would be refused again (2026-11-17). A discard (reset --hard, checkout --) in your own `.claude/worktrees/` worktree or a temp clone is not guarded, and stash only in a temp clone (refs/stash is shared by every worktree); `add -A` and `commit -a` are also not guarded in a C:\\wt* worktree, but a discard there still is. ' +
     'MAKARASTY_GIT_GUARD=off turns this off.'
 }
 

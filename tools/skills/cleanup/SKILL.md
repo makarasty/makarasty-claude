@@ -49,8 +49,7 @@ parents of the live sessions' `cwd`s and the git repos one level below them.
 **Call 1**: the census in Bash, then the top ten memory users and the junctions in PowerShell.
 
 - Census (Bash): `node "$(ls -d ~/.claude/plugins/cache/makarasty/makarasty/*/ | sort -V | tail -1)scripts/fleet-load.mts" --leftovers`
-  (never `--kill` here). Without it, or with a census older than 1.5.14 (its file has no `--pid`, and it does
-  not know chat shells), also list by hand: only bash, sh, cmd, powershell, node or python processes at least ten
+  (never `--kill` here). Without it (the makarasty plugin is not installed), also list by hand: only bash, sh, cmd, powershell, node or python processes at least ten
   minutes old, whose parent is gone or younger than them, whose command line carries `.claude/shell-snapshots`
   or `Temp/claude/<project>/<uuid>/` of a session that is not live, and that point into no live fleet run.
 - Families the census may not name, found by command line, each older than ten minutes: headless Chrome or
@@ -155,7 +154,7 @@ skipped by the script with their reason. An `owner` item is a pick only when the
 
 ## 3. Challenge
 
-One `Agent` (`subagent_type: Explore`, `model: opus`, `effort: medium`, in the foreground: read-only by its tools), given the picks as a file
+One `Agent` (`subagent_type: Explore`, `model: opus`, `effort: medium`, in the foreground; it has no Edit or Write but it has Bash, so the prompt must say read only), given the picks as a file
 path, told: read only - end nothing, delete nothing, write nothing; defend each item against removal - a live
 chat still uses it (Git Bash breaks parent links, so a live chat's `cmd &` can look orphaned), the operator's
 own server or emulator, an MCP server or browser a live `claude`, terminal or IDE owns, a live fleet's worktree, unpushed commits, a cache a running build fills, a temp file
@@ -191,8 +190,7 @@ The Recycle Bin line says not to empty it until the operator has checked what th
 
 Processes: ask once which numbers to act on. Processes on a yes: `CLOSED CHAT` and `ORPHANED RUN` census lines through
 the census again with `--leftovers --kill --pid <the chosen pids, comma-separated>`, which ends only those
-trees, children first - when that census file contains `--pid` (makarasty 1.5.14 and later; an older one
-ignores the filter and ends every eligible line, so then go pid by pid as below). Every other chosen process - a `CLOSED CHAT SERVING` line the operator named, a line
+trees, children first. Every other chosen process - a `CLOSED CHAT SERVING` line the operator named, a line
 the census left alone, a pid found by hand - is ended pid by pid with `taskkill /PID <n> /F` (`taskkill //PID <n> //F` from Git Bash), children first,
 never `/T`, which follows reused pids. Then list again.
 Files found by hand are the operator's to remove, and they stay recoverable. They need the same consent as a scan item: `node "${CLAUDE_SKILL_DIR}/machine.mts" offer <path ...>` prints the numbered list (its plan is `cleanup-hand`), the operator answers once the same way as below (`groups cleanup-hand`, then the ask), `node "${CLAUDE_SKILL_DIR}/../lib/confirm.mts" select cleanup-hand` reads it, and only then `node "${CLAUDE_SKILL_DIR}/machine.mts" trash <path ...>` runs for the granted paths (it refuses with exit 2 without that grant)

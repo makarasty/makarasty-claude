@@ -63,8 +63,8 @@ export const promptNote = (e: { origin?: { kind: string } | undefined; turnId?: 
 // never acquired; the main repo has no CI at all [M100]. The note rides on a push that went through.
 export const PUSHED =
   'After this push: if the repo has CI for it (`gh run list -L 3` shows a run for this commit), run `gh run watch <id> ' +
-  '--exit-status` in the background with a kill-after limit and act on its notice, never a polling loop. Red in your change: ' +
-  'fix it in this task. A runner or network failure: one rerun, then one line. No run: write «CI нет» and move on.'
+  '--exit-status` in the background with a kill-after limit and act on its notice, never a polling loop. A red run: ' +
+  'fix it in this task, also when a commit of another chat made it red (say which chat). A runner or network failure: one rerun, then one line. No run: write «CI нет» and move on.'
 export const isPush = (cmd: string): boolean => /(?:^|[;&|]\s*|\s)git(?:\s+-C\s+\S+)?\s+push\b/u.test(cmd)
 
 const SOURCE = /\.(?:[cm]?[jt]sx?|vue|svelte|py|go|rs|java|kt|swift|cs|rb|php)$/iu
