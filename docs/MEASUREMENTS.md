@@ -2561,6 +2561,9 @@ back if corrections rise. `docs/CONTEXT.md`.
 - **Results:** known-false demands made: old 4, new 2 (the new prompt stopped the two CI waits on a branch with no
   pull request; it still demands a re-read of a probe output already printed, and a source the replay cannot show).
   Real catches lost of 28: old 6 (one turn failed all readings), new 7; two of the new losses are findings the readings
-  named under different demand kinds, which the 2-of-3 merge by kind drops.
+  named under different demand kinds, which the 2-of-3 merge by kind drops. (Those counts are the agent's, by hand over
+  each expected item.) A mechanical recount by the expected demand kind over `reg7` (old) and `reg6` (new) rows: of 13
+  expect-none cases, sent back with that kind old 3, new 2; of 22 expect-a-demand cases, the expected kind absent old 3,
+  new 6 (passed outright old 2, new 1). By this count the new prompt misses more real catches.
 - **Not blind:** these turns are the ones the old rules were written from, and the same prompt on two days disagreed on
   5 of 36. The difference between the prompts is inside that noise; the held-out test in `docs/KAGUYA.md` decides.
