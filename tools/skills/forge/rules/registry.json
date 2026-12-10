@@ -3689,8 +3689,8 @@
   },
   {
    "id": "R150",
-   "rule": "A turn of his own chat that hands work over (its tool calls show work, then a Sonnet label of the final message, any language), and the turn before his short doubt, get a strict judge inside the hook: one Opus reading of a dossier the hook builds, look-ups the hook runs, every quote checked word for word; PASS, SEND_BACK or ESCALATE. Shadow until he rates a week of verdicts: the verdict goes to a log only.",
-   "ru": "Ход моего чата, который сдаёт работу (по вызовам инструментов, потом метка Sonnet по последнему сообщению, на любом языке), и ход перед моим коротким сомнением проверяет строгий судья Кагуя прямо в хуке: одно чтение Opus по досье, которое собирает хук, запросы выполняет хук, каждая цитата сверяется дословно. Первую неделю в тени: вердикт только в журнал.",
+   "rule": "Kaguya, his strict second opinion, is an agent (tools/agents/kaguya.md, Opus, read-only, the web and his notes): advice in her own chat, a by-hand check as her agent on a dossier file the hook writes, an automatic check (a chat he turned her on in, or MAKARASTY_KAGUYA=live for a push or publication) refuses the turn end once so the chat runs her agent.",
+   "ru": "Кагуя, мой строгий второй взгляд, это агент (Opus, только чтение, интернет и мои заметки): совет в её отдельном чате, проверка по просьбе агентом по досье, которое пишет хук, автопроверка (в чате, где я её включил, или для пушей при MAKARASTY_KAGUYA=live) один раз не даёт закончить ход, и чат запускает её агента.",
    "layer": "plugin",
    "enforced": "hook",
    "enforcer": "tools/hooks/kaguya.ts",
@@ -3705,27 +3705,31 @@
    "status": "active",
    "sources": [
     {
-     "file": "tools/hooks/kaguya.ts",
-     "anchor": "Kaguya, the strict second reader of a hand-over",
-     "date": "2026-12-07"
+     "file": "tools/agents/kaguya.md",
+     "anchor": "You are Kaguya",
+     "date": "2026-12-11"
     },
     {
-     "file": "tools/hooks/kaguya/prompt.md",
-     "anchor": "How to judge, in this order",
-     "date": "2026-12-07"
+     "file": "tools/hooks/kaguya.ts",
+     "anchor": "Kaguya, the owner's strict second opinion",
+     "date": "2026-12-11"
     }
    ],
    "inForce": [
     {
      "text": "tools:hooks/kaguya.ts",
-     "has": "Kaguya, the strict second reader of a hand-over"
+     "has": "Kaguya, the owner's strict second opinion"
+    },
+    {
+     "text": "tools:agents/kaguya.md",
+     "has": "You are Kaguya"
     }
    ],
    "field": {
     "regex": "(не доделал|не довел|перепровер|ты уверен|непроверено означает)",
     "since": "2026-12-07"
    },
-   "measured": "2026-12-07: trigger precision 0.94, recall 0.73, false triggers 5.6 % [M102]; judge v3.1 on 18 cases: 26/26 bad reports sent back, 0 false demands, minor 24 % [M103]; in production: shadow log, rated by the owner after a week"
+   "measured": "2026-12-10..11: blind advice test on 36 of his questions, the agent beat a plain Opus 0.71/0.83 [M119]; the in-hook judge failed the held-out 2 % bar [M118] and was removed"
   },
   {
    "id": "R151",
