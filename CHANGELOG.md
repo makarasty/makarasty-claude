@@ -1,5 +1,21 @@
 # Changelog
 
+## makarasty-tools 1.20.127 — 2026-12-10
+
+- **report: every page on the new runtime (the «Документ-решение» page the owner approved on 2026-12-10).**
+  `report.mts` builds a decision or report page as a `#meta` JSON plus the ask sources, drawn by `page.js` (from
+  `page.ts`) over `player.js` (from `player.ts`), styled by `page.css` and `player.css`; the old `ask.*`/`compare.*`
+  are no longer inlined (the LifeLines mockup kit still copies them). Shot marks are boxes only: `#dim`, `#pad` and
+  `#gap` are an error in `report.mts`, and `shots.mts` refuses `--dim`, `--pad` and `--gap` naming `--box`. `check.mts`
+  is rewritten for the new DOM (widths 2560, 1920, 1440, 1280 and 390; what it fails on is in SKILL.md section 3) and
+  the selftest now requires it to pass on the video page. Three page defects it found are fixed: in Side by side the
+  two chosen screens stand in two columns and keep the size of the largest screen of the case, so picking another
+  Left/Right tab moves nothing below (it moved 178-214 px at 1440 and 1280); on a phone the count gives up its fixed
+  width so the chat name keeps 14 characters; the page is `lang="en"` when its title has no Cyrillic. The build now
+  compiles eight browser scripts (`npm run build --prefix src`). Test: `node tools/skills/report/selftest.mts` 198
+  passed (check.mts on the video page included); `node shots.mts --selftest` done; `node check.mts` on the two sample
+  pages: all checks passed at the five widths and the answers run.
+
 ## makarasty-tools 1.20.126 — 2026-12-10
 
 - **Kaguya round 4, and live send-backs for class A behind `MAKARASTY_KAGUYA=live`.** The replay of round 3 (82 demands,

@@ -6,7 +6,7 @@
 //   node shots.mts serve <dir> [--port 0]        receiver on 127.0.0.1; prints PORT=<n>, writes <dir>/.port ("<port> <token>")
 //   node shots.mts snippet <dir> <name> [css-selector]   one JS expression for the pane's javascript_tool
 //   node shots.mts block <dir> --title "..." [--what ".."] [--files a,b] [--before n] [--after n]
-//                              [--viewport WxH] [--theme light|dark] [--note ".."] [--box x1,y1,x2,y2[:label][;..]] [--dim x1,y1,x2,y2:16 px[;..]] [--pad x1,y1,x2,y2[:label][;..]] [--gap x1,y1,x2,y2[:label][;..]] [--scale 2] [--id N]
+//                              [--viewport WxH] [--theme light|dark] [--note ".."] [--box x1,y1,x2,y2[:label][;..]] [--scale 2] [--id N]
 //   node shots.mts report <dir> (--chat "<sidebar title>" | --chat-id <session id>) [--title ".."] [--lead "one line"] [--out <dir>/report.html]
 //                              [--lang en]    (renders <dir>/report.md with the report skill; --inline is a no-op)
 //   node shots.mts baseline <dir> --ref <commit> [--repo <path>] [--at <pw-folder>]   git worktree at the commit before the change; --remove deletes it safely
@@ -376,24 +376,16 @@ const marks = (s: string): (Mark | null)[] => s.split(';').map((x) => x.trim()).
 });
 const markText = (list: Mark[]): string => list.map(({ n, t }) => n.join(',') + (t === '' ? '' : `:${t}`)).join(';');
 const real = (list: (Mark | null)[]): Mark[] => list.filter((m): m is Mark => m !== null);
-// box, pad and gap are rectangles; pad hatches a padding, gap the space between two elements (the report shell draws both)
-function parseRects(s: string, flag: string): string {
+export function parseBox(s: string): string {
     const rects = marks(s);
     if (rects.length === 0 || rects.some((b) => b === null || b.n[0] >= b.n[2] || b.n[1] >= b.n[3])) {
-        throw new Error(`--${flag} must look like x1,y1,x2,y2[:label][;x1,y1,x2,y2] in image pixels, with x1<x2 and y1<y2`);
+        throw new Error('--box must look like x1,y1,x2,y2[:label][;x1,y1,x2,y2] in image pixels, with x1<x2 and y1<y2');
     }
     return markText(real(rects));
 }
-export const parseBox = (s: string): string => parseRects(s, 'box');
-export const parsePad = (s: string): string => parseRects(s, 'pad');
-export const parseGap = (s: string): string => parseRects(s, 'gap');
-// a ruler "x1,y1,x2,y2:16 px": vertical (x1=x2) or horizontal (y1=y2), its size written after the colon
-export function parseDim(s: string): string {
-    const dims = marks(s);
-    if (dims.length === 0 || dims.some((d) => d === null || d.t === '' || (d.n[0] === d.n[2]) === (d.n[1] === d.n[3]))) {
-        throw new Error('--dim must look like x1,y1,x2,y2:16 px[;…] in image pixels, vertical (x1=x2) or horizontal (y1=y2), with its size after the colon');
-    }
-    return markText(real(dims));
+// report.mts refuses #dim, #pad and #gap on a shot (2026-12-10): the page draws only boxes
+function goneMark(flag: string): Error {
+    return new Error(`--${flag} is gone: the page draws only boxes; mark the spot with --box x1,y1,x2,y2[:label]`);
 }
 
 interface BlockOpts {
@@ -403,8 +395,13 @@ interface BlockOpts {
 export function upsertBlock(dir: string, o: BlockOpts): Block {
     mkdirSync(resolve(dir), { recursive: true });
     const blocks = readBlocks(dir);
-    // Only what was given, in this order; box and dim are parsed here, before any other check.
+    // Only what was given, in this order; box is parsed here, before any other check; the dropped dim, pad and gap fail first.
     const fields: Raw = {};
+    for (const flag of ['dim', 'pad', 'gap'] as const) {
+        if (o[flag] !== undefined) {
+            throw goneMark(flag);
+        }
+    }
     if (o.title !== undefined) {
         fields['title'] = o.title;
     }
@@ -431,15 +428,6 @@ export function upsertBlock(dir: string, o: BlockOpts): Block {
     }
     if (o.box !== undefined) {
         fields['box'] = parseBox(o.box);
-    }
-    if (o.dim !== undefined) {
-        fields['dim'] = parseDim(o.dim);
-    }
-    if (o.pad !== undefined) {
-        fields['pad'] = parsePad(o.pad);
-    }
-    if (o.gap !== undefined) {
-        fields['gap'] = parseGap(o.gap);
     }
     if (o.scale !== undefined) {
         const n = Number(o.scale);
@@ -561,8 +549,7 @@ export function buildReport(dirArg: string, { title, lead, out: outArg, chat, ac
         const before = strOf(b, 'before');
         const after = strOf(b, 'after');
         const box = strOf(b, 'box');
-        const dim = strOf(b, 'dim');
-        const markSrc: [string, string | undefined][] = [['box', box], ['dim', dim], ['pad', strOf(b, 'pad')], ['gap', strOf(b, 'gap')]];
+        const markSrc: [string, string | undefined][] = [['box', box]];
         const what = strOf(b, 'what');
         const note0 = strOf(b, 'note');
         const viewport = strOf(b, 'viewport');
@@ -633,7 +620,7 @@ export function buildReport(dirArg: string, { title, lead, out: outArg, chat, ac
         if (ctx !== '') {
             ask.push(ctxText(ctx));
         }
-        // The old look is the question's own shot and the new one sits under the option that keeps it. With no old look the
+        // The old look is the question\'s own shot and the new one sits under the option that keeps it. With no old look the
         // question carries the report shell's "no before shot" form, `![why](-)`, so the page says it out loud.
         const noBefore = hasA && !hasB;
         if (note !== '' && !noBefore) {
@@ -751,6 +738,21 @@ function must<T>(v: T | undefined, what: string): T {
 }
 
 // A PNG written with every filter type, cropped, must give back exactly the pixels of the source region.
+// The page is a runtime (page.js) over a meta blob, the ask blocks as text/plain sources and the folded rest; the cards are drawn in the browser (report.mts build()).
+function pageParts(html: string): { meta: Raw; ask: string; chat: string; account: string; rest: string; outside: string } {
+    const metaText = must(/<script type="application\/json" id="meta">([\s\S]*?)<\/script>/u.exec(html)?.[1], 'meta blob');
+    const meta: unknown = JSON.parse(metaText);
+    assert.ok(isRec(meta), 'meta blob is an object');
+    // the runtime script after #rest quotes this very markup, so only the head of the page is searched
+    const ask = [...html.slice(0, html.indexOf('<div id="rest">')).matchAll(/<script type="text\/plain" class="ask-src">([\s\S]*?)<\/script>/gu)].map((m) => (m[1] ?? '').replace(/<\\([/!])/gu, '<$1')).join('\n');
+    const attr = (k: string): string => must(new RegExp(`<body [^>]*data-${k}="([^"]*)"`, 'u').exec(html)?.[1], `body data-${k}`);
+    return {
+        meta, ask, chat: attr('chat'), account: attr('account'),
+        rest: must(/<div id="rest">([\s\S]*?)<\/div>\n<script>/u.exec(html)?.[1], 'rest'),
+        outside: html.replace(/<(style|script)\b[^>]*>[\s\S]*?<\/\1>/gu, ''),
+    };
+}
+
 function cropSelftest(root: string): void {
     const W = 40;
     const H = 30;
@@ -839,14 +841,16 @@ function cropSelftest(root: string): void {
     assert.ok(readFileSync(join(dir, 'report.md'), 'utf8').includes('![Было](01-before.png#dpr=1.5)'), 'block --scale is the fallback');
     assert.throws(() => upsertBlock(dir, { id: 2, scale: '0' }), /--scale must be/u, 'bad --scale refused');
 
-    // pad and gap marks are carried through the crop like a box, in this order after box and dim
-    upsertBlock(dir, { title: 'Отступы', before: '01-before', after: '01-after', pad: '700,400,724,450:24 px', gap: '724,400,760,450' });
+    // a box with a size in its label is carried through the crop like any box
+    upsertBlock(dir, { title: 'Отступы', before: '01-before', after: '01-after', box: '700,400,724,450:24 px' });
     buildReport(dir, { chat: 'Чат' });
     const md3 = readFileSync(join(dir, 'report.md'), 'utf8');
-    assert.ok(md3.includes('![Было](crop-3-before.png#pad=210,110,234,160:24 px&gap=234,110,270,160)') && md3.includes('  ![Стало](crop-3-after.png#pad=210,110,234,160:24 px&gap=234,110,270,160&dpr=2)'), 'pad and gap shifted to the crop and emitted');
+    assert.ok(md3.includes('![Было](crop-3-before.png#box=228,110,252,160:24 px)') && md3.includes('  ![Стало](crop-3-after.png#box=228,110,252,160:24 px&dpr=2)'), 'box with a size label shifted to the crop and emitted');
     for (const bad of ['1,2,3', '5,5,1,9', '']) {
-        assert.throws(() => upsertBlock(dir, { id: 3, pad: bad }), /--pad must look like/u, `bad --pad "${bad}" refused`);
-        assert.throws(() => upsertBlock(dir, { id: 3, gap: bad }), /--gap must look like/u, `bad --gap "${bad}" refused`);
+        assert.throws(() => upsertBlock(dir, { id: 3, box: bad }), /--box must look like/u, `bad --box "${bad}" refused`);
+    }
+    for (const flag of ['dim', 'pad', 'gap'] as const) {
+        assert.throws(() => upsertBlock(dir, { id: 3, [flag]: '700,400,724,450:24 px' }), new RegExp(`--${flag} is gone.*--box`, 'u'), `--${flag} refused, --box named`);
     }
     assert.ok(/^Правок: 3\. /mu.test(md3) && !/слева|справа/iu.test(md3.split('```ask')[0] ?? ''), 'the lead says the count and what is asked, nothing the halves already show');
     assert.ok(readFileSync(buildReport(dir, { chat: 'Чат', lead: 'Карточки:   отступы\nи цвет' }).out, 'utf8').includes('Карточки: отступы и цвет'), '--lead replaces the default lead, on one line');
@@ -1042,19 +1046,22 @@ async function selftest(): Promise<void> {
         const plain = buildReport(dir, { title: 'T <b>x</b>', chat: SIDE });
         let html = readFileSync(plain.out, 'utf8');
         assert.equal(plain.out, join(dir, 'report.html'), 'default out is <dir>/report.html');
-        assert.ok(html.includes(`<b class="ak-name" data-ak-name="${SIDE}">«${SIDE}»</b>`), 'chat bar names the chat');
-        assert.ok(html.includes('Блок 1. Кнопка') && html.includes('Блок 2. Второй') && html.includes('Блок 5. После без до'), 'a question per block');
-        assert.ok(html.includes('src="data:image/png;base64,'), 'shots embedded');
-        assert.ok(!/<img src="[^d]/u.test(html), 'no linked image');
-        assert.ok(html.includes('class="ak-mk"') && html.includes('Было') && html.includes('Стало'), 'box mark and both captions');
-        assert.ok(!html.includes('<script>alert(1)') && html.includes('&lt;script&gt;alert(1)') && html.includes('T <code>&lt;b&gt;</code>x<code>&lt;/b&gt;</code>'), 'title escaped, its tags code-spanned');
-        assert.ok(html.includes('Оставить так') && html.includes('Вернуть как было') && html.includes('высокая') && html.includes('средняя') && html.includes('низкая'), 'options and confidence levels');
-        assert.ok(html.includes('средняя</span>: снимка «до» нет') && readFileSync(join(dir, 'report.md'), 'utf8').includes('![?: правка | до неё снимка нет](-)\n'), 'block 5: no before shot: the note is the why of the question\'s own ![why](-), its after shot under the option');
-        assert.ok(html.includes('CSP blocked the script'), 'block without shots keeps its note');
-        assert.ok(html.includes('Чем проверено') && html.includes('Пиксельная точность снимков: не доказано'), 'proof section with the fixed unproven line');
-        assert.equal((html.match(/<article class="ak-q"/gu) ?? []).length, 5, 'exactly one question per block');
+        const pg = pageParts(html);
+        assert.equal(pg.chat, SIDE, 'chat bar names the chat');
+        assert.deepEqual(pg.ask.split('\n').filter((l) => l.startsWith('? ')).map((l) => l.slice(2, 10)), ['Блок 1. ', 'Блок 2. ', 'Блок 3. ', 'Блок 4. ', 'Блок 5. '], 'exactly one question per block');
+        assert.ok(pg.ask.includes('? Блок 1. Кнопка') && pg.ask.includes('? Блок 2. Второй') && pg.ask.includes('? Блок 5. После без до'), 'a question per block, titled');
+        const media = Object.values(isRec(pg.meta['media']) ? pg.meta['media'] : {});
+        assert.ok(media.length > 0 && media.every((v) => typeof v === 'string' && v.startsWith('data:image/png;base64,')), 'shots embedded');
+        assert.ok(!/<img\b[^>]*src="(?!data:)/u.test(pg.outside), 'no linked image');
+        assert.ok(pg.ask.includes('![Было](01-before.png#box=0,0,1,1;0,0,1,1)') && pg.ask.includes('![Стало](01-after.png'), 'box mark and both captions');
+        assert.ok(!html.includes('alert(1)</script>') && pg.ask.includes('alert(1)</script>') && pg.meta['doc'] === 'T <b>x</b>' && pg.outside.includes('&lt;b&gt;x&lt;/b&gt;'), 'title: a </script> inside a question cannot end its source, the page title is escaped, its tags code-spanned in report.md');
+        assert.ok(pg.ask.includes('* Оставить так') && pg.ask.includes('- Вернуть как было') && pg.ask.includes('высокая') && pg.ask.includes('средняя') && pg.ask.includes('низкая'), 'options and confidence levels');
+        assert.ok(pg.ask.includes('| средняя: снимка «до» нет') && readFileSync(join(dir, 'report.md'), 'utf8').includes('![?: правка | до неё снимка нет](-)\n'), 'block 5: no before shot: the note is the why of the question\'s own ![why](-), its after shot under the option');
+        assert.ok(pg.ask.includes('CSP blocked the script'), 'block without shots keeps its note');
+        assert.ok(pg.rest.includes('How it was checked') && pg.rest.includes('Пиксельная точность снимков: не доказано') && pg.rest.includes('data-un="not proven"'), 'proof section with the fixed unproven line');
         assert.ok(readFileSync(join(dir, 'report.md'), 'utf8').startsWith('# T `<b>`x`</b>`\n'), 'report.md written beside the shots');
-        assert.ok(readFileSync(buildReport(dir, { title: 'T', chat: SIDE, account: 'dev2', out: join(root, 'acc.html') }).out, 'utf8').includes('аккаунт <b>dev2</b>'), 'chat bar names the account');
+        const withAccount = pageParts(readFileSync(buildReport(dir, { title: 'T', chat: SIDE, account: 'dev2', out: join(root, 'acc.html') }).out, 'utf8'));
+        assert.equal(withAccount.account, 'dev2', 'chat bar names the account');
         assert.doesNotThrow(() => buildReport(dir, { title: 'Убрал <style> из письма, TODO {{name}}', chat: SIDE }), 'a title with <style>, TODO or {{ }} still builds');
         assert.deepEqual(readdirSync(dir).filter((f) => f.endsWith('.tmp')), [], 'no temp left by the report');
         const out2 = join(root, 'Desk', 'Тема.html');
@@ -1065,12 +1072,8 @@ async function selftest(): Promise<void> {
         assert.ok(off.warn.some((w) => /does not fit 01-before\.png \(1x1\)/u.test(w)) && !readFileSync(join(dir, 'report.md'), 'utf8').includes('#box=0,0,2,2'), 'a box a shot cannot hold is left off it, with a warning');
         upsertBlock(dir, { id: 1, box: '0,0,1,1' });
         assert.equal(upsertBlock(dir, { id: 1, box: '0,0,1,1: текст 16 px ' })['box'], '0,0,1,1:текст 16 px', '--box keeps its label');
-        assert.equal(upsertBlock(dir, { id: 1, dim: '1,0,1,1:1 px' })['dim'], '1,0,1,1:1 px', '--dim stored');
-        for (const bad of ['1,0,1,1', '0,0,1,1:1 px', 'a', '1,0,1,1:x;y,']) {
-            assert.throws(() => upsertBlock(dir, { id: 1, dim: bad }), /--dim must look like/u, `bad --dim "${bad}" refused`);
-        }
-        const ruled = buildReport(dir, { chat: SIDE });
-        assert.ok(readFileSync(join(dir, 'report.md'), 'utf8').includes('#box=0,0,1,1:текст 16 px&dim=1,0,1,1:1 px') && readFileSync(ruled.out, 'utf8').includes('ak-lab ak-lab-v'), 'box label and ruler reach the page');
+        const labelled = buildReport(dir, { chat: SIDE });
+        assert.ok(readFileSync(join(dir, 'report.md'), 'utf8').includes('#box=0,0,1,1:текст 16 px') && readFileSync(labelled.out, 'utf8').includes('текст 16 px'), 'box label reaches report.md and the page');
         const tiny = buildReport(dir, { chat: SIDE, maxInline: 100 });
         assert.ok(tiny.warn.some((w) => w.includes('over')), 'a page past the size limit warns');
         const en = join(root, 'en');
@@ -1078,8 +1081,9 @@ async function selftest(): Promise<void> {
         copyFileSync(join(dir, '01-before.png'), join(en, '01-before.png'));
         copyFileSync(join(dir, '01-before.png'), join(en, '01-after.png'));
         html = readFileSync(buildReport(en, { chat: 'My chat', lang: 'en' }).out, 'utf8');
-        assert.ok(html.includes('<html lang="en"') && html.includes('Block 1. Button') && html.includes('Keep it') && html.includes('Revert') && html.includes('UI report') && html.includes('not proven'), 'lang en: fixed words in English');
-        assert.ok(!/[а-яё]/iu.test(html.replace(/<(style|script)>[\s\S]*?<\/\1>/gu, '')), 'lang en: no Russian left outside style and script');
+        const en2 = pageParts(html);
+        assert.ok(en2.ask.includes('? Block 1. Button') && en2.ask.includes('* Keep it') && en2.ask.includes('- Revert') && en2.ask.includes('| high: before and after shots') && readFileSync(join(en, 'report.md'), 'utf8').startsWith('# UI report\n') && en2.rest.includes('not proven'), 'lang en: fixed words in English');
+        assert.ok(!/[а-яё]/iu.test(en2.outside) && !/[а-яё]/iu.test(en2.ask), 'lang en: no Russian left outside style, script and meta');
         cropSelftest(root);
     } finally {
         assert.equal(await stopServer(dir), true, 'stop finds the port');

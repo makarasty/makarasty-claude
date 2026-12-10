@@ -630,8 +630,8 @@ goes wrong".
 ## Changing the code
 
 The scripts and hooks are TypeScript, and node runs the `.mts` files as they are: there is no build for them.
-Only the six scripts a browser page runs are compiled, each `.ts` to the `.js` beside it: `scripts/design-probe.ts`,
-`scripts/visual-probe.ts`, `tools/skills/report/ask.ts` and `compare.ts`, and the two in `tools/skills/video/example/`. Edit the `.ts`,
+Only the eight scripts a browser page runs are compiled, each `.ts` to the `.js` beside it: `scripts/design-probe.ts`,
+`scripts/visual-probe.ts`, `tools/skills/report/page.ts`, `player.ts`, `ask.ts` and `compare.ts`, and the two in `tools/skills/video/example/`. Edit the `.ts`,
 never that `.js` (the `generated` guard refuses it). `src/` holds the compiler, the linter and the tsconfigs.
 `npm run check --prefix src` type-checks every tree under the full strict set and runs the typed lint:
 
@@ -642,7 +642,7 @@ npm run build --prefix src
 node scripts/fleet-manifest.mts check
 ```
 
-The first line is once. The build is needed only after a browser `.ts` changed: it compiles the five and rewrites
+The first line is once. The build is needed only after a browser `.ts` changed: it compiles the eight and rewrites
 `src/build.sha256`; commit the `.ts`, the `.js` and that file together. The last line prints `BUILD CURRENT` or `STALE`.
 
 Hook tests (`*.test.ts`) run with `claude plugin test tools` (tools) and `claude plugin test .` (fleet).

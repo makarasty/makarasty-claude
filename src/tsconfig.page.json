@@ -7,6 +7,6 @@
     "noEmit": false,
     "allowImportingTsExtensions": false
   },
-  "include": ["../tools/skills/report/ask.ts", "../tools/skills/report/compare.ts", "../tools/skills/video/example/*.ts"],
+  "include": ["../tools/skills/report/ask.ts", "../tools/skills/report/compare.ts", "../tools/skills/report/page.ts", "../tools/skills/report/player.ts", "../tools/skills/video/example/*.ts"],
   "exclude": []
 }

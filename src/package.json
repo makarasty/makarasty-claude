@@ -1,6 +1,6 @@
 {
   "private": true,
-  "description": "Dev-time only: the TypeScript compiler, the linter and Node's types. Node runs the plugins' .mts files as they are; the build compiles only the five browser scripts (.ts beside their .js).",
+  "description": "Dev-time only: the TypeScript compiler, the linter and Node's types. Node runs the plugins' .mts files as they are; the build compiles only the eight browser scripts (.ts beside their .js).",
   "scripts": {
     "build": "tsc -p tsconfig.page.json && tsc -p tsconfig.probes.json && node ../scripts/fleet-manifest.mts write",
     "typecheck": "node ../scripts/fleet-check.mts types",

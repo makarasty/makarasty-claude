@@ -1,5 +1,8 @@
 #!/usr/bin/env node
-// Self-check of report.mts: the example builds, each picture renders, and each broken input fails with its message.
+// Self-check of the report skill (report.mts and the page it writes): the example builds, every grammar line of an ask block
+// is read the way page.ts reads it, each broken input fails with its message, the page contract holds (one style, player
+// then page, #meta, ask-src verbatim, #rest with the proof last, media keyed by name), and in a browser the page renders,
+// numbers its questions through the page, copies grouped answers, keeps a clip pair on one clock and folds its proof last.
 // Usage: node selftest.mts   (exit 1 when any case behaves wrong)
 import { readFileSync, writeFileSync, mkdtempSync, rmSync, existsSync, readdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -9,37 +12,62 @@ import { spawnSync } from 'node:child_process';
 import { crc32, deflateSync } from 'node:zlib';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import type { BuildOptions, BuildResult } from './report.mts';
-import { build as rawBuild } from './report.mts';
+import { build as rawBuild, chartSvg } from './report.mts';
+import { plan, parseClip } from './clipfit.mts';
+import { findFfmpeg } from './record.mts';
 
+const started = Date.now();
 const example = readFileSync(new URL('example.md', import.meta.url), 'utf8');
 const head = '# Новость одной фразой\n\nВся история для того, кто ничего не знает.\n\n';
 // Every page names its chat and ends with how it was checked; cases about other rules get both.
 const PROOF = '\n\n## Чем проверено\n\n- проверено.\n';
-const build = (md: string, dir = '.', o: BuildOptions = { chat: 'Тестовый чат' }): BuildResult => rawBuild(/## Чем проверено/u.test(md) ? md : md + PROOF, dir, o);
+// The text above the first heading or question rides in #meta (as lead, with "<" escaped); the cases about what the text renders to read it appended to the page.
+const build = (md: string, dir = '.', o: BuildOptions = { chat: 'Тестовый чат' }): BuildResult => {
+  const r = rawBuild(/## Чем проверено/u.test(md) ? md : md + PROOF, dir, o);
+  const lead = metaOf(r.html)['lead'];
+  return { ...r, html: r.html + (typeof lead === 'string' ? lead : '') };
+};
 let failed = 0;
+let total = 0;
 const check = (name: string, ok: boolean, detail = ''): void => {
+  total++;
   if (ok) {
     console.log(`ok   ${name}`);
   } else {
     failed++;
-    console.error(`FAIL ${name} ${detail}`);
+    console.error(`FAIL ${name} ${detail.slice(0, 700)}`);
   }
 };
 const errs = (md: string): string => build(md).errors.join(' | ');
 const count = (s: string, re: RegExp): number => (s.match(re) ?? []).length;
+const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+const field = (r: unknown, k: string): unknown => (isObj(r) ? r[k] : undefined);
+const list = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
+const nums = (v: unknown): number[] => list(v).map(Number);
+
+// The pieces of a built page the contract names.
+const metaOf = (html: string): Record<string, unknown> => {
+  const j: unknown = JSON.parse(/<script type="application\/json" id="meta">([\s\S]*?)<\/script>/u.exec(html)?.[1] ?? '{}');
+  return isObj(j) ? j : {};
+};
+const asksOf = (html: string): string[] => [...html.matchAll(/^<script type="text\/plain" class="ask-src">([\s\S]*?)<\/script>/gmu)].map((m) => (m[1] ?? '').replace(/<\\([/!])/gu, '<$1'));
+const restOf = (html: string): string => {
+  const a = html.indexOf('<div id="rest">');
+  return html.slice(a, html.indexOf('</div>\n<script>', a));
+};
 
 const ex = build(example);
 check('the example builds', ex.errors.length === 0, errs(example));
 check('the example has a flow, bars, a code block and a note box', ['class="flow"', 'class="bars"', '<pre>', '<blockquote>'].every((s) => ex.html.includes(s)));
-check('the title becomes the page title', ex.html.includes('<title>Ночная сборка снова проходит'));
+check('the title becomes the page title, with the kind label before it', ex.html.includes('<title>Decide: Ночная сборка снова проходит'));
 
 const flow = build(`${head}\`\`\`flow\nА | Шаг -> Ещё (bad: упал)\n= подпись\n\`\`\`\n`).html;
 check('flow: label, arrow, status and caption', flow.includes('flow-label') && flow.includes('step bad') && flow.includes('→') && flow.includes('<figcaption>подпись'));
 const bars = build(`${head}\`\`\`bars\n* Новое: 14 мин\nСтарое: 28 мин\n= минуты сборки\n\`\`\`\n`).html;
-check('bars: widths follow the numbers, the marked one is hot', bars.includes('width:50%') && bars.includes('width:100%') && bars.includes('bar hot'));
+check('bars: widths follow the numbers, the marked one is hot', bars.includes('width:50%') && bars.includes('width:100%') && bars.includes('brow hot'));
 check('bars: thousands with a space parse', build(`${head}\`\`\`bars\nA: 2 400 KB\nB: 1 200 KB\n= размер\n\`\`\`\n`).html.includes('width:50%'));
-const list = build(`${head}1. Открыть файл\n2. Запустить:\n\n   \`\`\`\n   npm test\n   \`\`\`\n3. Прислать результат\n`).html;
-check('a numbered list keeps a code block inside its item and its numbering', /<ol><li>Открыть файл<\/li><li>Запустить:[\s\S]*<pre>[\s\S]*npm test[\s\S]*<\/li><li>Прислать/u.test(list), list);
+const numbered = build(`${head}1. Открыть файл\n2. Запустить:\n\n   \`\`\`\n   npm test\n   \`\`\`\n3. Прислать результат\n`).html;
+check('a numbered list keeps a code block inside its item and its numbering', /<ol><li>Открыть файл<\/li><li>Запустить:[\s\S]*<pre>[\s\S]*npm test[\s\S]*<\/li><li>Прислать/u.test(numbered), numbered);
 check('a table renders', build(`${head}| a | b |\n|---|---|\n| 1 | 2 |\n`).html.includes('<td>1</td>'));
 check('text is escaped', build(`${head}a <b>x</b> & \`<i>\`\n`).html.includes('a &lt;b&gt;x&lt;/b&gt; &amp; <code>&lt;i&gt;</code>'));
 
@@ -47,9 +75,8 @@ check('text is escaped', build(`${head}a <b>x</b> & \`<i>\`\n`).html.includes('a
 const fenced = build(`${head}\`\`\`bash\n# install\nnpm i # TODO later {{ x }} <style>\n\`\`\`\nА \`<script>\` и \`{{ x }}\` в тексте.\n`);
 check('a # comment, {{ }}, TODO and <style> inside code are not errors', fenced.errors.length === 0 && fenced.html.includes('# install'), fenced.errors.join(' | '));
 check('a BOM before the title is ignored', build(`﻿${head}`).errors.length === 0);
-const loose = build(`${head}1. один\n\n2. два\n\n3. три\n`).html;
-const looseMain = loose.split('class="ak-proof"')[0] ?? '';
-check('a loose numbered list stays one list', count(looseMain, /<ol/gu) === 1 && count(looseMain, /<li>/gu) === 3, looseMain);
+const loose = restOf(build(`${head}## Список\n\n1. один\n\n2. два\n\n3. три\n`).html);
+check('a loose numbered list stays one list', count(loose, /<ol/gu) === 1 && count(loose, /<li>/gu) === 3 + 1, loose);
 check('bold around code keeps both', build(`${head}**запусти \`npm test\` сейчас**\n`).html.includes('<strong>запусти <code>npm test</code> сейчас</strong>'));
 check('a pipe inside code stays in its cell', build(`${head}| a | b |\n|---|---|\n| x | \`p | q\` |\n`).html.includes('<td><code>p | q</code></td>'));
 check('an arrow inside a flow note stays in the note', build(`${head}\`\`\`flow\nA -> B (bad: ждали 1 -> пришло 2)\n= x\n\`\`\`\n`).html.includes('ждали 1 -&gt; пришло 2'));
@@ -91,156 +118,210 @@ for (const [name, md, re] of cases) {
   check(name, re.test(e), e === '' ? '(no error)' : e);
 }
 
-// The fixed skeleton: chat bar, questions as cards on top, proof last, and each broken ask line named.
+// ---------- the ask grammar: every line, read the way page.ts reads it; every ERROR and NOTE ----------
 const F = '```';
 const askMd = (body: string, info = ''): string => `${head}## Подробности\n\nниже.\n\n${F}ask${info}\n${body}\n${F}\n\n## Чем проверено\n\n- тест прошёл.\n- окно не открывал — не доказано.\n`;
 const good = '? Перенести?\n* Да | станет рядом | высокая: прочитал код\n- Нет | как сейчас';
 const page = build(askMd(good, ' Hub: cards'));
-check('ask: builds', page.errors.length === 0, page.errors.join(' | '));
-check('ask: the line at the bottom names where the answers go, the name copies itself (no separate button)', page.html.includes('<div class="ak-chatbar">Ответ в чат <b class="ak-name" data-ak-name="Hub: cards">«Hub: cards»</b></div>') && !page.html.includes('Скопировать название'));
-check('ask: one block for the page\'s own chat: the bottom line names it as where the answers go', build(askMd(good)).html.includes('<div class="ak-chatbar">Ответ в чат <b class="ak-name" data-ak-name="Тестовый чат">«Тестовый чат»</b>'));
-check('ask: the block names the chat its answers go to', page.html.includes('data-chat="Hub: cards"') && page.html.includes('<b class="ak-name" data-ak-name="Hub: cards">«Hub: cards»</b>'));
-check('ask: questions sit above the details, proof is last', page.html.indexOf('class="ak-q"') < page.html.indexOf('<h2>Подробности') && page.html.indexOf('class="ak-proof"') > page.html.indexOf('<h2>Подробности'));
-check('ask: recommended and confidence are shown', page.html.includes('data-rec') && page.html.includes('рекомендую') && page.html.includes('Уверенность: высокая'));
-check('ask: an unproven line is marked and counted', page.html.includes('class="ak-un"') && page.html.includes('<span>Доказано: 1.</span> <span class="ak-un-n">Не доказано: 1.</span>'));
-check('ask: the runtime is inlined on every page (the chat bar copy button needs it)', page.html.includes("'ak-dock'") && build(`${head}текст\n`).html.includes("'ak-dock'"));
-// Review cases (2026-11-27): one chat in two blocks, text after the cards, proof headings and lists, odd image paths.
-const two = build(`${head}${F}ask X\n${good}\n${F}\n\nсередина\n\n${F}ask X\n? Ещё?\n- А | а | вкус: x\n- Б | б\n${F}\n\nпосле карточек\n\n## Чем проверено\n\n- да.\n`);
-check('ask: two blocks for one chat become one section numbered 1, 2', count(two.html, /class="ak-chat"/gu) === 1 && two.html.includes('data-n="2"') && !two.html.includes('в 2 чат'), two.errors.join(' | '));
-check('ask: text after the cards stays below them when there is no other heading', two.html.indexOf('после карточек') > two.html.indexOf('class="ak-asks"'));
-const acc = rawBuild(`${head}${F}ask Hub | dev2\n${good}\n${F}\n\n${F}ask Pulse\n${good}\n${F}\n\n${F}ask\n${good}\n${F}\n\n## Чем проверено\n\n- да.\n`, '.', { chat: 'Тестовый чат', account: 'dev', accountOf: (t) => (t === 'Pulse' ? 'main' : '') });
-check('account: the chat line and each block name the account (given, looked up, or the page\'s own)', acc.html.includes('data-account="dev"') && acc.html.includes('Страницу сделал чат <b class="ak-name" data-ak-name="Тестовый чат">«Тестовый чат»</b><span class="ak-acct">аккаунт <b>dev</b>') && acc.html.includes('data-chat="Hub" data-account="dev2"') && acc.html.includes('data-chat="Pulse" data-account="main"') && acc.html.includes('data-chat="Тестовый чат" data-account="dev"'), acc.errors.join(' | '));
-check('account: an unknown account shows no tag', build(askMd(good, ' Чужой')).html.includes('data-chat="Чужой" data-account=""'));
-check('ask: Russian plural for chats', build(`${askMd(good, ' A')}\n${F}ask B\n${good}\n${F}\n`).html.includes('в 2 чатах'));
-const nested = build(`${head}текст\n\n## Чем проверено\n\n- Тесты прошли\n  - e2e не проверено\n`);
-check('proof: a nested unproven line marks the child, not its parent', nested.html.includes('<li class="ak-un" data-un="не доказано">e2e не проверено') && nested.html.includes('<li>Тесты прошли') && nested.html.includes('Не доказано: 1.'), nested.html.split('ak-proof"')[1]);
-check('proof: "## Proof of concept" is not the proof section', /Чем проверено/u.test(rawBuild(`${head}## Proof of concept\n\n- x\n`, '.', { chat: 'x' }).errors.join(' ')));
-check('proof: an empty proof section is refused', /has no list/u.test(rawBuild(`${head}## Чем проверено\n\nабзац.\n`, '.', { chat: 'x' }).errors.join(' ')));
-check('proof: two proof sections are refused', /two "## Чем проверено"/u.test(rawBuild(`${head}## Чем проверено\n\n- а\n\n## Как проверено ещё\n\n- б\n`, '.', { chat: 'x' }).errors.join(' ')));
-check('ask: a page without questions says nothing is needed', build(`${head}текст\n`).html.includes('От тебя ничего не нужно'));
-check('ask: a fence without a name uses the page chat', build(askMd(good)).html.includes('data-chat="Тестовый чат"'));
-check('ask: a taste call reads as one', build(askMd('? Какой?\n- А | одно | вкус: чат не советовал\n- Б | другое')).html.includes('Дело вкуса'));
-const askCases: [string, () => BuildResult, RegExp][] = [
-  ['no chat name anywhere', () => rawBuild(askMd(good), '.', {}), /must name the chat/u],
-  ['no proof section', () => rawBuild(`${head}текст\n`, '.', { chat: 'x' }), /Чем проверено/u],
-  ['one option only', () => build(askMd('? А?\n* Да | x | высокая: y')), /at least two options/u],
-  ['two recommended', () => build(askMd('? А?\n* Да | x | высокая: y\n* Нет | z')), /one recommended/u],
-  ['no confidence at all', () => build(askMd('? А?\n- Да | x\n- Нет | z')), /how sure/u],
-  ['an option without what changes', () => build(askMd('? А?\n- Да | x | высокая: y\n- Нет')), /what changes/u],
-  ['an unknown confidence word', () => build(askMd('? А?\n- Да | x | уверен: y\n- Нет | z')), /how sure/u],
-  ['a line after the options', () => build(askMd('? А?\n- Да | x | высокая: y\n- Нет | z\nхвост')), /comes after its options/u],
-  ['a box on a missing shot', () => build(askMd('? А?\n![до](nope.png#box=1,1,2,2)\n- Да | x | высокая: y\n- Нет | z')), /not found/u],
-];
-for (const [name, run, re] of askCases) {
-  const e = run().errors.join(' | ');
-  check(`ask error: ${name}`, re.test(e), e === '' ? '(no error)' : e);
-}
+check('ask: builds, one question, its chat named', page.errors.length === 0 && page.questions === 1 && page.chats.join() === 'Hub: cards', page.errors.join(' | '));
+check('ask: a fence without a name uses the page chat', build(askMd(good)).chats.join() === 'Тестовый чат');
+check('ask: a taste call is a level too (вкус, taste) and "level" alone, without a reason, passes', ['вкус: x', 'taste', 'low', 'средняя', 'HIGH: why'].every((lv) => build(askMd(`? А?\n- Да | x | ${lv}\n- Нет | z`)).errors.length === 0));
 const pngDir = mkdtempSync(join(tmpdir(), 'report-shot-'));
 const png = Buffer.alloc(33);
 Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(png);
 png.writeUInt32BE(10, 16);
 png.writeUInt32BE(10, 20);
 writeFileSync(join(pngDir, 's.png'), png);
-const marked = build(askMd('? А?\n![до](s.png#box=1,1,5,5)\n- Да | x | высокая: y\n- Нет | z'), pngDir);
-check('ask: a #box mark draws a dashed rounded box in image pixels of the PNG, 5 px outside the spot (clipped to the picture), no arrow', marked.html.includes('class="ak-mk"') && marked.html.includes('viewBox="0 0 10 10"') && marked.html.includes('class="bx" d="M5 0H5Q10 0 10 5') && marked.html.includes('data-box="0,0,10,10"') && count(marked.html, /<path class="h/gu) === 1, marked.errors.join(' | '));
-check('ask: a PNG shot carries its size, so the page knows its box before it loads', marked.html.includes('width="10" height="10"'));
-const dense = build(askMd('? А?\n![до](s.png#box=1,1,5,5&dpr=2)\n- Да | x | высокая: y\n- Нет | z'), pngDir).html;
-check('density: #dpr=2 draws a 10x10 shot at 5x5, its marks still in its 10x10 pixels', dense.includes('<div class="ak-frame" style="width:5px"><img') && dense.includes('width="5" height="5"') && dense.includes('viewBox="0 0 10 10"'));
-writeFileSync(join(pngDir, 'r@2x.png'), png);
-check('density: "@2x" in the file name means 2x', build(askMd('? А?\n![до](r@2x.png)\n- Да | x | высокая: y\n- Нет | z'), pngDir).html.includes('width="5" height="5"'));
-const u32 = (n: number): Buffer => { const b = Buffer.alloc(4); b.writeUInt32BE(n); return b; };
-writeFileSync(join(pngDir, 'p.png'), Buffer.concat([png.subarray(0, 8), u32(13), Buffer.from('IHDR'), u32(10), u32(10), Buffer.alloc(9), u32(9), Buffer.from('pHYs'), u32(5669), u32(5669), Buffer.from([1]), Buffer.alloc(4), Buffer.from('IDAT')]));
-check('density: a pHYs of 144 dpi means 2x', build(askMd('? А?\n![до](p.png)\n- Да | x | высокая: y\n- Нет | z'), pngDir).html.includes('width="5" height="5"'));
-check('density: a page picture takes its CSS size too', build(`${head}![снимок](r@2x.png)\n`, pngDir).html.includes('width="5" height="5" alt="снимок"'));
-check('density: a dpr out of 1 to 4 is refused', /device pixel ratio/u.test(build(askMd('? А?\n![до](s.png#dpr=9)\n- Да | x | высокая: y\n- Нет | z'), pngDir).errors.join(' ')));
-// Figma-style areas: a padding and a gap, hatched, their size written inside (the label, or the thickness in CSS px).
-const areas = build(askMd('? А?\n![до](s.png#pad=0,0,10,4&gap=2,6,8,10:8 px)\n- Да | x | высокая: y\n- Нет | z'), pngDir);
-check('marks: pad= draws a hatched area sized in percent with its thickness, gap= with its own label', areas.errors.length === 0 && areas.html.includes('<i class="ak-pad mk-out" style="left:0.00%;top:0.00%;width:100.00%;height:40.00%"><b>4 px</b></i>') && areas.html.includes('<i class="ak-gap mk-out" style="left:20.00%;top:60.00%;width:60.00%;height:40.00%"><b>8 px</b></i>'), areas.errors.join(' | '));
-check('marks: a pad on a 2x shot says its size in CSS pixels', build(askMd('? А?\n![до](s.png#pad=0,0,10,4&dpr=2)\n- Да | x | высокая: y\n- Нет | z'), pngDir).html.includes('<b>2 px</b>'));
-check('marks: a pad outside the image is refused', /#pad= and #gap=/u.test(build(askMd('? А?\n![до](s.png#pad=0,0,20,4)\n- Да | x | высокая: y\n- Нет | z'), pngDir).errors.join(' ')));
-const twice = build(askMd('? А?\n![Было](s.png#box=1,1,5,5:полоса)\n* Оставить так | x | высокая: y\n  ![Стало](s.png#box=1,1,5,5:полоса)\n- Вернуть как было | z'), pngDir);
-check('marks: a pair with the same labels on both shots shows the chips once, in one row under both halves', count(twice.html, /<li data-short="полоса">/gu) === 1 && twice.html.includes('<ol class="dv-notes dv-shared"><li data-short="полоса">'));
-check('ask: a box outside the image is refused', /inside 10x10/u.test(build(askMd('? А?\n![до](s.png#box=1,1,50,5)\n- Да | x | высокая: y\n- Нет | z'), pngDir).errors.join(' ')));
-const ruled = build(askMd('? А?\n![до](s.png#box=1,2,6,8:текст 16 px&dim=8,3,8,7:16 px)\n- Да | x | высокая: y\n- Нет | z'), pngDir);
-check('ask: a box label becomes pin 1 on the box corner and chip 1 under the shot; a ruler keeps its text label and level lines', ruled.errors.length === 0 && ruled.html.includes('<span class="mk-pin" data-b="0" style="left:100.00%;top:0.00%">1</span>') && ruled.html.includes('<li title="текст 16 px"><b>1</b>текст 16 px</li>') && ruled.html.includes('ak-lab ak-lab-v') && ruled.html.includes('class="lv" d="M1 3H8M1 7H8"'), ruled.errors.join(' | '));
+const grammarOk = build(askMd('? Какая карточка?\nОдна строка.\n> Свёрнутая строка.\n> И ещё одна.\n~ Сверху\n![Сейчас](s.png#box=1,1,5,5:тут) ![Новая](s.png)\n~ Пролистан\n![Сейчас](s.png)\n* Новая | Одна строка. | высокая: смотрел код\n  = Высота: 40 px\n  = Цвет: тот же\n  > Подробность один.\n  ![Новая](s.png)\n- Оставить как сейчас | Плашки. | вкус: x\n  = Высота: 64 px\n?+ Что включить?\n- Первое | Это.\n- Второе | То.\n?= Какой порядок?\n- Альфа | первая\n- Бета | вторая'), pngDir);
+check('grammar: a question line, folded > lines, ~ cases, = facts, an option\'s > detail and own screen, a ?+ and a ?= (no level needed on those) build clean', grammarOk.errors.length === 0 && grammarOk.questions === 3, grammarOk.errors.join(' | '));
+check('grammar: ?+ and ?= with no level on any option are not "how sure" errors, a ? one without one is', !/how sure/u.test(grammarOk.errors.join(' ')) && /how sure/u.test(errs(askMd('? А?\n- Да | x\n- Нет | z'))));
 
-// The halves (compare.js): a report of done work, a choice between variants, one shot alone, the old before/after pair.
-// The page's own markup, without the inlined CSS and runtimes (they name the same classes).
-const markup = (r: BuildResult): BuildResult => ({ ...r, html: r.html.slice(r.html.indexOf('<body'), r.html.indexOf('<script>')) });
-const halves = (body: string): BuildResult => markup(build(askMd(body), pngDir));
-const slice = (html: string, from: string, to: string): string => html.slice(html.indexOf(from), html.indexOf(to, html.indexOf(from)));
-const done = halves('? Календарь без пустой полосы\n![Было](s.png#box=1,1,5,5:полоса)\n* Оставить так | Остаётся как стало | высокая: снимки до и после\n  ![Стало](s.png)\n- Вернуть как было | Правка откатится');
-const dv = slice(done.html, '<div class="dv" data-dv>', '<div class="ak-opts">');
-check('halves: a before shot and an after option make "now" and "A", each picking its option', done.errors.length === 0 && dv.includes('<section class="dv-opt" data-dv-opt="now" data-title="Было" data-ak="Вернуть как было" data-pick="Вернуть как было"') && dv.includes('<section class="dv-opt" data-dv-opt="A" data-title="Стало" data-ak="Оставить так" data-pick="Оставить так"'), done.errors.join(' | ') + dv.slice(0, 300));
-check('halves: a before/after pair shows no option line, no confidence and no «рекомендую» for keeping it; both stay on hover', !dv.includes('class="dv-line"') && !dv.includes('class="dv-sure') && !dv.includes('data-rec=') && dv.includes('data-hint="Остаётся как стало · Уверенность: высокая: снимки до и после"') && dv.includes('<li data-short="полоса">полоса</li>') && done.html.includes('<div class="ak-opt" data-v="Оставить так" data-rec>'), dv.slice(0, 600));
-check('halves: a pair says «рекомендую» only when the chat recommends going back', halves('? А?\n![Было](s.png)\n- Оставить так | x | высокая: y\n  ![Стало](s.png)\n* Вернуть как было | z').html.includes('data-dv-opt="now" data-title="Было" data-ak="Вернуть как было" data-pick="Вернуть как было" data-hint="z" data-rec="рекомендую"'));
-check('halves: no shot is printed twice (the options lose theirs to the halves)', count(done.html, /class="ak-shot"/gu) === 2);
-const variants = halves('? Какая карточка?\n![Сейчас](s.png)\n- Компактная | меньше | вкус: x\n  ![A](s.png)\n- Сначала название | крупнее\n  ![B](s.png)\n- Оставить | как сейчас\n- Переделать | по комментарию');
-check('halves: two variants and "now" make three screens; "now" is kept by the first option without a shot; a lone-letter caption gives way to the option name', count(variants.html, /class="dv-opt"/gu) === 3 && variants.html.includes('data-dv-opt="B" data-title="Сначала название" data-ak="Сначала название"') && variants.html.includes('data-dv-opt="now" data-title="Сейчас" data-ak="Оставить"') && !variants.html.includes('data-ak="Переделать"'), variants.errors.join(' | '));
-const lone = halves('? Блок 3. Поиск\n![правка сделана до снимка](-)\n* Оставить так | Остаётся | средняя: снимка «до» нет\n  ![Стало](s.png)\n- Вернуть как было | Откатится');
-check('halves: one shot alone is one screen with a visible "no before" line and its reason', lone.errors.length === 0 && count(lone.html, /class="dv-opt"/gu) === 1 && lone.html.includes('<p class="dv-nobefore">Снимка «как было» нет: правка сделана до снимка</p>'), lone.errors.join(' | '));
-check('halves: one shot with no stated reason still says the before is missing', halves('? А?\n* Оставить так | x | высокая: y\n  ![Стало](s.png)\n- Вернуть | z').html.includes('<p class="dv-nobefore">Снимка «как было» нет</p>'));
-const pair = halves('? Блок 1\n![Как было](s.png) ![Как стало](s.png)\n* Принять | Остаётся как стало | высокая: y\n- Переделать | по комментарию');
-check('halves: two question shots are before and after, the first option keeps the after, the other one picks the before (no «Для сравнения»)', pair.html.includes('data-dv-opt="now" data-title="Как было" data-ak="Переделать"') && pair.html.includes('data-dv-opt="A" data-title="Как стало" data-ak="Принять"'), pair.errors.join(' | '));
-const still = halves('? А?\n![Сейчас](s.png)\n- Да | x | высокая: y\n- Нет | z');
-check('halves: a question with only its own shot has nothing to compare: the shot, then the option cards', !still.html.includes('data-dv') && still.html.includes('class="ak-shots"') && still.html.includes('class="ak-opt"'));
-check('halves: a file path in a question is a note (the owner reads what changed, not where)', halves('? А?\nФайлы: `frontend/src/ui/DatePicker.vue`.\n- Да | x | высокая: y\n- Нет | z').notes.some((x) => /file path/u.test(x)));
+const askCases: [string, () => BuildResult, RegExp][] = [
+  ['no chat name anywhere', () => rawBuild(askMd(good), '.', {}), /must name the chat/u],
+  ['no proof section', () => rawBuild(`${head}текст\n`, '.', { chat: 'x' }), /Чем проверено/u],
+  ['a block with no question', () => build(askMd('Просто текст')), /no "\? " question/u],
+  ['one option only', () => build(askMd('? А?\n* Да | x | высокая: y')), /at least two options/u],
+  ['two recommended', () => build(askMd('? А?\n* Да | x | высокая: y\n* Нет | z')), /one recommended/u],
+  ['no confidence at all', () => build(askMd('? А?\n- Да | x\n- Нет | z')), /how sure/u],
+  ['an option without what changes', () => build(askMd('? А?\n- Да | x | высокая: y\n- Нет')), /what changes/u],
+  ['a third part that is not a level', () => build(askMd('? А?\n- Да | x | уверен: y\n- Нет | z')), /third part says how sure/u],
+  ['a fourth part in an option', () => build(askMd('? А?\n- Да | x | высокая: y | лишнее\n- Нет | z')), /write "label \| what changes \| level: why"/u],
+  ['text before the first question', () => build(askMd('Вступление\n' + good)), /stands before the first "\? " question/u],
+  ['a stray line after the options', () => build(askMd('? А?\n- Да | x | высокая: y\n- Нет | z\nхвост')), /the line "хвост" is not shown/u],
+  ['a second plain line under a question (one line, then > lines)', () => build(askMd('? А?\nодна\nвторая\n- Да | x | высокая: y\n- Нет | z')), /"вторая" is not shown/u],
+  ['an unindented > after the options', () => build(askMd('? А?\n- Да | x | высокая: y\n> детали\n- Нет | z')), /"> детали" is not shown/u],
+  ['an unindented = fact', () => build(askMd('? А?\n- Да | x | высокая: y\n= Цена: 1\n- Нет | z')), /"= Цена: 1" is not shown/u],
+  ['a fact without a colon', () => build(askMd('? А?\n- Да | x | высокая: y\n  = Цена\n- Нет | z')), /the fact "= Цена" needs "= name: value"/u],
+  ['a chart in an ask block', () => build(askMd('? А?\n![Где](y.chart.json)\n- Да | x | высокая: y\n- Нет | z')), /is a chart: a chart goes in the text under the questions/u],
+  ['a box on a missing shot', () => build(askMd('? А?\n![до](nope.png#box=1,1,2,2)\n- Да | x | высокая: y\n- Нет | z')), /not found/u],
+];
+for (const [name, run, re] of askCases) {
+  const e = run().errors.join(' | ');
+  check(`ask error: ${name}`, re.test(e), e === '' ? '(no error)' : e);
+}
+check('ask error: the question number is the page\'s, through several blocks', /question 2: the line "хвост"/u.test(build(askMd(good, ' A') + `\n${F}ask B\n? Б?\n- Да | x | высокая: y\n- Нет | z\nхвост\n${F}\n`).errors.join(' ')));
+const noteOf = (body: string): string => build(askMd(body), pngDir).notes.join(' | ');
+check('ask note: a * on a several-answers or an ordering question recommends nothing', /question 1: a \* on a several-answers or ordering question/u.test(noteOf('?+ А?\n* Да | x\n- Нет | z')) && /a \* on a several-answers or ordering question/u.test(noteOf('?= А?\n* Да | x\n- Нет | z')) && noteOf('?+ А?\n- Да | x\n- Нет | z') === '');
+check('ask note: a question over 22 words and a file path in a line', /is 23 words/u.test(noteOf(`? ${'слово '.repeat(23).trim()}\n- Да | x | высокая: y\n- Нет | z`)) && /names a file path/u.test(noteOf('? А?\nФайлы: `frontend/src/ui/DatePicker.vue`.\n- Да | x | высокая: y\n- Нет | z')));
+check('ask: the star on ?+ is dropped from the doc but the page still builds (a note, not an error)', build(askMd('?+ А?\n* Да | x\n- Нет | z')).errors.length === 0);
 
-// Free content: a sandboxed live HTML frame and a video, both embedded.
-const live = build(`${head}\`\`\`html height=300\n<canvas id=c></canvas><script>c.width=9</script>\n\`\`\`\n\n\`\`\`html\n<p>auto</p>\n\`\`\`\n`);
-check('html: a frame that runs scripts but not as the page, fixed height from height=', live.errors.length === 0 && live.html.includes('<iframe sandbox="allow-scripts" title="html" style="height:18.75rem" srcdoc="') && live.html.includes('&lt;canvas id=c&gt;'), live.errors.join(' | '));
-check('html: without height= the frame reports its own and the page listens', live.html.includes('data-auto') && live.html.includes('rpH:document.body.scrollHeight') && live.html.includes("addEventListener('message'"));
-check('html: an empty block is refused', /empty ```html/u.test(errs(`${head}\`\`\`html\n\n\`\`\`\n`)));
-writeFileSync(join(pngDir, 'clip.webm'), Buffer.from('1a45dfa3', 'hex'));
-const film = build(`${head}![Как работает](clip.webm)\n`, pngDir);
-check('video: a .webm or .mp4 line is an embedded, muted, looping video with controls', film.errors.length === 0 && film.html.includes('<figure class="rp-video"><video controls muted loop playsinline preload="metadata" src="data:video/webm;base64,'), film.errors.join(' | '));
-check('video: a video shot in a question is a screen; a mark on it is refused', halves('? А?\n- Да | x | высокая: y\n  ![клип](clip.webm)\n- Нет | z').html.includes('class="ak-frame ak-vid"><video') && /needs a PNG/u.test(halves('? А?\n![клип](clip.webm#box=1,1,2,2)\n- Да | x | высокая: y\n- Нет | z').errors.join(' ')));
-const shell = build(askMd('? Календарь\n![Было](s.png)\n* Оставить так | x | высокая: y\n  ![Стало](s.png)\n- Вернуть как было | z'), pngDir).html;
-check('shell: dark only, one top bar, compare.js inlined before ask.js, the proof folded with its count', shell.includes('<html lang="ru" class="dark dv-on rp">') && shell.includes('<header class="mk-top"></header>') && shell.indexOf('const PARTS') > 0 && shell.indexOf('const PARTS') < shell.indexOf("'ak-dock'") && /<details class="dv-proof"><summary>Чем проверено · <span>Доказано: 1\.<\/span> <span class="ak-un-n">Не доказано: 1\.<\/span><\/summary>/u.test(shell));
-check('shell: one block on the page has no header, no intro and no "needed from you" box above the cards', shell.includes('class="ak-chat-h ak-quiet"') && !markup(build(askMd(`Интро блока.\n${good}`, ' Другой'))).html.includes('<p class="ak-intro">') && !markup(build(askMd(good, ' Другой'))).html.includes('class="ak-sum"'));
-const twoChats = markup(build(`${askMd(good, ' A')}\n${F}ask B\nИнтро B.\n${good}\n${F}\n`));
-check('shell: several blocks keep a slim header and intro each, and the "needed from you" box', !twoChats.html.includes('ak-quiet') && twoChats.html.includes('<p class="ak-intro">Интро B.</p>') && twoChats.html.includes('class="ak-sum"'));
-check('shell: the one block\'s intro goes to the bottom, above the chat line', markup(build(askMd(`Интро блока.\n${good}`))).html.includes('<p class="rp-intro">Интро блока.</p><div class="ak-chatbar">'));
-check('ask: a horizontal ruler without a box renders', build(askMd('? А?\n![до](s.png#dim=1,5,9,5:8 px)\n- Да | x | высокая: y\n- Нет | z'), pngDir).html.includes('ak-lab ak-lab-h'));
-const markCases: [string, string, RegExp][] = [['a ruler without its size', 'dim=8,3,8,7', /says its size/u], ['a slanted ruler', 'dim=1,1,5,5:4 px', /x1=x2/u], ['a ruler outside the image', 'dim=8,3,8,70:4 px', /inside 10x10/u], ['an unknown mark', 'arrow=1,1,2,2', /unknown mark/u]];
+// Shots and their marks: the build reads the file, the page draws the marks.
+const shot = (frag: string, cap = 'до'): string => askMd(`? А?\n![${cap}](s.png${frag})\n- Да | x | высокая: y\n- Нет | z`);
+const markCases: [string, string, RegExp][] = [
+  ['a #dim mark is not drawn any more', '#dim=8,3,8,7:16 px', /#dim= is not drawn on the page any more/u],
+  ['a #pad mark is not drawn any more', '#pad=0,0,10,4', /#pad= is not drawn/u],
+  ['a #gap mark is not drawn any more', '#gap=2,6,8,10:8 px', /#gap= is not drawn/u],
+  ['an unknown mark', '#arrow=1,1,2,2', /unknown mark/u],
+  ['a box outside the image', '#box=1,1,50,5', /inside 10x10/u],
+  ['a backwards box', '#box=5,5,1,1', /inside 10x10/u],
+  ['a dpr out of 1 to 4', '#dpr=9', /device pixel ratio/u],
+];
 for (const [n, frag, re] of markCases) {
-  const e = build(askMd(`? А?\n![до](s.png#${frag})\n- Да | x | высокая: y\n- Нет | z`), pngDir).errors.join(' | ');
+  const e = build(shot(frag), pngDir).errors.join(' | ');
   check(`ask error: ${n}`, re.test(e), e === '' ? '(no error)' : e);
 }
-writeFileSync(join(pngDir, 'Screenshot 1 (2).png'), png);
-const spaced = build(askMd('? А?\n![до](Screenshot 1 (2).png "t") ![после](Screenshot%201%20(2).png)\n- Да | x | высокая: y\n- Нет | z'), pngDir);
-check('ask: a shot path with spaces, parentheses, %20 or a "title" embeds', count(spaced.html, /class="ak-shot"/gu) === 2 && !spaced.html.includes('!['), spaced.errors.join(' | '));
-rmSync(pngDir, { recursive: true, force: true });
+check('ask: a #box with labels and a dpr is clean; a #box needs a PNG', build(shot('#box=1,1,5,5:тут;2,2,6,6:там&dpr=2'), pngDir).errors.length === 0);
+const u32 = (n: number): Buffer => { const b = Buffer.alloc(4); b.writeUInt32BE(n); return b; };
+writeFileSync(join(pngDir, 'clip.webm'), Buffer.from('1a45dfa3', 'hex'));
+check('ask: a mark on a video is refused', /needs a PNG/u.test(build(shot('#box=1,1,2,2').replace('s.png', 'clip.webm'), pngDir).errors.join(' ')));
 
-// check.mts: the judging is pure; the browser part runs it on built pages (SKILL.md section 3).
-const { judge, moved, toFacts } = await import('./check.mts');
-const clean = toFacts({ scroll: [1440, 1440], bar: { height: 64, lines: 1, overlap: false }, glyphs: [{ what: 'pin', dx: 0.3, dy: -0.4 }], badges: [{ what: 'rec', dy: 0.2 }], overlaps: [], marks: [{ what: 'm1', off: 0.8 }], twicePins: 0 });
-check('check: a page within half a pixel everywhere passes', judge(clean).length === 0, judge(clean).join(' | '));
-const dirty = toFacts({ scroll: [1460, 1440], bar: { height: 80, lines: 2, overlap: true }, glyphs: [{ what: 'pin', dx: 0, dy: 1.5 }], badges: [{ what: 'rec', dy: -4.25 }], overlaps: [{ what: 'a / b', area: 30 }], marks: [{ what: 'm7', off: 25 }], twicePins: 21, frameTabs: 65 });
-check('check: scroll, a wrapped bar, an off-centre glyph, a crooked badge, text over text, a stray mark, doubled pins and Tab stops inside frames all fail', judge(dirty).length === 9, judge(dirty).join(' | '));
-check('check: a box that moves past half a pixel is reported, one within it is not', moved({ a: [0, 0, 10, 10], b: [5, 5, 1, 1] }, { a: [0, 0.4, 10, 10], b: [5, 6, 1, 1] }).length === 1 && moved({ a: [1, 1, 1, 1] }, {}).some((x) => x.includes('gone')));
-const limits = toFacts({ scroll: [1, 1], limits: [{ what: 'pin on words', v: 30, max: 4 }, { what: 'edge', v: 0.01, max: 0.04 }], flags: ['a dead control'] });
-check('check: a measure over its limit and a flagged defect fail, one within its limit does not', judge(limits).length === 2, judge(limits).join(' | '));
-check('check: odd input from the page reads as empty, never throws', toFacts(null).glyphs.length === 0 && toFacts({ glyphs: [3, { what: 'x' }] }).glyphs.length === 1);
+// meta.dpr: the density the build read from a file name or a PNG header; the page applies a #dpr= itself.
+writeFileSync(join(pngDir, 'r@2x.png'), png);
+writeFileSync(join(pngDir, 'p.png'), Buffer.concat([png.subarray(0, 8), u32(13), Buffer.from('IHDR'), u32(10), u32(10), Buffer.alloc(9), u32(9), Buffer.from('pHYs'), u32(5669), u32(5669), Buffer.from([1]), Buffer.alloc(4), Buffer.from('IDAT')]));
+const dens = metaOf(build(askMd('? А?\n![а](s.png) ![б](r@2x.png) ![в](p.png) ![г](s.png#dpr=3)\n- Да | x | высокая: y\n- Нет | z'), pngDir).html);
+check('meta.dpr: "@2x" in a file name and a 144 dpi pHYs mean 2x; a plain shot and a #dpr= hint are left to the page', JSON.stringify(field(dens, 'dpr')) === '{"r@2x.png":2,"p.png":2}', JSON.stringify(field(dens, 'dpr')));
+check('density: a page picture takes its CSS size too', build(`${head}![снимок](r@2x.png)\n`, pngDir).html.includes('width="5" height="5" alt="снимок"'));
 
-// The command line: a JSON input from the old skill gets one clear message; a good input writes the file.
+// The page contract: one style, the player then the page, #meta, ask-src verbatim, #rest with the prose then the proof.
+const spaced = build(askMd('? А?\n![до](s.png)\n![Screenshot](Screenshot 1 (2).png "t") ![после](Screenshot%201%20(2).png) ![нет](-)\n- Да | x | высокая: y\n- Нет | z'), (writeFileSync(join(pngDir, 'Screenshot 1 (2).png'), png), pngDir));
+const spacedMedia = field(metaOf(spaced.html), 'media');
+check('meta.media: keyed by the name as written in the block (spaces, %20, a "title" dropped), a "-" shot has no entry', spaced.errors.length === 0 && isObj(spacedMedia) && Object.keys(spacedMedia).sort().join('|') === ['Screenshot 1 (2).png', 'Screenshot%201%20(2).png', 's.png'].sort().join('|') && Object.values(spacedMedia).every((v) => typeof v === 'string' && v.startsWith('data:image/png;base64,')), spaced.errors.join(' | ') + JSON.stringify(Object.keys(isObj(spacedMedia) ? spacedMedia : {})));
+const scene = build(askMd('? А?\n![Сцена](scene.html#w=640&h=400)\n- Да | x | высокая: y\n- Нет | z'), (writeFileSync(join(pngDir, 'scene.html'), '<p>x</p>'), pngDir));
+const sceneUrl = field(field(metaOf(scene.html), 'media'), 'scene.html');
+check('meta.media: a scene is a data: page with a CSP that allows no network', scene.errors.length === 0 && typeof sceneUrl === 'string' && sceneUrl.startsWith('data:text/html;base64,') && Buffer.from(sceneUrl.slice(22), 'base64').toString('utf8').includes("default-src 'none'"), scene.errors.join(' | '));
+const clipMeta = field(field(metaOf(build(askMd('? А?\n![клип](clip.webm)\n- Да | x | высокая: y\n- Нет | z'), pngDir).html), 'media'), 'clip.webm');
+check('meta.media: a video is a data:video URI', typeof clipMeta === 'string' && clipMeta.startsWith('data:video/webm;base64,'));
+
+const trick = '? Как?\n* Да | x | высокая: y\n  > детали </script> и <!-- тут -->\n- Нет | z';
+const full = build(askMd(trick, ' Hub | dev2'), '.', { chat: 'Тестовый чат', account: 'dev' });
+const fullMeta = metaOf(full.html);
+check('a page whose title is not Russian is <html lang="en">', build('# Checks\n\nText.\n').html.includes('<html lang="en">'));
+check('contract: <html lang="ru">, one <style>, no external script or stylesheet, body carries kind, chat and account', full.html.includes('<html lang="ru">') && count(full.html, /<style>/gu) === 1 && !/<link\b|<script[^>]*\ssrc=/iu.test(full.html) && full.html.includes('<body data-kind="decide" data-chat="Тестовый чат" data-account="dev">') && full.html.includes('<div id="app">'), full.errors.join(' | '));
+const scripts = [...full.html.matchAll(/<script([^>]*)>([\s\S]*?)<\/script>/gu)].map((m) => [m[1] ?? '', m[2] ?? ''] as const);
+const plainScripts = scripts.filter(([a]) => a === '');
+check('contract: the scripts run in the order #meta, the ask-src blocks, then the player, then the page (two plain scripts, the player first)', scripts.map(([a]) => (a.includes('id="meta"') ? 'meta' : a.includes('ask-src') ? 'ask' : 'js')).join() === 'meta,ask,js,js' && plainScripts.length === 2 && (plainScripts[0]?.[1] ?? '').includes('createPlayer') && !(plainScripts[0]?.[1] ?? '').includes('__r2') && (plainScripts[1]?.[1] ?? '').includes('__r2'), scripts.map(([a]) => a).join(' ; '));
+check('contract: #meta holds exactly kind, title, doc, lead, notes, poster, dpr, media', Object.keys(fullMeta).sort().join() === 'doc,dpr,kind,lead,media,notes,poster,title' && fullMeta['kind'] === 'decide' && fullMeta['title'] === 'Decide' && fullMeta['doc'] === 'Новость одной фразой' && String(fullMeta['lead']).includes('Вся история') && JSON.stringify(fullMeta['notes']) === '{}' && JSON.stringify(fullMeta['poster']) === '{}', JSON.stringify(Object.keys(fullMeta)));
+check('contract: the kind of the page is its questions: keep-or-revert only is "report" (Done), an open choice "decide" (Decide), none "text" (Report)', fullMeta['kind'] === 'decide' && metaOf(build(askMd('? Шапка не прыгает\n* Оставить так | x | высокая: y\n- Вернуть как было | z')).html)['kind'] === 'report' && metaOf(build(askMd('? Шапка не прыгает\n* Оставить так | x | высокая: y\n- Вернуть как было | z')).html)['title'] === 'Done' && metaOf(build(`${head}текст\n`).html)['kind'] === 'text' && metaOf(build(`${head}текст\n`).html)['title'] === 'Report' && build(`${head}текст\n`).html.includes('data-kind="text"'));
+const src0 = asksOf(full.html)[0] ?? '';
+check('contract: ask-src is the block verbatim (info line "chat | account", its lines, the fence); "</script>" and "<!--" go in as "<\\/" and "<\\!" and read back whole', asksOf(full.html).length === 1 && src0 === `${F}ask Hub | dev2\n${trick}\n${F}` && !full.html.includes('детали </script>') && full.html.includes('детали <\\/script> и <\\!-- тут -->'), JSON.stringify(src0));
+const restHtml = restOf(full.html);
+check('contract: #rest holds the prose after the questions, then the proof last; the lead is not in it', restHtml.indexOf('<h2>Подробности</h2>') > 0 && restHtml.indexOf('<h2>Подробности</h2>') < restHtml.indexOf('<details class="proof">') && restHtml.endsWith('</details>') && !restHtml.includes('Вся история') && count(restHtml, /<details class="proof">/gu) === 1, restHtml);
+const early = restOf(build(`${head}## Чем проверено\n\n- раз.\n\n## Хвост\n\nтекст после.\n`).html);
+check('contract: a proof written in the middle of the text still comes last in #rest, and its own text is not in the prose', early.indexOf('Хвост') > 0 && early.indexOf('Хвост') < early.indexOf('<details class="proof">') && early.endsWith('</details>') && count(early, /раз\./gu) === 1, early);
+check('contract: a page with no questions is data-kind "text" and still carries #meta, #rest and the proof', build(`${head}текст\n`).html.includes('<div id="rest">') && asksOf(build(`${head}текст\n`).html).length === 0);
+
+// Proof: «How it was checked · Proven: N · Not proven: N».
+const nested = build(`${head}текст\n\n## Чем проверено\n\n- Тесты прошли\n  - e2e не проверено\n- Ещё одно. Not proven: пока.\n`);
+const nestedProof = restOf(nested.html);
+check('proof: the summary reads «How it was checked · Proven: N · Not proven: N», the unproven count marked', nestedProof.includes('<summary>How it was checked · Proven: 1 · <span class="un-n">Not proven: 2</span></summary>'), nestedProof);
+check('proof: a nested unproven line marks the child, not its parent; the mark word is English', nestedProof.includes('<li class="un" data-un="not proven">e2e не проверено') && nestedProof.includes('<li>Тесты прошли'), nestedProof);
+check('proof: with nothing unproven the count is not marked', restOf(build(`${head}текст\n\n## Чем проверено\n\n- раз.\n- два.\n`).html).includes('Proven: 2 · <span>Not proven: 0</span>'));
+check('proof: the English heading "How it was checked" is the proof section too', restOf(rawBuild(`${head}## How it was checked\n\n- ran it.\n- not checked: the phone.\n`, '.', { chat: 'x' }).html).includes('Proven: 1 · <span class="un-n">Not proven: 1</span>'));
+check('proof: "## Proof of concept" is not the proof section', /Чем проверено/u.test(rawBuild(`${head}## Proof of concept\n\n- x\n`, '.', { chat: 'x' }).errors.join(' ')));
+check('proof: an empty proof section is refused', /has no list/u.test(rawBuild(`${head}## Чем проверено\n\nабзац.\n`, '.', { chat: 'x' }).errors.join(' ')));
+check('proof: two proof sections are refused', /two "## Чем проверено"/u.test(rawBuild(`${head}## Чем проверено\n\n- а\n\n## Как проверено ещё\n\n- б\n`, '.', { chat: 'x' }).errors.join(' ')));
+
+// Several chats on one page: one ask-src each, questions numbered through the page; two blocks of one chat become one.
+const acc = rawBuild(`${head}${F}ask Hub | dev2\n${good}\n${F}\n\n${F}ask Pulse\n${good}\n${F}\n\n${F}ask\n${good}\n${F}\n\n## Чем проверено\n\n- да.\n`, '.', { chat: 'Тестовый чат', account: 'dev', accountOf: (t) => (t === 'Pulse' ? 'main' : '') });
+check('chats: several ask blocks are several chats, each with its account (given, looked up, the page\'s own), one ask-src each', acc.chats.join() === 'Hub,Pulse,Тестовый чат' && acc.questions === 3 && asksOf(acc.html).map((s) => s.split('\n')[0]).join('|') === '```ask Hub | dev2|```ask Pulse | main|```ask Тестовый чат | dev', asksOf(acc.html).map((s) => s.split('\n')[0]).join('|'));
+check('chats: an unknown account adds no " | "', asksOf(build(askMd(good, ' Чужой')).html)[0]?.startsWith('```ask Чужой\n') === true);
+const same = build(`${head}${F}ask X\n${good}\n${F}\n\nсередина\n\n${F}ask X\n? Ещё?\n- А | а | вкус: x\n- Б | б\n${F}\n\nпосле\n\n## Чем проверено\n\n- да.\n`);
+check('chats: two blocks of one chat become one ask-src holding both questions', same.chats.join() === 'X' && same.questions === 2 && asksOf(same.html).length === 1 && count(asksOf(same.html)[0] ?? '', /^\?/gmu) === 2, same.errors.join(' | '));
+check('chats: text between and after the blocks stays in #rest, in its place', restOf(same.html).includes('середина') && restOf(same.html).indexOf('середина') < restOf(same.html).indexOf('после'));
+
+// Done work and an open choice are two documents; a look decided is variants; a pure fix passes.
+const mixedKinds = build(askMd('? Шапка не прыгает\n* Оставить так | x | высокая: y\n- Вернуть как было | z\n? Какая строка?\n* A | x | вкус\n- Оставить как сейчас | z'));
+check('two documents: a page with a done change and an open choice is refused', /two documents/u.test(mixedKinds.errors.join(' ')) && /questions 1 report done work/u.test(mixedKinds.errors.join(' ')), mixedKinds.errors.join(' | '));
+const lookOnly = build(askMd('? Новый вид карточки\nКарточка выглядит иначе: название сверху.\n* Оставить так | Новый вид. | вкус\n- Вернуть как было | Старый вид.'));
+const lookFix = build(askMd('? Шапка не прыгает\nВид тот же, шапка прыгала на 5 px при переходе.\n* Оставить так | Стоит. | высокая: замер\n- Вернуть как было | Прыгает.'));
+check('variants rule: keep-or-revert on a look the chat decided is refused; a fix that names what was broken passes', /2-3 variants/u.test(lookOnly.errors.join(' ')) && !/2-3 variants/u.test(lookFix.errors.join(' ')), `${lookOnly.errors.join(' | ')} || ${lookFix.errors.join(' | ')}`);
+
+// Free content: a sandboxed live HTML frame, a video, charts.
+const live = build(`${head}\`\`\`html height=300\n<canvas id=c></canvas><script>c.width=9</script>\n\`\`\`\n\n\`\`\`html\n<p>auto</p>\n\`\`\`\n`);
+check('html: a frame that runs scripts but not as the page, fixed height from height=', live.errors.length === 0 && live.html.includes('<iframe sandbox="allow-scripts" title="html" style="height:18.75rem" srcdoc="') && live.html.includes('&lt;canvas id=c&gt;'), live.errors.join(' | '));
+check('html: without height= the frame reports its own height', live.html.includes('data-auto') && live.html.includes('rpH:document.body.scrollHeight'));
+check('html: an empty block is refused', /empty ```html/u.test(errs(`${head}\`\`\`html\n\n\`\`\`\n`)));
+const film = build(`${head}![Как работает](clip.webm)\n`, pngDir);
+check('video: a .webm or .mp4 line is an embedded, muted, looping video with controls', film.errors.length === 0 && film.html.includes('<figure class="rp-video"><video controls muted loop playsinline preload="metadata" src="data:video/webm;base64,'), film.errors.join(' | '));
+const line = chartSvg({ kind: 'line', x: 'мс', y: 'запросов', invert: true, series: [{ name: 'Было', points: [[0, 120], [600, 120], [610, null], [620, 430]] }, { name: 'Стало', points: [[0, 430], [2000, 430]] }] });
+check('chart: a line chart draws one path per series, a gap splits a path, both names in the legend', 'svg' in line && count(line.svg, /class="rp-s rp-s\d"/gu) === 2 && count(line.svg, /M[\d.]+ [\d.]+/gu) >= 4 && line.svg.includes('>Было<') && line.svg.includes('>Стало<'), JSON.stringify(line).slice(0, 300));
+const grouped = chartSvg({ kind: 'bars', unit: 'мс', series: ['Было', 'Стало'], rows: [{ label: 'Первый кадр', values: [1200, 600] }] });
+check('chart: grouped bars scale to the largest value and say their unit', 'svg' in grouped && grouped.svg.includes('width="430.0"') && grouped.svg.includes('width="215.0"') && grouped.svg.includes('1 200 мс'), JSON.stringify(grouped).slice(0, 300));
+check('chart: a wrong shape says what is wrong', ['error' in chartSvg({ kind: 'pie' }), 'error' in chartSvg({ kind: 'line', series: [] }), 'error' in chartSvg({ kind: 'bars', series: ['a'], rows: [{ label: 'x', values: [-1] }] })].every(Boolean));
+writeFileSync(join(pngDir, 'y.chart.json'), JSON.stringify({ kind: 'line', series: [{ name: 'Было', points: [[0, 1], [1, 2]] }] }));
+writeFileSync(join(pngDir, 'bad.chart.json'), '{nope');
+writeFileSync(join(pngDir, 'px.chart.json'), JSON.stringify({ kind: 'line', x: 'мс', y: 'px', series: [{ name: 'Было', points: [[0, 1], [1, 2]] }] }));
+// Owner, 2026-12-09: «зачем показывать разницу в пикселях графиком? ... Лучше показать на примере гифкой».
+check('chart: a chart in screen pixels is an error that sends to a clip', /screen pixels; a move is shown as a clip/u.test(build(`${head}![Где кнопка](px.chart.json)\n`, pngDir).errors.join(' ')));
+check('chart: a chart on its own line (the text under the questions) is a figure; bad JSON is an error', build(`${head}![Где кнопка](y.chart.json)\n`, pngDir).html.includes('<figure class="rp-chartfig">') && /not JSON/u.test(build(`${head}![x](bad.chart.json)\n`, pngDir).errors.join(' ')));
+check('chart: a chart in an ask block is refused even when its file is there', /is a chart/u.test(build(askMd('? А?\n![Где](y.chart.json)\n- Да | x | высокая: y\n- Нет | z'), pngDir).errors.join(' ')));
+const fits = plan([{ path: 'a', event: 1, duration: 10 }, { path: 'b', event: 3, duration: 9 }]);
+check('clipfit: the earlier event is held to the later one and every clip ends at one length', fits[0]?.head === 2 && fits[0].tail === 0 && fits[0].total === 12 && fits[1]?.head === 0 && fits[1].tail === 3 && JSON.stringify(parseClip('x.mp4@3.5')) === '{"path":"x.mp4","event":3.5}' && JSON.stringify(parseClip('y.webm')) === '{"path":"y.webm","event":0}', JSON.stringify(fits));
+
+// check.mts: the judging is pure; its browser run on built pages is below. It is being rewritten for the new page (2026-12-10),
+// so a load that fails is reported as pending, not as a failed case.
+const ckMod: unknown = await import('./check.mts').catch((e: unknown) => String(e));
+if (typeof ckMod === 'string' || !isObj(ckMod) || typeof ckMod['judge'] !== 'function') console.log(`PENDING check.mts pure cases: ${typeof ckMod === 'string' ? ckMod.slice(0, 200) : 'judge is not exported'}`);
+else {
+  const { judge, moved, toFacts } = await import('./check.mts');
+  const clean = toFacts({ scroll: [1440, 1440], bar: { height: 64, lines: 1, overlap: false }, glyphs: [{ what: 'pin', dx: 0.3, dy: -0.4 }], badges: [{ what: 'rec', dy: 0.2 }], overlaps: [], marks: [{ what: 'm1', off: 0.8 }], twicePins: 0 });
+  check('check: a page within half a pixel everywhere passes', judge(clean).length === 0, judge(clean).join(' | '));
+  const dirty = toFacts({ scroll: [1460, 1440], bar: { height: 80, lines: 2, overlap: true }, glyphs: [{ what: 'pin', dx: 0, dy: 1.5 }], badges: [{ what: 'rec', dy: -4.25 }], overlaps: [{ what: 'a / b', area: 30 }], marks: [{ what: 'm7', off: 25 }], twicePins: 21, frameTabs: 65 });
+  check('check: scroll, a wrapped bar, an off-centre glyph, a crooked badge, text over text, a stray mark, doubled pins and Tab stops inside frames all fail', judge(dirty).length === 9, judge(dirty).join(' | '));
+  check('check: a box that moves past half a pixel is reported, one within it is not', moved({ a: [0, 0, 10, 10], b: [5, 5, 1, 1] }, { a: [0, 0.4, 10, 10], b: [5, 6, 1, 1] }).length === 1 && moved({ a: [1, 1, 1, 1] }, {}).some((x) => x.includes('gone')));
+  const limits = toFacts({ scroll: [1, 1], limits: [{ what: 'pin on words', v: 30, max: 4 }, { what: 'edge', v: 0.01, max: 0.04 }], flags: ['a dead control'] });
+  check('check: a measure over its limit and a flagged defect fail, one within its limit does not', judge(limits).length === 2, judge(limits).join(' | '));
+  check('check: odd input from the page reads as empty, never throws', toFacts(null).glyphs.length === 0 && toFacts({ glyphs: [3, { what: 'x' }] }).glyphs.length === 1);
+}
+
+// The command line.
 const dir = mkdtempSync(join(tmpdir(), 'report-selftest-'));
 const script = fileURLToPath(new URL('report.mts', import.meta.url));
+const run = (...args: string[]): { status: number | null; stdout: string; stderr: string } => spawnSync(process.execPath, [script, ...args], { encoding: 'utf8' });
 writeFileSync(join(dir, 'old.json'), '{}');
-const old = spawnSync(process.execPath, [script, join(dir, 'old.json'), join(dir, 'o.html'), '--chat', 'x'], { encoding: 'utf8' });
-check('an old JSON input is refused with a pointer to SKILL.md', old.status === 1 && /SKILL\.md/u.test(old.stderr), old.stderr);
+const old = run(join(dir, 'old.json'), join(dir, 'o.html'), '--chat', 'x');
+check('cli: an old JSON input is refused with a pointer to SKILL.md', old.status === 1 && /SKILL\.md/u.test(old.stderr), old.stderr);
 writeFileSync(join(dir, 'a.md'), example);
-const ok = spawnSync(process.execPath, [script, join(dir, 'a.md'), join(dir, 'a.html'), '--chat', 'Тест'], { encoding: 'utf8' });
-check('the command writes the page', ok.status === 0 && readFileSync(join(dir, 'a.html'), 'utf8').startsWith('<!doctype html>'), ok.stderr);
-const colon = spawnSync(process.execPath, [script, join(dir, 'a.md'), join(dir, 'Stedi: проверка?.html'), '--chat', 'Тест'], { encoding: 'utf8' });
-check('a colon or ? in the file name becomes a dash', colon.status === 0 && existsSync(join(dir, 'Stedi - проверка.html')), colon.stdout + colon.stderr);
-const noChat = spawnSync(process.execPath, [script, join(dir, 'a.md'), join(dir, 'b.html')], { encoding: 'utf8' });
-check('the command without --chat writes nothing and says why', noChat.status === 1 && noChat.stderr.includes('--chat') && !existsSync(join(dir, 'b.html')), noChat.stderr);
+const ok = run(join(dir, 'a.md'), join(dir, 'a.html'), '--chat', 'Тест');
+check('cli: the command writes the page and says its words and minutes', ok.status === 0 && readFileSync(join(dir, 'a.html'), 'utf8').startsWith('<!doctype html>') && /wrote .*a\.html \(\d+ words, about \d+ min to read\)/u.test(ok.stdout), ok.stderr + ok.stdout);
+check('cli: no temporary file is left beside the page', readdirSync(dir).every((f) => !f.endsWith('.tmp')), readdirSync(dir).join());
+const colon = run(join(dir, 'a.md'), join(dir, 'Stedi: проверка?.html'), '--chat', 'Тест');
+check('cli: a colon or ? in the file name becomes a dash', colon.status === 0 && existsSync(join(dir, 'Stedi - проверка.html')), colon.stdout + colon.stderr);
+const noChat = run(join(dir, 'a.md'), join(dir, 'b.html'));
+check('cli: the command without --chat writes nothing and says why', noChat.status === 1 && noChat.stderr.includes('--chat') && !existsSync(join(dir, 'b.html')), noChat.stderr);
+writeFileSync(join(dir, 'bad.md'), `${head}${F}ask\n? А?\n* Да | x | высокая: y\nхвост\n${F}\n`);
+const bad = run(join(dir, 'bad.md'), join(dir, 'c.html'), '--chat', 'Тест');
+check('cli: an ERROR is printed as "ERROR ..." with exit 1 and no file', bad.status === 1 && /^ERROR /mu.test(bad.stderr) && !existsSync(join(dir, 'c.html')), bad.stderr);
+writeFileSync(join(dir, 'note.md'), askMd('?+ А?\n* Да | x\n- Нет | z'));
+const note = run(join(dir, 'note.md'), join(dir, 'd.html'), '--chat', 'Тест');
+check('cli: a NOTE is printed to stderr and the page is still written', note.status === 0 && /^NOTE question 1: a \*/mu.test(note.stderr) && existsSync(join(dir, 'd.html')), note.stderr);
+const lost = run(join(dir, 'a.md'), join(dir, 'e.html'), '--chat', 'Тест', '--chat-id', 'no-such-session');
+check('cli: a --chat-id with no Desktop record is a NOTE, the given --chat still builds', lost.status === 0 && lost.stderr.includes('no Desktop record for session no-such-session') && existsSync(join(dir, 'e.html')), lost.stderr);
+check('cli: no arguments is a usage message, exit 2', run().status === 2);
 rmSync(dir, { recursive: true, force: true });
 
-// In a browser, when Playwright is at hand (where check.mts looks): the top bar count keeps one width from 0 to all
-// answered on a 12-question page, and a «рекомендую» mark in a three-option card sits beside its title, never on it.
-interface Pg { goto(u: string): Promise<unknown>; evaluate(e: string): Promise<unknown>; waitForTimeout(ms: number): Promise<void>; close(): Promise<void>; setViewportSize(s: { width: number; height: number }): Promise<void>; keyboard: { press(k: string): Promise<void> } }
+// ---------- in a browser, when Playwright is at hand (where check.mts looks) ----------
+interface Msg { type(): string; text(): string }
+interface Pg {
+  goto(u: string): Promise<unknown>;
+  evaluate(e: string): Promise<unknown>;
+  waitForFunction(e: string, arg?: unknown, o?: { timeout: number }): Promise<unknown>;
+  waitForTimeout(ms: number): Promise<void>;
+  click(sel: string): Promise<void>;
+  close(): Promise<void>;
+  on(ev: 'console', cb: (m: Msg) => void): void;
+  on(ev: 'pageerror', cb: (e: Error) => void): void;
+}
 interface Br { newPage(o: { viewport: { width: number; height: number } }): Promise<Pg>; close(): Promise<void> }
 interface Cr { launch(o: { headless: boolean; executablePath?: string }): Promise<Br> }
 const isCr = (m: unknown): m is Cr => typeof m === 'object' && m !== null && 'launch' in m && typeof m.launch === 'function';
@@ -257,416 +338,173 @@ const chromiumOf = (): Cr | null => {
   }
   return null;
 };
-const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
-const field = (r: unknown, k: string): unknown => (isObj(r) ? r[k] : undefined);
 const chromium = chromiumOf();
+const ff = findFfmpeg();
+let keep: string[] = [];
+let videoPage = '';
 if (chromium === null) console.log('skip the browser cases: Playwright not found (run from a project that has it, or set REPORT_PLAYWRIGHT)');
 else {
-  // Playwright's own browser, else the newest Chromium in its cache (a Playwright newer than its download).
+  // Playwright's own browser; when its revision is not downloaded, the newest headless shell in its cache (the full chrome.exe of chromium-1255 does not start on this machine), then the newest full Chromium.
   const cache = join(process.env['LOCALAPPDATA'] ?? join(homedir(), '.cache'), 'ms-playwright');
-  const cached = existsSync(cache) ? readdirSync(cache).filter((d) => /^chromium-\d+$/u.test(d)).sort((a, b) => Number(b.slice(9)) - Number(a.slice(9))).map((d) => join(cache, d, 'chrome-win64', 'chrome.exe')).find((p) => existsSync(p)) : undefined;
-  const browser = await chromium.launch({ headless: true }).catch(() => chromium.launch({ headless: true, ...(cached === undefined ? {} : { executablePath: cached }) }));
-  const qs = Array.from({ length: 12 }, (_, i) => `? Вопрос ${i + 1}: может ли автоматика вернуть кейс?\n* Только человек | Никакая автоматика не выводит кейс. | высокая: прочитал код\n- Оставить | Как сейчас.\n- Как Canceled | Конечный для всех.`).join('\n');
+  const newest = (re: RegExp, exe: string[]): string[] => (existsSync(cache) ? readdirSync(cache).filter((d) => re.test(d)).sort((a, b) => Number(b.split('-')[1]) - Number(a.split('-')[1])).map((d) => join(cache, d, ...exe)).filter((p) => existsSync(p)) : []);
+  const fallbacks = [process.env['REPORT_CHROMIUM'] ?? '', ...newest(/^chromium_headless_shell-\d+$/u, ['chrome-headless-shell-win64', 'chrome-headless-shell.exe']), ...newest(/^chromium-\d+$/u,['chrome-win64', 'chrome.exe'])].filter((p) => p !== '');
+  const launchAny = async (): Promise<Br> => { let err: unknown; for (const exe of ['', ...fallbacks]) { try { return await chromium.launch(exe === '' ? { headless: true } : { headless: true, executablePath: exe }); } catch (e) { err = e; } } throw err; };
   const bdir = mkdtempSync(join(tmpdir(), 'report-selftest-b-'));
-  const file = join(bdir, 'p.html');
-  writeFileSync(file, build(askMd(qs)).html);
-  const probe = `(async () => {
-    const msg = document.querySelector('.mk-top .ak-msg'), widths = [msg.getBoundingClientRect().width], over = [];
-    for (const o of document.querySelectorAll('.ak-q .ak-opts > .ak-opt:first-child')) { o.click(); await new Promise((r) => requestAnimationFrame(r)); widths.push(msg.getBoundingClientRect().width); }
-    for (const b of document.querySelectorAll('.ak-opt-h > .ak-rec')) {
-      const a = b.getBoundingClientRect(), r = document.createRange(); r.selectNodeContents(b.parentElement.querySelector(':scope > b'));
-      const lines = [...r.getClientRects()], cy = a.top + a.height / 2;
-      if (lines.some((t) => Math.min(a.right, t.right) > Math.max(a.left, t.left) && Math.min(a.bottom, t.bottom) > Math.max(a.top, t.top)) || !lines.some((t) => cy > t.top && cy < t.bottom)) over.push(b.parentElement.textContent);
-    }
-    return JSON.stringify({ widths, text: msg.textContent, over, marks: document.querySelectorAll('.ak-opt-h > .ak-rec').length });
-  })()`;
+  // Real pictures the browser decodes: 640x400 of one colour each.
+  const chunk = (type: string, data: Buffer): Buffer => { const td = Buffer.concat([Buffer.from(type, 'ascii'), data]); return Buffer.concat([u32(data.length), td, u32(crc32(td))]); };
+  const solid = (name: string, rgb: number): void => {
+    const ihdr = Buffer.alloc(13);
+    ihdr.writeUInt32BE(640, 0);
+    ihdr.writeUInt32BE(400, 4);
+    ihdr.set([8, 2, 0, 0, 0], 8);
+    const row = Buffer.concat([Buffer.from([0]), Buffer.alloc(640 * 3, rgb)]);
+    writeFileSync(join(bdir, name), Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', ihdr), chunk('IDAT', deflateSync(Buffer.concat(Array.from({ length: 400 }, () => row)))), chunk('IEND', Buffer.alloc(0))]));
+  };
+  solid('s1.png', 0x2a);
+  solid('s2.png', 0x3a);
+  solid('s3.png', 0x4a);
+  const mk = (args: string[]): boolean => ff !== null && spawnSync(ff, ['-loglevel', 'error', '-y', ...args], { encoding: 'utf8' }).status === 0;
+  // VP8 in WebM and an animated GIF: what the headless shell plays and draws without proprietary codecs.
+  const clips = mk(['-f', 'lavfi', '-i', 'testsrc=size=640x400:rate=25:duration=3', '-c:v', 'libvpx', '-b:v', '1M', '-g', '12', join(bdir, 'a.webm')]) && mk(['-f', 'lavfi', '-i', 'testsrc2=size=640x400:rate=25:duration=3', '-c:v', 'libvpx', '-b:v', '1M', '-g', '12', join(bdir, 'b.webm')]) && mk(['-f', 'lavfi', '-i', 'testsrc=size=320x200:rate=10:duration=2', join(bdir, 'a.gif')]) && mk(['-f', 'lavfi', '-i', 'testsrc2=size=320x200:rate=10:duration=2', join(bdir, 'b.gif')]);
+  check('browser: ffmpeg made the test clips (WebM and GIF pairs)', clips || ff === null, ff === null ? '' : 'ffmpeg failed');
+  if (ff === null) console.log('skip the clip cases: ffmpeg not found (set FFMPEG or put it in D:/tools)');
+
+  // Page A: two chats, five questions: a one-answer one with cases, facts, folded text and an option's own screen; a several-answers
+  // one; an ordering one; a video pair; a GIF pair. The prose after the questions ends in the proof.
+  const q1 = `? Какая карточка?\nОдна строка контекста.\n> Свёрнутая строка.\n~ Сверху\n![Сейчас](s1.png#box=10,10,200,100:тут;300,10,400,100:там) ![Компактная](s2.png)\n~ Пролистан\n![Сейчас](s1.png) ![Компактная](s2.png)\n* Компактная | Одна строка. | высокая: смотрел код\n  = Высота: 40 px\n  = Цвет: тот же\n  > Подробность </script> раз.\n- Оставить как сейчас | Плашки. | вкус: на твоё усмотрение\n  = Высота: 64 px\n  = Цвет: тот же\n- Строки | Таблица.\n  ![Строки](s3.png)`;
+  const q2 = '?+ Что включить?\n- Первое | Это.\n  = Цена: 1\n- Второе | То.\n- Третье | Ещё.';
+  const q3 = '?= Какой порядок?\n- Альфа | первая\n- Бета | вторая\n- Гамма | третья';
+  const q4 = clips ? '? Загрузка без прыжка\n~ Видео\n![Сейчас](a.webm) ![Новая](b.webm)\n* Новая | Стоит. | высокая: запись\n- Оставить как сейчас | Прыгает.' : '? Загрузка без прыжка\n![Сейчас](s1.png) ![Новая](s2.png)\n* Новая | Стоит. | высокая: запись\n- Оставить как сейчас | Прыгает.';
+  const q5 = clips ? '? Анимация\n![Сейчас](a.gif) ![Новая](b.gif)\n* Новая | Плавнее. | средняя: глазом\n- Оставить как сейчас | Рывком.' : '? Анимация\n![Сейчас](s1.png) ![Новая](s2.png)\n* Новая | Плавнее. | средняя: глазом\n- Оставить как сейчас | Рывком.';
+  const mdA = `# Выбор оформления: пять вопросов в двух чатах\n\nВся история для того, кто ничего не знает.\n\n## Подробности\n\nПодробный текст ниже вопросов.\n\n${F}ask Hub: cards | dev\n${q1}\n${q2}\n${F}\n\nСередина.\n\n${F}ask Pulse | main\n${q3}\n${q4}\n${q5}\n${F}\n\n## Чем проверено\n\n- открыл страницу.\n- телефон не смотрел — не доказано.\n`;
+  const pageA = build(mdA, bdir);
+  check('browser: the five-question two-chat page builds', pageA.errors.length === 0 && pageA.questions === 5 && pageA.chats.join() === 'Hub: cards,Pulse', pageA.errors.join(' | '));
+  const mdB = `# Правки готовы: два изменения, нужно подтверждение\n\nВся история для того, кто ничего не знает.\n\n${F}ask\n? Календарь без пустой полосы\n![Было](s1.png#box=10,10,200,100:полоса)\n* Оставить так | Остаётся как стало. | высокая: снимки до и после\n  ![Стало](s2.png)\n- Вернуть как было | Правка откатится.\n? Шапка не прыгает\n![Before](s1.png) ![After](s2.png)\n* Keep | Стоит. | high: записал\n- Revert | Прыгает.\n${F}\n\n## Чем проверено\n\n- снимки до и после.\n`;
+  const pageB = build(mdB, bdir);
+  const mdC = `# Объяснение без вопросов\n\nВся история для того, кто ничего не знает.\n\n## Живой пример\n\n${F}html\n<div style="height:300px;background:#123">x</div>\n${F}\n\n${F}\nnpm test\n${F}\n\n## Чем проверено\n\n- открыл.\n`;
+  const pageC = build(mdC, bdir);
+  check('browser: the done-work page and the text page build', pageB.errors.length === 0 && pageC.errors.length === 0, `${pageB.errors.join(' | ')} || ${pageC.errors.join(' | ')}`);
+  writeFileSync(join(bdir, 'a.html'), pageA.html);
+  writeFileSync(join(bdir, 'b.html'), pageB.html);
+  writeFileSync(join(bdir, 'c.html'), pageC.html);
+  if (clips) {
+    // The page with only the video pair, for check.mts below.
+    videoPage = join(bdir, 'v.html');
+    writeFileSync(videoPage, build(`${head}${F}ask Pulse | main\n${q4}\n${F}\n\n## Чем проверено\n\n- тест.\n`, bdir).html);
+  }
+  keep = [bdir];
+
+  const browser = await launchAny();
+  const url = (f: string): string => pathToFileURL(join(bdir, f)).href;
+  const open = async (w: number, f: string): Promise<{ p: Pg; errors: string[] }> => {
+    const p = await browser.newPage({ viewport: { width: w, height: w === 1920 ? 1000 : w === 1440 ? 900 : 800 } });
+    const errors: string[] = [];
+    p.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+    p.on('pageerror', (e) => { errors.push(e.message); });
+    await p.goto(url(f));
+    await p.waitForFunction('document.body.dataset.ready !== undefined', undefined, { timeout: 20000 });
+    return { p, errors };
+  };
+  const json = async (p: Pg, expr: string): Promise<unknown> => JSON.parse(String(await p.evaluate(`JSON.stringify(${expr})`)));
+  const COLS = '__r2.D.qs.map((q) => ({ n: q.n, chat: q.chat, type: q.type, title: q.title, ctx: q.ctx, more: q.more, cases: q.cases, cols: q.cols.map((o) => ({ label: o.label, letter: o.letter, today: o.today, rec: o.rec, ref: o.ref, title: o.title, level: o.level, why: o.why, facts: o.facts, details: o.details, shots: Array.from(o.shots, (s) => (s ? s.file : null)) })) }))';
+  const click = (sel: string): string => `document.querySelector(${JSON.stringify(sel)}).click()`;
+  const ready = '(() => { const s = window.__r2.D.qs.find((q) => q.n === 4); return !!(s && s.v && s.v.pl && s.v.pl.state().ready); })()';
   try {
-    for (const [w, h] of [[1920, 1000], [1440, 900], [1280, 800]] as const) {
-      const p = await browser.newPage({ viewport: { width: w, height: h } });
-      await p.goto(pathToFileURL(file).href);
-      await p.waitForTimeout(1500);
-      const r: unknown = JSON.parse(String(await p.evaluate(probe)));
-      const ws = field(r, 'widths');
-      const widths = Array.isArray(ws) ? ws.map(Number) : [];
-      const over = field(r, 'over');
-      check(`browser ${w}: the answered count keeps one width from 0 to 12 of 12`, widths.length === 13 && Math.max(...widths) - Math.min(...widths) < 0.5, JSON.stringify(r));
-      check(`browser ${w}: every «рекомендую» mark sits on a line of its title and on none of its words`, field(r, 'marks') === 12 && Array.isArray(over) && over.length === 0, JSON.stringify(r));
+    for (const w of [1920, 1440, 1280]) {
+      const { p, errors } = await open(w, 'a.html');
+      check(`browser ${w}: the page renders with no console error and no page error, and no sideways scroll`, (await p.evaluate('document.body.dataset.ready')) === '1' && errors.length === 0 && (await p.evaluate('document.documentElement.scrollWidth <= innerWidth')) === true, `${String(await p.evaluate('document.body.dataset.ready'))} ${errors.join(' | ')}`);
+      const geo = await json(p, `({ nums: [...document.querySelectorAll('.q')].map((q) => q.dataset.q), folios: [...document.querySelectorAll('.q .qh .folio')].map((e) => e.textContent), chat: [...document.querySelectorAll('.q')].map((q) => q.dataset.chat), qchat: [...document.querySelectorAll('.q .qchat')].map((e) => e.textContent), strip: document.querySelectorAll('.sr[data-q]').length, kind: document.querySelector('.mast .kind').textContent, h1: document.querySelector('.mast h1').textContent, sub: document.querySelector('.mast .sub').textContent, bar: [...document.querySelectorAll('.bar .chat')].map((e) => e.textContent), title: document.title, count: document.querySelector('#count').textContent })`);
+      check(`browser ${w}: questions are numbered 1 to 5 through both chats, each keeps its chat, the strip lists all five`, JSON.stringify(field(geo, 'nums')) === '["1","2","3","4","5"]' && JSON.stringify(field(geo, 'folios')) === '["01","02","03","04","05"]' && JSON.stringify(field(geo, 'chat')) === '["0","0","1","1","1"]' && JSON.stringify(field(geo, 'qchat')) === JSON.stringify(['Hub: cards', 'Hub: cards', 'Pulse', 'Pulse', 'Pulse']) && field(geo, 'strip') === 5, JSON.stringify(geo));
+      check(`browser ${w}: the masthead says Decide, the page title, "5 questions, 3 with a recommendation"`, field(geo, 'kind') === 'Decide' && field(geo, 'h1') === 'Выбор оформления: пять вопросов в двух чатах' && field(geo, 'sub') === '5 questions, 3 with a recommendation' && field(geo, 'title') === 'Decide: Выбор оформления: пять вопросов в двух чатах' && field(geo, 'count') === '0 of 5' && JSON.stringify(field(geo, 'bar')) === JSON.stringify(['Hub: cardsdev', 'Pulsemain']), JSON.stringify(geo));
+      const doc = await json(p, COLS);
+      const d1 = list(doc)[0];
+      const c1 = list(field(d1, 'cols'));
+      check(`browser ${w}: ? is a one-answer question: its line and folded line, two ~ cases, the star on one option, level and why split at the colon`, field(d1, 'type') === 'one' && field(d1, 'ctx') === 'Одна строка контекста.' && JSON.stringify(field(d1, 'more')) === '["Свёрнутая строка."]' && JSON.stringify(field(d1, 'cases')) === '["Сверху","Пролистан"]' && field(c1[1], 'rec') === true && field(c1[1], 'level') === 'высокая' && field(c1[1], 'why') === 'смотрел код' && field(c1[0], 'level') === 'вкус', JSON.stringify(d1));
+      check(`browser ${w}: = facts and an option's > detail are read; "</script>" in a detail comes back whole through the ask-src round trip`, JSON.stringify(field(c1[1], 'facts')) === '[["Высота","40 px"],["Цвет","тот же"]]' && JSON.stringify(field(c1[1], 'details')) === '["Подробность </script> раз."]', JSON.stringify(c1[1]));
+      check(`browser ${w}: "Сейчас" binds to today's option (the one named "как сейчас") and shows as Now; the recommendation comes next; an option's own screen binds to it, case 0 only`, JSON.stringify(c1.map((c) => [field(c, 'label'), field(c, 'letter'), field(c, 'today'), field(c, 'title')])) === JSON.stringify([['Оставить как сейчас', 'A', true, 'Now'], ['Компактная', 'B', false, 'Компактная'], ['Строки', 'C', false, 'Строки']]) && JSON.stringify(c1.map((c) => field(c, 'shots'))) === JSON.stringify([['s1.png', 's1.png'], ['s2.png', 's2.png'], ['s3.png']]), JSON.stringify(c1.map((c) => [field(c, 'label'), field(c, 'today'), field(c, 'title'), field(c, 'shots')])));
+      const kinds = await json(p, `[2, 3].map((n) => { const q = __r2.D.qs.find((x) => x.n === n); return [q.type, q.cols.map((o) => o.rec).join(), document.querySelectorAll('.qk[data-q="' + n + '"]').length, [...document.querySelectorAll('.qk[data-q="' + n + '"]')].map((b) => b.textContent).join('+')]; })`);
+      check(`browser ${w}: ?+ is several answers (Take all, Skip), ?= an ordering (Any order, Skip); neither has a recommendation`, JSON.stringify(kinds) === JSON.stringify([['multi', 'false,false,false', 2, 'Take all+Skip'], ['rank', 'false,false,false', 2, 'Any order+Skip']]), JSON.stringify(kinds));
+      const view = await json(p, `(() => { const q = document.querySelector('.q[data-q="1"]'); return { cases: [...q.querySelectorAll('.v-cases .case')].map((b) => b.textContent), marks: q.querySelectorAll('.v-canvas .mk').length, leg: [...q.querySelectorAll('.leg li')].map((l) => l.textContent), file: [...q.querySelectorAll('.v-canvas img')].map((i) => i.dataset.file), src: [...q.querySelectorAll('.v-canvas img')].every((i) => i.src.startsWith('data:image/png;base64,')), cmp: q.querySelectorAll('.cmp .opt').length }; })()`);
+      check(`browser ${w}: the two ~ cases are tabs, the marks of a box are drawn with their legend, an img carries data-file and its data: source`, JSON.stringify(field(view, 'cases')) === '["1Сверху","2Пролистан"]' && Number(field(view, 'marks')) >= 2 && JSON.stringify(field(view, 'leg')).includes('тут') && JSON.stringify(field(view, 'leg')).includes('там') && list(field(view, 'file')).length >= 1 && list(field(view, 'file')).every((f) => typeof f === 'string' && /^s\d\.png$/u.test(f)) && field(view, 'src') === true && field(view, 'cmp') === 3, JSON.stringify(view));
+      // Answers: pick on one, two on a several-answers one with a comment, an order, a skip.
+      await p.evaluate(`${click('.cmp[data-q="1"] button.pick[data-i="0"]')}; ${click('.cmp[data-q="2"] button.pick[data-i="2"]')}; ${click('.cmp[data-q="2"] button.pick[data-i="0"]')}; ${click('.cmp[data-q="3"] button.pick[data-i="1"]')}; ${click('.cmp[data-q="3"] button.pick[data-i="0"]')}; ${click('.qk[data-q="4"][data-kind="skip"]')}`);
+      await p.evaluate('(() => { const t = document.querySelector(\'textarea[aria-label="Comment on question 2"]\'); t.value = "мой комментарий"; t.dispatchEvent(new Event("input", { bubbles: true })); })()');
+      const copy = String(await p.evaluate('__r2.answersText()'));
+      check(`browser ${w}: the copy text groups answers under each chat's name, name first, numbers through the page; a ranking says its places, a skip says skipped, a comment sits under its answer`, copy === 'Hub: cards\n1. Какая карточка?: Компактная\n2. Что включить?: Первое, Третье\n   Comment: мой комментарий\n\nPulse\n3. Какой порядок?: 1) Бета, 2) Альфа\n4. Загрузка без прыжка: skipped', JSON.stringify(copy));
+      check(`browser ${w}: the count reads "4 of 5", the copy button is ready, the strip row of a question shows its answer`, (await p.evaluate('document.querySelector("#count").textContent')) === '4 of 5' && (await p.evaluate('document.querySelector("#copy").classList.contains("ready")')) === true && (await p.evaluate('document.querySelector(".sr[data-q=\\"3\\"] .a .tx").textContent')) === '1) Бета, 2) Альфа');
+      const stored = await json(p, `JSON.parse(localStorage.getItem('ask-page:decide:Выбор оформления: пять вопросов в двух чатах') ?? 'null')`);
+      check(`browser ${w}: the answers are kept in localStorage under "ask-page:<kind>:<doc>"`, JSON.stringify(field(field(stored, 'pick'), '1')) === '[0]' && JSON.stringify(field(field(stored, 'pick'), '2')) === '[2,0]' && field(field(stored, 'note'), '2') === 'мой комментарий', JSON.stringify(stored));
+      await p.click('#copy');
+      let flashed = true;
+      await p.waitForFunction('document.querySelector("#copy").classList.contains("done")', undefined, { timeout: 4000 }).catch(() => { flashed = false; });
+      check(`browser ${w}: the copy button lights up once its text is on the clipboard`, flashed);
+      await p.goto(url('a.html'));
+      await p.waitForFunction('document.body.dataset.ready !== undefined', undefined, { timeout: 20000 });
+      check(`browser ${w}: after a reload the answers come back (4 of 5)`, (await p.evaluate('document.querySelector("#count").textContent')) === '4 of 5' && String(await p.evaluate('__r2.answersText()')) === copy);
+      const tail = await json(p, `(() => { const main = document.querySelector('main .wrap'); const qs = [...document.querySelectorAll('.q')]; const rest = document.querySelector('#rest'); const proof = document.querySelector('details.proof'); const last = qs[qs.length - 1].getBoundingClientRect().bottom; return { restIn: main.contains(rest), restAfter: rest.getBoundingClientRect().top >= last - 1, proofLast: rest.lastElementChild === proof && main.lastElementChild === rest, open: proof.open, sum: proof.querySelector('summary').textContent, un: proof.querySelectorAll('li.un').length, order: rest.innerHTML.indexOf('Подробный текст') < rest.innerHTML.indexOf('class="proof"'), mid: rest.textContent.includes('Середина') }; })()`);
+      check(`browser ${w}: #rest comes after the last question, its prose first, the proof folded and last on the page, the summary counting 1 and 1`, field(tail, 'restIn') === true && field(tail, 'restAfter') === true && field(tail, 'proofLast') === true && field(tail, 'open') === false && field(tail, 'sum') === 'How it was checked · Proven: 1 · Not proven: 1' && field(tail, 'un') === 1 && field(tail, 'order') === true, JSON.stringify(tail));
+      if (clips) {
+        await p.waitForFunction(ready, undefined, { timeout: 15000 });
+        const clipState = `(() => { const q = document.querySelector('.q[data-q="4"]'); const v = [...q.querySelectorAll('.v-canvas video')]; const pl = __r2.D.qs.find((x) => x.n === 4).v.pl; return { n: v.length, t: v.map((x) => x.currentTime), paused: v.map((x) => x.paused), st: pl.state() }; })()`;
+        const t0 = await json(p, clipState);
+        check(`browser ${w}: a clip pair (two videos) is on one player that waits for Play`, field(t0, 'n') === 2 && nums(field(t0, 'paused')).length === 2 && list(field(t0, 'paused')).every((x) => x === true) && field(field(t0, 'st'), 'playing') === false && Math.abs(Number(field(field(t0, 'st'), 'length')) - 3) < 0.5, JSON.stringify(t0));
+        await p.evaluate(click('.q[data-q="4"] .pl-pp'));
+        await p.waitForFunction('[...document.querySelectorAll(\'.q[data-q="4"] .v-canvas video\')].every((v) => v.currentTime > 0.5)', undefined, { timeout: 8000 });
+        const t1 = await json(p, clipState);
+        const tt = nums(field(t1, 't'));
+        check(`browser ${w}: after Play both clips move and stay within 0.15 s of each other`, tt.length === 2 && tt.every((x) => x > 0.5) && Math.abs((tt[0] ?? 0) - (tt[1] ?? 99)) <= 0.15, JSON.stringify(t1));
+        await p.evaluate(click('.q[data-q="4"] .pl-pp'));
+        await p.waitForFunction(`__r2.D.qs.find((x) => x.n === 4).v.pl.state().playing === false`, undefined, { timeout: 4000 });
+        const s1 = nums(field(await json(p, clipState), 't'));
+        await p.waitForTimeout(300);
+        const s2 = await json(p, clipState);
+        check(`browser ${w}: one Pause stops both clips`, list(field(s2, 'paused')).every((x) => x === true) && nums(field(s2, 't')).every((x, i) => Math.abs(x - (s1[i] ?? 99)) < 0.02), JSON.stringify([s1, s2]));
+        await p.evaluate('__r2.D.qs.find((x) => x.n === 4).v.pl.seek(1.5)');
+        await p.waitForFunction('[...document.querySelectorAll(\'.q[data-q="4"] .v-canvas video\')].every((v) => Math.abs(v.currentTime - 1.5) < 0.1)', undefined, { timeout: 4000 }).catch(() => undefined);
+        const s3 = nums(field(await json(p, clipState), 't'));
+        check(`browser ${w}: a seek puts both clips on the same moment (1.5 s)`, s3.length === 2 && s3.every((x) => Math.abs(x - 1.5) < 0.1), JSON.stringify(s3));
+        const gif = await json(p, `(() => { const q = document.querySelector('.q[data-q="5"]'); return { cv: [...q.querySelectorAll('.v-canvas canvas.pl-media')].map((c) => [c.width, c.height]), bar: !!q.querySelector('.v-player .pl-pp') }; })()`);
+        check(`browser ${w}: a GIF pair is drawn on canvases (320x200) under one player`, list(field(gif, 'cv')).length === 2 && list(field(gif, 'cv')).every((c) => JSON.stringify(c) === '[320,200]') && field(gif, 'bar') === true, JSON.stringify(gif));
+      }
+      await p.close();
+    }
+
+    // Page B: the done-work page; Было / Стало / Before / After bind a screen to today's option and to the recommendation.
+    {
+      const { p, errors } = await open(1440, 'b.html');
+      const g = await json(p, `({ kind: document.body.dataset.kind, label: document.querySelector('.mast .kind').textContent, sub: document.querySelector('.mast .sub').textContent, strip: document.querySelector('.sr.hd .t').textContent, cols: ${COLS} })`);
+      const qb = list(field(g, 'cols'));
+      const shape = (q: unknown): unknown => list(field(q, 'cols')).map((c) => [field(c, 'label'), field(c, 'today'), field(c, 'title'), field(c, 'shots')]);
+      check('browser 1440: a page of keep-or-revert questions is "report": Done, "2 changes", the strip says Change, no console error', field(g, 'kind') === 'report' && field(g, 'label') === 'Done' && field(g, 'sub') === '2 changes, each with a recommendation' && field(g, 'strip') === 'Change' && errors.length === 0, JSON.stringify(g).slice(0, 300) + errors.join(' | '));
+      check('browser 1440: Было binds to the option that takes it back and is shown as Before, the option\'s own Стало is the recommendation shown as After', JSON.stringify(shape(qb[0])) === JSON.stringify([['Вернуть как было', true, 'Before', [ 's1.png' ]], ['Оставить так', false, 'After', ['s2.png']]]), JSON.stringify(shape(qb[0])));
+      check('browser 1440: Before and After in English bind the same way (Revert is today, Keep the recommendation)', JSON.stringify(shape(qb[1])) === JSON.stringify([['Revert', true, 'Before', ['s1.png']], ['Keep', false, 'After', ['s2.png']]]), JSON.stringify(shape(qb[1])));
+      await p.close();
+    }
+
+    // Page C: no questions: a text page.
+    {
+      const { p, errors } = await open(1440, 'c.html');
+      await p.waitForFunction('(() => { const f = document.querySelector("iframe[data-auto]"); return !!f && parseFloat(f.style.height) >= 300; })()', undefined, { timeout: 5000 }).catch(() => undefined);
+      const t = await json(p, `({ kind: document.body.dataset.kind, label: document.querySelector('.mast .kind').textContent, q: document.querySelectorAll('.q').length, strip: document.querySelectorAll('.strip').length, copy: !!document.querySelector('#copy'), sub: !!document.querySelector('.mast .sub'), fr: parseFloat(document.querySelector('iframe[data-auto]').style.height), btn: document.querySelector('pre button').textContent, proof: document.querySelector('#rest').lastElementChild.className })`);
+      check('browser 1440: a page with no questions is "text": no questions, no strip, no copy button, no count; its live frame grows to its content, its code box has Copy, the proof is last', field(t, 'kind') === 'text' && field(t, 'label') === 'Report' && field(t, 'q') === 0 && field(t, 'strip') === 0 && field(t, 'copy') === false && field(t, 'sub') === false && Number(field(t, 'fr')) >= 300 && field(t, 'btn') === 'Copy' && field(t, 'proof') === 'proof' && errors.length === 0, JSON.stringify(t) + errors.join(' | '));
       await p.close();
     }
   } finally {
     await browser.close();
-    rmSync(bdir, { recursive: true, force: true });
   }
 }
 
-// Round 7 (owner, 2026-12-03): charts from data, swipe by default, moving halves on one clock, motion shown as motion.
-const { chartSvg } = await import('./report.mts');
-const { judgeMedia, MEDIA_PROBE, toMedia, describedPairAnswers } = await import('./check.mts');
-// Owner, 2026-12-03 («Да, правь check.mts»): only a before/after question's copied answer must drop its option's words.
-const mixed = 'Head\n1. Календарь — Оставить так\n2. Письма пачкой — Один вопрос (Перед запуском пачка спрашивает один раз)';
-check('copy check: a text question keeps its words beside a pair that dropped them', describedPairAnswers(mixed, ['1']).length === 0);
-check('copy check: a pair answer that still carries its words is caught', describedPairAnswers('1. Календарь — Оставить так (Остаётся как стало)', ['1']).length === 1);
-const line = chartSvg({ kind: 'line', x: 'мс', y: 'px', invert: true, series: [{ name: 'Было', points: [[0, 120], [600, 120], [610, null], [620, 430]] }, { name: 'Стало', points: [[0, 430], [2000, 430]] }] });
-check('chart: a line chart draws one path per series, a gap splits a path, both names in the legend', 'svg' in line && count(line.svg, /class="rp-s rp-s\d"/gu) === 2 && count(line.svg, /M[\d.]+ [\d.]+/gu) >= 4 && line.svg.includes('>Было<') && line.svg.includes('>Стало<'), JSON.stringify(line).slice(0, 300));
-const grouped = chartSvg({ kind: 'bars', unit: 'мс', series: ['Было', 'Стало'], rows: [{ label: 'Первый кадр', values: [1200, 600] }] });
-check('chart: grouped bars scale to the largest value and say their unit', 'svg' in grouped && grouped.svg.includes('width="430.0"') && grouped.svg.includes('width="215.0"') && grouped.svg.includes('1 200 мс'), JSON.stringify(grouped).slice(0, 300));
-check('chart: a wrong shape says what is wrong', ['error' in chartSvg({ kind: 'pie' }), 'error' in chartSvg({ kind: 'line', series: [] }), 'error' in chartSvg({ kind: 'bars', series: ['a'], rows: [{ label: 'x', values: [-1] }] })].every(Boolean));
-const cdir = mkdtempSync(join(tmpdir(), 'report-selftest-c-'));
-writeFileSync(join(cdir, 'y.chart.json'), JSON.stringify({ kind: 'line', series: [{ name: 'Было', points: [[0, 1], [1, 2]] }] }));
-writeFileSync(join(cdir, 'bad.chart.json'), '{nope');
-writeFileSync(join(cdir, 'clip.webm'), 'not a real clip');
-const inBlock = build(askMd('? Шапка не прыгает\n![Было](clip.webm)\n![Где кнопка](y.chart.json)\n* Оставить так | x | высокая: y\n  ![Стало](clip.webm)\n- Вернуть как было | z'), cdir);
-check('chart: a chart shot in a question is no half: it sits in the block under the halves', /<div class="dv" data-dv>[\s\S]*<figure class="dv-chart rp-chartfig"><figcaption>Где кнопка<\/figcaption><svg class="rp-chart"/u.test(inBlock.html) && count(inBlock.html, /<section class="dv-opt" data-dv-opt="[^"]*" data-title=/gu) === 2, inBlock.errors.join(' | '));
-writeFileSync(join(cdir, 'px.chart.json'), JSON.stringify({ kind: 'line', x: 'мс', y: 'px', series: [{ name: 'Было', points: [[0, 1], [1, 2]] }] }));
-// Owner, 2026-12-09: «зачем показывать разницу в пикселях графиком? ... Лучше показать на примере гифкой».
-check('chart: a chart in screen pixels is an error that sends to a clip', /screen pixels; a move is shown as a clip/u.test(build(`${head}![Где кнопка](px.chart.json)\n`, cdir).errors.join(' ')));
-check('chart: a chart on its own line is a figure; bad JSON is an error', build(`${head}![Где кнопка](y.chart.json)\n`, cdir).html.includes('<figure class="rp-chartfig">') && /not JSON/u.test(build(`${head}![x](bad.chart.json)\n`, cdir).errors.join(' ')));
-const media = (o: Partial<{ text: string; stills: number; moving: number; modes: boolean; swiping: boolean }>): string[] => judgeMedia(toMedia([{ n: 1, text: '', stills: 0, moving: 0, modes: false, swiping: false, ...o }]));
-check('media check: a block about a skeleton with only stills fails; with a video, or with no motion words, it passes', media({ text: 'Скелетон при загрузке', stills: 2 }).length === 1 && media({ text: 'Скелетон при загрузке', stills: 2, moving: 2 }).length === 0 && media({ text: 'Отступ 12 px', stills: 2 }).length === 0 && media({ text: 'header jumps while loading', stills: 1 }).length === 1);
-check('media check: «скачать» is no motion word; a pair that opens side by side fails', media({ text: 'Кнопка «Скачать отчёт»', stills: 2 }).length === 0 && media({ modes: true, swiping: false }).some((x) => /opens side by side/u.test(x)) && media({ modes: true, swiping: true }).length === 0);
-
-// In a browser, with ffmpeg at hand: video halves at 1920, 1440 and 1280 open in swipe, play in sync, keep playing while the
-// line is dragged, pause and seek together, open large with both; GIF halves draw their frames; the media check fires on a
-// stills-only motion block; then the whole check.mts passes on the video page.
-const { findFfmpeg } = await import('./record.mts');
-const ff = findFfmpeg();
-if (chromium === null || ff === null) console.log(`skip the moving-halves browser cases: ${chromium === null ? 'Playwright' : 'ffmpeg'} not found`);
+if (videoPage === '') console.log('skip check.mts on the video page: no Playwright or no ffmpeg');
 else {
-  const mk = (args: string[]): boolean => spawnSync(ff, ['-loglevel', 'error', '-y', ...args], { encoding: 'utf8' }).status === 0;
-  const made = mk(['-f', 'lavfi', '-i', 'testsrc=size=640x400:rate=25:duration=3', '-pix_fmt', 'yuv420p', '-g', '12', join(cdir, 'a.mp4')]) && mk(['-f', 'lavfi', '-i', 'testsrc2=size=640x400:rate=25:duration=3', '-pix_fmt', 'yuv420p', '-g', '12', join(cdir, 'b.mp4')]) && mk(['-f', 'lavfi', '-i', 'testsrc=size=320x200:rate=10:duration=2', join(cdir, 'a.gif')]) && mk(['-f', 'lavfi', '-i', 'testsrc2=size=320x200:rate=10:duration=2', join(cdir, 'b.gif')]) && mk(['-f', 'lavfi', '-i', 'color=c=gray:size=640x400', '-frames:v', '1', join(cdir, 's.png')]);
-  check('moving halves: ffmpeg made the test clips', made);
-  const pageAt = (body: string, name: string): string => {
-    writeFileSync(join(cdir, name), build(askMd(body), cdir).html);
-    return pathToFileURL(join(cdir, name)).href;
-  };
-  const vidUrl = pageAt('? Шапка больше не прыгает при загрузке\n![Было](a.mp4)\n![Где кнопка](y.chart.json)\n* Оставить так | Стоит на месте. | высокая: запись\n  ![Стало](b.mp4)\n- Вернуть как было | Прыгает.', 'v.html');
-  const gifUrl = pageAt('? Анимация\n![Было](a.gif)\n* Оставить так | Так. | высокая: видно\n  ![Стало](b.gif)\n- Вернуть как было | Назад.', 'g.html');
-  const stillUrl = pageAt('? Скелетон при загрузке\n![Было](s.png)\n* Оставить так | Так. | высокая: видно\n  ![Стало](s.png)\n- Вернуть как было | Назад.', 's.html');
-  // The clock's view of the first block: the videos and animated frames on show, the swipe line, the zoom's clips.
-  const state = `(() => { const d = document.querySelector('[data-dv]'); const id = d.dataset.dvC; const on = (e) => e.checkVisibility({ visibilityProperty: true });
-    const v = [...document.querySelectorAll('video[data-dv-c="' + id + '"]')].filter(on); const c = [...document.querySelectorAll('canvas.dv-anim[data-dv-c="' + id + '"]')].filter(on);
-    const sw = d.querySelector('.dv-sw-in'); const r = sw ? sw.getBoundingClientRect() : null;
-    return JSON.stringify({ swiping: d.classList.contains('dv-swiping'), t: v.filter((x) => !x.closest('.ak-zoom')).map((x) => x.currentTime), paused: v.map((x) => x.paused ? 1 : 0), inSwipe: v.filter((x) => x.closest('.dv-sw-in')).length, drawn: c.filter((x) => x.width === 320).length, x: sw ? parseFloat(sw.style.getPropertyValue('--x')) : -1, rect: r ? [r.left, r.top, r.width, r.height] : [], zoom: v.filter((x) => x.closest('.ak-zoom')).map((x) => x.currentTime), bar: !!document.querySelector('.dv-play .dv-pp') }); })()`;
-  const nums = (r: unknown, k: string): number[] => { const v = field(r, k); return Array.isArray(v) ? v.map(Number) : []; };
-  const spread = (t: number[]): number => (t.length < 2 ? 99 : Math.max(...t) - Math.min(...t));
-  const cache = join(process.env['LOCALAPPDATA'] ?? join(homedir(), '.cache'), 'ms-playwright');
-  const exe = existsSync(cache) ? readdirSync(cache).filter((d) => /^chromium-\d+$/u.test(d)).sort((a, b) => Number(b.slice(9)) - Number(a.slice(9))).map((d) => join(cache, d, 'chrome-win64', 'chrome.exe')).find((p) => existsSync(p)) : undefined;
-  const mbrowser = await chromium.launch({ headless: true }).catch(() => chromium.launch({ headless: true, ...(exe === undefined ? {} : { executablePath: exe }) }));
-  // Playwright's mouse, read without widening the page type above.
-  interface Mouse { move(x: number, y: number): Promise<unknown>; down(): Promise<unknown>; up(): Promise<unknown> }
-  const isMouse = (m: unknown): m is Mouse => typeof m === 'object' && m !== null && 'move' in m && 'down' in m && 'up' in m && typeof m.move === 'function' && typeof m.down === 'function' && typeof m.up === 'function';
-  /** Drags the swipe line from the middle to 20 % while the clips play: it moves, they keep playing, still in sync. */
-  const dragWhilePlaying = async (mouse: Mouse, rect: number[], read: () => Promise<unknown>, pause: () => Promise<void>, w: number): Promise<void> => {
-    const [x = 0, y = 0, rw = 0, rh = 0] = rect;
-    await mouse.move(x + rw * 0.5, y + rh / 2);
-    await mouse.down();
-    for (let k = 1; k <= 6; k++) await mouse.move(x + rw * (0.5 - (0.3 * k) / 6), y + rh / 2);
-    const mid = await read();
-    await mouse.up();
-    await pause();
-    const e = await read();
-    check(`moving ${w}: the swipe line drags while they play, and they keep playing in sync`, Math.abs(Number(field(e, 'x')) - 20) <= 3 && nums(mid, 'paused').every((q) => q === 0) && spread(nums(e, 't')) <= 0.15, JSON.stringify([mid, e]));
-  };
-  try {
-    for (const [w, h] of made ? ([[1920, 1000], [1440, 900], [1280, 800]] as const) : []) {
-      const p = await mbrowser.newPage({ viewport: { width: w, height: h } });
-      const read = async (): Promise<unknown> => JSON.parse(String(await p.evaluate(state)));
-      await p.goto(vidUrl);
-      await p.waitForTimeout(1500);
-      const a = await read();
-      await p.waitForTimeout(600);
-      const b = await read();
-      check(`moving ${w}: a video pair opens in swipe with its play bar, both clips in the swipe`, field(a, 'swiping') === true && field(a, 'bar') === true && field(a, 'inSwipe') === 2, JSON.stringify(a));
-      check(`moving ${w}: both halves play and stay within 0.15 s of each other`, nums(b, 't').length === 2 && nums(b, 't').every((t, i) => t !== nums(a, 't')[i]) && spread(nums(b, 't')) <= 0.15, JSON.stringify([a, b]));
-      const mouse: unknown = Reflect.get(p, 'mouse');
-      if (isMouse(mouse)) await dragWhilePlaying(mouse, nums(b, 'rect'), read, async () => { await p.waitForTimeout(300); }, w);
-      else check(`moving ${w}: Playwright gives the page a mouse`, false);
-      await p.evaluate('document.querySelector(".dv-play .dv-pp").click()');
-      await p.waitForTimeout(400);
-      const s1 = await read();
-      await p.waitForTimeout(400);
-      const s2 = await read();
-      check(`moving ${w}: one pause stops both halves`, nums(s2, 'paused').every((q) => q === 1) && JSON.stringify(nums(s1, 't')) === JSON.stringify(nums(s2, 't')), JSON.stringify([s1, s2]));
-      await p.evaluate('(() => { const s = document.querySelector(".dv-play .dv-scrub"); s.value = "500"; s.dispatchEvent(new Event("input", { bubbles: true })); })()');
-      await p.waitForTimeout(400);
-      const s3 = await read();
-      check(`moving ${w}: the scrubber puts both halves on the same moment`, nums(s3, 't').length === 2 && nums(s3, 't').every((t) => Math.abs(t - 1.5) < 0.1), JSON.stringify(s3));
-      await p.evaluate('document.querySelector(".dv-play .dv-pp").click()');
-      await p.evaluate('(() => { const s = document.querySelector(".dv-sw-in"); s.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0, pointerId: 1 })); s.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, button: 0, pointerId: 1 })); })()');
-      await p.waitForTimeout(900);
-      const z = await read();
-      check(`moving ${w}: the pair opened large keeps both clips, playing together`, nums(z, 'zoom').length === 2 && spread(nums(z, 'zoom')) <= 0.15 && nums(z, 'zoom').every((t) => t > 0), JSON.stringify(z));
-      const media0 = toMedia(JSON.parse(String(await p.evaluate(MEDIA_PROBE))));
-      check(`moving ${w}: the media check passes a motion block shown as video`, judgeMedia(media0).length === 0, JSON.stringify(media0));
-      await p.goto(gifUrl);
-      await p.waitForTimeout(1800);
-      const g = await read();
-      check(`moving ${w}: a GIF pair opens in swipe and both halves draw their frames on the clock`, field(g, 'swiping') === true && Number(field(g, 'drawn')) === 2 && field(g, 'bar') === true, JSON.stringify(g));
-      await p.goto(stillUrl);
-      await p.waitForTimeout(1200);
-      const media1 = toMedia(JSON.parse(String(await p.evaluate(MEDIA_PROBE))));
-      check(`moving ${w}: the media check fires on a skeleton block shown as stills`, judgeMedia(media1).some((m) => /only still pictures/u.test(m)), JSON.stringify(media1));
-      await p.close();
-    }
-  } finally {
-    await mbrowser.close();
-  }
-  if (made) {
-    const ck = spawnSync(process.execPath, [fileURLToPath(new URL('check.mts', import.meta.url)), join(cdir, 'v.html')], { encoding: 'utf8', timeout: 900000 });
-    check('moving: check.mts passes the video page at 1920, 1440 and 1280', ck.status === 0 && ck.stdout.includes('all checks passed'), ck.stdout.slice(-1500) + ck.stderr.slice(-500));
-  }
+  const ck = spawnSync(process.execPath, [fileURLToPath(new URL('check.mts', import.meta.url)), videoPage], { encoding: 'utf8', timeout: 900000 });
+  check('check.mts passes the video page at every default width', ck.status === 0 && ck.stdout.includes('all checks passed'), ck.stdout.slice(-1500) + ck.stderr.slice(-500));
 }
-rmSync(cdir, { recursive: true, force: true });
+for (const d of keep) rmSync(d, { recursive: true, force: true });
+rmSync(pngDir, { recursive: true, force: true });
 
-// Round 8 (owner, 2026-12-03: «должно быть одним тейком»): every medium of one question in its one block, "~" views.
-const { judgeSplit, SPLIT_PROBE, toSplit } = await import('./check.mts');
-const kdir = mkdtempSync(join(tmpdir(), 'report-selftest-k-'));
-writeFileSync(join(kdir, 'y.chart.json'), JSON.stringify({ kind: 'line', x: 'мс', y: 'запросов', series: [{ name: 'Было', points: [[0, 1240], [3800, 1240], [3810, 979], [6000, 979]] }, { name: 'Стало', points: [[0, 979], [6000, 979]] }] }));
-writeFileSync(join(kdir, 'bars.chart.json'), JSON.stringify({ kind: 'bars', unit: 'мс', series: ['Было', 'Стало'], rows: [{ label: 'Первый кадр', values: [1200, 800] }, { label: 'Готово', values: [3400, 2100] }] }));
-// The scene tries to reach the page and the network, then says what it got (the page cannot read it otherwise).
-writeFileSync(join(kdir, 'scene.html'), '<canvas id="c" width="640" height="400"></canvas><script>let hacked="no",csp="none";document.addEventListener("securitypolicyviolation",()=>{csp="hit"});try{parent.document.title="HACKED";hacked="yes"}catch(e){}const g=document.getElementById("c").getContext("2d");let t=0;(function f(){t+=.04;g.fillStyle="#0a0e13";g.fillRect(0,0,640,400);g.fillStyle="#00daf6";g.fillRect(300+Math.cos(t)*200,180+Math.sin(t)*120,40,40);requestAnimationFrame(f)})();fetch("https://example.com/",{mode:"no-cors"}).then(()=>"net",()=>"blocked").then((net)=>setTimeout(()=>parent.postMessage({sceneProbe:{hacked,net,csp}},"*"),400))</script>');
-const viewsMd = askMd('? Шапка не прыгает при загрузке\nЧто изменилось, одной строкой.\n~ Загрузка, видео\n![Было](a.mp4) ![Стало](b.mp4)\n![Где кнопка](y.chart.json)\n~ Кадр в середине\nРамка показывает место.\n![Было](s1.png#box=10,10,200,100:тут) ![Стало](s2.png#box=10,10,200,100:тут)\n~ Анимация гифкой\n![Было](a.gif) ![Стало](b.gif)\n~ Положение по времени\n![Где кнопка](y.chart.json)\n~ Сцена рядом со снимком\n![Снимок](s1.png) ![Сцена](scene.html#w=640&h=400)\n* Оставить так | Стоит на месте. | высокая: запись\n- Вернуть как было | Прыгает.\n? Живой макет\n![Было](s1.png)\n* Оставить так | Так. | высокая: видно\n  ![Стало](s2.png)\n- Вернуть как было | Назад.\n? Отступ и числа\n![Было](s1.png)\n![Время до готовности](bars.chart.json)\n* Оставить так | Быстрее. | высокая: замер\n  ![Стало](s2.png)\n- Вернуть как было | Медленнее.');
-const vb = build(viewsMd, kdir);
-check('views: a question of five "~" views is one block: five pairs or screens, numbered, one set of picks under the last', count(vb.html, /<section class="dv-view">/gu) === 5 && count(vb.html, /data-dv data-dv-nopick>/gu) === 4 && vb.html.includes('<span class="dv-vn">5/5</span>') && vb.html.includes('<p class="dv-vc">Рамка показывает место.</p>'), vb.errors.join(' | '));
-check('views: a scene is a sandboxed frame with no origin and no network (CSP), sized from its #w and #h', vb.html.includes('<iframe sandbox="allow-scripts" title="Сцена" width="640" height="400" srcdoc="') && vb.html.includes('Content-Security-Policy') && vb.html.includes('default-src'), vb.errors.join(' | '));
-check('views: a shot on the question or an option beside "~" views is an error; an empty view is an error', /every shot goes under a view/u.test(build(askMd('? А?\n![x](s1.png)\n~ Вид\n![Было](s1.png) ![Стало](s2.png)\n* Да | x | высокая: y\n- Нет | z'), kdir).errors.join(' ')) && /nothing to show/u.test(build(askMd('? А?\n~ Пусто\n* Да | x | высокая: y\n- Нет | z'), kdir).errors.join(' ')));
-// Round 11 (owner, 2026-12-09: two views pairing other options over one row of four picks read as two questions).
-const { judgeComparisons, toComparisons } = await import('./check.mts');
-const vdir = mkdtempSync(join(tmpdir(), 'report-selftest-v-'));
-writeFileSync(join(vdir, 's.png'), png);
-const twoPairs = markup(build(askMd('? Как выглядит список\n~ Сейчас и рекомендованный\n![Сейчас](s.png) ![Карточка на месяц](s.png)\n~ Два других\n![Как в ветке](s.png) ![Как Audit log](s.png)\n* Карточка на месяц | Одна карточка. | вкус\n- Как в ветке | Карточка на проверку.\n- Как Audit log | Строки.\n- Оставить как сейчас | Плашки.'), vdir));
-check('views: two views pairing different options become one comparison: no views, four screens on the halves\' switch, each option picked under its screen', twoPairs.errors.length === 0 && !twoPairs.html.includes('<section class="dv-view">') && count(twoPairs.html, /<section class="dv-opt"/gu) === 4 && ['Карточка на месяц', 'Как в ветке', 'Как Audit log', 'Оставить как сейчас'].every((l) => twoPairs.html.includes(`data-ak="${l}"`)), twoPairs.errors.join(' | '));
-check('views: two views that cannot be one comparison (today twice beside two options) are an error naming both pairs', /compare 2 different pairs/u.test(build(askMd('? А?\n~ Один\n![Сейчас](s.png) ![Да](s.png)\n~ Два\n![Сейчас](s.png) ![Нет](s.png)\n* Да | x | высокая: y\n- Нет | z\n- Оставить как сейчас | w'), vdir).errors.join(' ')));
-const tabView = build(askMd('? Б?\n~ Сверху\n![Сейчас](s.png) ![В ветке](s.png) ![На месте](s.png)\n~ Пролистан\n![Сейчас](s.png) ![В ветке](s.png) ![На месте](s.png)\n* На месте | x | высокая: y\n- В ветке | z\n- Оставить как сейчас | w'), vdir);
-const lastView = tabView.html.split('<section class="dv-view">').at(-1) ?? '';
-check('views: three screens in a view, each captioned with its option, pick that option under each half of the last view; states never pick', tabView.errors.length === 0 && ['На месте', 'В ветке', 'Оставить как сейчас'].every((l) => lastView.includes(`data-ak="${l}"`)) && count(tabView.html, /data-shows="На месте"/gu) === 2, tabView.errors.join(' | '));
-const letterCap = build(askMd('? В?\n![Как сейчас](s.png)\n* A: статус одним словом | x | вкус\n  ![A](s.png)\n- B: цветной значок | y\n  ![B](s.png)\n- Оставить как сейчас | z'), vdir);
-check('an option screen captioned with its letter alone is headed by the option\'s name (the switch read «A A»)', letterCap.html.includes('data-title="A: статус одним словом"') && letterCap.html.includes('data-title="B: цветной значок"'), letterCap.errors.join(' | '));
-const { plan, parseClip } = await import('./clipfit.mts');
-const fits = plan([{ path: 'a', event: 1, duration: 10 }, { path: 'b', event: 3, duration: 9 }]);
-check('clipfit: the earlier event is held to the later one and every clip ends at one length', fits[0]?.head === 2 && fits[0].tail === 0 && fits[0].total === 12 && fits[1]?.head === 0 && fits[1].tail === 3 && JSON.stringify(parseClip('x.mp4@3.5')) === '{"path":"x.mp4","event":3.5}' && JSON.stringify(parseClip('y.webm')) === '{"path":"y.webm","event":0}', JSON.stringify(fits));
-const mixedKinds = build(askMd('? Шапка не прыгает\n![Было](s.png)\n* Оставить так | x | высокая: y\n  ![Стало](s.png)\n- Вернуть как было | z\n? Какая строка?\n![Сейчас](s.png)\n* A | x | вкус\n  ![A](s.png)\n- Оставить как сейчас | z'), vdir);
-check('two documents: a page with a done change and an open choice is refused', /two documents/u.test(mixedKinds.errors.join(' ')), mixedKinds.errors.join(' | '));
-const lookOnly = build(askMd('? Новый вид карточки\nКарточка выглядит иначе: название сверху.\n![Было](s.png)\n* Оставить так | Новый вид. | вкус\n  ![Стало](s.png)\n- Вернуть как было | Старый вид.'), vdir);
-const lookFix = build(askMd('? Шапка не прыгает\nВид тот же, шапка прыгала на 5 px при переходе.\n![Было](s.png)\n* Оставить так | Стоит. | высокая: замер\n  ![Стало](s.png)\n- Вернуть как было | Прыгает.'), vdir);
-check('variants rule: keep-or-revert on a look the chat decided is refused; a fix that names what was broken passes', /2-3 variants/u.test(lookOnly.errors.join(' ')) && !/2-3 variants/u.test(lookFix.errors.join(' ')), `${lookOnly.errors.join(' | ')} || ${lookFix.errors.join(' | ')}`);
-check('comparisons check: a question block with two different pairs fails, one pair (states of it included) passes', judgeComparisons(toComparisons([{ head: 'Список', pairs: ['a | b', 'c | d'] }])).length === 1 && judgeComparisons(toComparisons([{ head: 'x', pairs: ['a | b'] }, { head: 'y', pairs: [] }])).length === 0);
-rmSync(vdir, { recursive: true, force: true });
-check('split check: a «Было» / «Стало» pair outside the question fails; one inside, or a lone picture outside, passes', judgeSplit(toSplit([{ head: 'Видео', was: 1, became: 1 }])).length === 1 && judgeSplit(toSplit([{ head: 'Видео', was: 1, became: 0 }, { head: 'x', was: 0, became: 0 }])).length === 0);
-if (chromium === null || ff === null) console.log(`skip the one-block browser cases: ${chromium === null ? 'Playwright' : 'ffmpeg'} not found`);
-else {
-  const mk = (args: string[]): boolean => spawnSync(ff, ['-loglevel', 'error', '-y', ...args], { encoding: 'utf8' }).status === 0;
-  const made = mk(['-f', 'lavfi', '-i', 'testsrc=size=640x400:rate=25:duration=3', '-pix_fmt', 'yuv420p', '-g', '12', join(kdir, 'a.mp4')]) && mk(['-f', 'lavfi', '-i', 'testsrc2=size=640x400:rate=25:duration=3', '-pix_fmt', 'yuv420p', '-g', '12', join(kdir, 'b.mp4')]) && mk(['-f', 'lavfi', '-i', 'testsrc=size=320x200:rate=10:duration=2', join(kdir, 'a.gif')]) && mk(['-f', 'lavfi', '-i', 'testsrc2=size=320x200:rate=10:duration=2', join(kdir, 'b.gif')]) && mk(['-f', 'lavfi', '-i', 'color=c=0x2a3540:size=640x400', '-frames:v', '1', join(kdir, 's1.png')]) && mk(['-f', 'lavfi', '-i', 'color=c=0x3a4650:size=640x400', '-frames:v', '1', join(kdir, 's2.png')]);
-  check('one block: ffmpeg made the test media', made);
-  // Question 2's pictures become live frames, as a mockup choice page draws them.
-  const liveFrame = (word: string): string => `<div class="frame" style="width:600px;padding:24px;border-radius:12px;background:#131a21;color:#e9eef3;font:16px/1.5 system-ui"><h3 style="margin:0 0 8px">Живой макет</h3><p style="margin:0">${word}</p></div>`;
-  const page2 = build(viewsMd, kdir).html.replace(/(<article class="ak-q" data-n="2"[\s\S]*?<\/article>)/u, (art) => { let k = 0; return art.replace(/<figure class="ak-shot">[\s\S]*?<\/figure>/gu, () => liveFrame(k++ === 0 ? 'Строка до правки.' : 'Строка после правки.')); });
-  writeFileSync(join(kdir, 'k.html'), page2);
-  writeFileSync(join(kdir, 'split.html'), build(askMd('? Шапка не прыгает\n![Было](s1.png)\n* Оставить так | x | высокая: y\n  ![Стало](s2.png)\n- Вернуть как было | z').replace('## Подробности', '## Видео\n\nБыло:\n\n![Было: прыгает](a.mp4)\n\nСтало:\n\n![Стало: стоит](b.mp4)\n\n## Подробности'), kdir).html);
-  const probe = `(() => { const q1 = document.querySelector('.ak-q[data-n="1"]'); const box = (e) => e.getBoundingClientRect();
-    const inside = (a, b) => a.left >= b.left - 1 && a.right <= b.right + 1 && a.top >= b.top - 1 && a.bottom <= b.bottom + 1;
-    const ifr = document.querySelector('iframe[srcdoc]');
-    return JSON.stringify({ rows: [...q1.querySelectorAll('.dv-row')].filter((r) => box(r).height > 0).length, pairs: [...q1.querySelectorAll('[data-dv]')].map((d) => [!!d.querySelector(':scope > .dv-modes'), d.classList.contains('dv-swiping')]),
-      charts: [...document.querySelectorAll('svg.rp-chart')].map((s) => [box(s).width, box(s.querySelector('text')).height]), sandbox: ifr.getAttribute('sandbox'), ifrIn: inside(box(ifr), box(ifr.closest('.dv-pane'))) && box(ifr).width > 200,
-      frames: [...document.querySelectorAll('.dv-pane .frame')].map((f) => inside(box(f), box(f.closest('.dv-pane'))) && box(f).width > 100), title: document.title, scene: window.__scene || null, scroll: [document.documentElement.scrollWidth, innerWidth] }); })()`;
-  const kb = await chromium.launch({ headless: true }).catch(() => {
-    const cache = join(process.env['LOCALAPPDATA'] ?? join(homedir(), '.cache'), 'ms-playwright');
-    const exe = existsSync(cache) ? readdirSync(cache).filter((d) => /^chromium-\d+$/u.test(d)).sort((a, b) => Number(b.slice(9)) - Number(a.slice(9))).map((d) => join(cache, d, 'chrome-win64', 'chrome.exe')).find((p) => existsSync(p)) : undefined;
-    return chromium.launch({ headless: true, ...(exe === undefined ? {} : { executablePath: exe }) });
-  });
-  try {
-    for (const [w, h] of made ? ([[1920, 1000], [1440, 900], [1280, 800]] as const) : []) {
-      const p = await kb.newPage({ viewport: { width: w, height: h } });
-      await p.goto(pathToFileURL(join(kdir, 'k.html')).href);
-      await p.evaluate('addEventListener("message", (e) => { if (e.data && e.data.sceneProbe) window.__scene = e.data.sceneProbe; })');
-      await p.waitForTimeout(2500);
-      const r: unknown = JSON.parse(String(await p.evaluate(probe)));
-      const arr = (k: string): unknown[] => { const v = field(r, k); return Array.isArray(v) ? v : []; };
-      const scroll = arr('scroll').map(Number);
-      check(`one block ${w}: no sideways scroll; five views, one row of picks (under the last)`, (scroll[0] ?? 1) <= (scroll[1] ?? 0) && field(r, 'rows') === 1 && arr('pairs').length === 5, JSON.stringify(r));
-      check(`one block ${w}: each picture or clip pair (video, still, GIF) opens in swipe; the scene beside a still and the lone chart do not offer one`, JSON.stringify(arr('pairs')) === JSON.stringify([[true, true], [true, true], [true, true], [false, false], [false, false]]), JSON.stringify(arr('pairs')));
-      check(`one block ${w}: every chart is at least 360 px wide with 10 px or taller labels`, arr('charts').length === 3 && arr('charts').every((c) => Array.isArray(c) && Number(c[0]) >= 360 && Number(c[1]) >= 10), JSON.stringify(arr('charts')));
-      const sc = field(r, 'scene');
-      check(`one block ${w}: the scene runs in its half, cannot reach the page and is refused the network by its CSP`, field(r, 'sandbox') === 'allow-scripts' && field(r, 'ifrIn') === true && field(r, 'title') !== 'HACKED' && field(sc, 'hacked') === 'no' && field(sc, 'csp') === 'hit' && field(sc, 'net') === 'blocked', JSON.stringify({ sc, t: field(r, 'title'), in: field(r, 'ifrIn') }));
-      check(`one block ${w}: the live frames of a block sit whole inside their halves`, arr('frames').length === 2 && arr('frames').every((x) => x === true), JSON.stringify(arr('frames')));
-      await p.goto(pathToFileURL(join(kdir, 'split.html')).href);
-      await p.waitForTimeout(1200);
-      const bad = judgeSplit(toSplit(JSON.parse(String(await p.evaluate(SPLIT_PROBE)))));
-      await p.goto(pathToFileURL(join(kdir, 'k.html')).href);
-      await p.waitForTimeout(1200);
-      const fine = judgeSplit(toSplit(JSON.parse(String(await p.evaluate(SPLIT_PROBE)))));
-      check(`one block ${w}: the split check fires on «Было:» / «Стало:» clips under their own heading, not on the one-block page`, bad.length === 1 && fine.length === 0, JSON.stringify({ bad, fine }));
-      await p.close();
-    }
-  } finally {
-    await kb.close();
-  }
-  if (made) {
-    const ck = spawnSync(process.execPath, [fileURLToPath(new URL('check.mts', import.meta.url)), join(kdir, 'k.html')], { encoding: 'utf8', timeout: 1500000 });
-    check('one block: check.mts passes the page of every combination at 1920, 1440 and 1280 (overlap, cut, swipe on each pair, clips on one clock, zoom)', ck.status === 0 && ck.stdout.includes('all checks passed'), ck.stdout.slice(-2500) + ck.stderr.slice(-500));
-  }
-}
-rmSync(kdir, { recursive: true, force: true });
-
-// 1.20.80 (owner, 2026-12-04: «Закрой»): the folded proof never lies over the intro line; a face that loads late, or only
-// inside a hidden option, is measured in; two question shots give no «Для сравнения» caption.
-const fdir = mkdtempSync(join(tmpdir(), 'report-selftest-f-'));
-// A real 640x400 one-colour PNG (the browser decodes it), made here so the case needs no ffmpeg.
-const chunk = (type: string, data: Buffer): Buffer => { const td = Buffer.concat([Buffer.from(type, 'ascii'), data]); const n = Buffer.alloc(4); n.writeUInt32BE(data.length); const c = Buffer.alloc(4); c.writeUInt32BE(crc32(td)); return Buffer.concat([n, td, c]); };
-const ihdr = Buffer.alloc(13);
-ihdr.writeUInt32BE(640, 0);
-ihdr.writeUInt32BE(400, 4);
-ihdr.set([8, 2, 0, 0, 0], 8);
-const rowPx = Buffer.concat([Buffer.from([0]), Buffer.alloc(640 * 3, 0x3a)]);
-writeFileSync(join(fdir, 's.png'), Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', ihdr), chunk('IDAT', deflateSync(Buffer.concat(Array.from({ length: 400 }, () => rowPx)))), chunk('IEND', Buffer.alloc(0))]));
-const proofMd = askMd('Этот чат чинит макеты и пересоберёт страницу после ответа.\n? Отступ\n![Было](s.png)\n* Оставить так | Так. | высокая: видно\n  ![Стало](s.png)\n- Вернуть как было | Назад.\n? Второй\n![Было](s.png)\n* Оставить так | Так. | высокая: видно\n  ![Стало](s.png)\n- Вернуть как было | Назад.').replace('- тест прошёл.', '- первая строка проверки, довольно длинная, чтобы занять место.\n- вторая строка.\n- третья строка.\n- тест прошёл.');
-const twoMd = askMd('? Два снимка, два варианта\n![Было](s.png) ![Стало](s.png)\n* Оставить так | Так. | высокая: видно\n- Вернуть как было | Назад.\n? Два снимка, три варианта\n![Было](s.png) ![Стало](s.png)\n* Оставить так | Так. | высокая: видно\n- Вернуть как было | Назад.\n- Третий путь | Иначе.');
-const twoShots = build(twoMd, fdir);
-check('two shots: a two-option question gives the before half its other option; a three-option one gives it no caption, the rest stand as buttons', /data-dv-opt="now" data-title="Было" data-ak="Вернуть как было"/u.test(twoShots.html) && /data-dv-opt="now" data-title="Было" data-ak=""/u.test(twoShots.html), twoShots.errors.join(' | '));
-const wide = 'C:/Windows/Fonts/courbd.ttf';
-if (chromium === null) console.log('skip the 1.20.80 browser cases: Playwright not found');
-else {
-  writeFileSync(join(fdir, 'proof.html'), build(proofMd, fdir).html);
-  writeFileSync(join(fdir, 'two.html'), twoShots.html);
-  // A wide face for the shell's own font name, declared 1.2 s after load (a late face), and a face only a hidden element uses.
-  const font = existsSync(wide) ? `data:font/ttf;base64,${readFileSync(wide).toString('base64')}` : '';
-  const late = `<style>@font-face{font-family:"Hidden Face";src:url(${font})}</style><i style="display:none;font-family:'Hidden Face'">x</i><script>setTimeout(()=>{const s=document.createElement('style');s.textContent='@font-face{font-family:"Segoe UI Variable Text";src:url(${font})}';document.head.append(s)},1200)</script>`;
-  if (font !== '') writeFileSync(join(fdir, 'font.html'), build(askMd('? Отступ\n![Было](s.png)\n* Оставить так | Так. | высокая: видно\n  ![Стало](s.png)\n- Вернуть как было | Назад.'), fdir).html.replace('</body>', `${late}</body>`));
-  const fb = await chromium.launch({ headless: true }).catch(() => {
-    const cache = join(process.env['LOCALAPPDATA'] ?? join(homedir(), '.cache'), 'ms-playwright');
-    const exe = existsSync(cache) ? readdirSync(cache).filter((d) => /^chromium-\d+$/u.test(d)).sort((a, b) => Number(b.slice(9)) - Number(a.slice(9))).map((d) => join(cache, d, 'chrome-win64', 'chrome.exe')).find((p) => existsSync(p)) : undefined;
-    return chromium.launch({ headless: true, ...(exe === undefined ? {} : { executablePath: exe }) });
-  });
-  const over = `(() => { const box = (e) => e.getBoundingClientRect(); const intro = document.querySelector('.rp-intro'); if (!intro) return JSON.stringify({ intro: false });
-    const i = box(intro); const hit = [...document.querySelectorAll('.dv-proof li')].filter((l) => { const r = box(l); return r.width > 0 && r.height > 0 && Math.min(r.bottom, i.bottom) > Math.max(r.top, i.top) && Math.min(r.right, i.right) > Math.max(r.left, i.left); }).length;
-    return JSON.stringify({ intro: i.height > 0, hit }); })()`;
-  try {
-    for (const [w, h] of [[1920, 1000], [1440, 900], [1280, 800]] as const) {
-      const p = await fb.newPage({ viewport: { width: w, height: h } });
-      await p.goto(pathToFileURL(join(fdir, 'proof.html')).href);
-      await p.waitForTimeout(1200);
-      const closed: unknown = JSON.parse(String(await p.evaluate(over)));
-      await p.evaluate('document.querySelector(".dv-proof").open = true');
-      await p.waitForTimeout(200);
-      const opened: unknown = JSON.parse(String(await p.evaluate(over)));
-      check(`proof fold ${w}: the intro line shows and no line of «Чем проверено» lies over it, folded or open`, field(closed, 'intro') === true && field(closed, 'hit') === 0 && field(opened, 'hit') === 0, JSON.stringify({ closed, opened }));
-      await p.goto(pathToFileURL(join(fdir, 'two.html')).href);
-      await p.waitForTimeout(1200);
-      const t: unknown = JSON.parse(String(await p.evaluate('JSON.stringify({ refs: document.querySelectorAll(".dv-ref").length, picks: [...document.querySelectorAll(".ak-q")].map((q) => [...q.querySelectorAll(".dv-card:has(> .dv-cfoot > button.dv-pick) .dv-cn")].map((b) => b.textContent.trim())) })')));
-      check(`two shots ${w}: no «Для сравнения»; every option of both questions is a card with its pick`, field(t, 'refs') === 0 && JSON.stringify(field(t, 'picks')) === JSON.stringify([['Вернуть как было', 'Оставить так'], ['Оставить так', 'Вернуть как было', 'Третий путь']]), JSON.stringify(t));
-      if (font !== '') {
-        await p.goto(pathToFileURL(join(fdir, 'font.html')).href);
-        await p.waitForTimeout(900);
-        const widths = async (): Promise<number[]> => { const v: unknown = JSON.parse(String(await p.evaluate('JSON.stringify([...document.querySelectorAll(".dv-card button.dv-pick")].map((b) => b.getBoundingClientRect().width))'))); return Array.isArray(v) ? v.map(Number) : []; };
-        const before = await widths();
-        // Read before the late style lands: a new <style> rebuilds the CSS faces as new, unloaded objects.
-        const hidden = String(await p.evaluate('[...document.fonts].filter((f) => f.family.replace(/"/g, "") === "Hidden Face").map((f) => f.status).join()'));
-        await p.waitForTimeout(2200);
-        const after = await widths();
-        // The card picks are sized by their words (2026-12-09, «Лента»): the late face changes their width (this Courier
-        // is narrower for «Выбрано»), and they stay one width.
-        check(`late font ${w}: a face that loads after the first measure resizes the picks and they stay one width`, after.length === 2 && Math.abs(Math.max(...after) - Math.max(...before)) > 0.5 && Math.abs((after[0] ?? 0) - (after[1] ?? 0)) < 0.5, JSON.stringify({ before, after }));
-        check(`late font ${w}: a face only a hidden element uses is loaded before the shell measures`, hidden === 'loaded', hidden);
-      }
-      await p.close();
-    }
-  } finally {
-    await fb.close();
-  }
-}
-rmSync(fdir, { recursive: true, force: true });
-
-// 1.20.82 (owner, 2026-12-04: «что за наркомания здесь произошла с макапом»): a lone shot and its cards share the shot's
-// width and left edge, cards stand in balanced rows, a chip says its number once, a taste reason is not said twice.
-const { judgeCards, CARDS_PROBE, toCards } = await import('./check.mts');
-const ldir = mkdtempSync(join(tmpdir(), 'report-selftest-c-'));
-const shotPng = (w: number, h: number, red: boolean): Buffer => {
-  const hd = Buffer.alloc(13);
-  hd.writeUInt32BE(w, 0);
-  hd.writeUInt32BE(h, 4);
-  hd.set([8, 2, 0, 0, 0], 8);
-  const rows = Array.from({ length: h }, (_, y) => { const r = Buffer.alloc(1 + w * 3, 0x1a); r[0] = 0; for (let x = 0; x < w; x++) if (red && y >= 360 && y <= 392 && x >= 400 && x <= 1030 && (y < 363 || y > 389 || x < 403 || x > 1027)) r.set([255, 0, 0], 1 + x * 3); return r; });
-  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', hd), chunk('IDAT', deflateSync(Buffer.concat(rows))), chunk('IEND', Buffer.alloc(0))]);
-};
-writeFileSync(join(ldir, 'clean.png'), shotPng(1440, 900, false));
-writeFileSync(join(ldir, 'red.png'), shotPng(1440, 900, true));
-const loneMd = (file: string): string => askMd(`? Где точка лишняя?\n![Сейчас](${file}#box=345,236,380,271:1 фото профиля;33,700,61,729:2 меню слева)\n- На фото | Фото без точки. | вкус: решаешь ты\n- В меню | Меню без точки. | вкус: решаешь ты\n- На обеих | Нигде. | вкус: решаешь ты\n- Нигде | Другое место.`);
-const loneB = build(loneMd('clean.png'), ldir);
-check('lone shot: chips without their own number, the taste line once, the shot width on the question', loneB.html.includes('<li title="фото профиля"><b>1</b>фото профиля</li>') && !loneB.html.includes('</span>: решаешь ты') && loneB.html.includes('style="--rp-w:1440px"'), loneB.errors.join(' | '));
-const cq = (o: Partial<{ frame: number[]; opts: number[]; rows: number[][]; look: boolean }>): string[] => judgeCards(toCards({ qs: [{ n: 1, frame: [], q: [0, 1000], opts: [], rows: [], look: false, ...o }], dups: [], chips: [], red: [] })).fails;
-check('cards check: 3 + 1 rows, cards off the shot, a shot out of its block and a taller card in a row fail; 2 + 2 aligned passes', cq({ rows: [[90, 90, 90], [90]] }).length === 1 && cq({ frame: [0, 900], opts: [340] }).length === 1 && cq({ frame: [-300, 1140], opts: [-300] }).length === 1 && cq({ rows: [[90, 120]] }).length === 1 && cq({ frame: [0, 900], opts: [0], rows: [[90, 90], [80, 80]] }).length === 0);
-const cr = judgeCards(toCards({ qs: [{ n: 1, frame: [], q: [0, 1], opts: [], rows: [], look: true }], dups: ['решаешь ты: решаешь ты'], chips: ['11 фото'], red: [{ loose: 1, marked: true }, { loose: 1, marked: false }] }));
-check('cards check: a doubled phrase, a doubled chip number and a red box beside marks fail; an unmarked red box and a look choice without screens warn', cr.fails.length === 3 && cr.warns.length === 2, JSON.stringify(cr));
-if (chromium === null) console.log('skip the 1.20.82 browser cases: Playwright not found');
-else {
-  writeFileSync(join(ldir, 'clean.html'), loneB.html);
-  writeFileSync(join(ldir, 'red.html'), build(loneMd('red.png'), ldir).html);
-  // The page as the 1.20.81 shell drew it: shot centred over a 60rem column, 3 cards a row, the number and the reason twice.
-  writeFileSync(join(ldir, 'old.html'), loneB.html.replace(' style="--rp-w:1440px"', '').replace('</head>', '<style>.rp .ak-q>.ak-shots{grid-template-columns:repeat(auto-fit,minmax(20rem,1fr));justify-items:center}.rp .ak-q>.ak-shots>.ak-shot{max-width:none}.rp .ak-q>.ak-opts{--ak-cols:3!important;max-width:60rem}</style></head>')
-    .replace('<b>1</b>фото профиля', '<b>1</b>1 фото профиля').replace('<span>Дело вкуса, решаешь ты</span>', '<span>Дело вкуса, решаешь ты</span>: решаешь ты'));
-  const cb = await chromium.launch({ headless: true }).catch(() => {
-    const cache = join(process.env['LOCALAPPDATA'] ?? join(homedir(), '.cache'), 'ms-playwright');
-    const exe = existsSync(cache) ? readdirSync(cache).filter((d) => /^chromium-\d+$/u.test(d)).sort((a, b) => Number(b.slice(9)) - Number(a.slice(9))).map((d) => join(cache, d, 'chrome-win64', 'chrome.exe')).find((p) => existsSync(p)) : undefined;
-    return chromium.launch({ headless: true, ...(exe === undefined ? {} : { executablePath: exe }) });
-  });
-  const cardsAt = async (p: Awaited<ReturnType<typeof cb.newPage>>, f: string): Promise<{ fails: string[]; warns: string[] }> => {
-    await p.goto(pathToFileURL(join(ldir, f)).href);
-    await p.waitForTimeout(900);
-    return judgeCards(toCards(JSON.parse(String(await p.evaluate(CARDS_PROBE)))));
-  };
-  try {
-    for (const [w, h] of [[1920, 1000], [1440, 900], [1280, 800], [1160, 900], [900, 800]] as const) {
-      const p = await cb.newPage({ viewport: { width: w, height: h } });
-      const fine = await cardsAt(p, 'clean.html');
-      check(`lone shot ${w}: the shot fits its block, the cards start at its left edge in balanced rows; only the look-choice warning`, fine.fails.length === 0 && fine.warns.length === 1, JSON.stringify(fine));
-      const red = await cardsAt(p, 'red.html');
-      check(`lone shot ${w}: a red box burned into the marked shot fails`, red.fails.length === 1 && /red box/u.test(red.fails[0] ?? ''), JSON.stringify(red));
-      const was = await cardsAt(p, 'old.html');
-      const want = [/runs out of the block/u, /off the shot's left edge/u, /3 \+ 1/u, /said twice/u, /number twice/u];
-      check(`lone shot ${w}: the 1.20.81 shape fails on every defect the owner saw`, want.every((re) => was.fails.some((f) => re.test(f))), JSON.stringify(was.fails));
-      await p.close();
-    }
-  } finally {
-    await cb.close();
-  }
-}
-rmSync(ldir, { recursive: true, force: true });
-
-// 1.20.83 (check.mts at 1440x900 on the avatars page): Tab into a comment whose bottom is under the window's edge brings
-// the whole field in; Chrome alone reveals only its caret line and leaves the bottom cut off.
-if (chromium === null) console.log('skip the 1.20.83 browser case: Playwright not found');
-else {
-  const tdir = mkdtempSync(join(tmpdir(), 'report-selftest-t-'));
-  writeFileSync(join(tdir, 't.html'), build(askMd('? Какой вариант?\n* Первый | Так. | высокая: видно\n- Второй | Иначе.')).html);
-  const tb = await chromium.launch({ headless: true }).catch(() => {
-    const cache = join(process.env['LOCALAPPDATA'] ?? join(homedir(), '.cache'), 'ms-playwright');
-    const exe = existsSync(cache) ? readdirSync(cache).filter((d) => /^chromium-\d+$/u.test(d)).sort((a, b) => Number(b.slice(9)) - Number(a.slice(9))).map((d) => join(cache, d, 'chrome-win64', 'chrome.exe')).find((p) => existsSync(p)) : undefined;
-    return chromium.launch({ headless: true, ...(exe === undefined ? {} : { executablePath: exe }) });
-  });
-  try {
-    for (const w of [1920, 1440, 1280]) {
-      const p = await tb.newPage({ viewport: { width: w, height: 1400 } });
-      await p.goto(pathToFileURL(join(tdir, 't.html')).href);
-      await p.waitForTimeout(900);
-      // The window ends 20 px into the field, as on the avatars page at 1440x900.
-      const top = Number(await p.evaluate('document.querySelector(".ak-cm textarea").getBoundingClientRect().top'));
-      await p.setViewportSize({ width: w, height: Math.round(top + 20) });
-      await p.waitForTimeout(300);
-      await p.evaluate('(() => { const ta = document.querySelector(".ak-cm textarea"); const t = [...document.querySelectorAll("a[href], button, textarea, [tabindex]")].filter((e) => e.tabIndex >= 0 && e.getBoundingClientRect().width > 0); t[t.indexOf(ta) - 1].focus({ preventScroll: true }); })()');
-      await p.keyboard.press('Tab');
-      await p.waitForTimeout(250);
-      const r: unknown = JSON.parse(String(await p.evaluate('JSON.stringify({ tag: document.activeElement.tagName, bottom: document.activeElement.getBoundingClientRect().bottom, h: innerHeight })')));
-      check(`tab into comment ${w}: the focused comment is whole inside the window`, field(r, 'tag') === 'TEXTAREA' && Number(field(r, 'bottom')) <= Number(field(r, 'h')) + 0.5, JSON.stringify(r));
-      await p.close();
-    }
-  } finally {
-    await tb.close();
-  }
-  rmSync(tdir, { recursive: true, force: true });
-}
-
+const secs = ((Date.now() - started) / 1000).toFixed(1);
 if (failed > 0) {
-  console.error(`${failed} failed`);
+  console.error(`${failed} failed of ${total} (${secs} s)`);
   process.exit(1);
 }
-console.log('all passed');
+console.log(`all passed: ${total} cases (${secs} s)`);

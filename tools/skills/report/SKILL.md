@@ -32,15 +32,14 @@ Order:
    timeline, a before/after, numbers side by side, the real screen, the real message or error text. Show the thing
    instead of describing it. **One take per question, any medium inside its one block** (owner, 2026-12-03: «это
    выглядит как 2 разных тейка, а по факту должно быть одним тейком»): everything that shows one question's change (the
-   clips, the stills, each state, the chart, a scene) lives in that question's `ask` block, never in a second section
-   after it; several states are `~` views of the block (section 3). A «Было» / «Стало» pair outside its question fails
-   `check.mts`. **The medium follows the change** (owner, 2026-12-03: «Ты не записываешь видео и гифки...
+   clips, the stills, each state, a scene) lives in that question's `ask` block, never in a second section
+   after it; several states are `~` cases of the block (section 3). **The medium follows the change** (owner, 2026-12-03: «Ты не записываешь видео и гифки...
    что-то может быть графиком... можно скомбинировать»): motion (loading, a skeleton, a jump, a shift, an animation, a
-   transition, a flicker) is a short video of before and after in the swipe (`record.mts`, section 3); amounts the
-   decision is about (money, counts, durations) are a chart from the data (`.chart.json`); a static look is stills.
+   transition, a flicker) is a short video of before and after as a clip pair (`record.mts`, section 3); amounts the
+   decision is about (money, counts, durations) are a chart from the data (`.chart.json`, in the text under the questions);
+   a static look is stills.
    Never a chart of pixels or positions: a jump is its clip (owner, 2026-12-09: «зачем показывать разницу в пикселях
-   графиком?.. Лучше показать на примере гифкой»; report.mts refuses `"y":"px"`). A block whose words say motion and that shows only stills
-   fails `check.mts`. A picture that repeats a sentence, or numbers that compare nothing, is noise. In chat:
+   графиком?.. Лучше показать на примере гифкой»; report.mts refuses `"y":"px"`). A question whose words say motion needs a clip, not stills. A picture that repeats a sentence, or numbers that compare nothing, is noise. In chat:
    a table, or a short arrow line in a code block (`LifeLines → Stedi → Medicare: ошибка 41`); when the picture is
    essential and chat cannot hold it, make the page.
 4. **Explanation** in connected prose: why it happened, what each part means, with a concrete example for every
@@ -104,15 +103,18 @@ so the names alone tell them apart; the chat lists their full links and asks whi
 Write `<name>.md` in your scratchpad or the system temp dir (never on the Desktop) with the Write tool, which saves
 UTF-8 (PowerShell 5.1 `Set-Content` turns Cyrillic into `?`), then:
 `node "${CLAUDE_SKILL_DIR}/report.mts" <name>.md "<Desktop>/<Topic>.html" --chat-id ${CLAUDE_SESSION_ID}`
-(`--chat "<title as in the sidebar>"` when the id finds no title). Every page has the same fixed skeleton, built by the
-script so no chat can drift from it: the title in the top bar, the opening paragraph, the question cards, the rest of
-the text, «Чем проверено» folded below, and the name of the chat that made it last (the reader pastes answers there) [M78]. A page with no
-questions says «От тебя ничего не нужно». An ERROR names what is missing (the chat, «## Чем проверено», what an
-option changes, how sure you are).
-`<Topic>` is a short name of the subject that stays the same across updates («Stedi на проде»), not the title
-sentence. Desktop: `[Environment]::GetFolderPath('Desktop')` on Windows, `~/Desktop` elsewhere. An `ERROR` writes no file:
-fix the text and run again. A `NOTE` is advice. Never hand-write HTML or CSS; the look (dark only), window
-and phone width are solved in the script. Markdown it reads, with pictures:
+(`--chat "<title as in the sidebar>"` when the id finds no title). The result is one self-contained HTML file (media
+inlined) with a fixed skeleton built by the script, so no chat can drift from it: a top bar (kind «Decide», «Done» or «Report», the chat and its account, the answered
+count, Copy answers), the title and opening paragraph, a summary strip (each question with its recommendation and the
+reader's answer, and the «Accept recommendations» button), the question cards, the rest of the text, and the proof
+folded last as «How it was checked · Proven: N · Not proven: N»; its source heading stays `## Чем проверено` and is
+required [M78]. A page with no questions says «От тебя ничего не нужно». An ERROR names what is missing (the chat,
+«## Чем проверено», what an option changes, how sure you are) and writes no file: fix the text and run again. A `NOTE`
+is advice. `<Topic>` is a short name of the subject that stays the same across updates («Stedi на проде»), not the
+title sentence. Desktop: `[Environment]::GetFolderPath('Desktop')` on Windows, `~/Desktop` elsewhere. Never hand-write
+HTML or CSS; the look (dark only), window and phone width are solved by the page. **The page's own words (buttons,
+modes, labels) are English; everything you write, the questions, options, facts, prose and proof items, stays in the
+person's language** (owner, 2026-12-10). Markdown it reads, with pictures:
 
 ````
 ```flow
@@ -131,138 +133,157 @@ Sonnet: 61 %
 = Доля ответов с ошибкой на 200 вопросах
 ```
 ````
-````
-```ask Hub: cards, mockups, push (cont.)
-Одна строка о том, что делает этот чат и что он сделает после ответа.
-? Перенести ошибки «Cannot send…» во вкладку «Claim data»?
-Сейчас они во вкладке «Other». ![Сейчас](before.png#box=410,62,610,118)
-* Перенести | Ошибки про сумму лежат рядом с остальными ошибками претензии. | высокая: так сгруппированы остальные, прочитал код
-- Оставить | Как сейчас.
-  ![Станет](after.png#box=410,62,610,118)
-```
-````
-````
-```ask
-? Календарь без пустой полосы
-![Было](before.png#box=226,82,746,128:пустая полоса)
-* Оставить так | Месяц сразу под краем. | высокая: до и после в одном окне
-  ![Стало](after.png)
-- Вернуть как было | Правка откатится.
-```
-````
-`ask`: one block per chat that gets the answers, its sidebar title after `ask` (none: the page's own chat), and
-`| <account>` after it when the script cannot find that chat's Desktop account itself (it looks the title up; one
-machine can gather chats from several accounts and devices, so every chat name on the page carries its account). Lines
-before the first `? ` are the block's one-line intro. `? question` (short; details on the next lines, with links and
-shots); then options `* label | what changes if picked | level: why` (`*` = recommended, at most one) or `- label |
-what changes`. Level is `высокая`, `средняя`, `низкая` (how sure you are of the facts behind it) or `вкус` for a
-taste call; at least one option per question says it. Lines indented under an option add text or shots to it.
+### The `ask` block
 
-Whatever can be shown is shown: a choice about a size, gap, alignment or color is a shot of the real screen with the
-spot boxed and its size on a ruler, never a description of pixels (the owner, 2026-11-27: «13 или 14 px я не пойму,
-пока не покажешь скриншот со стрелкой, лучше с линейкой»). Take the shots and measure first (`getBoundingClientRect`,
-`getComputedStyle`), however many it takes. Marks go after `#` in image pixels of a PNG (CSS px times the shot's scale):
-`![Сейчас](now.png#box=56,146,420,226:текст 16 px&dim=434,154,434,170:16 px)`. `box=x1,y1,x2,y2[:label]` frames a spot
-with a dashed box; a label (3–5 words) becomes a numbered pin on the box and a chip under the shot, the full words on
-hover. `dim=x1,y1,x2,y2:size` is a ruler with its size written on it, vertical when x1=x2,
-horizontal when y1=y2, with dashed level lines back to the first box (for font size: the letter box, top = line top +
-(line-height − font-size)/2). Several of each join with `;`. Crop a shot to the changed spot when the whole screen would
-show it small. A shot is measured at its size in the app: a 2x shot says `dpr=2` among its marks (`#box=…&dpr=2`),
-or carries `@2x` in its file name or a 144 dpi pHYs; marks stay in its pixels. On the page it may grow up to its own
-pixels (a 2x shot to twice that), and its half hugs it. A wide shot (more than twice as wide as tall, or one that side by
-side would draw under 0.8 of its size) puts «было» above «стало» at the block's full width, so its words stay readable.
-A box edge that would run over text or a control steps off it by itself, to 4 px of clear space (compare.js reads the
-picture); its pin goes to the first corner of its box, in a fixed order, that covers nothing. Sizes the eye
-cannot judge are shown as Figma does: `pad=x1,y1,x2,y2[:label]` hatches a padding (orange), `gap=x1,y1,x2,y2[:label]` the
-space between two elements (violet), each with its size written inside (the label, or its thickness in CSS pixels). On
-a live frame (a mockup) the same comes from the element: `data-mk-pad` draws its padding boxes from its computed style,
-`data-mk-gap` the gaps between its children, sizes in the app's pixels; `.mk-mark` and `.mk-pin` are redrawn above the
-frame, so nothing in it can cover or cut them: each box keeps its edges off every word; each pin goes to the first
-corner of its own box (top-right, top-left, bottom-right, bottom-left, then the edge middles) that covers no word, sits on
-no other card and is nearer to its own box than to any other; a size label goes beside a band too small for it. Keep a
-pad or gap band between two visible edges and out from under a change box.
+One block per chat that gets the answers: ```` ```ask <sidebar title> | <account> ````, the account only when the script
+cannot find that chat's Desktop account itself (every chat name on a page carries its account). Several blocks are
+several chats: the questions are numbered straight through the page and Copy answers groups the answers under each
+chat's name; two blocks naming one chat merge. Inside a block:
 
-Shots to compare become the «Лента» (compare.js; owner's pick of 2026-12-09 among four formats): one **stage** per
-block, the left side «Как сейчас» / «Было» named in orange above the picture's left end, the right side the option in
-focus named in violet above its right end, «Шторка» (the default, owner 2026-12-03: «режим шторки я бы сделал базовым»)
-or «Рядом» / «Друг под другом» above it. Under the stage a **ribbon of equal cards**, one per option (4 cards: 4 or
-2 + 2): a thumbnail of its screen (a clip's frame at 80 %, a live frame scaled), letter badge, short name (the label
-without «A: »), the first sentence of what changes (the rest and how sure you are on hover), «рекомендую» on the
-recommended one, «слева» and its own «Выбрать» («Выбрано ✓» once picked). A click on a card puts it on the right, Shift
-or «слева» on the left; the cards on show are outlined in their side's colour, the picked one filled. Options with no
-screen are cards without a thumbnail. The question's own shot is «now/было», kept by the first option without a shot;
-an option's shot is that option's screen, and one captioned with its letter alone (`![A](a.png)`) is named by the
-option's label. A click on the stage (or Enter on a focused picture) opens the pair at the pictures' own pixels (one
-image pixel to one screen pixel, never scaled), marks in place, the overlay scrolling to every edge, with its own switch
-«Рядом | Друг под другом | Шторка»; a live frame opens at zoom 1; ×, Esc or a click closes it and the page is where it
-was. In swipe a drag moves the line and each side shows only its own marks. A side may be a video (`.mp4`, `.webm`)
-or an animated GIF or WebP: every moving screen of a block runs on one clock, so both sides start, loop, pause and seek
-together, on the stage, in the card thumbnails' frame and the pair opened large, with one play/pause and one scrubber
-under the stage; the line drags while they play. Which sides show what, swipe and its line come back on a reload.
-Prefer a short mp4 or webm (a 4 s clip of a 1280x800 screen is tens to hundreds of KB) over a GIF (megabytes,
-no pause on browsers without ImageDecoder); the page embeds clips, keep it under 15 MB.
-A chart shot in a question, `![Время до ответа](wait.chart.json)`, is drawn under the stage of the same block, above
-the cards; on its own line it is a figure. It is for amounts the decision is about (money, counts, durations), never
-for pixels or positions: report.mts refuses a chart with `"y":"px"` (owner, 2026-12-09: a move is its clip). Its JSON is
-`{"kind":"bars","unit":"мс","series":["Было","Стало"],"rows":[{"label":"Первый кадр","values":[1200,800]}]}` or
-`{"kind":"line","x":"дни","y":"$","series":[{"name":"Было","points":[[0,120],[1,null],…]},…]}` (null is a gap).
-**Several states of one change, one block**: a line `~ <step caption>` (unindented, after the question's lines, before
-its options) starts a view; the shots, clips, GIFs, charts and scenes on the lines after it, and its text lines, belong
-to that view. Two media in a view are its before and after (one swipe each, clips on their own clock); one is a single
-screen; charts go under the view's pair (or are its screen when it has nothing else). Views follow each other inside the
-block, numbered; the picks and the comment stand once, under the last view. With views, no shot sits on the question
-or an option. **A question compares one pair** (owner, 2026-12-09: two views that each paired other options over one
-row of four picks read as «2 вопроса и варианты ответа, где можно выбрать только один»): views are states of one
-comparison, so every view shows the same screens. A caption that names an option (its label, its start before «:», or a
-phrase only it holds; «Сейчас», «Было» for today) makes that screen the option's, and its pick stands under it. Views
-pairing different options, each named once, become one comparison by themselves (the screens go onto their options and
-every option gets its card); anything else is an ERROR. Cases times options: each view holds every option's screen
-(the cards under the last view set the right side of every view), e.g. `~ Сверху` then `![Сейчас](a.mp4) ![Как в ветке](b.mp4)
-![На своём месте](c.mp4)`. A small live scene is a shot too: `![Модель](scene.html#w=640&h=360)` inlines that HTML file into a frame
-that runs its scripts with no origin and no network (CSP: inline and data: only), drawn like a live frame. Example:
+```
+? question, at most 12 words        one answer
+?+ question                         several answers
+?= question                         put the options in order
+first line after it                 context, shown
+> more context                      folded, any number of lines (opens in a popover)
+~ case caption                      a case of the same comparison
+![Caption](file#box=x1,y1,x2,y2:label;...&dpr=2)   a screen
+* label | what it changes | level: why            the recommendation: at most one (a `*` on ?+ or ?= is a NOTE, ignored)
+- label | what it changes
+  = Fact: value                     one fact, same Fact name on every option
+  > detail                          folded
+  ![Caption](file)                  this option's screen
+```
+
+**Facts and text are two kinds of content.** Facts are short typed values every option has, so the table lines them up:
+`what it changes` at most 14 words, a fact value at most 6 words (`= Risk: low`, `= Time: 2 days`, `= Line length: 1 line`),
+the third part is `level` or `level: why`, the level being `высокая` / `средняя` / `низкая` (how sure you are of the
+facts behind it) or `вкус` (a taste call; `high` / `medium` / `low` / `taste` also read); a single-answer question has it
+on at least one option, and every question has at least two options. Text explains: the question's context, an option's detail. Long text is folded with
+`>`; never a paragraph where a fact fits. A row whose value is the same on every option is hidden (the page offers it).
+Media: png, jpg, webp; mp4, webm, gif; an `.html` file is a live scene (a mockup), `![Model](scene.html#w=640&h=360)`
+(size in CSS pixels), inlined in a sandboxed frame with no network. **A chart does not go in an `ask` block** (an
+ERROR): `![Time to answer](wait.chart.json)` on its own line in the text under the questions. It is for amounts the
+decision is about (money, counts, durations), never pixels or positions: a jump is its clip, and report.mts refuses
+`"y":"px"` (owner, 2026-12-09). Chart JSON:
+`{"kind":"bars","unit":"ms","series":["Before","After"],"rows":[{"label":"First frame","values":[1200,800]}]}` or
+`{"kind":"line","x":"days","y":"$","series":[{"name":"Before","points":[[0,120],[1,null]]}]}` (null is a gap).
+
+**A screen's caption binds it.** «Сейчас» / «Было» (Now / Before) is today, «Стало» (After) is the recommendation, a
+caption naming an option (its label, or the start of it before «:») makes the screen that option's, and a shot on the
+question itself is today's. An option that is today («Оставить как сейчас») needs no screen of its own. **One comparison
+per question:** every option shows the same set of screens (per case under `~`); two different comparisons are two
+questions.
+
+**What report.mts refuses in an `ask` block** (the page would otherwise drop the line silently): text before the first
+`?` (put it in the text above the block); under a question a second plain line (one line, then `>` lines); an unindented
+line after an option; under an option anything but `= Fact: value`, `> detail` or a picture, all indented; a fact
+without a colon; a third option part that is not a level; a fourth part (a `|` inside text goes in `code`); a question
+with fewer than two options; more than one `*`; a chart; an unknown mark. Examples are English; write yours in the
+person's language.
+
+One answer, screens with marks:
 ````
-```ask
-? Подписи часов закреплены при прокрутке вбок
-~ Прокрутка вправо и обратно
-![Было](scroll-before.webm) ![Стало](scroll-after.webm)
-~ Кадр в середине прокрутки
-![Было](mid-before.png#box=2,24,72,400:часов не видно) ![Стало](mid-after.png#box=2,24,72,400:часы на месте)
-* Оставить так | Час всегда виден. | высокая: видео до и после
-- Вернуть как было | Часы снова уезжают.
+```ask Hub: cards | main
+? Calendar without the empty strip
+Now an empty 40 px strip sits above the month.
+> The strip shows on every month and on both themes; it comes from the old header's reserved height.
+![Now](now.png#box=226,82,746,128:empty strip)
+* Month right under the edge | The strip goes, the grid is 40 px higher | высокая: before and after in one window
+  = Grid height: +40 px
+  ![Month right under the edge](a.png#box=226,42,746,88:no strip)
+- Keep as it is | The strip stays
 ```
 ````
-A view may also hold a GIF pair, a scene beside a still (`![Было](a.png) ![Стало](scene.html)` is side by side; swipe
-needs two pictures or clips of one size), or a chart of amounts under a clip pair. A page built another way (a mockup choice page)
-nests its `[data-dv]` blocks in `<div class="dv-views"><section class="dv-view">…</section></div>` the same way, live
-`.frame` screens included, and marks every block but the last with `data-dv-nopick`.
+Several answers (`?+`, checkboxes; no recommendation):
+````
+? Which fixes go into the release
+- Status in one word | New row in the check history
+  ![Status in one word](q1-a.png)
+- Labelled facts | New top of an opened check | вкус
+````
+Ordering (`?=`; the reader puts the options in order; no recommendation):
+````
+?= In which order to do the fixes
+- Check row in the list | Every user sees it daily
+- Top of an opened check | Builds on the new row
+````
+Text only, with facts (no screens at all is fine):
+````
+? How long to wait for the answer before an error
+* 30 seconds | Error after 30 s of waiting | низкая: real wait time not measured
+  = False errors: rare
+  = Wait: up to 30 s
+- 10 seconds | Error after 10 s
+  = False errors: often on a slow payer
+  = Wait: up to 10 s
+````
+Cases (`~`: states of one comparison; each case holds a screen for every option, today first):
+````
+? Can the visit be billed (the block)
+~ Aetna Medicare Advantage plan
+![Now](now-managed.png) ![Answer on top](o1-managed.png)
+~ Annual visit was recent
+![Now](now-recent.png) ![Answer on top](o1-recent.png)
+* Answer on top | One line per visit: «Can be billed now» | средняя: wording from the code's rules
+- Keep as it is | Grey chips and a table with dashes
+````
+A report of done work (keep or go back; clips are fitted and one clock, see below):
+````
+? Header no longer jumps between tabs
+The header grew 5 px on a tab switch and pushed everything down; the height is now constant.
+![Before](hdr-before.mp4) ![After](hdr-after.mp4)
+* Keep it | The header stands still on every tab | высокая: measured on every frame, about 3,100 measurements
+- Revert | The header jumps 5 px again
+````
+A report option has no screen: «Было» is the question's first screen, «Стало» belongs to the recommendation. No before
+shot: one screen and `![why there is none](-)` on the question; the page says «Снимка «как было» нет». A report page
+carries only done work, a decision page only open choices (`FORMS.md`). The page kind follows the questions: «Done» when
+every question has a revert option («Вернуть…», «Revert…», «Roll back…»), «Decide» otherwise, «Report» with no
+questions; report.mts refuses a mix of keep-or-revert and open questions. Keep-or-go-back is for
+a pure fix of a look already picked; a look the chat decides gets 2-3 variants (above).
+
+**Screens, marks, motion.** A choice about a size, gap, alignment or colour is a shot of the real screen with the spot
+boxed, never a description of pixels (owner, 2026-11-27: «13 или 14 px я не пойму, пока не покажешь скриншот со
+стрелкой, лучше с линейкой»). Take the shots and measure first (`getBoundingClientRect`, `getComputedStyle`). Marks go
+after `#` in image pixels of a PNG (CSS px times the shot's scale): `box=x1,y1,x2,y2[:label]` frames a spot (a label of
+3-5 words becomes a numbered pin; a size goes in the label, `:16 px`), several joined with `;`. **Only `#box` and
+`#dpr` are drawn; `#dim`, `#pad` and `#gap` are an ERROR.** A retina shot's density comes from `@2x` in its file name, the
+PNG header, or `#dpr=2` (1 to 4). Crop a shot to the changed spot when the whole screen would show it small. Marks never cover the words they point
+at; the page moves a box edge or a pin off text by itself. Motion (loading, a jump, a shift, an animation, a flicker) is
+a clip pair of the real screen; **a clip starts within about a second of its first change** (trim the idle lead), and
+clips of one question are fitted with `clipfit.mts` so the event lands at the same second and all end together. Prefer
+a short mp4 or webm (a 4 s clip of 1280x800 is tens to hundreds of KB) over a GIF; keep the page under 15 MB.
 **Recording a motion pair**: `node "${CLAUDE_SKILL_DIR}/record.mts" --before <url> --after <url> --out <dir>
 [--viewport 1280x800] [--seconds 4] [--setup /?devLogin] [--setup-until '<js>'] [--wait-ms 0] [--track '<css selector>'] [--axis top|left]
 [--gif] [--format mp4|webm]` records the same flow on both apps with Playwright at one viewport, cuts both clips to the
 same window from navigation start, encodes them with ffmpeg (`D:\tools\ffmpeg-*` found by itself) and, with `--track`,
-writes `track.chart.json`: where that element's top (or left) edge was on every frame, before and after; that is a
-measurement for «Чем проверено» (one line of words), never a chart on the page. It prints the
-lines for an `ask` block; run it from a project with Playwright, or set `REPORT_PLAYWRIGHT`.
-A report of done work: the question shot is the
-before, `* Оставить так` carries the after, `- Вернуть как было` has none. No before: one screen and the line
-«Снимка «как было» нет»; say why with `![why](-)` on the question. Two question shots and no option shots read as before
-and after, the first option keeping the after. A question with only its own shot shows it whole above option cards, the cards one column of the shot's width from its left
-edge, in balanced rows (4 cards: 4 or 2 + 2, never 3 + 1). A box label is just its words: the pin gives the number.
+writes `track.chart.json`: where that element's top (or left) edge was on every frame; that is a measurement for
+«Чем проверено» (one line of words), never a chart on the page. It prints the lines for an `ask` block; run it from a
+project with Playwright, or set `REPORT_PLAYWRIGHT`.
 
-Each question's picks are its cards (keys 1–9, arrows to the next question), and under the ribbon a quiet one-line comment, narrower than the block and centred, with «Точка» as a small icon beside it (a
-lettered point on any shot, «а», «б», never a digit like the chat's marks; its note is typed right beside it, and the
-dot says it on hover; copied with the answers). One bar on top: «Блок N из M» (the block in view, its arrows off at the
-ends; a mockup page: «N из M» as plain text), the title and «Ответ в чат «…» · аккаунт …» (never cut: when one row
-would cut them, two rows, then the buttons turn to icons; the name copies itself on a click), the eye (marks shown or
-hidden), the answered count (not on a one-question page), «Принять рекомендованные» («Оставить всё как стало», short
-«Всё как стало», when every recommendation keeps the change; done until something changes), «Скопировать ответы» (quiet
-while nothing is answered and saying so; «Скопировать ответ» on a one-question page; the brand colour with «все N» once
-all are; «Скопировано» for 4 s), whose plain text starts with the chat's name and numbers each answer; everything saves
-itself in the browser. The shell's words are one face and size on every page (a mockup frame keeps its own). Each side of the stage is headed by what it shows;
-«Шторка» lays the two over each other in one box of the same size. Below everything, one centred column: the
-notes box (pages with several questions, or none), «Чем проверено» folded with its proven and unproven counts, the
-block's intro line and the same chat line. Several `ask` blocks keep a slim header and intro each, and the «Нужно от
-тебя» line. Questions are numbered straight through the page.
-Dark only; the page is the window's width.
+### What the reader sees
+
+- **The viewer in every question**, modes **One** (one screen large), **Side by side** (the two chosen screens; «Show
+  all N» on demand), **Curtain** (two same-size screens, a drag line; the default for a same-size before and after,
+  and in a report inline with the player under it), **Overlay** (an opacity slider) and **Difference** (changed pixels
+  painted over the screen, stills only). Curtain, Overlay and Difference need the same size (within 2 %); otherwise the
+  question falls back to Side by side and says so. One mode for the whole page; one switch shows or hides marks on the
+  whole page.
+- **Left and Right are chosen apart**: two tab rows, one per side, the same option may sit on both. The side colours
+  (cyan left, amber right) carry through the table and the full screen.
+- **Full screen** fits the picture to the window with its legend and a strip of picks; the button that opened it, Esc
+  or a click on empty space closes it. A screen opens at its own pixels (1:1) on request.
+- **The table**: one column per option, today first and the recommendation right after it; rows are what it changes,
+  how sure, then your facts. Picks sit in the table and in the full-screen strip.
+- **Clips** of one question run on one clock: play/pause, a scrubber with event markers, ← → one frame, Home/End, 0.5x,
+  loop; the position survives a reload; a clip that fails shows an error in its place.
+- **Answers**: a pick, a comment or Skip counts as an answer; quick answers are «Take all» on several answers, «Any
+  order» on ordering, and, in the summary strip beside Copy answers, «Accept recommendations» (takes every recommended
+  option). «Copy answers» is the filled accent button; its plain text starts with each chat's name and numbers
+  each answer. Everything saves itself in the browser, so a reload keeps the answers.
+- Width: up to 4 side by side at 2560, 2 at 1440 and 1280, one at a time on a tablet and a phone; no horizontal scroll,
+  nothing moves on a pick, a hover or a switch.
 
 `bars`: `label: number unit` per line (thousands with a space: `2 400`), `*` marks the one that matters,
 `= what they count` is required; sizes only, signed numbers go in a table.
@@ -275,39 +296,27 @@ recording (embedded, muted, looping, with controls),
 a page of its own in a sandboxed frame, scripts run but cannot reach the page or the answers; without `height=` the frame
 takes its content's height. Example: `${CLAUDE_SKILL_DIR}/example.md`.
 
-**Every page handed to the owner, from this script or built another way (a mockup choice page), keeps these** (his
-review of the 2026-12-02 decision pages: «всё скачет... UX здесь страдает ужасно»). The shell that keeps them is
-`compare.js` + `compare.css` beside this file (LifeLines `kit/decide.js` and `decide.css` are byte copies); a page built
-another way inlines them before `ask.js` instead of drawing its own:
-- Nothing moves by itself. A pick, a hover, a card or mode switch, scrolling or loading never changes a size or a position: a
-  selected state changes colour, never font weight or width (room for a mark is always reserved), and a scale is set
-  once per page, not per view.
-- Options are equals. What exists today is one option beside the variants, a card like the variants, viewable on either side of the stage.
-  The button that picks is on the card of the thing it picks; never a row of answers for things that are not on screen.
-- One theme (his dark) unless colour is the decision. One slim top bar: which page of how many, the title, the chat
-  that asks and its account (its name copies on a click; no separate copy button), the answered count and «Скопировать
-  ответы». The same chat line closes the page. Each side of the stage is headed by what it shows now.
-- The comment is one line under the choice, opening when used, and there is no second notes box on a one-decision page.
-- Page width is the window: no horizontal scroll, no white scrollbar corner (`color-scheme: dark`). Even gaps; what
-  sits below the content (comment, folded proof, the chat line) is one centred column.
-- Before sending, every page passes `node "${CLAUDE_SKILL_DIR}/check.mts" <page.html> --shots <dir>` (run from a project
-  that has Playwright, or set `REPORT_PLAYWRIGHT`): at 1920, 1440 and 1280 it fails on horizontal scroll, a wrapping
-  bar, a glyph or badge off centre by more than half a pixel, text over text, a mark off its target or drawn twice,
-  anything that moves on a hover, pick, switch, swipe or comment focus, a button whose words change, a swipe drag that
-  does not move the divider, pin mode that fails in swipe or leaks to other blocks; and on what the second red team
-  found (the list heads check.mts): pins and box edges on words, digit contrast, a squeezed title or chat name, dead
-  pointer cursors, answer rows, block and pick widths that differ, swipe keys, chips, picks and clicks, tablist keys,
-  keyboard zoom, fast paging, points, reload, the eye, the zoom; and (round 7) a pair that does not open in swipe, a
-  block whose words describe motion (скелетон, загрузк…, скачок, прыгает, анимац…, мига…, skeleton, loading, jump, shift,
-  flicker) with only still pictures, clips of one block that do not play or drift apart over 0.15 s, and a swipe drag
-  that pauses them; (round 8) a «Было» / «Стало» pair of media outside every question block on a page that has
-  question blocks («media split from its question»); (round 10) a lone shot that runs out of its block, option cards off
-  its left edge, option rows not balanced or of uneven height, a phrase said twice in one line, a chip that says its number
-  twice, a red box in a marked shot that no mark explains; it warns (fails nothing) on a red box in an unmarked shot and on
-  a shot above option cards that carry no screen (a choice between looks shows each option as its screen); (round 11) a
-  question's block holding more than one comparison (views pairing different options over one row of picks); (round 12, the «Лента») a card click that does not put its screen on the right or moves
-  anything, «слева» that does not put it on the left, one screen on both sides, other views not following, a pick that
-  fills another card or says nothing, cards of uneven width or height or rows not balanced. Fix until `all checks passed`, then look at every shot it wrote.
+### Every page handed to the owner
+
+Built by `report.mts` from this source, never by hand, a mockup choice page included: each option's live `.html` file
+is its screen, and each page is its own file straight on the Desktop (the LifeLines `kit/` copies of `compare.js` and
+`ask.js` stay for the old pages until the kit moves; a new page does not use them). The page keeps what the owner
+asked of every page («всё скачет... UX здесь страдает ужасно», 2026-12-02): nothing moves by itself, options are
+equals (today is one option beside the variants, the pick sits on its own column), one dark theme, the page as wide as
+the window with no horizontal scroll, the comment one line under the choice.
+
+Before sending, the page passes `node ${CLAUDE_SKILL_DIR}/check.mts <page.html>... --shots <dir>` (widths
+2560x1440, 1920x1080, 1440x900, 1280x800 and 390x844 unless `--widths` says otherwise; Playwright from the project,
+`REPORT_PLAYWRIGHT=<folder with node_modules>` or `makarasty/walk-deps`). It prints `ok` or `FAIL` per page and width
+and ends with `all checks passed`; anything else is not sent. Look at every shot it writes. It fails on: horizontal
+scroll or anything past the window edge, a console error, a picture or clip that does not load, a glyph off the centre
+of its badge or button, text over text, the chat name in the bar squeezed below 14 characters, option columns that do
+not line up, a mark off its picture or missing from the legend, a viewer mode that renders blank or is disabled without
+a reason, Marks that do not hide or show everywhere, anything below moving when a pick, Marks, a comment, Details, the
+Left/Right tabs or the case tabs change, full screen that does not cover the window or close on Esc, the same button
+and an empty-space click (or closes after a curtain drag), clips off the shared clock by over 0.15 s or a scrub that
+keeps playing, copied answers that miss a pick, comment or Skip, answers lost on reload or with storage blocked, and
+Cyrillic in the page's own labels.
 
 ## 4. Blind reader (acceptance)
 
@@ -378,19 +387,13 @@ folder under the system temp dir for this task (it holds the PNGs, `blocks.jsonl
      (as is for a viewport shot, minus the shot element's own rect for a selector shot) and multiply by
      `w / innerWidth` (the snippet returns `w`; on a 150 % display the PNG is 1.5x the CSS size). A shot the box does
      not fit gets no box and a warning. A box may carry a label (`--box 40,120,360,180:отступ 12 px`). A change of a
-     size, gap or alignment also gets `--dim x1,y1,x2,y2:14 px` (a ruler with its measured size: vertical when x1=x2,
-     horizontal when y1=y2; several joined by `;`), so the owner sees the number on the picture instead of reading it.
-     A change of a padding or of the space between two elements gets `--pad x1,y1,x2,y2[:label]` (hatched orange: the padding
-     area) or `--gap x1,y1,x2,y2[:label]` (hatched violet: the space between the elements), several joined by `;`, the size
-     written inside. Measure the padding with `getComputedStyle(el).paddingTop/Right/Bottom/Left` against
-     `el.getBoundingClientRect()` (a top padding is the band `x1=rect.left, y1=rect.top, x2=rect.right, y2=rect.top+paddingTop`),
-     a gap as the empty band between the two rects (`a.bottom` to `b.top` over their shared width), and multiply every
-     coordinate by the shot scale. `report` carries pad and gap through the crop like the box.
+     size, gap or padding puts its measured number in the box label (`--box 40,120,360,180:padding 12 px`): the page draws
+     only boxes; `--dim`, `--pad` and `--gap` are refused by shots.mts with an error that names `--box`, so leave them out. Measure with `getComputedStyle` and
+     `getBoundingClientRect`, and multiply every coordinate by the shot scale.
      `--files` stays in `blocks.jsonl` for the chat and never reaches the page; keep paths out of `--title`, `--what` and
-     `--note` too (the report shell warns when a question names one). The page shows each block's two shots on its stage,
-     «Было» left and «Стало» right, opening as a drag-curtain («Шторка»; «Рядом» puts them side by side) and a click that opens
-     a shot 1:1.
-   - Readable shots: `report` crops both shots of a block to the same rectangle, the `--box`/`--dim`/`--pad`/`--gap` marks plus 64 px
+     `--note` too (the report shell warns when a question names one). The page shows each block's two shots in its viewer,
+     «Было» left and «Стало» right, as a curtain by default, and a click opens them full screen.
+   - Readable shots: `report` crops both shots of a block to the same rectangle, the `--box` marks plus 64 px
      of context (at least 480x270, inside the shot), and moves the marks to the crop (`crop-<N>-before.png`,
      `crop-<N>-after.png` in `<dir>`; the full shots stay in `<dir>`). A whole 1440-wide
      viewport at half the page width is 7 px text; a crop is not. No `--box`, a box that is most of the shot, or a
@@ -405,9 +408,9 @@ folder under the system temp dir for this task (it holds the PNGs, `blocks.jsonl
    `<dir>/report.md` and renders it as in section 3, so the page has the same fixed shape as every report
    page: this chat's name on top, one question per block (title, one line of what changed, «Было» as the question's
    shot, «Стало» under the option «Оставить так»; the shots are embedded, so the file stands alone) and
-   the buttons «Оставить так» / «Вернуть как было», «Скопировать ответы», and «Чем проверено» at the bottom. Give the person
+   the buttons «Оставить так» / «Вернуть как было», Copy answers, and «Чем проверено» at the bottom. Give the person
    the path. The title names the subject; the lead line under it is by default only the count and what is asked, and the
-   stage already says «Было» / «Стало», so say neither again. `--lead "one line"` replaces it with what the work was
+   captions already say «Было» / «Стало», so say neither again. `--lead "one line"` replaces it with what the work was
    (not a repeat of the title). `--inline` is accepted and does nothing; a page over 15 MB prints a warning.
 5. "блок N переделай ..." or the answer «Вернуть как было»: redo or revert only that block, take a new `NN-after`, `block <dir> --id N` with the changed
    fields, rebuild with the same `report` command to the same `--out`. Block numbers never change, so the

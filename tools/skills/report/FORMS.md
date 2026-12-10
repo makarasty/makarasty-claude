@@ -35,24 +35,24 @@ that wraps them. A choice between variants of one part of a screen (a row, a hea
 
 ## One block, one question, one comparison
 
-- A block compares one set of screens: today and the variants (or before and after). Its picks stand on the cards
-  under the stage.
-- Several states of the same comparison (top of the list, scrolled; five patients) are `~` views of the one block, each
-  view showing the SAME options; the cards under the last view set the right side of every view.
-- Two different comparisons are two questions. report.mts merges views that pair different options when it can, and
-  refuses otherwise; check.mts fails a built page that still holds two.
+- A block compares one set of screens: today and the variants (or before and after). Its picks stand in the table
+  under the viewer, today first and the recommendation right after it.
+- Several states of the same comparison (top of the list, scrolled; five patients) are `~` cases of the one block, each
+  case showing the SAME options.
+- Two different comparisons are two questions. report.mts merges cases that pair different options when it can, and
+  refuses otherwise.
 
 ## The form for the data
 
 | What the owner must judge | Form | Why |
 |---|---|---|
 | A look: layout, words, colour, a mark that moved | stills of the real screen, one per option, marks boxed (`#box`) | the eye compares pictures, not descriptions |
-| A small difference between two same-size screens | the curtain («Шторка», the default) | the line shows the change in place |
+| A small difference between two same-size screens | the Curtain viewer mode (the default), or Overlay, or Difference | the line shows the change in place |
 | Motion, a jump, a move, what happens after a click | a before/after clip pair (mp4/webm, or GIF) on the real screen, fitted with `clipfit.mts` | he sees it happen; a still cannot show a jump |
 | Amounts, money, durations, counts the decision is about | a bar chart (`kind: bars`) | one glance, the unit on the axis |
 | Several facts per option (price, risk, what breaks) | a table, one row per option | a paragraph per option is not read |
 | What calls what, where it broke, a timeline | a `flow` block | arrows beat prose |
-| A size or gap in pixels | a shot with `dim=` ruler or `pad=` / `gap=` hatches | «13 или 14 px я не пойму, пока не покажешь» |
+| A size or gap in pixels | a shot with the spot boxed (`#box`) and the measured size in its label | «13 или 14 px я не пойму, пока не покажешь» |
 
 Never a chart of pixels: a jump, a shift or a header that grew is shown as the before and after clip of the real screen,
 not as a line of positions over time (owner, 2026-12-09: «зачем показывать разницу в пикселях графиком? Это вообще
@@ -69,15 +69,14 @@ the confidence. Everything else goes below the questions or into «Чем про
    that matters in each clip (the click, the answer arriving); clipfit holds the first frame of the clip whose event
    comes earlier so the events coincide, and holds the last frames so all clips end together. Without `@`, the clips
    only get one length.
-3. Put the fitted clips in one view: the page plays every clip of a block on one clock with one play/pause and scrubber;
-   check.mts fails clips that drift more than 0.15 s.
+3. Put the fitted clips in one question: the page plays every clip of it on one clock with one play/pause and scrubber.
+   A clip starts within about a second of its first change; trim an idle lead before fitting.
 4. mp4 plays and pauses everywhere and is small (a 15 s 932 px clip: about 0.7 MB as mp4, 2-3 MB as GIF); `--gif` makes
    the GIF too when a GIF is asked for or the page goes somewhere mp4 does not play.
 
 ## The checks every page passes
 
-- report.mts ERRORs: a question without options or confidence, a mixed report and decision page, views that compare
+- report.mts ERRORs: a question without options or confidence, a mixed report and decision page, cases that compare
   more than one pair, a pixel chart, a shot outside its picture's size.
-- check.mts at 1920, 1440 and 1280: nothing moves on a pick, card or switch, no horizontal scroll, marks on their spots,
-  the curtain, clips on one clock, one comparison per block, and the rest listed in SKILL.md. Fix until
-  `all checks passed`, then look at every shot it wrote.
+- check.mts (being rewritten) on the built page; the list of its checks is in SKILL.md section 3. Fix until it passes,
+  then look at every shot it wrote.

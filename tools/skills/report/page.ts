@@ -1,0 +1,1082 @@
+// The page runtime of every page the report skill builds: a decision page ("decide"), a done-work page ("report") or a
+// plain explanation ("text"). It runs in the browser, inlined into the page after the player, so it is a plain script: no
+// imports, no exports. The build (src/tsconfig.page.json) compiles it to page.js beside report.mts, which inlines that.
+//
+// The page contract (report.mts writes it, this reads it, tools/skills/report/page-check.mts probes it):
+//   <body data-kind="decide|report|text" data-chat data-account [data-media="<folder prefix>"]>
+//   <div id="app"> is filled here: top bar, masthead, summary strip, the questions.
+//   <script type="application/json" id="meta">  {kind, title (the kind label), doc (the h1), lead (HTML), notes {n: line},
+//     poster {file: seconds}, media {file as written in the ask block: data: URI}}
+//   <script type="text/plain" class="ask-src">  one per chat: ```ask <chat> | <account> and its lines, "</" written "<\/"
+//   <div id="rest">  the prose after the questions, then <details class="proof">; moved after the last question here.
+// Questions are numbered through the whole page; each keeps its chat. The grammar of an ask block is FORMS.md's.
+// A decision of the owner's, 2026-12-10: the page's own words are English, the chats' text keeps its language.
+
+// oxlint-disable-next-line no-unused-vars -- merges into the browser's global Window, which the lint cannot see as a use
+interface Window {
+  /** Test hook: the answers, the parsed document and the viewer controls (check.mts reads it). */
+  __r2?: object;
+  /** Stills decoded in the background, kept alive so the first switch to any screen is instant. */
+  __r2keep?: HTMLImageElement[];
+}
+
+(() => {
+  type ShotKind = 'video' | 'anim' | 'frame' | 'img';
+  type QType = 'one' | 'multi' | 'rank';
+  type Mode = 'one' | 'side' | 'curtain' | 'overlay' | 'diff';
+  type Quick = 'all' | 'any' | 'skip';
+  type IconName = 'check' | 'chev' | 'left' | 'right' | 'circle' | 'square' | 'grow' | 'shrink' | 'swap';
+  type Kid = Node | string | number | false | null | undefined | Kid[];
+  type Attr = string | number | boolean | null | undefined | ((e: Event) => void);
+
+  interface Mark { n: number; x1: number; y1: number; x2: number; y2: number; label: string }
+  interface Shot {
+    cap: string; file: string; marks: Mark[]; dpr: number; kind: ShotKind; cx: number;
+    /** A live frame's own size, from #w= and #h=. */
+    fw: number; fh: number;
+    ok: boolean; nw: number; nh: number; dur: number; w: number; h: number; poster: number;
+  }
+  interface Opt {
+    label: string; what: string; rec: boolean; level: string; why: string; facts: [string, string][]; details: string[];
+    own: Shot[]; shots: (Shot | undefined)[]; i: number; ref: boolean;
+    k: number; letter: string; today: boolean; title: string; pickLabel: string;
+  }
+  interface Viewer {
+    root: HTMLElement; top: HTMLElement; seg: HTMLElement; marks: HTMLButtonElement; fit: HTMLButtonElement; full: HTMLButtonElement;
+    sides: HTMLElement; cases: HTMLElement | null; note: HTMLElement; canvas: HTMLElement; player: HTMLElement; picks: HTMLElement;
+    pl: Pl.Player | null; tok: number; ph: HTMLElement | null;
+  }
+  interface Question {
+    n: number; chat: number; type: QType; title: string; ctx: string; more: string[]; cases: string[]; media: Shot[]; opts: Opt[];
+    cols: Opt[]; hasShots: boolean; stack: number; v: Viewer | null;
+  }
+  interface Chat { name: string; account: string }
+  interface Doc { chats: Chat[]; qs: Question[] }
+  interface Meta { kind: string; title: string; doc: string; lead: string; notes: Record<string, string>; poster: Record<string, number>; dpr: Record<string, number>; media: Record<string, string> }
+  interface ViewState { cx: number; l: number; r: number; one: number; mode: Mode | ''; fit: boolean; x: number; o: number; all: boolean }
+  interface Clip { src: string; box: HTMLElement; kind: 'video' | 'image'; poster: number }
+
+  /* ---------- helpers ---------- */
+  const isRec = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+  const strMap = (v: unknown): Record<string, string> => {
+    const out: Record<string, string> = {};
+    if (isRec(v)) for (const [k, x] of Object.entries(v)) if (typeof x === 'string') out[k] = x;
+    return out;
+  };
+  const numMap = (v: unknown): Record<string, number> => {
+    const out: Record<string, number> = {};
+    if (isRec(v)) for (const [k, x] of Object.entries(v)) if (typeof x === 'number') out[k] = x;
+    return out;
+  };
+  const str = (v: unknown): string => (typeof v === 'string' ? v : '');
+  const num = (v: unknown, d: number): number => (typeof v === 'number' && Number.isFinite(v) ? v : d);
+  const clamp = (v: number, a: number, b: number): number => Math.min(Math.max(v, a), b);
+  // oxlint-disable-next-line typescript/no-unnecessary-type-parameters -- the caller names the element type, as querySelector's own parameter does
+  const $ = <T extends Element = HTMLElement>(s: string, r: ParentNode = document): T | null => r.querySelector<T>(s);
+  // oxlint-disable-next-line typescript/no-unnecessary-type-parameters -- same as $
+  const $$ = <T extends Element = HTMLElement>(s: string, r: ParentNode = document): T[] => [...r.querySelectorAll<T>(s)];
+  // oxlint-disable-next-line typescript/no-unnecessary-type-parameters -- same as $
+  function need<T extends Element = HTMLElement>(s: string, r: ParentNode = document): T {
+    const e = r.querySelector<T>(s);
+    if (e === null) throw new Error(`the page lost its ${s}`);
+    return e;
+  }
+  const kidsOf = (e: Node, k: Kid): void => {
+    if (k === null || k === undefined || k === false) return;
+    if (Array.isArray(k)) { for (const x of k) kidsOf(e, x); return; }
+    if (typeof k === 'string' || typeof k === 'number') e.appendChild(document.createTextNode(String(k)));
+    else e.appendChild(k);
+  };
+  function h<K extends keyof HTMLElementTagNameMap>(tag: K, attrs?: Record<string, Attr> | null, ...kids: Kid[]): HTMLElementTagNameMap[K] {
+    const e = document.createElement(tag);
+    for (const [k, v] of Object.entries(attrs ?? {})) {
+      if (v === null || v === undefined || v === false) continue;
+      if (k === 'class') e.className = String(v);
+      else if (k === 'style') e.style.cssText = String(v);
+      else if (typeof v === 'function') e.addEventListener(k.slice(2), v);
+      else e.setAttribute(k, v === true ? '' : String(v));
+    }
+    for (const c of kids) kidsOf(e, c);
+    return e;
+  }
+  const ICON: Record<IconName, string> = {
+    check: '<path d="M3 8.5l3.2 3.2L13 4.8"/>',
+    chev: '<path d="M4 6l4 4 4-4"/>',
+    left: '<path d="M10 3.5L5.5 8 10 12.5"/>',
+    right: '<path d="M6 3.5L10.5 8 6 12.5"/>',
+    circle: '<circle cx="8" cy="8" r="5.6"/>',
+    square: '<rect x="2.6" y="2.6" width="10.8" height="10.8" rx="2"/>',
+    grow: '<path d="M9.5 2.5h4v4M6.5 13.5h-4v-4M13.5 2.5L9 7M2.5 13.5L7 9"/>',
+    shrink: '<path d="M13.5 6.5h-4v-4M2.5 9.5h4v4M9.5 6.5L14 2M6.5 9.5L2 14"/>',
+    swap: '<path d="M3 5.5h9.5M10 3l2.5 2.5L10 8M13 10.5H3.5M6 8l-2.5 2.5L6 13"/>',
+  };
+  const icon = (n: IconName, cls = ''): HTMLElement => {
+    const s = h('span', { class: 'ico ' + cls, 'aria-hidden': 'true' });
+    s.innerHTML = `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${ICON[n]}</svg>`;
+    return s;
+  };
+  const clickable = (e: Event): HTMLElement | null => (e.currentTarget instanceof HTMLElement ? e.currentTarget : null);
+  const elOf = (t: EventTarget | null): Element | null => (t instanceof Element ? t : null);
+
+  /* ---------- the contract ---------- */
+  const BASE = document.body.dataset['media'] ?? '';
+  const readMeta = (): Meta => {
+    const raw: unknown = JSON.parse(document.getElementById('meta')?.textContent ?? '{}');
+    const m = isRec(raw) ? raw : {};
+    return { kind: str(m['kind']), title: str(m['title']), doc: str(m['doc']), lead: str(m['lead']), notes: strMap(m['notes']), poster: numMap(m['poster']), dpr: numMap(m['dpr']), media: strMap(m['media']) };
+  };
+  const META = readMeta();
+  const REPORT = META.kind === 'report';
+  // A file named in an ask block is inlined in meta.media under that name; a folder prefix on the body is the fallback.
+  const mediaUrl = (file: string): string => META.media[file] ?? BASE + file;
+  const MODES: [Mode, string][] = [['one', 'One'], ['side', 'Side by side'], ['curtain', 'Curtain'], ['overlay', 'Overlay'], ['diff', 'Difference']];
+  const MODE_NAME = (m: string): string | undefined => MODES.find((x) => x[0] === m)?.[1];
+  const isMode = (m: unknown): m is Mode => typeof m === 'string' && MODE_NAME(m) !== undefined;
+  const PAIR = new Set<Mode>(['curtain', 'overlay', 'diff']);
+  const LET = 'ABCDEFGHIJ';
+  const FPS = 25;
+  // Upscaling a screenshot more than this blurs its text; 1:1 shows the real pixels.
+  const MAXUP = 1.5;
+
+  /* ---------- parse (the ask grammar) ---------- */
+  // A path may hold spaces and one level of parentheses ("a (1).png"); a trailing "title" is dropped. The same pattern as report.mts.
+  const IMG = /!\[([^\]]*)\]\(((?:[^()]|\([^()]*\))+?)(?:\s+"[^"]*")?\)/gu;
+  function parseShot(cap: string, raw: string, cx: number): Shot {
+    const [file = '', hash = ''] = raw.split('#');
+    const sh: Shot = { cap, file, marks: [], dpr: 0, kind: 'img', cx, fw: 0, fh: 0, ok: false, nw: 0, nh: 0, dur: 0, w: 0, h: 0, poster: 0 };
+    for (const kv of hash.split('&')) {
+      const i = kv.indexOf('=');
+      if (i < 0) continue;
+      const k = kv.slice(0, i);
+      const v = kv.slice(i + 1);
+      if (k === 'dpr') sh.dpr = +v || 0;
+      if (k === 'w') sh.fw = +v || 0;
+      if (k === 'h') sh.fh = +v || 0;
+      if (k === 'box') {
+        sh.marks = v.split(';').filter(Boolean).map((s, n) => {
+          const j = s.indexOf(':');
+          const c = s.slice(0, j < 0 ? undefined : j).split(',').map(Number);
+          return { n: n + 1, x1: c[0] ?? 0, y1: c[1] ?? 0, x2: c[2] ?? 0, y2: c[3] ?? 0, label: j < 0 ? '' : s.slice(j + 1).trim() };
+        });
+      }
+    }
+    // The density the build read from a PNG's name or header (meta.dpr) is the fallback of a shot with no #dpr=.
+    if (sh.dpr === 0) sh.dpr = META.dpr[file] ?? 1;
+    sh.kind = /\.(mp4|webm|mov)$/iu.test(file) ? 'video' : /\.(gif|webp)$/iu.test(file) ? 'anim' : /\.html?$/iu.test(file) ? 'frame' : 'img';
+    return sh;
+  }
+
+  // "a | b | c" split outside backticks, `\|` kept as a bar: the same rule report.mts checks at build time.
+  function splitBar(s: string): string[] {
+    const out: string[] = [];
+    let cur = '';
+    let code = false;
+    for (let i = 0; i < s.length; i++) {
+      const c = s.charAt(i);
+      if (c === '`') code = !code;
+      if (!code && c === '|' && s.charAt(i - 1) !== '\\') { out.push(cur); cur = ''; continue; }
+      cur += c;
+    }
+    out.push(cur);
+    return out.map((x) => x.trim().replace(/\\\|/gu, '|'));
+  }
+
+  function blankOpt(label: string, i: number): Opt {
+    return { label, what: '', rec: false, level: '', why: '', facts: [], details: [], own: [], shots: [], i, ref: false, k: 0, letter: '', today: false, title: label, pickLabel: '' };
+  }
+
+  function parseAsk(src: string, chat: number, first: number): { chat: Chat; qs: Question[] } {
+    const info: Chat = { name: '', account: '' };
+    const qs: Question[] = [];
+    let q: Question | null = null;
+    let o: Opt | null = null;
+    let cx = -1;
+    for (const raw of src.replace(/\r/gu, '').split('\n')) {
+      if (raw.trim() === '') continue;
+      let m: RegExpMatchArray | null = raw.match(/^```ask\s*(.*)$/u);
+      if (m !== null) {
+        const [t = '', a = ''] = (m[1] ?? '').split('|').map((s) => s.trim());
+        info.name = t;
+        info.account = a;
+        continue;
+      }
+      if (raw.startsWith('```')) continue;
+      m = raw.match(/^\?([+=]?)\s+(.+)$/u);
+      if (m !== null) {
+        q = { n: first + qs.length, chat, type: m[1] === '+' ? 'multi' : m[1] === '=' ? 'rank' : 'one', title: (m[2] ?? '').trim(), ctx: '', more: [], cases: [], media: [], opts: [], cols: [], hasShots: false, stack: 0, v: null };
+        qs.push(q);
+        o = null;
+        cx = -1;
+        continue;
+      }
+      if (q === null) continue;
+      m = raw.match(/^~\s*(.+)$/u);
+      if (m !== null) { q.cases.push((m[1] ?? '').trim()); cx = q.cases.length - 1; continue; }
+      m = raw.match(/^([*-])\s+(.+)$/u);
+      if (m !== null) {
+        const p = splitBar(m[2] ?? '');
+        const lv = p[2] ?? '';
+        const j = lv.indexOf(':');
+        o = blankOpt(p[0] ?? '', q.opts.length);
+        o.what = p[1] ?? '';
+        o.rec = m[1] === '*' && q.type === 'one';
+        o.level = j < 0 ? lv : lv.slice(0, j).trim();
+        o.why = j < 0 ? '' : lv.slice(j + 1).trim();
+        q.opts.push(o);
+        continue;
+      }
+      if (o !== null && /^\s+=/u.test(raw)) {
+        const t = raw.replace(/^\s+=\s*/u, '');
+        const j = t.indexOf(':');
+        o.facts.push(j < 0 ? [t.trim(), ''] : [t.slice(0, j).trim(), t.slice(j + 1).trim()]);
+        continue;
+      }
+      if (o !== null && /^\s+>/u.test(raw)) { o.details.push(raw.replace(/^\s+>\s?/u, '')); continue; }
+      if (/^\s*!\[/u.test(raw)) {
+        for (const mm of raw.matchAll(IMG)) {
+          const file = mm[2] ?? '';
+          if (file.trim() === '-') continue;
+          if (o === null) q.media.push(parseShot(mm[1] ?? '', file, Math.max(cx, 0)));
+          else o.own.push(parseShot(mm[1] ?? '', file, 0));
+        }
+        continue;
+      }
+      if (raw.startsWith('>') && o === null) { q.more.push(raw.replace(/^>\s?/u, '')); continue; }
+      if (o === null && q.ctx === '') q.ctx = raw.trim();
+    }
+    return { chat: info, qs };
+  }
+
+  const isToday = (l: string): boolean => /как сейчас|как было|keep as is|as it was|revert/iu.test(l);
+  // Shell keywords of the source format, shown in English: the page UI has no Russian (owner 2026-12-10).
+  const TODAY_CAP = /^(сейчас|было|now|before)$/iu;
+  const AFTER_CAP = /^(стало|after)$/iu;
+  const capName = (c: string): string => (/^сейчас$/iu.test(c) ? 'Now' : /^было$/iu.test(c) ? 'Before' : /^стало$/iu.test(c) ? 'After' : c);
+
+  /* Columns in one fixed order on every page (owner 2026-12-10, «рекомендуемый вариант всегда с одного места»): a reference
+     screen, today, the recommendation, the rest. A screen named after an option is that option's; Сейчас / Было is today's;
+     Стало is the recommendation's. */
+  function arrange(qs: Question[]): void {
+    for (const q of qs) {
+      if (q.cases.length === 0) q.cases = [''];
+      const today = q.opts.find((o) => isToday(o.label));
+      let ref: Opt | null = null;
+      for (const o of q.opts) for (const sh of o.own) o.shots[sh.cx] = sh;
+      for (const sh of q.media) {
+        let t = q.opts.find((o) => o.label === sh.cap);
+        if (t === undefined && TODAY_CAP.test(sh.cap)) t = today;
+        if (t === undefined && AFTER_CAP.test(sh.cap)) t = q.opts.find((o) => o !== today && o.rec) ?? q.opts.find((o) => o !== today);
+        if (t === undefined) {
+          if (ref === null) { ref = blankOpt(sh.cap, -1); ref.what = 'How it looks now'; ref.ref = true; }
+          t = ref;
+        }
+        t.shots[sh.cx] = sh;
+      }
+      const rest = q.opts.filter((o) => o !== today);
+      const cols = [ref, today, ...rest.filter((o) => o.rec), ...rest.filter((o) => !o.rec)].filter((o): o is Opt => o !== null && o !== undefined);
+      cols.forEach((o, k) => {
+        o.k = k;
+        o.letter = LET.charAt(k);
+        o.today = o === today || o.ref;
+        const first = o.shots.find((s) => s !== undefined);
+        o.title = first !== undefined && (TODAY_CAP.test(first.cap) || AFTER_CAP.test(first.cap)) && first.cap !== o.label ? capName(first.cap) : o.label;
+        o.pickLabel = o.title === o.label ? (q.type === 'multi' ? 'Include' : 'Pick') : o.label;
+      });
+      q.cols = cols;
+      q.hasShots = cols.some((o) => o.shots.some((s) => s !== undefined));
+    }
+  }
+  const optAt = (q: Question, i: number): Opt => {
+    const o = q.opts[i];
+    if (o === undefined) throw new Error(`question ${q.n} has no option ${i}`);
+    return o;
+  };
+  const shotList = (o: Opt): Shot[] => o.shots.filter((s): s is Shot => s !== undefined);
+  const allShots = (D: Doc): Shot[] => D.qs.flatMap((q) => q.cols.flatMap(shotList));
+
+  /* ---------- media probe ---------- */
+  interface Probed { w: number; h: number; dur: number; ok: boolean }
+  function probe(file: string, kind: ShotKind, sh: Shot): Promise<Probed> {
+    return new Promise((res) => {
+      if (kind === 'frame') { res({ w: sh.fw || 1280, h: sh.fh || 800, dur: 0, ok: true }); return; }
+      if (kind === 'video') {
+        const v = document.createElement('video');
+        v.preload = 'metadata';
+        v.muted = true;
+        v.onloadedmetadata = () => { res({ w: v.videoWidth, h: v.videoHeight, dur: v.duration, ok: true }); };
+        v.onerror = () => { res({ w: 0, h: 0, dur: 0, ok: false }); };
+        v.src = mediaUrl(file);
+      } else {
+        const i = new Image();
+        i.onload = () => { res({ w: i.naturalWidth, h: i.naturalHeight, dur: 0, ok: true }); };
+        i.onerror = () => { res({ w: 0, h: 0, dur: 0, ok: false }); };
+        i.src = mediaUrl(file);
+      }
+    });
+  }
+  async function probeAll(D: Doc): Promise<void> {
+    const shots = allShots(D);
+    const files = new Map<string, Promise<Probed>>();
+    for (const s of shots) if (!files.has(s.file)) files.set(s.file, probe(s.file, s.kind, s));
+    const info = new Map(await Promise.all([...files].map(async ([f, p]): Promise<[string, Probed]> => [f, await p])));
+    for (const s of shots) {
+      const i = info.get(s.file);
+      s.ok = i?.ok ?? false;
+      s.nw = i !== undefined && i.ok ? i.w : 932;
+      s.nh = i !== undefined && i.ok ? i.h : 580;
+      s.dur = i?.dur ?? 0;
+      s.w = s.nw / s.dpr;
+      s.h = s.nh / s.dpr;
+      s.poster = META.poster[s.file] ?? 0;
+    }
+  }
+
+  /* ---------- state ---------- */
+  const KEY = `ask-page:${META.kind}:${META.doc}`;
+  const S: { pick: Record<number, number[]>; note: Record<number, string>; skip: Record<number, Quick>; marks: boolean; view: Record<number, ViewState> } = { pick: {}, note: {}, skip: {}, marks: true, view: {} };
+  const blankView = (): ViewState => ({ cx: 0, l: -1, r: -1, one: -1, mode: '', fit: true, x: 50, o: 50, all: false });
+  const isQuick = (v: unknown): v is Quick => v === 'all' || v === 'any' || v === 'skip';
+  function load(): void {
+    try {
+      const j: unknown = JSON.parse(localStorage.getItem(KEY) ?? '{}');
+      if (!isRec(j)) return;
+      const stored = isRec(j['pick']) ? j['pick'] : {};
+      for (const [n, a] of Object.entries(stored)) if (Array.isArray(a)) S.pick[Number(n)] = a.filter((x): x is number => typeof x === 'number');
+      for (const [n, a] of Object.entries(isRec(j['note']) ? j['note'] : {})) if (typeof a === 'string') S.note[Number(n)] = a;
+      for (const [n, a] of Object.entries(isRec(j['skip']) ? j['skip'] : {})) if (isQuick(a)) S.skip[Number(n)] = a;
+      for (const [n, a] of Object.entries(isRec(j['view']) ? j['view'] : {})) {
+        if (!isRec(a)) continue;
+        const b = blankView();
+        S.view[Number(n)] = { cx: num(a['cx'], 0), l: num(a['l'], -1), r: num(a['r'], -1), one: num(a['one'], -1), mode: isMode(a['mode']) ? a['mode'] : '', fit: typeof a['fit'] === 'boolean' ? a['fit'] : b.fit, x: num(a['x'], 50), o: num(a['o'], 50), all: a['all'] === true };
+      }
+      if (typeof j['marks'] === 'boolean') S.marks = j['marks'];
+    } catch {
+      // Storage blocked: the page works, the answers are not kept.
+    }
+  }
+  function save(): void {
+    try {
+      localStorage.setItem(KEY, JSON.stringify({ pick: S.pick, note: S.note, skip: S.skip, marks: S.marks, view: S.view }));
+    } catch {
+      // See load.
+    }
+  }
+  const picks = (q: Question): number[] => S.pick[q.n] ?? (S.pick[q.n] = []);
+  const noteOf = (q: Question): string => (S.note[q.n] ?? '').trim();
+  const hasNote = (q: Question): boolean => noteOf(q) !== '';
+  // A comment alone or a skip is an answer too (owner 2026-12-10: «я ответил в комментарии, а оно не засчитало»).
+  const answered = (q: Question): boolean => picks(q).length > 0 || S.skip[q.n] !== undefined || hasNote(q);
+  const isPicked = (q: Question, o: Opt): boolean => picks(q).includes(o.i);
+  const answerText = (q: Question): string => {
+    const p = picks(q);
+    const sk = S.skip[q.n];
+    if (sk !== undefined) return sk === 'any' ? 'any order' : 'skipped';
+    if (q.type === 'rank') return p.map((i, n) => `${n + 1}) ${optAt(q, i).label}`).join(', ');
+    return p.map((i) => optAt(q, i)).sort((a, b) => a.k - b.k).map((o) => o.label).join(', ');
+  };
+
+  let D: Doc = { chats: [], qs: [] };
+  function pick(q: Question, o: Opt): void {
+    if (o.ref) return;
+    const p = picks(q);
+    const at = p.indexOf(o.i);
+    if (q.type === 'one') S.pick[q.n] = at >= 0 ? [] : [o.i];
+    else if (at >= 0) p.splice(at, 1);
+    else p.push(o.i);
+    delete S.skip[q.n];
+    save();
+    refresh();
+  }
+  // Quick answers in the footer: skip any question, take every option of a several-answers one, any order for a ranking.
+  function quick(q: Question, kind: Quick): void {
+    if (kind === 'all') { S.pick[q.n] = q.cols.filter((o) => !o.ref).map((o) => o.i); delete S.skip[q.n]; }
+    else if (S.skip[q.n] === kind) delete S.skip[q.n];
+    else { S.skip[q.n] = kind; S.pick[q.n] = []; }
+    save();
+    refresh();
+  }
+  function acceptRecs(): void {
+    for (const q of D.qs) if (!answered(q)) { const r = q.cols.find((o) => o.rec && !o.ref); if (r !== undefined) S.pick[q.n] = [r.i]; }
+    save();
+    refresh();
+  }
+  const recLeft = (): number => D.qs.filter((q) => !answered(q) && q.cols.some((o) => o.rec)).length;
+
+  // Answers grouped under each chat's name, the name first: one paste per chat.
+  function answersText(): string {
+    const groups = D.chats.map((c, ci) => {
+      const lines = [c.name];
+      let any = false;
+      for (const q of D.qs) {
+        if (q.chat !== ci) continue;
+        const a = answerText(q);
+        const n = noteOf(q);
+        if (a === '' && n === '') continue;
+        any = true;
+        lines.push(`${q.n}. ${q.title}: ${a === '' ? 'see comment' : a}`);
+        if (n !== '') lines.push(`   Comment: ${n}`);
+      }
+      return { lines, any };
+    });
+    const used = groups.filter((g) => g.any);
+    return (used.length > 0 ? used : groups).map((g) => g.lines.join('\n')).join(used.length > 0 ? '\n\n' : '\n');
+  }
+  async function copyText(t: string): Promise<boolean> {
+    try {
+      await navigator.clipboard.writeText(t);
+      return true;
+    } catch {
+      // Blocked on some file:// pages: fall through to the old path.
+    }
+    const ta = h('textarea', { style: 'position:fixed;left:-9999px' });
+    ta.value = t;
+    document.body.append(ta);
+    ta.select();
+    let ok = false;
+    try {
+      // oxlint-disable-next-line typescript/no-deprecated -- the only copy that works where the clipboard API is blocked
+      ok = document.execCommand('copy');
+    } catch {
+      ok = false;
+    }
+    ta.remove();
+    return ok;
+  }
+  // The button the click came from lights up once its text is on the clipboard.
+  function copyAndFlash(e: Event, text: () => string): void {
+    const b = clickable(e);
+    if (b !== null) void copyText(text()).then((ok) => { if (ok) flash(b); });
+  }
+  const timers = new Map<HTMLElement, number>();
+  function flash(btn: HTMLElement): void {
+    btn.classList.add('done');
+    window.clearTimeout(timers.get(btn));
+    timers.set(btn, window.setTimeout(() => { btn.classList.remove('done'); }, 1600));
+  }
+
+  /* ---------- popover: folded text opens over the block, nothing under it moves (owner item 9) ---------- */
+  let pop: HTMLElement | null = null;
+  let popFrom: HTMLElement | null = null;
+  function closePop(): void {
+    if (pop === null) return;
+    pop.remove();
+    pop = null;
+    if (popFrom !== null) { popFrom.setAttribute('aria-expanded', 'false'); popFrom = null; }
+  }
+  function togglePop(btn: HTMLElement, kids: Kid[]): void {
+    if (popFrom === btn) { closePop(); return; }
+    closePop();
+    popFrom = btn;
+    btn.setAttribute('aria-expanded', 'true');
+    const p = h('div', { class: 'pop', role: 'dialog', 'aria-label': (btn.textContent ?? '').trim() }, kids);
+    pop = p;
+    document.body.append(p);
+    const r = btn.getBoundingClientRect();
+    const w = Math.min(520, innerWidth - 32);
+    p.style.width = w + 'px';
+    p.style.left = clamp(r.left + scrollX, 16 + scrollX, scrollX + innerWidth - w - 16) + 'px';
+    p.style.top = r.bottom + scrollY + 6 + 'px';
+  }
+  document.addEventListener('pointerdown', (e) => {
+    const t = e.target;
+    if (pop !== null && t instanceof Node && !pop.contains(t) && !(popFrom !== null && popFrom.contains(t))) closePop();
+  });
+  const popBtn = (label: string, kids: () => Kid[], cls = ''): HTMLButtonElement => h('button', { class: 'tgl ' + cls, type: 'button', 'aria-expanded': 'false', onclick: (e) => { const b = clickable(e); if (b !== null) togglePop(b, kids()); } }, label, icon('chev'));
+
+  /* ---------- pick button: one component for the table and the full-screen strip ---------- */
+  function pickBtn(q: Question, o: Opt, compact: boolean): HTMLButtonElement {
+    const mark = q.type === 'rank' ? h('span', { class: 'rk', 'aria-hidden': 'true' }) : h('span', { class: 'pm', 'aria-hidden': 'true' }, icon(q.type === 'multi' ? 'square' : 'circle', 'off'), icon('check', 'on'));
+    return h('button', { class: 'pick' + (compact ? ' compact' : '') + (o.rec ? ' rec' : ''), type: 'button', 'data-q': q.n, 'data-i': o.i, 'aria-pressed': 'false', onclick: (e) => { e.stopPropagation(); pick(q, o); } },
+      mark, compact ? h('b', { class: 'lt' }, o.letter) : null, h('span', { class: 'pl-t' }, compact ? o.title : o.pickLabel),
+      compact && o.rec ? h('span', { class: 'recd' }, 'recommended') : null);
+  }
+  const questionOf = (el: HTMLElement): Question | undefined => D.qs.find((x) => x.n === Number(el.dataset['q']));
+  function paintPicks(): void {
+    for (const b of $$<HTMLButtonElement>('button.pick')) {
+      const q = questionOf(b);
+      if (q === undefined) continue;
+      const o = optAt(q, Number(b.dataset['i']));
+      const p = picks(q);
+      const at = p.indexOf(o.i);
+      b.setAttribute('aria-pressed', String(at >= 0));
+      if (q.type === 'rank') {
+        const rk = $('.rk', b);
+        if (rk !== null) rk.textContent = at >= 0 ? String(at + 1) : '';
+        const pl = $('.pl-t', b);
+        if (pl !== null && !b.classList.contains('compact')) pl.textContent = at >= 0 ? `Place ${at + 1}` : `Put as #${p.length + 1}`;
+      }
+    }
+  }
+
+  /* ---------- the inline viewer (owner items 1-8, 12, 13, 17) ---------- */
+  const shotAt = (o: Opt, cx: number): Shot | null => o.shots[cx] ?? null;
+  const shown = (q: Question, cx: number): Opt[] => q.cols.filter((o) => shotAt(o, cx) !== null);
+  const shotsOf = (q: Question, cx: number): Shot[] => shown(q, cx).flatMap((o) => { const s = shotAt(o, cx); return s === null ? [] : [s]; });
+  const sameSize = (a: Shot, b: Shot): boolean => Math.abs(a.w - b.w) / Math.max(a.w, b.w) <= 0.02 && Math.abs(a.h - b.h) / Math.max(a.h, b.h) <= 0.02;
+  function pairWhy(a: Shot | null, b: Shot | null, mode: Mode): string {
+    if (a === null || b === null) return 'needs two screens';
+    if (!a.ok || !b.ok) return 'a file did not load';
+    if (a.kind === 'frame' || b.kind === 'frame') return 'one of them is a live frame';
+    if (!sameSize(a, b)) return 'the screens differ in size';
+    if (mode === 'diff' && (a.kind !== 'img' || b.kind !== 'img')) return 'works on still images only';
+    return '';
+  }
+  // A mode button is off only when no pair of this case can show it; a chosen pair that cannot falls back with a note.
+  function modeWhy(q: Question, cx: number, mode: Mode): string {
+    const el = shotsOf(q, cx);
+    if (mode === 'one') return el.length > 0 ? '' : 'no screens';
+    if (mode === 'side') return el.length >= 2 ? '' : 'needs two screens';
+    let why = 'needs two screens';
+    for (let i = 0; i < el.length; i++) {
+      for (let j = i + 1; j < el.length; j++) {
+        const w = pairWhy(el[i] ?? null, el[j] ?? null, mode);
+        if (w === '') return '';
+        why = w;
+      }
+    }
+    return why;
+  }
+  function viewState(q: Question): ViewState {
+    const V = S.view[q.n] ?? (S.view[q.n] = blankView());
+    if (!(V.cx >= 0 && V.cx < q.cases.length)) V.cx = 0;
+    const el = shown(q, V.cx);
+    const ks = el.map((o) => o.k);
+    if (!ks.includes(V.l)) V.l = (el.find((o) => o.today) ?? el[0])?.k ?? -1;
+    if (!ks.includes(V.r)) V.r = (el.find((o) => o.k !== V.l && o.rec) ?? el.find((o) => o.k !== V.l))?.k ?? -1;
+    if (!ks.includes(V.one)) V.one = V.r >= 0 ? V.r : V.l;
+    if (V.mode === '') V.mode = modeWhy(q, V.cx, 'curtain') === '' ? 'curtain' : el.length >= 2 ? 'side' : 'one';
+    if (!(V.x >= 0 && V.x <= 100)) V.x = 50;
+    if (!(V.o >= 0 && V.o <= 100)) V.o = 50;
+    return V;
+  }
+
+  const setX = new WeakMap<HTMLElement, (x: number) => void>();
+  const viewOf = (q: Question): Viewer => {
+    if (q.v === null) throw new Error(`question ${q.n} has no viewer`);
+    return q.v;
+  };
+
+  function buildViewer(q: Question): HTMLElement {
+    const seg = h('div', { class: 'seg modes', role: 'group', 'aria-label': 'How to show the screens' },
+      MODES.map(([m, t]) => h('button', { type: 'button', 'data-mode': m, 'aria-pressed': 'false', onclick: () => { viewState(q).mode = m; save(); paint(q); } }, t)));
+    const marks = h('button', { class: 'tg', type: 'button', 'aria-pressed': 'true', title: 'Marks on the screens', onclick: () => { S.marks = !S.marks; save(); paintMarks(); } }, h('span', { class: 'sw' }), 'Marks');
+    const fit = h('button', { class: 'tool', type: 'button', 'aria-pressed': 'false', title: 'Real pixels of the screen', onclick: () => { const V = viewState(q); V.fit = !V.fit; save(); paint(q); } }, '1:1');
+    const full = h('button', { class: 'tool wide', type: 'button', onclick: () => { setFull(q, !viewOf(q).root.classList.contains('full')); } });
+    const top = h('div', { class: 'v-top' }, h('div', { class: 'v-q' }, h('span', { class: 'folio num' }, String(q.n).padStart(2, '0')), h('b', {}, q.title)), seg, h('div', { class: 'v-tools' }, marks, fit, full));
+    const sides = h('div', { class: 'v-sides' });
+    const cases = q.cases.length > 1 ? h('div', { class: 'v-cases', role: 'tablist', 'aria-label': 'Cases' }) : null;
+    const note = h('p', { class: 'v-note', role: 'status' });
+    const canvas = h('div', { class: 'v-canvas' });
+    const player = h('div', { class: 'v-player' });
+    const picksEl = h('div', { class: 'v-picks', role: 'group', 'aria-label': 'Your choice' }, q.cols.filter((o) => !o.ref).map((o) => pickBtn(q, o, true)));
+    const root = h('div', { class: 'viewer', 'data-q': q.n }, top, sides, cases, note, canvas, player, picksEl);
+    const v: Viewer = { root, top, seg, marks, fit, full, sides, cases, note, canvas, player, picks: picksEl, pl: null, tok: 0, ph: null };
+    q.v = v;
+    // Full screen closes on a click that starts and ends on empty space, never after a curtain drag (owner item 1).
+    let downEmpty = false;
+    const empty = (t: EventTarget | null): boolean => { const e = elOf(t); return e !== null && e.closest('.hit, button, input, a, .leg, .v-player, .v-top, .v-sides, .v-cases, .v-picks') === null; };
+    root.addEventListener('pointerdown', (e) => { downEmpty = root.classList.contains('full') && empty(e.target); });
+    root.addEventListener('pointerup', (e) => { if (downEmpty && empty(e.target)) setFull(q, false); downEmpty = false; });
+    let lastW = 0;
+    new ResizeObserver(() => { const w = canvas.clientWidth; if (Math.abs(w - lastW) >= 2) { lastW = w; paint(q); } }).observe(canvas);
+    return root;
+  }
+
+  function tabRow(q: Question, side: string, cur: number, onpick: (k: number) => void, label: string): HTMLElement {
+    const V = viewState(q);
+    return h('div', { class: 'tabs', 'data-side': side, role: 'group', 'aria-label': label },
+      h('span', { class: 'tl-l' }, label),
+      shown(q, V.cx).map((o) => h('button', { type: 'button', class: 'tab', 'data-k': o.k, 'aria-pressed': String(o.k === cur), title: o.title, onclick: () => { onpick(o.k); } },
+        h('b', { class: 'lt' }, o.letter), h('span', { class: 'tt' }, o.title))));
+  }
+
+  function marksEl(sh: Shot): HTMLElement | null {
+    if (sh.marks.length === 0) return null;
+    return h('div', { class: 'mks', 'aria-hidden': 'true' }, sh.marks.map((m) => h('i', {
+      class: 'mk' + (m.y1 / sh.nh < 0.08 ? ' in' : ''),
+      style: `left:${m.x1 / sh.nw * 100}%;top:${m.y1 / sh.nh * 100}%;width:${(m.x2 - m.x1) / sh.nw * 100}%;height:${(m.y2 - m.y1) / sh.nh * 100}%`,
+    }, h('b', {}, m.n))));
+  }
+  const legList = (sh: Shot): HTMLElement => h('ol', {}, sh.marks.map((m) => h('li', {}, h('b', { class: 'mn' }, m.n), h('span', {}, m.label))));
+
+  // Media into a box the caller sized; clips go to the player, which keeps every clip of the view on one clock.
+  function fillBox(box: HTMLElement, sh: Shot, clips: Clip[]): void {
+    if (!sh.ok) { box.append(h('div', { class: 'broken' }, 'Failed to load: ' + sh.file)); return; }
+    if (sh.kind === 'video' || sh.kind === 'anim') { clips.push({ src: mediaUrl(sh.file), box, kind: sh.kind === 'anim' ? 'image' : 'video', poster: sh.poster }); return; }
+    if (sh.kind === 'frame') { box.append(h('iframe', { src: mediaUrl(sh.file), sandbox: 'allow-scripts', title: sh.cap })); return; }
+    const i = h('img', { src: mediaUrl(sh.file), alt: sh.cap, 'data-file': sh.file, draggable: 'false' });
+    i.addEventListener('error', () => { i.replaceWith(h('div', { class: 'broken' }, 'Failed to load: ' + sh.file)); });
+    box.append(i);
+  }
+
+  const tg = (o: Opt | undefined): Opt => {
+    if (o === undefined) throw new Error('a side of the view has no screen');
+    return o;
+  };
+
+  function paint(q: Question): void {
+    const v = viewOf(q);
+    const V = viewState(q);
+    const cx = V.cx;
+    const full = v.root.classList.contains('full');
+    if (v.pl !== null) { v.pl.destroy(); v.pl = null; }
+    v.player.replaceChildren();
+    v.player.className = 'v-player';
+    const el = shown(q, cx);
+    let mode: Mode = V.mode === '' ? 'one' : V.mode;
+    let note = '';
+    if (modeWhy(q, cx, mode) !== '') mode = el.length >= 2 ? 'side' : 'one';
+    const L = q.cols[V.l];
+    const R = q.cols[V.r];
+    const aShot = L === undefined ? null : shotAt(L, cx);
+    const bShot = R === undefined ? null : shotAt(R, cx);
+    if (PAIR.has(mode)) {
+      const why = pairWhy(aShot, bShot, mode);
+      if (why !== '' && L !== undefined && R !== undefined) { note = `${MODE_NAME(mode) ?? mode} is not available for ${L.letter} and ${R.letter}: ${why}. Showing side by side.`; mode = 'side'; }
+      else if (why !== '') mode = 'side';
+    }
+    // top bar
+    for (const b of $$<HTMLButtonElement>('[data-mode]', v.seg)) {
+      const m = b.dataset['mode'] ?? '';
+      const why = isMode(m) ? modeWhy(q, cx, m) : '';
+      b.disabled = why !== '';
+      b.title = why === '' ? '' : `Not available: ${why}`;
+      b.setAttribute('aria-pressed', String(m === V.mode && why === ''));
+    }
+    v.fit.setAttribute('aria-pressed', String(!V.fit));
+    v.full.replaceChildren(icon(full ? 'shrink' : 'grow'), h('span', {}, full ? 'Exit full screen' : 'Full screen'));
+    v.full.setAttribute('aria-pressed', String(full));
+    v.full.title = full ? 'Exit full screen (Esc)' : 'Open full screen';
+    v.note.textContent = note;
+    // sides row: which screens are shown, each side chosen on its own (owner item 2)
+    const sides: HTMLElement[] = [];
+    // Side by side compares the two chosen screens next to each other (owner 2026-12-10: «выбрать B и C и поставить рядом»); all of them on demand.
+    const allBtn = (label: string): HTMLButtonElement => h('button', { class: 'tool', type: 'button', 'aria-pressed': String(V.all), onclick: () => { V.all = !V.all; save(); paint(q); } }, label);
+    const sidePair = mode === 'side' && el.length > 2 && !V.all && L !== undefined && R !== undefined;
+    if (mode === 'side' && el.length > 2 && V.all) sides.push(h('span', { class: 'hint' }, `All ${el.length} screens at one scale`), allBtn('Pick two'));
+    else if (L !== undefined && R !== undefined && (PAIR.has(mode) || sidePair)) {
+      if (el.length === 2) sides.push(h('div', { class: 'tabs fixed', 'data-side': 'l' }, h('b', { class: 'lt' }, L.letter), h('span', { class: 'tt' }, L.title)));
+      else sides.push(tabRow(q, 'l', V.l, (k) => { V.l = k; save(); paint(q); }, 'Left'));
+      let mid: HTMLElement = h('span', { class: 'mid' });
+      if (mode === 'overlay') {
+        const r = h('input', { type: 'range', min: '0', max: '100', value: String(V.o), 'aria-label': `How much of ${R.letter} shows over ${L.letter}` });
+        r.addEventListener('input', () => { V.o = +r.value; const f = $('.frame', v.canvas); if (f !== null) f.style.setProperty('--o', String(V.o / 100)); });
+        r.addEventListener('change', save);
+        mid = h('label', { class: 'mid ovl' }, h('span', { class: 'lt l' }, L.letter), r, h('span', { class: 'lt r' }, R.letter));
+      } else if (mode === 'diff') mid = h('span', { class: 'mid dkey' }, h('i'), 'changed');
+      else if (sidePair) mid = h('span', { class: 'mid' }, allBtn(`Show all ${el.length}`));
+      sides.push(h('button', { class: 'tool swap', type: 'button', title: 'Swap sides', 'aria-label': 'Swap sides', onclick: () => { [V.l, V.r] = [V.r, V.l]; save(); paint(q); } }, icon('swap')), mid);
+      if (el.length === 2) sides.push(h('div', { class: 'tabs fixed', 'data-side': 'r' }, h('b', { class: 'lt' }, R.letter), h('span', { class: 'tt' }, R.title)));
+      else sides.push(tabRow(q, 'r', V.r, (k) => { V.r = k; save(); paint(q); }, 'Right'));
+    } else if (mode === 'one' && el.length > 1) sides.push(tabRow(q, 'one', V.one, (k) => { V.one = k; save(); paint(q); }, 'Show'));
+    else sides.push(h('span', { class: 'hint' }, el.length > 1 ? `All ${el.length} screens at one scale` : ''));
+    v.sides.replaceChildren(...sides);
+    v.sides.dataset['mode'] = PAIR.has(mode) || sidePair ? (el.length === 2 ? 'fixed' : 'pair') : mode === 'side' && el.length > 2 ? 'all' : mode;
+    if (v.cases !== null) v.cases.replaceChildren(...q.cases.map((c, i) => h('button', { type: 'button', role: 'tab', class: 'case', 'aria-selected': String(i === cx), onclick: () => { V.cx = i; save(); paint(q); } }, h('b', {}, String(i + 1)), h('span', {}, c))));
+    // canvas
+    const cv = v.canvas;
+    const clips: Clip[] = [];
+    const cs = getComputedStyle(cv);
+    const W = cv.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+    // Full screen fits the picture with its legend and captions into the window; on the page it may take most of a screen.
+    const marksIn = (o: Opt): number => shotAt(o, cx)?.marks.length ?? 0;
+    const most0 = Math.max(0, ...el.map(marksIn));
+    const reserve = (most0 > 0 ? most0 * 24 + 50 : 0) + (mode === 'side' ? 34 : 0);
+    // On the page the whole viewer (tools, picture, player) fits one screen once scrolled to its top.
+    const clipsIn = el.some((o) => /video|anim/u.test(shotAt(o, cx)?.kind ?? ''));
+    const chrome = v.top.offsetHeight + v.sides.offsetHeight + (v.cases === null ? 0 : v.cases.offsetHeight) + (clipsIn ? 64 : 0) + 52 + 8;
+    const H = full ? cv.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom) - reserve
+      : Math.max(260, innerHeight - chrome - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom) - (mode === 'side' ? 34 : 0));
+    const kids: HTMLElement[] = [];
+    cv.dataset['mode'] = mode;
+    if (PAIR.has(mode) && L !== undefined && R !== undefined && aShot !== null && bShot !== null) {
+      const a = aShot;
+      const b = bShot;
+      const s = V.fit ? Math.min(W / a.w, H / a.h, MAXUP) : 1;
+      const w = Math.round(a.w * s);
+      const hh = Math.round(a.h * s);
+      const f = h('div', { class: 'frame hit ' + mode, style: `width:${w}px;height:${hh}px;--x:${V.x}%;--o:${V.o / 100}` });
+      const base = h('div', { class: 'layer base', 'data-side': 'l' });
+      const top = h('div', { class: 'layer top', 'data-side': 'r' });
+      fillBox(base, a, clips);
+      if (mode === 'diff') {
+        top.append(h('div', { class: 'dm' }, h('img', { src: mediaUrl(a.file), alt: '', draggable: 'false' }), h('img', { src: mediaUrl(b.file), alt: '', draggable: 'false' })), h('div', { class: 'dtint' }));
+      } else fillBox(top, b, clips);
+      const ma = marksEl(a);
+      const mb = marksEl(b);
+      if (ma !== null && mode === 'curtain') base.append(ma);
+      if (mb !== null) top.append(mb);
+      f.append(base, top);
+      if (mode === 'curtain') {
+        const hd = h('div', { class: 'handle', role: 'slider', tabindex: '0', 'aria-label': `Curtain line between ${L.letter} and ${R.letter}`, 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-valuenow': String(Math.round(V.x)) }, h('i'));
+        const moveTo = (x: number): void => { V.x = clamp(x, 0, 100); f.style.setProperty('--x', V.x + '%'); hd.setAttribute('aria-valuenow', String(Math.round(V.x))); };
+        const at = (e: PointerEvent): void => { const r = f.getBoundingClientRect(); moveTo((e.clientX - r.left) / r.width * 100); };
+        let drag = false;
+        // Touch drags only from the handle, so a finger can still scroll the page over the picture.
+        f.addEventListener('pointerdown', (e) => { if (e.pointerType !== 'mouse' && elOf(e.target)?.closest('.handle') === null) return; drag = true; f.setPointerCapture(e.pointerId); at(e); e.preventDefault(); });
+        f.addEventListener('pointermove', (e) => { if (drag) at(e); });
+        const end = (): void => { if (drag) { drag = false; save(); } };
+        f.addEventListener('pointerup', end);
+        f.addEventListener('pointercancel', end);
+        hd.addEventListener('keydown', (e) => {
+          const st = e.shiftKey ? 10 : 2;
+          if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { moveTo(V.x + (e.key === 'ArrowLeft' ? -st : st)); e.preventDefault(); e.stopPropagation(); save(); }
+          else if (e.key === 'Home' || e.key === 'End') { moveTo(e.key === 'Home' ? 0 : 100); e.preventDefault(); e.stopPropagation(); save(); }
+        });
+        f.append(hd);
+        setX.set(f, moveTo);
+      }
+      const legs: HTMLElement[] = [];
+      if (a.marks.length > 0 && mode === 'curtain') legs.push(h('div', { class: 'lg', 'data-side': 'l' }, h('h4', {}, h('b', { class: 'lt' }, L.letter), L.title), legList(a)));
+      if (b.marks.length > 0) legs.push(h('div', { class: 'lg', 'data-side': 'r' }, h('h4', {}, h('b', { class: 'lt' }, R.letter), R.title), legList(b)));
+      // Room for the longest legend of this case, so choosing other screens moves nothing below.
+      const most = Math.max(0, ...el.map(marksIn));
+      kids.push(h('div', { class: 'pairwrap', style: `width:${w}px` }, f, most > 0 ? h('div', { class: 'leg pair', style: `--rows:${most}` }, legs) : null));
+    } else if (!PAIR.has(mode) && el.length > 0) {
+      const list = mode === 'one' ? [tg(q.cols[V.one])] : sidePair ? [tg(L), tg(R)] : el;
+      // Sized by every screen of the case, not the chosen ones: picking another tab keeps the scale and the height, so nothing below moves.
+      const shotsL = el.map((o) => shotAt(o, cx)).filter((x): x is Shot => x !== null);
+      const maxW = Math.max(...shotsL.map((x) => x.w));
+      const maxH = Math.max(...shotsL.map((x) => x.h));
+      const G = 20;
+      let cols = 1;
+      let s = 1;
+      if (V.fit && sidePair && W >= 600) {
+        cols = 2;
+        s = Math.min((W - G) / 2 / maxW, H / maxH, MAXUP);
+      } else if (V.fit) {
+        for (let c = Math.min(list.length, 4); c >= 1; c--) {
+          const cell = (W - G * (c - 1)) / c;
+          if (c === 1 || cell / maxW >= 0.7) { cols = c; s = Math.min(cell / maxW, H / maxH, MAXUP); break; }
+        }
+      } else cols = clamp(Math.floor((W + G) / (maxW + G)), 1, list.length);
+      const most = Math.max(0, ...shotsL.map((x) => x.marks.length));
+      const grid = h('div', { class: 'panes', style: `--cols:${cols};--cell:${Math.round(maxW * s)}px` });
+      list.forEach((o, li) => {
+        const sh = shotAt(o, cx);
+        if (sh === null) return;
+        const w = Math.round(sh.w * s);
+        const hh = Math.round(sh.h * s);
+        const box = h('div', { class: 'frame hit', style: `width:${w}px;height:${hh}px;margin-bottom:${Math.round(maxH * s) - hh}px` });
+        fillBox(box, sh, clips);
+        const mk = marksEl(sh);
+        if (mk !== null) box.append(mk);
+        box.addEventListener('click', (e) => {
+          if (elOf(e.target)?.closest('button')) return;
+          if (v.root.classList.contains('full')) { V.fit = !V.fit; save(); paint(q); }
+          else setFull(q, true);
+        });
+        box.classList.add(v.root.classList.contains('full') ? (V.fit ? 'zin' : 'zout') : 'zin');
+        grid.append(h('figure', { class: 'pane', 'data-k': o.k, 'data-side': sidePair ? (li > 0 ? 'r' : 'l') : null }, list.length > 1 ? h('figcaption', {}, h('b', { class: 'lt' }, o.letter), h('span', {}, o.title)) : null, box,
+          most > 0 ? h('div', { class: 'leg', style: `--rows:${most}` }, sh.marks.length > 0 ? legList(sh) : null) : null));
+      });
+      kids.push(grid);
+    }
+    if (kids.length === 0) kids.push(h('p', { class: 'dim' }, 'No screens for this case.'));
+    // The old picture stays until the new ones are decoded: a switch never flashes an empty frame (owner 2026-12-10, question 5).
+    const tok = v.tok = v.tok + 1;
+    const fresh = kids.flatMap((k) => [...k.querySelectorAll('img')]);
+    void Promise.all(fresh.map((i) => i.decode().catch(() => undefined))).then(() => {
+      if (v.tok !== tok) return;
+      cv.replaceChildren(...kids);
+      cv.classList.toggle('big', !V.fit);
+    });
+    // player: one clock for every clip in view, a scrub pauses it (owner item 11)
+    if (clips.length > 0 && window.createPlayer !== undefined) {
+      const key = `${KEY}:clip:${q.n}`;
+      let had = false;
+      try { had = localStorage.getItem(key) !== null; } catch { had = false; }
+      v.player.classList.add('on');
+      const pl = window.createPlayer(v.player, clips.map((c) => ({ src: c.src, box: c.box, kind: c.kind })), { storageKey: key, fps: FPS, autoplay: false, loop: true });
+      v.pl = pl;
+      const poster = Math.max(0, ...clips.map((c) => c.poster));
+      if (!had && poster > 0) void pl.ready.then(() => { if (v.pl === pl) pl.seek(poster); });
+    }
+    // the side colour shows in the table too: which column is on the left, which on the right
+    for (const c of $$(`.cmp[data-q="${q.n}"] .opt`)) {
+      const k = Number(c.dataset['k']);
+      c.dataset['side'] = PAIR.has(mode) || sidePair ? (k === V.l ? 'l' : k === V.r ? 'r' : '') : mode === 'one' ? (k === V.one ? 'on' : '') : '';
+    }
+    paintMarks();
+    paintPicks();
+  }
+  function paintMarks(): void {
+    document.documentElement.dataset['marks'] = S.marks ? 'on' : 'off';
+    for (const b of $$('.viewer .tg')) b.setAttribute('aria-pressed', String(S.marks));
+  }
+  let fullQ: Question | null = null;
+  function setFull(q: Question, on: boolean): void {
+    if (fullQ !== null && fullQ !== q) setFull(fullQ, false);
+    const v = viewOf(q);
+    if (on === v.root.classList.contains('full')) return;
+    closePop();
+    if (on) {
+      v.ph = h('div', { class: 'v-ph', style: `height:${v.root.offsetHeight}px` });
+      v.root.before(v.ph);
+      v.root.classList.add('full');
+      document.documentElement.classList.add('noscroll');
+      fullQ = q;
+      v.full.focus({ preventScroll: true });
+    } else {
+      v.root.classList.remove('full');
+      document.documentElement.classList.remove('noscroll');
+      if (v.ph !== null) { v.ph.remove(); v.ph = null; }
+      fullQ = null;
+    }
+    paint(q);
+  }
+
+  /* ---------- the table: options are columns, facts are rows ---------- */
+  interface Row { k: 'head' | 'what' | 'level' | 'fact' | 'det'; label: string; name: string }
+  function buildRows(q: Question): { rows: Row[]; same: [string, string][] } {
+    const rows: Row[] = [{ k: 'head', label: '', name: '' }, { k: 'what', label: 'What changes', name: '' }];
+    const same: [string, string][] = [];
+    const real = q.cols.filter((o) => !o.today);
+    const lv = real.filter((o) => o.level !== '');
+    const lv0 = lv[0];
+    if (q.cols.some((o) => o.level !== '')) {
+      if (lv0 !== undefined && lv.length >= 2 && lv.length === real.length && lv.every((o) => o.level === lv0.level)) same.push(['Confidence', lv0.level]);
+      else rows.push({ k: 'level', label: 'Confidence', name: '' });
+    }
+    const names: string[] = [];
+    for (const o of q.cols) for (const [n] of o.facts) if (!names.includes(n)) names.push(n);
+    for (const n of names) {
+      const vals = q.cols.map((o) => o.facts.find((f) => f[0] === n)?.[1]);
+      const v0 = vals[0];
+      if (v0 !== undefined && vals.every((x) => x === v0)) same.push([n, v0]);
+      else rows.push({ k: 'fact', name: n, label: n });
+    }
+    if (q.cols.some((o) => o.details.length > 0 || o.why !== '')) rows.push({ k: 'det', label: '', name: '' });
+    return { rows, same };
+  }
+
+  function buildQuestion(q: Question): HTMLElement {
+    const { rows, same } = buildRows(q);
+    const cmp = h('div', { class: 'cmp', style: `--N:${q.cols.length};--R:${rows.length}`, 'data-layout': 'grid', 'data-q': q.n });
+    const grid = h('div', { class: 'grid', role: 'group', 'aria-labelledby': 'h' + q.n });
+    grid.append(h('div', { class: 'lab' }, rows.map((r) => h('div', { class: 'c' + (r.k === 'head' ? ' head' : ' k ' + r.k) }, r.label))));
+    for (const o of q.cols) {
+      const col = h('div', { class: 'opt' + (o.ref ? ' ref' : '') + (o.rec ? ' rec' : ''), 'data-k': o.k, 'data-i': o.i });
+      for (const r of rows) {
+        let c: HTMLElement;
+        if (r.k === 'head') {
+          const eb = o.rec ? h('span', { class: 'eb rec' }, 'Recommended') : h('span', { class: 'eb' });
+          c = h('div', { class: 'c head' }, eb, h('div', { class: 'ti' }, h('b', { class: 'lt' }, o.letter), h('span', { class: 'tt' }, o.title)),
+            q.hasShots && !o.shots.some((s) => s !== undefined) ? h('span', { class: 'noscr' }, 'no screen') : null,
+            o.ref ? h('span', { class: 'refnote' }, 'For comparison') : pickBtn(q, o, false));
+        } else if (r.k === 'what') c = h('div', { class: 'c lead', 'data-label': r.label }, o.what);
+        else if (r.k === 'level') c = h('div', { class: 'c' + (o.level === '' ? ' dimc' : ''), 'data-label': r.label }, o.level === '' ? (o.today ? '' : 'not given') : o.level);
+        else if (r.k === 'fact') { const f = o.facts.find((x) => x[0] === r.name); c = h('div', { class: 'c' + (f === undefined ? ' dimc' : ''), 'data-label': r.label }, f === undefined ? 'not given' : f[1]); }
+        else c = h('div', { class: 'c detc' }, o.details.length > 0 || o.why !== '' ? popBtn('Details', () => [h('h4', {}, h('b', { class: 'lt' }, o.letter), o.title), o.why === '' ? null : h('p', {}, h('b', {}, o.level === '' ? 'Why: ' : `Why ${o.level}: `), o.why), o.details.map((d) => h('p', {}, d))]) : null);
+        col.append(c);
+      }
+      col.addEventListener('click', (e) => {
+        const t = elOf(e.target);
+        if (o.ref || (t !== null && t.closest('button,a,textarea,input') !== null) || String(getSelection()) !== '') return;
+        pick(q, o);
+      });
+      grid.append(col);
+    }
+    q.stack = Math.max(0, q.cols.findIndex((o) => o.rec && !o.ref));
+    const bar = h('div', { class: 'stackbar' },
+      h('button', { class: 'arrow', type: 'button', 'aria-label': 'Previous option', onclick: () => { stackGo(q, -1); } }, icon('left')),
+      h('div', { class: 'who' }, h('span', { class: 'pos' }), h('span', { class: 'nm' })),
+      h('button', { class: 'arrow', type: 'button', 'aria-label': 'Next option', onclick: () => { stackGo(q, 1); } }, icon('right')));
+    let sx: number | null = null;
+    let sy = 0;
+    grid.addEventListener('pointerdown', (e) => { if (cmp.dataset['layout'] === 'stack' && e.pointerType !== 'mouse') { sx = e.clientX; sy = e.clientY; } });
+    grid.addEventListener('pointerup', (e) => {
+      if (sx === null) return;
+      const dx = e.clientX - sx;
+      const dy = e.clientY - sy;
+      sx = null;
+      if (Math.abs(dx) > 50 && Math.abs(dx) > 1.5 * Math.abs(dy)) stackGo(q, dx < 0 ? 1 : -1);
+    });
+    grid.addEventListener('pointercancel', () => { sx = null; });
+
+    // footer: the comment field is always there, so opening it moves nothing (owner item 5)
+    const ta = h('textarea', { class: 'note', rows: '1', placeholder: 'Comment, if any (it counts as an answer)', 'aria-label': 'Comment on question ' + q.n });
+    ta.addEventListener('input', () => { S.note[q.n] = ta.value; save(); refresh(); });
+    ta.value = S.note[q.n] ?? '';
+    const qb = (kind: Quick, label: string): HTMLButtonElement => h('button', { class: 'qk', type: 'button', 'data-q': q.n, 'data-kind': kind, 'aria-pressed': 'false', onclick: () => { quick(q, kind); } }, label);
+    const foot = h('div', { class: 'foot' }, ta,
+      q.type === 'multi' ? qb('all', 'Take all') : null, q.type === 'rank' ? qb('any', 'Any order') : null, qb('skip', 'Skip'),
+      same.length > 0 ? popBtn(`Same for all (${same.length})`, () => [h('dl', { class: 'same' }, same.map(([n, v]) => [h('dt', {}, n), h('dd', {}, v)]))]) : null);
+    cmp.append(bar, grid);
+
+    const recs = q.cols.filter((o) => o.rec && !o.ref);
+    const whys = recs.filter((o) => o.why !== '').map((o) => o.why);
+    const quiet = META.notes[String(q.n)];
+    const chat = D.chats[q.chat];
+    const head = h('header', { class: 'qh' },
+      h('div', { class: 'folio num' }, String(q.n).padStart(2, '0')),
+      h('div', { class: 'qt' }, D.chats.length > 1 && chat !== undefined ? h('p', { class: 'qchat' }, chat.name) : null, h('h2', { id: 'h' + q.n }, q.title),
+        whys.length > 0 ? h('p', { class: 'why' }, h('b', {}, 'Why recommended: '), whys.join('; ')) : null,
+        q.type === 'one' ? null : h('p', { class: 'kindq' }, q.type === 'multi' ? 'Pick any number: every option has its own checkbox under the screens, or take them all at the bottom.' : 'Click the options in order: the first one you click goes first.')),
+      h('div', { class: 'qx' }, q.ctx === '' ? null : h('p', { class: 'line' }, q.ctx),
+        quiet === undefined ? null : h('p', { class: 'quiet' }, quiet),
+        q.more.length > 0 ? popBtn('Details', () => q.more.map((t) => h('p', {}, t))) : null));
+    return h('section', { class: 'q', id: 'q' + q.n, 'data-q': q.n, 'data-chat': q.chat }, head, q.hasShots ? buildViewer(q) : null, h('div', { class: 'qb' }, cmp, foot));
+  }
+
+  function stackGo(q: Question, d: number): void { q.stack = clamp(q.stack + d, 0, q.cols.length - 1); paintStack(q); }
+  const cmpOf = (q: Question): HTMLElement => need(`.cmp[data-q="${q.n}"]`);
+  function paintStack(q: Question): void {
+    const cmp = cmpOf(q);
+    $$('.opt', cmp).forEach((e) => { e.classList.toggle('on', Number(e.dataset['k']) === q.stack); });
+    const o = q.cols[q.stack];
+    if (o === undefined) return;
+    need('.pos', cmp).textContent = `${q.stack + 1} of ${q.cols.length}${o.rec ? ', recommended' : ''}`;
+    const nm = need('.nm', cmp);
+    nm.replaceChildren(h('b', { class: 'lt' }, o.letter), h('span', { class: 't' }, o.title), icon('check', 'ck'));
+    nm.classList.toggle('picked', isPicked(q, o));
+    const [p, n] = $$<HTMLButtonElement>('.arrow', cmp);
+    if (p !== undefined) p.disabled = q.stack === 0;
+    if (n !== undefined) n.disabled = q.stack === q.cols.length - 1;
+  }
+  function layout(q: Question): void {
+    const cmp = cmpOf(q);
+    const labw = parseFloat(getComputedStyle(cmp).getPropertyValue('--labw')) || 132;
+    const per = (cmp.clientWidth - labw) / q.cols.length;
+    const want = innerWidth < 600 || per < 220 ? 'stack' : 'grid';
+    if (cmp.dataset['layout'] !== want) cmp.dataset['layout'] = want;
+    if (want === 'stack') paintStack(q);
+  }
+
+  /* ---------- summary strip, top bar ---------- */
+  function buildStrip(): HTMLElement {
+    const rows = D.qs.map((q) => {
+      const rec = q.cols.filter((o) => o.rec && !o.ref).map((o) => o.label).join(', ');
+      return h('a', { class: 'sr', href: '#q' + q.n, 'data-q': q.n },
+        h('span', { class: 'n' }, String(q.n).padStart(2, '0')), h('span', { class: 't' }, q.title),
+        h('span', { class: 'r', title: rec }, rec === '' ? (q.type === 'one' ? 'no recommendation' : q.type === 'multi' ? 'pick several' : 'order') : rec),
+        h('span', { class: 'a' }, icon('check'), h('span', { class: 'tx' }, '\u00a0')));
+    });
+    return h('section', { class: 'strip', 'aria-labelledby': 'strip-h' },
+      h('div', { class: 'strip-h' }, h('h2', { id: 'strip-h' }, 'Summary'), h('button', { class: 'btn go', id: 'accept', type: 'button', onclick: acceptRecs }, 'Accept recommendations')),
+      h('div', { class: 'sr hd' }, h('span', { class: 'n' }), h('span', { class: 't' }, REPORT ? 'Change' : 'Question'), h('span', { class: 'r' }, 'Recommended'), h('span', { class: 'a' }, 'My answer')), rows);
+  }
+
+  function refresh(): void {
+    if (D.qs.length === 0) return;
+    for (const q of D.qs) {
+      const cmp = cmpOf(q);
+      $$('.opt', cmp).forEach((e) => { e.classList.toggle('picked', picks(q).includes(Number(e.dataset['i']))); });
+      const r = need(`.sr[data-q="${q.n}"]`);
+      r.classList.toggle('done', answered(q));
+      const t = answerText(q) || (hasNote(q) ? 'comment' : '');
+      // A no-break space keeps an empty answer cell one line high, so the row does not change height on the first answer.
+      need('.a .tx', r).textContent = t === '' ? '\u00a0' : t;
+      need('.a', r).title = t;
+      need('.a .ico', r).style.visibility = answered(q) ? 'visible' : 'hidden';
+      if (cmp.dataset['layout'] === 'stack') paintStack(q);
+      for (const b of $$(`.qk[data-q="${q.n}"]`)) b.setAttribute('aria-pressed', String(b.dataset['kind'] === 'all' ? picks(q).length === q.cols.filter((o) => !o.ref).length : S.skip[q.n] === b.dataset['kind']));
+    }
+    const n = D.qs.filter(answered).length;
+    need('#count').textContent = `${n} of ${D.qs.length}`;
+    need('#copy').classList.toggle('ready', n > 0);
+    document.documentElement.style.setProperty('--prog', (n / D.qs.length * 100) + '%');
+    need<HTMLButtonElement>('#accept').disabled = recLeft() === 0;
+    paintPicks();
+  }
+
+  function buildBar(): HTMLElement {
+    const chats = D.chats.map((c) => h('button', { class: 'chat', type: 'button', title: 'Copy the chat name', onclick: (e) => { copyAndFlash(e, () => c.name); } },
+      h('b', {}, c.name), c.account === '' ? null : h('span', { class: 'acc' }, c.account)));
+    const copy = h('button', { class: 'btn copy', id: 'copy', type: 'button', onclick: (e) => { copyAndFlash(e, answersText); } },
+      h('span', { class: 'no' }, 'Copy answers'), h('span', { class: 'ok', 'aria-hidden': 'true' }, 'Copied'));
+    return h('div', { class: 'bar' }, h('div', { class: 'wrap' }, chats, D.qs.length > 0 ? [h('span', { class: 'count', id: 'count' }), copy] : null));
+  }
+
+  /* ---------- keys ---------- */
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      if (pop !== null) { closePop(); e.preventDefault(); }
+      else if (fullQ !== null) { setFull(fullQ, false); e.preventDefault(); }
+      return;
+    }
+    const t = elOf(e.target);
+    if (t !== null && t.matches('input, textarea, select')) return;
+    const vr = fullQ === null ? t?.closest<HTMLElement>('.viewer') : fullQ.v?.root;
+    if (vr === undefined || vr === null) return;
+    const q = questionOf(vr);
+    const v = q?.v;
+    if (q === undefined || v === null || v === undefined) return;
+    if (v.pl !== null && t?.closest('.handle') === null && v.pl.handleKey(e)) { e.preventDefault(); return; }
+    const f = $('.frame.curtain', v.canvas);
+    const mv = f === null ? undefined : setX.get(f);
+    if (mv !== undefined && (e.key === 'ArrowLeft' || e.key === 'ArrowRight') && t?.closest('.handle, .v-player') === null) {
+      mv(viewState(q).x + (e.key === 'ArrowLeft' ? -2 : 2) * (e.shiftKey ? 5 : 1));
+      save();
+      e.preventDefault();
+    }
+  });
+
+  /* ---------- prose below the questions: code copy buttons, auto-height live frames ---------- */
+  document.addEventListener('click', (e) => {
+    const b = elOf(e.target)?.closest('pre button');
+    const code = b?.nextElementSibling;
+    if (!(b instanceof HTMLElement) || !code) return;
+    void copyText(code.textContent ?? '').then((ok) => {
+      if (!ok) return;
+      const was = b.textContent;
+      b.textContent = 'Copied';
+      window.setTimeout(() => { b.textContent = was; }, 2000);
+    });
+  });
+  addEventListener('message', (e) => {
+    const data: unknown = e.data;
+    const hgt = isRec(data) ? data['rpH'] : undefined;
+    if (typeof hgt !== 'number') return;
+    for (const f of $$<HTMLIFrameElement>('iframe[data-auto]')) if (f.contentWindow === e.source) f.style.height = Math.ceil(hgt) + 'px';
+  });
+
+  /* ---------- boot ---------- */
+  async function boot(): Promise<void> {
+    const chats: Chat[] = [];
+    const qs: Question[] = [];
+    for (const el of $$('script.ask-src')) {
+      const src = (el.textContent ?? '').replace(/<\\([/!])/gu, '<$1');
+      const got = parseAsk(src, chats.length, qs.length + 1);
+      chats.push(got.chat);
+      qs.push(...got.qs);
+    }
+    D = { chats: chats.length > 0 ? chats : [{ name: document.body.dataset['chat'] ?? '', account: document.body.dataset['account'] ?? '' }], qs };
+    arrange(D.qs);
+    await probeAll(D);
+    load();
+    const app = need('#app');
+    const n = D.qs.length;
+    const recs = D.qs.filter((q) => q.cols.some((o) => o.rec)).length;
+    const word = REPORT ? (n === 1 ? 'change' : 'changes') : (n === 1 ? 'question' : 'questions');
+    const sub = n === 0 ? '' : `${n} ${word}, ${recs === n ? 'each with a recommendation' : `${recs} with a recommendation`}`;
+    const lead = h('div', { class: 'mlead' });
+    lead.innerHTML = META.lead;
+    const wrap = h('div', { class: 'wrap' },
+      h('header', { class: 'mast' }, h('p', { class: 'kind' }, META.title), h('h1', {}, META.doc), lead.childNodes.length > 0 ? lead : null, sub === '' ? null : h('p', { class: 'sub' }, sub)),
+      n > 0 ? buildStrip() : null, D.qs.map(buildQuestion));
+    const rest = document.getElementById('rest');
+    if (rest !== null) wrap.append(rest);
+    app.replaceChildren(buildBar(), h('main', {}, wrap));
+    document.title = `${META.title}: ${META.doc}`;
+    const ro = new ResizeObserver((es) => { for (const e of es) { const q = e.target instanceof HTMLElement ? questionOf(e.target) : undefined; if (q !== undefined) layout(q); } });
+    for (const q of D.qs) { layout(q); ro.observe(cmpOf(q)); }
+    for (const q of D.qs) if (q.v !== null) paint(q);
+    refresh();
+    // Decode every still once, in the background, so the first switch to any screen is instant.
+    const keep: HTMLImageElement[] = [];
+    const warm = (): void => { for (const sh of allShots(D)) if (sh.ok && sh.kind === 'img') { const i = new Image(); i.src = mediaUrl(sh.file); void i.decode().catch(() => undefined); keep.push(i); } };
+    if (typeof window.requestIdleCallback === 'function') window.requestIdleCallback(warm);
+    else window.setTimeout(warm, 1);
+    // oxlint-disable-next-line no-underscore-dangle -- the name check.mts reads
+    window.__r2keep = keep;
+    // oxlint-disable-next-line no-underscore-dangle -- the name check.mts reads
+    window.__r2 = { S, get D() { return D; }, answersText, setFull, paint };
+    document.body.dataset['ready'] = '1';
+  }
+  boot().catch((err: unknown) => {
+    need('#app').textContent = 'The page did not open: ' + (err instanceof Error ? err.message : String(err));
+    console.error(err);
+    document.body.dataset['ready'] = 'error';
+  });
+})();
