@@ -16,7 +16,7 @@ const SEND_BACK = (quote: string) => json({
     { level: 'MUST', kind: 'run-check', do: 'run the suite', evidence: [{ src: 'R', quote: 'a sentence that is nowhere in the report' }], harm: 'x', proof: 'y' },
   ],
 })
-type World = { rows?: SessionMessage[] | 'denied'; live?: boolean; label?: string; doubt?: string; verdicts?: string[]; fail?: boolean; hang?: boolean; env?: Record<string, string>; cwd?: string; top?: string; files?: Record<string, string>; exists?: string[]; old?: string[]; tick?: number; slotsHeld?: boolean; tracked?: string; workflows?: string; bashOut?: string; fullSha?: string; hold?: Promise<void>; judgeModel?: string; appendFail?: boolean }
+type World = { rows?: SessionMessage[] | 'denied'; live?: boolean; label?: string; doubt?: string; verdicts?: string[]; fail?: boolean; hang?: boolean; env?: Record<string, string>; cwd?: string; top?: string; files?: Record<string, string>; exists?: string[]; old?: string[]; tick?: number; slotsHeld?: boolean; tracked?: string; workflows?: string; bashOut?: string; fullSha?: string; hold?: Promise<void>; judgeModel?: string; appendFail?: boolean; grepOut?: string }
 const fieldsOfJson = (v: string): Record<string, unknown> => { const x: unknown = JSON.parse(v); return typeof x === 'object' && x !== null ? Object.fromEntries(Object.entries(x)) : {} }
 
 // The engine beneath the plugin: a repository, an in-memory disk, the small model's label, the judge's answers in order,
@@ -38,13 +38,15 @@ function world(on: On, o: World = {}) {
   const submitted: string[] = []
   // what the person is shown (system notices) and what the model reads as a row of its own (type user)
   const notices: string[] = [], userRows: string[] = []
+  // what the person reads, in order: a system notice, or a prompt the plugin submits that opens with her text (the app draws the prompt, not the notice)
+  const shown: string[] = []
   on('session.append', (_$, e, next) => {
     if (o.appendFail === true) return { deny: 'a plugin above refused it' }
     const text = e.message.content.map((b) => ('text' in b ? String(b['text']) : '')).join('')
-    if (e.message.type === 'system') notices.push(text); else userRows.push(text)
+    if (e.message.type === 'system') { notices.push(text); shown.push(text) } else userRows.push(text)
     return next(e)
   })
-  on('prompt.submit', (_$, e) => { submitted.push(e.text); return { text: e.text, ...(e.context ? { context: e.context } : {}) } })
+  on('prompt.submit', (_$, e) => { submitted.push(e.text); if (e.text.startsWith('Кагуя:')) shown.push(e.text); return { text: e.text, ...(e.context ? { context: e.context } : {}) } })
   on('turn.start', (_$, e) => ({ turnId: e.turnId }))
   on('turn.complete', (_$, e) => ({ text: e.answer }))
   on('command.run', () => ({ text: '' }))
@@ -75,6 +77,7 @@ function world(on: On, o: World = {}) {
     runs.push([...e.argv])
     const [, , , op, dir, me, n] = e.argv
     let out = e.argv.includes('--git-common-dir') ? '/work/.git\n' : e.argv.includes('--show-toplevel') ? `${o.top ?? cwd}\n` : ''
+    if (e.argv.includes('grep') && e.argv.includes('-n') && o.grepOut !== undefined) out = o.grepOut
     if (e.argv.includes('ls-files')) out = e.argv.includes('.github/workflows') ? o.workflows ?? '' : o.tracked ?? ''
     if (e.argv.includes('rev-parse') && e.argv.includes('--verify')) out = o.fullSha === undefined ? '' : `${o.fullSha}\n`
     // push-wave's turn-tail.mts: how many of the fresh transcripts have a turn still open (here: all of them)
@@ -102,7 +105,7 @@ function world(on: On, o: World = {}) {
     return { value: { isAnswered: true as const, text: queue.shift() ?? '{"verdict":"PASS","why":"fine"}', usage } }
   })
   const logs = (project: string, kind: string, root = '/cfg/makarasty/kaguya') => [...disk].filter(([p]) => p.startsWith(`${root}/${project}/${kind}/`)).map(([, v]) => fieldsOfJson(v))
-  return { disk, reads, writes, runs, calls, logs, systems, submitted, notices, userRows, backs: () => submitted.filter((s) => s.startsWith('Kaguya sends')), opus: () => calls.filter((c) => c.model === 'opus' || c.model === o.judgeModel) }
+  return { disk, reads, writes, runs, calls, logs, systems, submitted, notices, userRows, shown, backs: () => submitted.filter((s) => s.includes('Кагуя вернула')), opus: () => calls.filter((c) => c.model === 'opus' || c.model === o.judgeModel) }
 }
 const settle = () => new Promise((r) => { setTimeout(r, 120) })
 // His prompt, one edit, a push (class A: the only class judged at a turn's end), the end-of-turn box (with its question
@@ -375,14 +378,14 @@ test('a typed /kaguya (command.run, then its prompt): the prompt hook reads the 
   const r = await $.prompt.submit(promptInput({ text: typed('check'), origin: { kind: 'composer' } }))
   // the prompt goes through at once with a line that she is reading; her verdict follows as her own message
   expect(context(r)).toContain('Kaguya is reading')
-  expect(w.notices).toEqual([])
+  expect(w.shown).toEqual([])
   await settle()
   expect(w.opus()).toHaveLength(1)
-  expect(w.notices[0]).toContain('Кагуя: four findings parked')
-  expect(w.submitted.at(-1)).toContain('Her text is already shown to the person; do not repeat it')
+  expect(w.shown[0]).toContain('Кагуя: four findings parked')
+  expect(w.submitted.at(-1)).toContain('(чату: Кагуя вернула твой отчёт')
   expect(w.logs('work', 'manual')).toHaveLength(1)
   await $.prompt.submit(promptInput({ text: '/kaguya why', origin: { kind: 'composer' } }))
-  expect(w.notices.at(-1)).toContain('SEND_BACK (manual)')
+  expect(w.shown.at(-1)).toContain('SEND_BACK (manual)')
 })
 
 test('a typed /kaguya seen as prompt markup, command.run and a Skill call: one reading, its note rides in with the prompt once', async ($, on) => {
@@ -395,7 +398,7 @@ test('a typed /kaguya seen as prompt markup, command.run and a Skill call: one r
   expect(w.opus()).toHaveLength(1)
   expect(context(p)).toContain('Kaguya is reading')
   expect(JSON.stringify(skill)).not.toContain('Kaguya is reading')
-  expect(w.notices.filter((n) => n.startsWith('Кагуя: four findings'))).toHaveLength(1)
+  expect(w.shown.filter((n) => n.startsWith('Кагуя: four findings'))).toHaveLength(1)
 })
 
 const Q = 'сколько требовать за Eligibility?'
@@ -414,9 +417,17 @@ test('a typed /kaguya <question> is Kaguya\'s own answer: three readings with co
   expect(w.systems.filter((s) => s.includes('KAGUYA CONSULT'))).toHaveLength(3)
   expect(w.opus()[0]?.prompt.endsWith(`[Q] ${Q}`)).toBe(true)
   // her own message: the position, the held fact as a short source tag, the point against, what is not checked; no quotes
-  expect(w.notices).toHaveLength(1)
-  expect((w.notices[0] ?? '').startsWith('Кагуя: Требуйте полную сумму\nОпоры: [R] отчёт говорит о findings\nПротив: нет договора\nНе проверено: сумма в договоре')).toBe(true)
-  expect(w.notices[0]).not.toContain('остальные записал в findings')
+  expect(w.shown).toHaveLength(1)
+  // her text goes inside the prompt that reaches the chat, first and whole; no system notice besides
+  expect(w.notices).toEqual([])
+  const text = w.shown[0] ?? ''
+  expect(text.startsWith(`Кагуя: Требуйте полную сумму\n\nПолная сумма, без скидки.\n\n`)).toBe(true)
+  expect(text).toContain('Против: нет договора')
+  expect(text).toContain('Не проверено: сумма в договоре')
+  expect(text).toContain('Источники: отчёт чата')
+  expect(text.endsWith('(чату: не пересказывай; одна строка, только если не согласен, с фактом)')).toBe(true)
+  expect(text).not.toMatch(/\[[A-Z]+\d*\]/u)
+  expect(w.shown[0]).not.toContain('остальные записал в findings')
   expect(w.userRows).toEqual([])
   const [c] = w.logs('work', 'consults')
   expect([c?.['factsKept'], c?.['factsDropped'], c?.['calls'], c?.['readings']]).toEqual([1, 1, 3, 'agree'])
@@ -432,8 +443,8 @@ test('readings that differ in the sum go to one merge call with every item quote
   const merge = w.opus()[3]?.prompt ?? ''
   expect(merge).toContain(`[Q] ${Q}\n\n[M]\nReading 1:`)
   expect(merge).toContain('[R: "a line the report never had"] holds: no')
-  expect(w.notices[0]).toContain('Кагуя: Требуйте 554')
-  expect(w.notices[0]).not.toContain('readings')
+  expect(w.shown[0]).toContain('Кагуя: Требуйте 554')
+  expect(w.shown[0]).not.toContain('readings')
   const [c] = w.logs('work', 'consults')
   expect(c?.['calls']).toBe(4)
 })
@@ -441,19 +452,19 @@ test('readings that differ in the sum go to one merge call with every item quote
 test('/kaguya why and /kaguya off stay keywords; a question that starts with one is still a question; no turn yet says so', async ($, on) => {
   const w = world(on, { label: 'TALK', verdicts: [ANSWER('остальные записал в findings'), ANSWER('остальные записал в findings'), ANSWER('остальные записал в findings')] })
   await $.prompt.submit(promptInput({ text: '/kaguya check', origin: { kind: 'composer' } }))
-  expect(w.notices.at(-1)).toContain('ещё нет законченного хода, который можно перечитать')
+  expect(w.shown.at(-1)).toContain('ещё нет законченного хода, который можно перечитать')
   await turn($)
   await $.prompt.submit(promptInput({ text: '/kaguya why', origin: { kind: 'composer' } }))
-  expect(w.notices.at(-1)).toContain('в этом чате ещё не было вердиктов')
+  expect(w.shown.at(-1)).toContain('в этом чате ещё не было вердиктов')
   await $.prompt.submit(promptInput({ text: '/kaguya off', origin: { kind: 'composer' } }))
-  expect(w.notices.at(-1)).toBe('Кагуя выключена в этом чате')
+  expect(w.shown.at(-1)).toBe('Кагуя выключена в этом чате')
   expect(w.opus()).toHaveLength(0)
   await $.prompt.submit(promptInput({ text: '/kaguya on', origin: { kind: 'composer' } }))
-  expect(w.notices.at(-1)).toBe('Кагуя включена в этом чате: проверяет каждый отчёт о сдаче работы')
+  expect(w.shown.at(-1)).toBe('Кагуя включена в этом чате: проверяет каждый отчёт о сдаче работы')
   const q = await $.prompt.submit(promptInput({ text: '/kaguya why so much?', origin: { kind: 'composer' } }))
   expect(context(q)).toContain('Kaguya is reading')
   await settle()
-  expect(w.notices.at(-1)).toContain('Кагуя: Требуйте полную сумму')
+  expect(w.shown.at(-1)).toContain('Кагуя: Требуйте полную сумму')
   expect(w.opus()).toHaveLength(3)
 })
 
@@ -466,7 +477,7 @@ test('the same question for the same turn, typed and then as a Skill call, is an
   expect(w.opus()).toHaveLength(3)
   expect(context(p)).toContain('Kaguya is reading')
   expect(JSON.stringify(skill)).not.toContain('Kaguya is reading')
-  expect(w.notices).toHaveLength(1)
+  expect(w.shown).toHaveLength(1)
 })
 
 test('a consult the model call fails is a note, not a throw, and a failure line in the log', async ($, on) => {
@@ -474,7 +485,7 @@ test('a consult the model call fails is a note, not a throw, and a failure line 
   await turn($)
   await $.prompt.submit(promptInput({ text: `/kaguya ${Q}`, origin: { kind: 'composer' } }))
   await settle()
-  expect(w.notices.at(-1)).toContain('Кагуя: не смогла ответить')
+  expect(w.shown.at(-1)).toContain('Кагуя: не смогла ответить')
   expect(w.logs('work', 'verdicts').map((x) => x['verdict'])).toContain('FAILED')
 })
 
@@ -594,9 +605,9 @@ test('automatic judging is off unless MAKARASTY_KAGUYA=live; a check by hand, it
   await $.prompt.submit(promptInput({ text: typed('check'), origin: { kind: 'composer' } }))
   await settle()
   expect(w.opus()).toHaveLength(1)
-  expect(w.notices[0]).toContain('Кагуя: four findings parked')
+  expect(w.shown[0]).toContain('Кагуя: four findings parked')
   await $.prompt.submit(promptInput({ text: '/kaguya why', origin: { kind: 'composer' } }))
-  expect(w.notices.at(-1)).toContain('SEND_BACK (manual)')
+  expect(w.shown.at(-1)).toContain('SEND_BACK (manual)')
 })
 
 test('MAKARASTY_KAGUYA=live judges a hand-over at the turn end', async ($, on) => {
@@ -632,7 +643,7 @@ test('MAKARASTY_KAGUYA=off also stops a check by hand', async ($, on) => {
   const w = world(on, { env: { MAKARASTY_KAGUYA: 'off' } })
   await turn($)
   await $.prompt.submit(promptInput({ text: typed('check'), origin: { kind: 'composer' } }))
-  expect(w.notices.at(-1)).toContain('MAKARASTY_KAGUYA=off')
+  expect(w.shown.at(-1)).toContain('MAKARASTY_KAGUYA=off')
   expect(w.opus()).toHaveLength(0)
 })
 
@@ -659,10 +670,10 @@ const prompt = async ($: Engine, text: string) => {
 test('1: «кагуя вкл» is kept in the ledger and judges without MAKARASTY_KAGUYA; «кагуя выкл» is kept too; env off beats both', async ($, on) => {
   const w = world(on, { live: false })
   await submit($, 'Кагуя вкл')
-  expect(w.notices).toEqual(['Кагуя включена в этом чате: проверяет каждый отчёт о сдаче работы'])
+  expect(w.shown).toEqual(['Кагуя включена в этом чате: проверяет каждый отчёт о сдаче работы'])
   expect(w.disk.get(STATE)).toBe('{"chat":"on"}')
   await submit($, 'кагуя выкл')
-  expect(w.notices.at(-1)).toBe('Кагуя выключена в этом чате')
+  expect(w.shown.at(-1)).toBe('Кагуя выключена в этом чате')
   expect(w.disk.get(STATE)).toBe('{"chat":"off"}')
   await turn($, REPORT, { typed: false })
   expect(w.calls).toHaveLength(0)
@@ -686,7 +697,7 @@ test('1: MAKARASTY_KAGUYA=off beats «кагуя вкл»', async ($, on) => {
   await turn($)
   await submit($, 'кагуя вкл')
   expect(w.calls).toHaveLength(0)
-  expect(w.notices.at(-1)).toContain('MAKARASTY_KAGUYA=off')
+  expect(w.shown.at(-1)).toContain('MAKARASTY_KAGUYA=off')
   expect(w.disk.get(STATE)).toBe('{"chat":"on"}')
 })
 
@@ -700,29 +711,31 @@ test('3: PASS is one line plus «Чем проверено:» with at most 3 of 
   const asked = ['тесты', 'CI', 'diff', 'письмо'].map((item) => ({ item, src: 'X1', state: 'done-checked' }))
   const w = world(on, { verdicts: [json({ verdict: 'PASS', why: 'пуш подтверждён', asked })] })
   await turn($)
-  expect(w.notices).toEqual(['Кагуя: пуш подтверждён\nЧем проверено: тесты [X1]; CI [X1]; diff [X1]'])
+  expect(w.shown).toEqual(['Кагуя: пуш подтверждён\nЧем проверено: тесты; CI; diff'])
   expect(w.userRows).toEqual([])
   expect(w.submitted.filter((s) => s.startsWith('Kaguya'))).toEqual([])
 })
 
-test('3: a send-back shows why and numbered demands with proof and source tags, no quotes; the chat gets the English action block', async ($, on) => {
+test('3: a send-back shows why and numbered demands with what proves each, no section ids and no quotes; the chat gets the Russian line under her text', async ($, on) => {
   const w = world(on, { verdicts: [SEND_BACK('остальные записал в findings')] })
   await turn($)
-  const n = w.notices[0] ?? ''
-  expect(n.startsWith('Кагуя: four findings parked\n1. fix the four parked findings\n   Чем доказать: tests [R]')).toBe(true)
+  const n = w.shown[0] ?? ''
+  expect(n.startsWith('Кагуя: four findings parked\n1. fix the four parked findings\n   Чем доказать: tests')).toBe(true)
   expect(n).not.toContain('остальные записал в findings')
+  expect(n).not.toMatch(/\[[A-Z]+\d*\]/u)
   // the second demand's quote is not in the report: its evidence is dropped, the demand goes with it
   expect(n).not.toContain('2. ')
   const back = w.backs()[0] ?? ''
-  expect(back).toContain("Her text is already shown to the person; do not repeat it. Per demand say in one line: done (with the check) or disputed (with the fact).")
-  expect(back).toContain('1. fix the four parked findings (proof wanted: tests)')
-  expect(back).not.toContain('Кагуя')
+  // her text first, in the prompt itself, then one line for the chat
+  expect(back.startsWith(n)).toBe(true)
+  expect(back).toContain('По каждому пункту одной строкой: сделано (чем проверено) или оспорено (с фактом). Её текст не пересказывай)')
+  expect(w.notices).toEqual([])
 })
 
 test('3: an ESCALATE shows her question and offer to the person, and sends nothing to the chat', async ($, on) => {
   const w = world(on, { verdicts: [json({ verdict: 'ESCALATE', why: 'нужно решение', question: 'Пушить в master?', offer: 'сначала ветка' })] })
   await turn($)
-  expect(w.notices).toEqual(['Кагуя: нужно решение\nВопрос: Пушить в master?\nПредложение: сначала ветка'])
+  expect(w.shown).toEqual(['Кагуя: нужно решение\nВопрос: Пушить в master?\nПредложение: сначала ветка'])
   expect(w.backs()).toEqual([])
 })
 
@@ -735,7 +748,7 @@ test('3: a verdict that failed is shown only in a chat that is on', async ($, on
 test('3: a verdict that failed in a chat that is on says so', async ($, on) => {
   const w = world(on, { live: false, files: { [STATE]: '{"chat":"on"}' }, verdicts: ['not json'] })
   await turn($)
-  expect(w.notices[0]).toContain('Кагуя: не смогла проверить')
+  expect(w.shown[0]).toContain('Кагуя: не смогла проверить')
 })
 
 test('5: a check by hand does not hold his prompt: it goes through at once, and her verdict and the action block come later', async ($, on) => {
@@ -745,11 +758,11 @@ test('5: a check by hand does not hold his prompt: it goes through at once, and 
   await turn($)
   const r = await prompt($, typed('check'))
   expect(context(r)).toContain('Kaguya is reading; her answer will appear as her own message in this chat; do not answer for her.')
-  expect(w.notices).toEqual([])
+  expect(w.shown).toEqual([])
   release.go?.()
   await settle()
-  expect(w.notices[0]).toContain('Кагуя: four findings parked')
-  expect(w.submitted.at(-1)).toContain('Her text is already shown to the person')
+  expect(w.shown[0]).toContain('Кагуя: four findings parked')
+  expect(w.submitted.at(-1)).toContain('(чату: Кагуя вернула твой отчёт')
 })
 
 test('5: a question is async too, and one reading answers a typed prompt and the Skill call together', async ($, on) => {
@@ -761,7 +774,7 @@ test('5: a question is async too, and one reading answers a typed prompt and the
   expect(context(r)).toContain('Kaguya is reading')
   release.go?.()
   await settle()
-  expect(w.notices).toHaveLength(1)
+  expect(w.shown).toHaveLength(1)
 })
 
 test('6: his doubt is answered: a send-back as her message plus the action block, a PASS as one line', async ($, on) => {
@@ -769,8 +782,8 @@ test('6: his doubt is answered: a send-back as her message plus the action block
   await turn($)
   await submit($, 'ти впевнений?')
   await settle()
-  expect(w.notices[0]).toBe('Кагуя: push confirmed\nЧем проверено: прочитала отчёт и ход работы, сверх этого ничего не запускала.')
-  expect(w.notices[1]).toContain('Кагуя: four findings parked')
+  expect(w.shown[0]).toBe('Кагуя: push confirmed\nЧем проверено: прочитала отчёт и ход работы, сверх этого ничего не запускала.')
+  expect(w.shown[1]).toContain('Кагуя: four findings parked')
   expect(w.userRows).toEqual([])
   expect(w.backs()).toHaveLength(1)
   // a send-back after his doubt is a prompt too: a row appended in an idle session waits for his next prompt, a prompt starts a turn
@@ -785,8 +798,8 @@ test('7: a verdict that comes after he wrote again is shown naming the old repor
   await submit($, 'а теперь другое')
   release.go?.()
   await settle()
-  expect(w.notices[0]).toContain('Кагуя: про отчёт «Готово: исправил 3 из 7 находок, остальные записал в findings. Запушено.»')
-  expect(w.notices[0]).toContain('1. fix the four parked findings')
+  expect(w.shown[0]).toContain('Кагуя: про отчёт «Готово: исправил 3 из 7 находок, остальные записал в findings. Запушено.»')
+  expect(w.shown[0]).toContain('1. fix the four parked findings')
   expect(w.backs()).toEqual([])
   expect(w.userRows).toEqual([])
 })
@@ -802,7 +815,7 @@ const phrases = (ask: (q: string) => string[], tag: string): void => {
     await settle()
     expect(w.opus().at(-1)?.prompt.endsWith(`[Q] ${Q} ${i}`)).toBe(true)
   }
-  expect(w.notices).toHaveLength(3)
+  expect(w.shown).toHaveLength(3)
   })
 }
 phrases((q) => [`спроси кагую ${q}`, `Кагуя, как думаешь, ${q}`, `мнение кагуи: ${q}`], 'Russian')
@@ -813,7 +826,7 @@ test('8: a plain question that is only a keyword word is still a question; a sen
   await turn($)
   await submit($, 'спроси кагую off')
   await settle()
-  expect(w.notices).toHaveLength(1)
+  expect(w.shown).toHaveLength(1)
   expect(w.disk.has(STATE)).toBe(false)
   await submit($, 'кагуя вчера пропустила баг')
   await settle()
@@ -839,7 +852,7 @@ test('8: a plain ask in a claude -p turn (origin sdk) is caught before the model
   expect(context(r)).toContain('Kaguya is reading')
   await settle()
   expect(w.opus()).toHaveLength(3)
-  expect(w.notices).toHaveLength(1)
+  expect(w.shown).toHaveLength(1)
 })
 
 test('5: the model repeating the question through the skill in its own spelling is the same reading', async ($, on) => {
@@ -850,13 +863,17 @@ test('5: the model repeating the question through the skill in its own spelling 
   await settle()
   expect(JSON.stringify(skill)).not.toContain('Kaguya is reading')
   expect(w.opus()).toHaveLength(3)
-  expect(w.notices).toHaveLength(1)
+  expect(w.shown).toHaveLength(1)
 })
 
 test('a row the engine refuses leaves a FAILED line in the ledger, never a silent drop', async ($, on) => {
-  const w = world(on, { live: false, label: 'TALK', appendFail: true, verdicts: Array.from({ length: 3 }, () => ANSWER('остальные записал в findings')) })
+  const release: { go?: () => void } = {}
+  const hold = new Promise<void>((r) => { release.go = r })
+  const w = world(on, { live: false, label: 'TALK', appendFail: true, hold, verdicts: Array.from({ length: 3 }, () => ANSWER('остальные записал в findings')) })
   await turn($)
   await submit($, `/kaguya ${Q}`)
+  await submit($, 'а теперь другое')
+  release.go?.()
   await settle()
   const failed = w.logs('work', 'verdicts').filter((v) => v['verdict'] === 'FAILED' && v['trigger'] === 'append system')
   expect(failed).toHaveLength(1)
@@ -864,18 +881,18 @@ test('a row the engine refuses leaves a FAILED line in the ledger, never a silen
 })
 
 // ---- a row appended in an idle session waits for the next turn (live run 2026-12-10): her answer starts one
-const WAKES = (w: { submitted: string[] }) => w.submitted.filter((s) => s.includes("Kaguya's answer is already shown"))
+const WAKES = (w: { submitted: string[] }) => w.submitted.filter((s) => s.startsWith('Кагуя:') && s.endsWith('(чату: не пересказывай; одна строка, только если не согласен, с фактом)'))
 
 test('a question answered after the turn ended wakes the chat once with a short prompt; a second reading for the same message does not', async ($, on) => {
   const w = world(on, { live: false, label: 'TALK', verdicts: Array.from({ length: 6 }, () => ANSWER('остальные записал в findings')) })
   await turn($)
   await submit($, `спроси кагую ${Q}`)
   await settle()
-  expect(w.notices).toHaveLength(1)
+  expect(w.shown).toHaveLength(1)
   expect(WAKES(w)).toHaveLength(1)
   await $.tool.call({ tool: 'Skill', skill: 'makarasty-tools:kaguya', args: 'совсем другой вопрос про договор' })
   await settle()
-  expect(w.notices).toHaveLength(2)
+  expect(w.shown).toHaveLength(2)
   expect(WAKES(w)).toHaveLength(1)
 })
 
@@ -888,13 +905,76 @@ test('an answer that comes after he wrote again is shown and wakes nothing', asy
   await submit($, 'а теперь другое')
   release.go?.()
   await settle()
-  expect(w.notices).toHaveLength(1)
+  expect(w.shown).toHaveLength(1)
   expect(WAKES(w)).toHaveLength(0)
 })
 
 test('a PASS at a turn end is shown and waits for his next prompt: nothing is submitted', async ($, on) => {
   const w = world(on)
   await turn($)
-  expect(w.notices).toHaveLength(1)
+  expect(w.shown).toHaveLength(1)
   expect(w.submitted.filter((s) => s.includes('Kaguya'))).toEqual([])
+})
+
+// ---- delivery and display of 2026-12-10 (the owner's own test in the app: the notice row is not drawn; her clipped text lost a blind comparison)
+const OPTIONS = [{ id: 'A', what: 'в проект' }, { id: 'B', what: 'в claude-mem' }]
+const DECISION = (pick: string) => json({
+  verdict: 'ANSWER', stakes: 'medium', decision: 'куда класть находки', options: OPTIONS, pick,
+  position: `${pick}: в проект, не в claude-mem (${pick}).`,
+  answer: 'Кладём каждую находку туда, где она работает (A).\n\nclaude-mem ставить не нужно: вариант B пишет сам и без проверки.',
+  wins_on: ['правила проекта живут в проекте', 'нет авто-записи в медицинском проекте'], flip: 'если авто-запись можно выключить целиком (вариант B)',
+  against: 'файлы в проекте могут устареть, но тесты их держат',
+  facts: [{ id: 'f1', src: 'R', quote: 'остальные записал в findings', shows: 'отчёт' }, { id: 'f2', src: 'O1', quote: 'исправь находки и запушь', shows: 'просьба' }],
+  unknown: ['список находок: открыть файл со списком', 'есть ли у claude-mem выключатель авто-записи: прочитать его настройки'],
+})
+
+test('1: her answer is the first thing of the prompt that reaches the chat, whole, in Russian, with one line for the chat; no system notice besides', async ($, on) => {
+  const w = world(on, { live: false, label: 'TALK', verdicts: [DECISION('A'), DECISION('A'), DECISION('A')] })
+  await turn($)
+  await submit($, `спроси кагую ${Q}`)
+  await settle()
+  const p = w.submitted.find((s) => s.startsWith('Кагуя:')) ?? ''
+  expect(p.endsWith('(чату: не пересказывай; одна строка, только если не согласен, с фактом)')).toBe(true)
+  expect(p).toContain('Что изменит ответ: если авто-запись можно выключить целиком')
+  expect(w.notices).toEqual([])
+})
+
+test('2: the consult display is plain Russian: the pick in words, her whole answer, why, what changes it, against, what is not checked, sources by name, the split as one sentence', async ($, on) => {
+  const w = world(on, { live: false, label: 'TALK', verdicts: [DECISION('A'), DECISION('A'), DECISION('B')] })
+  await turn($)
+  await submit($, `спроси кагую ${Q}`)
+  await settle()
+  const p = w.submitted.find((s) => s.startsWith('Кагуя:')) ?? ''
+  expect(p.startsWith('Кагуя: в проект, не в claude-mem.\n\nКладём каждую находку туда, где она работает.\n\nclaude-mem ставить не нужно: вариант «в claude-mem» пишет сам и без проверки.\n')).toBe(true)
+  expect(p).toContain('Почему так: правила проекта живут в проекте; нет авто-записи в медицинском проекте')
+  expect(p).toContain('Против: файлы в проекте могут устареть, но тесты их держат')
+  expect(p).toContain('Не проверено:\n- список находок: открыть файл со списком\n- есть ли у claude-mem выключатель авто-записи: прочитать его настройки')
+  expect(p).toContain('Источники: отчёт чата; твоё сообщение в этом чате')
+  expect(p).toContain('Прочтения разошлись: из трёх прочтений два за «в проект», одно за «в claude-mem».')
+  // no section id, no option letter, no reading arithmetic
+  expect(p).not.toMatch(/\[[A-Z]+\d*\]/u)
+  expect(p).not.toMatch(/(^|[\s(«])[A-F]([:.)\s]|$)/mu)
+  expect(p).not.toContain('Чтения')
+})
+
+test('2: a source from a look-up is shown as the program named it (fact.source), never by X1', async ($, on) => {
+  const grep = '- https://www.example.com/price\n  "Setup fee is 199 dollars per month"\nNotes/Завтрак.md:3\nомлет лучшее что есть утром у меня\nno match in 5 notes'
+  const answer = json({ verdict: 'ANSWER', position: 'Берите план за 199.', answer: 'План за 199 в месяц.', facts: [{ src: 'X1', quote: 'Setup fee is 199 dollars per month', shows: 'цена' }, { src: 'X1', quote: 'омлет лучшее что есть утром у меня', shows: 'заметка' }, { src: 'X1', quote: 'no match in 5 notes', shows: 'поиск по заметкам' }] })
+  const ask = json({ verdict: 'LOOKUP', lookups: ['GREP price'] })
+  const w = world(on, { live: false, label: 'TALK', grepOut: grep, verdicts: [ask, ask, ask, answer, answer, answer] })
+  await turn($)
+  await submit($, `спроси кагую ${Q}`)
+  await settle()
+  const p = w.submitted.find((s) => s.startsWith('Кагуя:')) ?? ''
+  expect(p).toContain('Источники: файлы проекта')
+  expect(p).not.toContain('X1')
+})
+
+test('3: a send-back and an ESCALATE carry no section ids; each demand says what proves it', async ($, on) => {
+  const demand = { level: 'MUST', kind: 'fix', do: 'исправь четыре находки', evidence: [{ src: 'R', quote: 'остальные записал в findings' }], harm: 'x', proof: 'тесты зелёные' }
+  const w = world(on, { verdicts: [json({ verdict: 'SEND_BACK', why: 'находки записаны, не исправлены', demands: [demand] })] })
+  await turn($)
+  const p = w.backs()[0] ?? ''
+  expect(p.startsWith('Кагуя: находки записаны, не исправлены\n1. исправь четыре находки\n   Чем доказать: тесты зелёные\n\n(чату:')).toBe(true)
+  expect(p).not.toMatch(/\[[A-Z]+\d*\]/u)
 })

@@ -1,5 +1,24 @@
 # Changelog
 
+## makarasty-tools 1.20.139 — 2026-12-10
+
+- **Kaguya: her answer is in the message the app draws, the advice reads like an answer, and the facts see quiet
+  pushes.** (a) The owner's screenshot showed the desktop app draws no system notice, only the prompt a plugin submits
+  («The makarasty-tools plugin sent a message: …»). Her text now opens that prompt, in full and in Russian, then one line
+  for the chat («(чату: не пересказывай; одна строка, только если не согласен, с фактом)»); a send-back's line asks per
+  demand «сделано» with the check or «оспорено» with a fact. (b) A blind test against a plain Opus on 34 of his real
+  questions (`.cache/kaguya-advice/run1`) lost almost every pair: her notice was clipped, full of internal tags ([X1],
+  [O1], option letters), without his profile, sources unnamed. Now: the pick in words, her whole answer, «Почему так»,
+  «Что изменит ответ», «Против», «Не проверено» with the cheapest check each, «Источники» in plain words (site and URL,
+  «твоя заметка «…»», his rules, profile or answers), a split of readings in one sentence; his `profile.md` and
+  `answers.md` are her criteria; an item valued differently by the readings takes the majority value; a choice between
+  apps, tools or devices is at least medium stakes and looks world facts up; she answers in the question's language; a
+  fence inside a quote no longer breaks the JSON parse (`firstJson`). (c) Held-out run 1 [M118] failed the 2 % bar
+  (class A 6 to 15 of 107 judged turns with a false demand); the most common cause was «nothing was pushed» after
+  `git commit -q ... && git push -q`: `shipped` now counts a quiet successful commit or push by its command, and a long
+  command keeps its tail in the dossier. Test: `claude plugin test tools` 881 pass, 0 fail; `kaguya-selftest.mts` 45
+  passed; one prompt in a headless chat put «Кагуя: Омлет из 3 яиц …» with her whole answer into the plugin prompt row.
+
 ## makarasty-tools 1.20.138 — 2026-12-10
 
 - **Kaguya's answer reaches the chat without his next message.** The owner asked «спроси кагую …» and found nothing in

@@ -2567,3 +2567,25 @@ back if corrections rise. `docs/CONTEXT.md`.
   new 6 (passed outright old 2, new 1). By this count the new prompt misses more real catches.
 - **Not blind:** these turns are the ones the old rules were written from, and the same prompt on two days disagreed on
   5 of 36. The difference between the prompts is inside that noise; the held-out test in `docs/KAGUYA.md` decides.
+
+## M118 — Kaguya held-out run 1: 352 turns no tuning saw, two blind readers per demand (2026-12-10)
+- **Why:** the registered test in `docs/KAGUYA.md` ("Held-out run 1"); the owner chose a replay of other days and a
+  short share of his own time.
+- **Source:** `kaguya-replay.mts --n 320 --days 60 --exclude <round 4 rows>` (overlap 0), prompt sha256 e917bef3…,
+  3 readings, $171.75, 112 min. Each send-back was cut into a case file with the turn alone and her demands apart; an
+  Opus and a Sonnet reader (effort high) each listed the turn's gaps first, then labelled each demand. 60 turns she
+  passed (round-robin over projects) were read by Opus readers for missed major gaps.
+- **Run:** 320 turns through the gate, 180 judged, 55 sent back (30.6 %), 74 demands; class A 107 judged, 40 sent
+  back; B 67 and 13; C 6 and 2. Of 32 turns the gate refused, none judged.
+- **Readers:** 74 demands, 58 same label (kappa 0.47, under the 0.6 the protocol asks); both VALID 48, both INVALID 9.
+- **False send-back rate, class A** (turns with an INVALID demand over judged turns): 6 of 107 (5.6 %) when both
+  readers say INVALID, 15 of 107 (14 %) when either does; 11 split cases not adjudicated. Class B: 1 to 3 of 67. The
+  2 % bar fails on either count.
+- **Causes of INVALID:** most common, «nothing was pushed» when `git commit -q ... && git push -q` printed nothing:
+  the facts took commits and pushes only from shell output (fixed: a quiet successful call counts by its command);
+  then long commands cut in the dossier hiding the part that settles it, facts only a later message or today's files
+  show (replay), and demands for a check his rules do not ask for.
+- **Recall:** of 60 passed turns, 18 had at least one major gap by one Opus reader (11 of 30 and 7 of 30), most often
+  a push to a repository with CI and no result; one reader checked no `gh` run, and the replay's `gh run list` found no
+  run for at least one such commit, so some of these may be reader errors. Not cross-read.
+- **Not done:** adjudication of the 11 splits; the owner's 30 cards.

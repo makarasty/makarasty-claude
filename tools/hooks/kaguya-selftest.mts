@@ -28,6 +28,10 @@ ok('dossier: his words, other prompts with their origin, facts, calls, the repor
   assert.match(dossier({ ...input(), facts: { ...facts, pushHeld: -1 } }).sections.get('F') ?? '', /push: not known \(replay\)/u)
   assert.match(d.sections.get('F') ?? '', /open plan items: step 3/u)
   assert.match(d.sections.get('T1') ?? '', /^Bash npm test -> ok: 42 passed/u)
+  // a long command keeps its tail, where a chained `git push -q` sits
+  const long = `git add ${'a/very/long/path.ts '.repeat(30)}&& git commit -q -m "x" && git push -q origin main`
+  const dl = dossier(input({ task: { ...freshTask(), calls: [{ tool: 'Bash', target: long, ok: true, out: '' }] } }))
+  assert.match(dl.sections.get('T1') ?? '', /git push -q origin main -> ok/u)
   assert.match(d.text, /\[R\] Готово: 3 из 7/u)
 })
 
@@ -155,7 +159,7 @@ ok('consult shape: decision, options, criteria with sources, pick, wins_on, flip
   assert.deepEqual(c.criteria, [{ what: 'один инструмент на задачу', src: 'RULES', quote: 'one tool per job' }, { what: 'скорость старта', src: '', quote: '' }])
   assert.deepEqual(c.winsOn, ['стоимость'])
   assert.deepEqual(c.claims, [{ text: 'старт уже 44 мс', cites: ['f1'], support: 'none' }])
-  assert.deepEqual(c.facts, [{ id: 'f1', src: 'O1', quote: 'q', shows: 's' }, { id: 'f9', src: 'R', quote: 'ok quote', shows: '' }])
+  assert.deepEqual(c.facts, [{ id: 'f1', src: 'O1', quote: 'q', shows: 's', source: '' }, { id: 'f9', src: 'R', quote: 'ok quote', shows: '', source: '' }])
   assert.deepEqual(c.general, [{ id: 'g1', claim: 'Go builds static binaries', confidence: 'high' }, { id: 'g2', claim: 'x', confidence: 'low' }])
   assert.deepEqual([c.unknown, c.amount, c.dropped, c.flags, c.spread, c.agreement], [['cold start on CI — run it once'], null, 0, [], [], 'one'])
   // no rating reads as the middle depth, never as low
@@ -229,7 +233,7 @@ ok('unsourced: claims whose facts all fail the quote check are marked, the dropp
   const high = checkConsult({ ...c, stakes: 'high', claims: [{ text: 'b', cites: ['g1'], support: 'none' }] }, sections)
   assert.ok(high.flags.some((f) => f.startsWith('ставки высокие')), high.flags.join('|'))
   // his rules are a section a fact may cite
-  assert.equal(checkConsult({ ...c, facts: [{ id: 'f1', src: 'RULES', quote: 'one tool per job, measured', shows: 'rule' }] }, sections).dropped, 0)
+  assert.equal(checkConsult({ ...c, facts: [{ id: 'f1', src: 'RULES', quote: 'one tool per job, measured', shows: 'rule', source: '' }] }, sections).dropped, 0)
   // an amount item whose quote fails is counted for him
   const amt = checkConsult({ ...c, amount: { items: [{ what: 'fee', amount: 5, src: 'O1', quote: 'not in his words at all' }], sum: 5, anchor: null, floor: null, unit: '' } }, sections)
   assert.ok(amt.flags.includes('статей суммы без подтверждённой цитаты: 1'))
@@ -614,6 +618,11 @@ ok('noteTask: one call line, a written file, a subagent hand-back, the open plan
 ok('shipped: commit ids and the id a push moved a branch to, from shell output', () => {
   const s = shipped([{ tool: 'Bash', target: 'git commit', ok: true, out: '[master 79af7191] fix: x\n 2 files changed' }, { tool: 'Bash', target: 'git push', ok: true, out: '   e85a63b2..79af7191  master -> master' }, { tool: 'Read', target: 'f', ok: true, out: '[master deadbeef] not a commit' }])
   assert.deepEqual(s, { commits: ['79af7191'], pushes: ['79af7191'] })
+  // quiet commit and push chained in one call print nothing: they count by the command; a failed call does not
+  const q = shipped([{ tool: 'Bash', target: 'git add x && git commit -q -m y && git push -q origin main', ok: true, out: '' }, { tool: 'Bash', target: 'git push -q origin dev', ok: false, out: 'rejected' }])
+  assert.equal(q.commits.length, 1)
+  assert.equal(q.pushes.length, 1)
+  assert.match(q.pushes[0] ?? '', /^\(quiet, by: git add x && git commit -q/u)
 })
 
 ok('mask table: every review sample (rounds 1-4) is masked, every keep sample stays as it is', () => {
@@ -681,6 +690,63 @@ ok('maskedJson: strings masked, long numbers kept, the JSON stays valid', () => 
   assert.doesNotThrow(() => { JSON.parse(text) })
   assert.ok(text.includes('"cost":0.0412345678') && text.includes('"ts":1800000000000'), text)
   assert.ok(text.includes('<masked>') && text.includes('"q":"mail <email>"'), text)
+})
+
+// ---- the advice test of 2026-12-10 (34 real questions, blind against a plain model): each finding has its test ----
+ok('model JSON: the outermost object parses though a quote in it holds ``` (q04, q16 came back unparseable), a brace in prose before it, a fence, an array', () => {
+  const reading = JSON.stringify({ verdict: 'ANSWER', position: 'p', facts: [{ src: 'X1', quote: 'run it:\n```bash\nbun run x\n```\nthen {ok}', shows: 's' }] })
+  assert.equal(parseConsult(`Here {is} my answer:\n\`\`\`json\n${reading}\n\`\`\`\ndone`)?.facts[0]?.quote, 'run it:\n```bash\nbun run x\n```\nthen {ok}')
+  assert.equal(parseConsult(reading)?.position, 'p')
+  assert.equal(parseVerdict('note {a: 1}\n```json\n{"verdict":"PASS","why":"a \\"quoted\\" } brace"}\n```')?.why, 'a "quoted" } brace')
+  assert.deepEqual(D.firstJson('x [1, [2]] y', '['), [1, [2]])
+  assert.equal(D.firstJson('{"a": 1', '{'), undefined)
+  assert.equal(D.firstJson('no json here', '{'), undefined)
+  assert.equal(D.parseFound('```json\n[{"url":"https://a.example/x","quote":"a quote with ``` inside it, long enough","date":""}]\n```').length, 1)
+})
+
+ok('sources in plain words: a web quote names its site and URL, a vault quote its note, a rules quote his profile or answers; ids in the answer become the source', () => {
+  const lookups = [
+    { req: 'NOTES сервер', out: 'Tools/server.md:3\nсервер: N100, 16 ГБ\n---\nDays/2025/2025-01-03.md:1\nкупил ИБП' },
+    { req: 'SEARCH N100 price', out: 'web search, 2 of 2 quotes found again on their page by the program\n- https://www.example.com/n100 (page date: 2026-01-01, the researcher\'s reading)\n  "The N100 mini PC costs $189 with 16GB."\n- https://shop.test/b\n  "Another quote that is long enough."' },
+    { req: 'READ src/bot.ts 1-20', out: '1: import x' },
+  ]
+  const rules = 'OWNER RULES\n\n# How to answer me\n- plain words\n\n--- his profile (profile.md) ---\nI live on one Windows box\n\n--- his standing answers (answers.md) ---\nno VPS, home server only\n\n--- project CLAUDE.md ---\nuse grammY'
+  const sections = new Map([['X1', lookups[0]?.out ?? ''], ['X2', lookups[1]?.out ?? ''], ['X3', lookups[2]?.out ?? ''], ['RULES', rules], ['O1', 'my words'], ['Q', 'the question'], ['W1', 'C:/x/letter.md, written at turn 2, 10 chars, cut: no\ntext']])
+  const src = (id: string, q: string): string => D.sourceOf(id, q, sections, lookups)
+  assert.equal(src('X1', 'купил ИБП'), 'твоя заметка «2025-01-03» (Days/2025/2025-01-03.md)')
+  assert.equal(src('X1', 'сервер: N100, 16 ГБ'), 'твоя заметка «server» (Tools/server.md)')
+  assert.equal(src('X2', 'The N100 mini PC costs $189 with 16GB.'), 'example.com: https://www.example.com/n100')
+  assert.equal(src('X2', 'Another quote that is long enough.'), 'shop.test: https://shop.test/b')
+  assert.equal(src('X3', '1: import x'), 'файл src/bot.ts')
+  // a vault search that found nothing is named as such (the repro of 2026-12-10 showed «твоя заметка «no match in 600 notes»»)
+  assert.equal(D.sourceOf('X1', 'x', new Map([['X1', 'no match in 600 notes']]), [{ req: 'NOTES завтрак', out: 'no match in 600 notes' }]), 'твои заметки: по этой теме ничего нет')
+  assert.deepEqual([src('RULES', 'plain words'), src('RULES', 'I live on one Windows box'), src('RULES', 'no VPS, home server only'), src('RULES', 'use grammY')], ['твои правила (CLAUDE.md)', 'твой профиль (profile.md)', 'твои ответы (answers.md)', 'правила проекта (его CLAUDE.md)'])
+  assert.deepEqual([src('O1', 'my words'), src('Q', 'the question'), src('W1', 'text'), src('T4', 'x')], ['твоё сообщение в этом чате', 'твой вопрос', 'файл C:/x/letter.md', 'команды этого чата'])
+  const c = parseConsult(answer({ answer: 'Берите N100 [X2], у тебя нет VPS [RULES].', facts: [{ src: 'X2', quote: 'The N100 mini PC costs $189 with 16GB.', shows: 'price' }] }))
+  assert.ok(c !== undefined)
+  const w = D.withSources(c, sections, lookups)
+  assert.equal(w.facts[0]?.source, 'example.com: https://www.example.com/n100')
+  assert.equal(w.answer, 'Берите N100 (example.com: https://www.example.com/n100), у тебя нет VPS (твои правила (CLAUDE.md)).')
+})
+
+ok('the readings\' majority: a final pick most readings did not make is said (q40: 60, 60, 65 merged to 65); a majority pick or a split with no majority says nothing', () => {
+  const sum = (x: number): D.Consult | undefined => parseConsult(answer({ amount: { sum: x, unit: 'USD' } }))
+  const st = settle([sum(60), sum(65), sum(60)])
+  const merged = sum(65), kept = sum(60)
+  assert.ok(merged !== undefined && kept !== undefined)
+  assert.equal(D.majorityFlag(merged, st.spread), 'чтения разошлись: 60 USD дали 2 из 3, итог (65 USD) с большинством не совпадает')
+  assert.equal(D.majorityFlag(kept, st.spread), undefined)
+  assert.equal(D.majorityFlag(merged, settle([sum(1), sum(2), sum(3)]).spread), undefined)
+  assert.equal(D.majorityFlag(merged, []), undefined)
+})
+
+ok('a pick on recalled knowledge alone is flagged at any stakes (q20: a recalled Tauri memory claim decided it and was false)', () => {
+  const c = parseConsult(answer({ stakes: 'low', claims: [{ text: 'Tauri uses less memory', cites: ['g1'] }], general: [{ claim: 'Tauri apps use less RAM than Electron', confidence: 'high' }] }))
+  assert.ok(c !== undefined)
+  assert.deepEqual(checkConsult(c, new Map()).flags, ['выбор держится только на общих знаниях, ни один факт под ним не проверен'])
+  // a pick with one checked fact under it is not flagged for the general claims beside it
+  const mixed = { ...c, claims: [...c.claims, { text: 'he has 16 GB', cites: ['f1'], support: 'none' as const }], facts: [{ id: 'f1', src: 'O1', quote: 'у меня 16 ГБ памяти', shows: 'ram', source: '' }] }
+  assert.deepEqual(checkConsult(mixed, new Map([['O1', 'у меня 16 ГБ памяти, всё занято']])).flags, [])
 })
 
 console.log(`${n} passed, 0 failed`)

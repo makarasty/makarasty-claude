@@ -56,6 +56,8 @@ export function recordWrite(files: readonly Written[], tool: string, input: Reco
 export const carryOwner = (t: Task, owner: readonly Prompt[] = t.owner): Prompt[] => [...t.ownerEarlier, ...owner].slice(-8)
 
 const cap = (s: string, n: number): string => (s.length > n ? `${s.slice(0, n)} …[${s.length - n} more]` : s)
+// one line with its middle cut: a command on a [T]/[E] line
+const midCut = (s: string, head: number, tail: number): string => (s.length > head + tail ? `${s.slice(0, head)} …[${s.length - head - tail} cut]… ${s.slice(-tail)}` : s)
 export const headTail = (s: string, head: number, tail: number): string => (s.length > head + tail ? `${s.slice(0, head)}\n…[${s.length - head - tail} cut]…\n${s.slice(-tail)}` : s)
 
 export type Facts = { edits: number; commits: string[]; pushes: string[]; ci: string; agents: number; plan: string[]; pushHeld: number; batch: number; truncated: boolean; lookupsLeft: number; cls: string; label: string; diffState?: string; checks?: string }
@@ -94,7 +96,8 @@ export function dossier(d: DossierIn): Dossier {
     `truncated: ${f.truncated ? 'yes' : 'no'}`, ...(f.diffState === undefined ? [] : [`diff: ${f.diffState}`]), ...(f.checks === undefined ? [] : [`checks this repo has: ${f.checks}`]), `lookups_left: ${f.lookupsLeft}`, `trigger: class ${f.cls}, label ${f.label}`].join('\n'))
   // tool calls, one line each; the reads go first when the section is over its cap
   // the output's head and tail: a command's result (a test summary, an exit) is usually at its end
-  let calls = d.task.calls.map((c) => ({ c, line: `${c.tool} ${cap(c.target.replace(/\s+/gu, ' '), 100)} -> ${c.ok ? 'ok' : 'error'}: ${headTail(c.out.replace(/\s+/gu, ' '), 80, 100)}` }))
+  // a long command keeps its tail too: `... && git push -q` at its end settled 4 false demands of held-out run 1 (M118)
+  let calls = d.task.calls.map((c) => ({ c, line: `${c.tool} ${midCut(c.target.replace(/\s+/gu, ' '), 140, 140)} -> ${c.ok ? 'ok' : 'error'}: ${headTail(c.out.replace(/\s+/gu, ' '), 80, 100)}` }))
   const size = (): number => calls.reduce((n, x) => n + x.line.length + 8, 0)
   if (size() > 24000) calls = calls.filter((x) => !/^(Read|Grep|Glob)$/u.test(x.c.tool))
   // the checks go last: shadow 2026-12-08 (a 355-call side session) lost its typecheck run of 50 min before to this cap,
@@ -105,7 +108,7 @@ export function dossier(d: DossierIn): Dossier {
   }
   calls.forEach((x, i) => { add(`T${i + 1}`, x.line) })
   // earlier tasks of this session, newest kept: a check run there still counts unless this task changed the code since
-  let earlier = d.task.earlier.filter((c) => !isRead(c)).map((c) => ({ c, line: `${c.tool} ${cap(c.target.replace(/\s+/gu, ' '), 100)} -> ${c.ok ? 'ok' : 'error'}: ${headTail(c.out.replace(/\s+/gu, ' '), 60, 100)}` }))
+  let earlier = d.task.earlier.filter((c) => !isRead(c)).map((c) => ({ c, line: `${c.tool} ${midCut(c.target.replace(/\s+/gu, ' '), 100, 100)} -> ${c.ok ? 'ok' : 'error'}: ${headTail(c.out.replace(/\s+/gu, ' '), 60, 100)}` }))
   while (earlier.reduce((n, x) => n + x.line.length + 8, 0) > 12000) {
     const i = earlier.findIndex((x) => !isCheck(x.c))
     earlier = i < 0 ? earlier.slice(1) : [...earlier.slice(0, i), ...earlier.slice(i + 1)]
@@ -173,10 +176,31 @@ const rec = (v: unknown): Record<string, unknown> => (typeof v === 'object' && v
 const s = (v: unknown): string => (typeof v === 'string' ? v : '')
 const list = (v: unknown): unknown[] => (Array.isArray(v) ? v : [])
 const strs = (v: unknown): string[] => list(v).filter((x): x is string => typeof x === 'string')
-const jsonObject = (text: string): Record<string, unknown> | undefined => {
-  const body = /```(?:json)?\s*([\s\S]*?)```/u.exec(text)?.[1] ?? text.slice(text.indexOf('{'), text.lastIndexOf('}') + 1)
-  try { return rec(JSON.parse(body)) } catch { return undefined }
+/** The first JSON value opened by `open` in a model's text that parses, fenced or not. Each candidate bracket is matched to
+ *  its closing one with strings and escapes respected, so a ``` or a brace inside a quoted string never cuts it (advice
+ *  test 2026-12-10: a vault quote holding ``` ended a non-greedy fence match, and q04 and q16 came back unparseable). The
+ *  outermost value wins: a candidate nested in it is reached only when the outer one failed to parse. */
+export function firstJson(text: string, open: '{' | '['): unknown {
+  const close = open === '{' ? '}' : ']'
+  let tries = 0
+  for (let i = text.indexOf(open); i >= 0 && tries < 50; i = text.indexOf(open, i + 1), tries++) {
+    let depth = 0, inStr = false, esc = false
+    for (let j = i; j < text.length; j++) {
+      const ch = text[j]
+      if (inStr) { if (esc) esc = false; else if (ch === '\\') esc = true; else if (ch === '"') inStr = false; continue }
+      if (ch === '"') inStr = true
+      else if (ch === '{' || ch === '[') depth++
+      else if (ch === '}' || ch === ']') {
+        depth--
+        if (depth > 0) continue
+        if (ch === close) { try { return JSON.parse(text.slice(i, j + 1)) } catch { /* not JSON: the next candidate */ } }
+        break
+      }
+    }
+  }
+  return undefined
 }
+const jsonObject = (text: string): Record<string, unknown> | undefined => { const v = firstJson(text, '{'); return v === undefined ? undefined : rec(v) }
 /** The one JSON object of the judge's answer (bare or in a fence), checked; undefined when there is none or it is malformed. */
 export function parseVerdict(text: string): Verdict | undefined {
   const o = jsonObject(text)
@@ -202,8 +226,10 @@ const LEVELS = ['low', 'medium', 'high'] as const
 const levelOf = (v: unknown): Level | undefined => LEVELS.find((x) => x === v)
 /** The higher of two ratings: a reading that sees more may raise the stakes the frame set, never lower them. */
 export const higher = (a: Level, b: Level): Level => (LEVELS.indexOf(a) >= LEVELS.indexOf(b) ? a : b)
-/** A quote the program checks word for word in section `src`; `id` (f1, f2, …) is what a claim cites. */
-export type Fact = { id: string; src: string; quote: string; shows: string }
+/** A quote the program checks word for word in section `src`; `id` (f1, f2, …) is what a claim cites. `source` is the
+ *  program's, set after the check: where the quote comes from in words the owner reads (a site and its URL, his note's
+ *  title, his rules, a file path); '' until then. */
+export type Fact = { id: string; src: string; quote: string; shows: string; source: string }
 /** One item of an amount, and the quote that carries it. */
 export type Item = { what: string; amount: number; src: string; quote: string }
 /** A pick that is an amount: `sum` is its items added up (the model's own sum only when it gave no items); `anchor` what to
@@ -278,7 +304,7 @@ export function parseConsult(text: string): Consult | undefined {
   const o = jsonObject(text)
   const verdict = (['ANSWER', 'LOOKUP'] as const).find((v) => v === o?.['verdict'])
   if (o === undefined || verdict === undefined) return undefined
-  const facts = list(o['facts']).map(rec).flatMap((f, i) => (typeof f['src'] === 'string' && f['src'] !== '' && typeof f['quote'] === 'string' ? [{ id: s(f['id']) || `f${i + 1}`, src: f['src'].replace(/^\[|\]$/gu, ''), quote: f['quote'], shows: s(f['shows']) }] : []))
+  const facts = list(o['facts']).map(rec).flatMap((f, i) => (typeof f['src'] === 'string' && f['src'] !== '' && typeof f['quote'] === 'string' ? [{ id: s(f['id']) || `f${i + 1}`, src: f['src'].replace(/^\[|\]$/gu, ''), quote: f['quote'], shows: s(f['shows']), source: '' }] : []))
   const general = list(o['general']).map(rec).flatMap((g, i) => (s(g['claim']) === '' ? [] : [{ id: s(g['id']) || `g${i + 1}`, claim: s(g['claim']), confidence: levelOf(g['confidence']) ?? 'low' }]))
   const claims = list(o['claims']).map(rec).flatMap((k) => (s(k['text']) === '' ? [] : [{ text: s(k['text']), cites: strs(k['cites']), support: 'none' as const }]))
   const c: Consult = {
@@ -343,10 +369,78 @@ export function checkConsult(c: Consult, sections: ReadonlyMap<string, string>):
   if (claims.length === 0) flags.push('ни одно утверждение ответа не ссылается на факт: ответ без источников')
   else if (bare.length === claims.length) flags.push(`без источника: ни один факт под ответом не прошёл проверку цитат (отброшено фактов: ${dropped})`)
   else if (bare.length > 0) flags.push(`без источника ${bare.length} из ${claims.length} утверждений: ${bare.map((k) => k.text).join('; ')}`)
-  if (c.stakes === 'high' && claims.length > 0 && !claims.some((k) => k.support === 'fact')) flags.push('ставки высокие, а выбор держится только на общих знаниях: проверить фактом до решения')
+  // a world fact recalled, not looked up, once carried a pick and was false (advice test 2026-12-10, q20: Tauri against
+  // Electron memory on Windows): a pick on general knowledge alone is said as such at any stakes, high ones louder
+  if (claims.length > 0 && !claims.some((k) => k.support === 'fact') && claims.some((k) => k.support === 'general')) {
+    flags.push(c.stakes === 'high' ? 'ставки высокие, а выбор держится только на общих знаниях: проверить фактом до решения' : 'выбор держится только на общих знаниях, ни один факт под ним не проверен')
+  }
   const loose = c.amount?.items.filter((it) => !quoteHolds(it, sections)).length ?? 0
   if (loose > 0) flags.push(`статей суммы без подтверждённой цитаты: ${loose}`)
   return { ...c, facts, claims, criteria, dropped: c.dropped + dropped, flags: [...c.flags, ...flags] }
+}
+
+/** The rule files' parts as `rules()` in kaguya.ts joins them: each header and how the owner reads it. */
+export const RULE_PARTS: readonly (readonly [string, string])[] = [
+  ['--- his profile (profile.md) ---', 'твой профиль (profile.md)'],
+  ['--- his standing answers (answers.md) ---', 'твои ответы (answers.md)'],
+  ['--- project CLAUDE.md ---', 'правила проекта (его CLAUDE.md)'],
+]
+const hostOf = (url: string): string => { try { return new URL(url).host.replace(/^www\./u, '') } catch { return url } }
+/** Where a quote of section `src` comes from, in words the owner reads (advice test 2026-12-10: facts cited as `[X2]`
+ *  read as unsourced to him, 16-29 % against 91-94 % for a plain model that named its sites). `lookups` are the reading's
+ *  look-ups in order (X1 is the first): a web quote names its site and URL, a vault quote its note, a READ its file. */
+export function sourceOf(src: string, quote: string, sections: ReadonlyMap<string, string>, lookups: readonly LookupResult[]): string {
+  const id = src.replace(/^\[|\]$/gu, ''), q = norm(quote), sec = sections.get(id) ?? ''
+  if (id === 'Q') return 'твой вопрос'
+  if (/^OE\d+$/u.test(id)) return 'твоё прежнее сообщение в этом чате'
+  if (/^O\d+$/u.test(id)) return 'твоё сообщение в этом чате'
+  if (id === 'RULES') {
+    const at = norm(sec).indexOf(q)
+    const part = RULE_PARTS.map(([h, label]) => ({ i: norm(sec).indexOf(h), label })).filter((p) => p.i >= 0 && (at < 0 || p.i <= at)).sort((a, b) => b.i - a.i)[0]
+    return part?.label ?? 'твои правила (CLAUDE.md)'
+  }
+  const x = /^X(\d+)$/u.exec(id)
+  if (x !== null) {
+    const l = lookups[Number(x[1]) - 1]
+    const req = l?.req.trim() ?? '', out = l?.out ?? sec
+    if (req.startsWith('NOTES ')) {
+      // a search that found nothing is a source too («nothing about this in his notes»), never a note named after the message
+      if (/^no match in \d+ notes/u.test(out.trim())) return 'твои заметки: по этой теме ничего нет'
+      const head = out.split('\n---\n').find((p) => norm(p).includes(q))?.split('\n')[0] ?? ''
+      const path = head.replace(/:\d+$/u, '')
+      return path === '' ? 'твои заметки' : `твоя заметка «${(path.split('/').at(-1) ?? path).replace(/\.md$/iu, '')}» (${path})`
+    }
+    if (req.startsWith('SEARCH ')) {
+      const entry = out.split(/\n(?=- https?:\/\/)/u).find((p) => norm(p).includes(q)) ?? ''
+      const url = /https?:\/\/\S+/u.exec(entry)?.[0] ?? ''
+      return url === '' ? 'поиск в интернете' : `${hostOf(url)}: ${url}`
+    }
+    const read = /^READ\s+(\S+)/u.exec(req)?.[1]
+    if (read !== undefined) return `файл ${read}`
+    const fetched = /^FETCH\s+(\S+)/u.exec(req)?.[1]
+    if (fetched !== undefined) return `${hostOf(fetched)}: ${fetched}`
+    return req.startsWith('GIT') || req.startsWith('CI') ? 'история проекта в git' : req.startsWith('TURN') ? 'команды этого чата' : 'файлы проекта'
+  }
+  const w = /^W\d+$/u.test(id) ? /^(.+?), written at turn/u.exec(sec)?.[1] : undefined
+  if (w !== undefined) return `файл ${w}`
+  const kinds: [RegExp, string][] = [[/^[RS]\d*$/u, 'отчёт чата'], [/^[TE]\d+$/u, 'команды этого чата'], [/^H\d+$/u, 'отчёт субагента'], [/^L\d+$/u, 'твоё прежнее решение'], [/^[DN]$/u, 'изменения в коде'], [/^F$/u, 'замеры программы'], [/^P\d+$/u, 'сообщение в чате']]
+  return kinds.find(([re]) => re.test(id))?.[1] ?? 'материал чата'
+}
+/** The answer with every fact's `source` set and every section id the text still carries (`[X2]`, `[O1]`, `[RULES]`)
+ *  replaced by that source in words: he reads where a fact comes from, never an id. */
+export function withSources(c: Consult, sections: ReadonlyMap<string, string>, lookups: readonly LookupResult[]): Consult {
+  const facts = c.facts.map((f) => ({ ...f, source: sourceOf(f.src, f.quote, sections, lookups) }))
+  const plain = (t: string): string => t.replace(/\s*\[((?:OE|[OPTEHSWLXRQFDN])\d*|RULES)\]/gu, (_m, id: string) => ` (${facts.find((f) => f.src === id)?.source ?? sourceOf(id, '', sections, lookups)})`)
+  return { ...c, facts, position: plain(c.position), answer: plain(c.answer), against: plain(c.against), flip: plain(c.flip), unknown: c.unknown.map(plain), winsOn: c.winsOn.map(plain) }
+}
+/** A line for him when the final answer's pick is not the one most readings made (advice test 2026-12-10, q40: two of
+ *  three readings said $60, the merge said $65 and the notice showed $65 as the answer); undefined when it is, or when no
+ *  pick had more than half. */
+export function majorityFlag(c: Consult, spread: readonly Spread[], frame: readonly Option[] = []): string | undefined {
+  const good = spread.reduce((n, x) => n + x.readings, 0), top = spread[0]
+  if (top === undefined || top.readings * 2 <= good) return undefined
+  const mine = pickOf(c, frame).label
+  return mine === top.pick ? undefined : `чтения разошлись: ${top.pick} дали ${top.readings} из ${good}, итог (${mine}) с большинством не совпадает`
 }
 
 // ---- the frame: one cheap call before any reading (method steps 1-2 of docs/KAGUYA.md) ----
@@ -372,7 +466,9 @@ Return one JSON object and nothing else:
  "criteria":[{"what":"<a criterion he holds>","src":"<the section that carries it: O1, OE2, RULES; empty for a general one>","quote":"<his words, word for word, 12-300 characters; empty for a general one>"}],
  "amount":true|false,"notes":"<a case-insensitive regex for his own notes on this topic, its key words in Russian, Ukrainian and English, e.g. завтрак|сніданок|breakfast; empty when none>",
  "search":["<a web query; only when world facts decide it (prices, specs, reviews, releases, availability) and stakes are not low>"]}
-Stakes: low = cheap to get wrong and easy to undo (a meal, a wording, a small reversible setting). medium = money, days of
+Stakes: low = cheap to get wrong, easy to undo, and no world fact decides it (a meal, a wording, a small reversible
+setting). A choice between apps, tools, devices or libraries is at least medium: a world fact (memory, speed, price)
+decides it, and a recalled one is often wrong for his machine. medium = money, days of
 work or something hard to undo (a purchase, a design choice, a dependency, a tool). high = large money, text that leaves
 the machine under his name, a migration or rewrite of a project, a public push, health, law, anything irreversible.
 Options: 2 to 5, the ones a careful expert would weigh, keeping what he has or doing nothing when that is one; ids A, B, C.
@@ -412,10 +508,7 @@ export const PAGE_SCRIPT = 'fetch(process.argv[1], { signal: AbortSignal.timeout
 export type Found = { url: string; quote: string; date: string }
 /** The researcher's array, from its final text (bare or fenced); http(s) URLs and quotes of 20-300 characters only. */
 export function parseFound(text: string): Found[] {
-  const body = /```(?:json)?\s*([\s\S]*?)```/u.exec(text)?.[1] ?? text.slice(text.indexOf('['), text.lastIndexOf(']') + 1)
-  let v: unknown
-  try { v = JSON.parse(body) } catch { return [] }
-  return list(v).map(rec).map((o) => ({ url: s(o['url']), quote: s(o['quote']), date: s(o['date']) }))
+  return list(firstJson(text, '[')).map(rec).map((o) => ({ url: s(o['url']), quote: s(o['quote']), date: s(o['date']) }))
     .filter((f) => /^https?:\/\/\S+$/u.test(f.url) && norm(f.quote).length >= 20 && norm(f.quote).length <= 300).slice(0, 5)
 }
 const ENT: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', lsquo: "'", rsquo: "'", ldquo: '"', rdquo: '"', ndash: '–', mdash: '—', hellip: '…' }
@@ -821,7 +914,7 @@ export function noteTask(t: Task, c: { tool: string; input: Record<string, unkno
   const { tool, input, ok, out } = c
   if (ok && /^(Write|Edit|MultiEdit)$/u.test(tool)) t.files = recordWrite(t.files, tool, input, c.turn)
   const target = asText(input['command'] ?? input['file_path'] ?? input['pattern'] ?? input['description'] ?? input['skill'] ?? input['url'] ?? input['recap'] ?? '')
-  t.calls.push({ tool, target: target.slice(0, 300), ok, out: keepEnds(out) })
+  t.calls.push({ tool, target: target.length > 600 ? `${target.slice(0, 300)} … ${target.slice(-300)}` : target, ok, out: keepEnds(out) })
   if (t.calls.length > 600) t.calls = t.calls.slice(-600)
   if (ok && /^(Agent|Task)$/u.test(tool)) t.handbacks.push(headTail(out, 4000, 4000))
   if (ok && tool === 'mcp__ccd_turn__update_plan' && Array.isArray(input['items'])) t.plan = input['items'].map(fieldsOf).filter((i) => i['status'] !== 'completed').map((i) => asText(i['content'])).slice(0, 12)
@@ -832,5 +925,11 @@ export function noteTask(t: Task, c: { tool: string; input: Record<string, unkno
 export function shipped(calls: readonly Call[]): { commits: string[]; pushes: string[] } {
   const commits = calls.flatMap((c) => (c.tool === 'Bash' || c.tool === 'PowerShell') ? [...c.out.matchAll(/^\[[^\]\s]+ ([0-9a-f]{7,40})\]/gmu)].map((m) => m[1] ?? '') : []).filter(Boolean)
   const pushes = calls.flatMap((c) => [...c.out.matchAll(/\b[0-9a-f]{7,40}\.\.([0-9a-f]{7,40})\s+\S+\s+->\s+\S+/gu)].map((m) => m[1] ?? '')).filter(Boolean)
-  return { commits, pushes }
+  // `git commit -q` and `git push -q` print nothing: a call that ran one and succeeded counts by its command (held-out run 1
+  // of 2026-12-10: 7 false «nothing was pushed» demands came from quiet pushes chained after the commit)
+  const quiet = (re: RegExp, seen: (out: string) => boolean) => calls.flatMap((c) => ((c.tool === 'Bash' || c.tool === 'PowerShell') && c.ok && re.test(c.target) && !seen(c.out) ? [`(quiet, by: ${c.target.slice(0, 120)})`] : []))
+  return {
+    commits: [...commits, ...quiet(/\bgit\s+(?:-C\s+\S+\s+)?commit\b/u, (o) => /^\[[^\]\s]+ [0-9a-f]{7,40}\]/mu.test(o))],
+    pushes: [...pushes, ...quiet(/\bgit\s+(?:-C\s+\S+\s+)?push\b/u, (o) => /\.\.[0-9a-f]{7,40}\s+\S+\s+->|\[new branch\]|Everything up-to-date/u.test(o))],
+  }
 }
