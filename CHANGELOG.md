@@ -1,5 +1,18 @@
 # Changelog
 
+## makarasty-tools 1.20.138 — 2026-12-10
+
+- **Kaguya's answer reaches the chat without his next message.** The owner asked «спроси кагую …» and found nothing in
+  the chat. Cause, from `--debug-file` runs of the real engine: the reading finished and `session.append` succeeded, but a
+  row appended while the session is idle is stored only when the next turn starts. Now, when a by-hand reading ends and
+  he has not written since, the hook appends the «Кагуя:» notice and submits one short prompt (her text is shown, add a
+  line only where the chat disagrees), once per owner message; a send-back after his doubt goes the same way. The plain
+  words «спроси кагую …» were missed in `claude -p` (origin `sdk`), now caught; the same question repeated through the
+  Skill no longer starts a second reading; every failure on the way back writes a FAILED line instead of vanishing.
+  Checked: one prompt, no follow-up, the transcript holds `system informational` «Кагуя: Омлет из 2–3 яиц …» 17 s after
+  the chat's last line, then the submitted prompt and the chat's «ок»; `claude plugin test tools` 877 pass, 0 fail. Not
+  checked: how the desktop app draws the notice.
+
 ## makarasty-tools 1.20.137 — 2026-12-10
 
 - **report: a before and after that look the same is refused, and a bare «Вернуть» is today's option.** The owner,

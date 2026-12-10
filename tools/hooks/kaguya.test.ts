@@ -16,7 +16,7 @@ const SEND_BACK = (quote: string) => json({
     { level: 'MUST', kind: 'run-check', do: 'run the suite', evidence: [{ src: 'R', quote: 'a sentence that is nowhere in the report' }], harm: 'x', proof: 'y' },
   ],
 })
-type World = { rows?: SessionMessage[] | 'denied'; live?: boolean; label?: string; doubt?: string; verdicts?: string[]; fail?: boolean; hang?: boolean; env?: Record<string, string>; cwd?: string; top?: string; files?: Record<string, string>; exists?: string[]; old?: string[]; tick?: number; slotsHeld?: boolean; tracked?: string; workflows?: string; bashOut?: string; fullSha?: string; hold?: Promise<void>; judgeModel?: string }
+type World = { rows?: SessionMessage[] | 'denied'; live?: boolean; label?: string; doubt?: string; verdicts?: string[]; fail?: boolean; hang?: boolean; env?: Record<string, string>; cwd?: string; top?: string; files?: Record<string, string>; exists?: string[]; old?: string[]; tick?: number; slotsHeld?: boolean; tracked?: string; workflows?: string; bashOut?: string; fullSha?: string; hold?: Promise<void>; judgeModel?: string; appendFail?: boolean }
 const fieldsOfJson = (v: string): Record<string, unknown> => { const x: unknown = JSON.parse(v); return typeof x === 'object' && x !== null ? Object.fromEntries(Object.entries(x)) : {} }
 
 // The engine beneath the plugin: a repository, an in-memory disk, the small model's label, the judge's answers in order,
@@ -39,6 +39,7 @@ function world(on: On, o: World = {}) {
   // what the person is shown (system notices) and what the model reads as a row of its own (type user)
   const notices: string[] = [], userRows: string[] = []
   on('session.append', (_$, e, next) => {
+    if (o.appendFail === true) return { deny: 'a plugin above refused it' }
     const text = e.message.content.map((b) => ('text' in b ? String(b['text']) : '')).join('')
     if (e.message.type === 'system') notices.push(text); else userRows.push(text)
     return next(e)
@@ -378,7 +379,7 @@ test('a typed /kaguya (command.run, then its prompt): the prompt hook reads the 
   await settle()
   expect(w.opus()).toHaveLength(1)
   expect(w.notices[0]).toContain('Кагуя: four findings parked')
-  expect(w.userRows[0]).toContain('Her text is already shown to the person; do not repeat it')
+  expect(w.submitted.at(-1)).toContain('Her text is already shown to the person; do not repeat it')
   expect(w.logs('work', 'manual')).toHaveLength(1)
   await $.prompt.submit(promptInput({ text: '/kaguya why', origin: { kind: 'composer' } }))
   expect(w.notices.at(-1)).toContain('SEND_BACK (manual)')
@@ -748,7 +749,7 @@ test('5: a check by hand does not hold his prompt: it goes through at once, and 
   release.go?.()
   await settle()
   expect(w.notices[0]).toContain('Кагуя: four findings parked')
-  expect(w.userRows[0]).toContain('Her text is already shown to the person')
+  expect(w.submitted.at(-1)).toContain('Her text is already shown to the person')
 })
 
 test('5: a question is async too, and one reading answers a typed prompt and the Skill call together', async ($, on) => {
@@ -770,10 +771,10 @@ test('6: his doubt is answered: a send-back as her message plus the action block
   await settle()
   expect(w.notices[0]).toBe('Кагуя: push confirmed\nЧем проверено: прочитала отчёт и ход работы, сверх этого ничего не запускала.')
   expect(w.notices[1]).toContain('Кагуя: four findings parked')
-  expect(w.userRows).toHaveLength(1)
-  expect(w.userRows[0]).toContain('1. fix the four parked findings')
-  // a doubt is not a new turn the plugin starts
-  expect(w.backs()).toEqual([])
+  expect(w.userRows).toEqual([])
+  expect(w.backs()).toHaveLength(1)
+  // a send-back after his doubt is a prompt too: a row appended in an idle session waits for his next prompt, a prompt starts a turn
+  expect(w.backs()[0]).toContain('1. fix the four parked findings')
 })
 
 test('7: a verdict that comes after he wrote again is shown naming the old report, and never submitted', async ($, on) => {
@@ -828,4 +829,72 @@ test('9: MAKARASTY_KAGUYA_MODEL names the judge and the consult; opus is the def
   const models = w.calls.map((c) => c.model)
   expect(models.includes('opus')).toBe(false)
   expect(models.filter((m) => m === 'judge-x').length).toBeGreaterThanOrEqual(2)
+})
+
+// ---- the first live run (claude -p, 2026-12-10): a plain ask from an SDK turn, a refused row, the same question twice
+test('8: a plain ask in a claude -p turn (origin sdk) is caught before the model', async ($, on) => {
+  const w = world(on, { live: false, label: 'TALK', verdicts: Array.from({ length: 3 }, () => ANSWER('остальные записал в findings')) })
+  await turn($)
+  const r = await $.prompt.submit(promptInput({ text: `спроси кагую, ${Q}`, origin: { kind: 'sdk' } }))
+  expect(context(r)).toContain('Kaguya is reading')
+  await settle()
+  expect(w.opus()).toHaveLength(3)
+  expect(w.notices).toHaveLength(1)
+})
+
+test('5: the model repeating the question through the skill in its own spelling is the same reading', async ($, on) => {
+  const w = world(on, { live: false, label: 'TALK', verdicts: Array.from({ length: 6 }, () => ANSWER('остальные записал в findings')) })
+  await turn($)
+  await submit($, `спроси кагую ${Q}`)
+  const skill = await $.tool.call({ tool: 'Skill', skill: 'makarasty-tools:kaguya', args: Q.toUpperCase().replace('?', ' ?!') })
+  await settle()
+  expect(JSON.stringify(skill)).not.toContain('Kaguya is reading')
+  expect(w.opus()).toHaveLength(3)
+  expect(w.notices).toHaveLength(1)
+})
+
+test('a row the engine refuses leaves a FAILED line in the ledger, never a silent drop', async ($, on) => {
+  const w = world(on, { live: false, label: 'TALK', appendFail: true, verdicts: Array.from({ length: 3 }, () => ANSWER('остальные записал в findings')) })
+  await turn($)
+  await submit($, `/kaguya ${Q}`)
+  await settle()
+  const failed = w.logs('work', 'verdicts').filter((v) => v['verdict'] === 'FAILED' && v['trigger'] === 'append system')
+  expect(failed).toHaveLength(1)
+  expect(String(failed[0]?.['fail'])).toContain('a plugin above refused it')
+})
+
+// ---- a row appended in an idle session waits for the next turn (live run 2026-12-10): her answer starts one
+const WAKES = (w: { submitted: string[] }) => w.submitted.filter((s) => s.includes("Kaguya's answer is already shown"))
+
+test('a question answered after the turn ended wakes the chat once with a short prompt; a second reading for the same message does not', async ($, on) => {
+  const w = world(on, { live: false, label: 'TALK', verdicts: Array.from({ length: 6 }, () => ANSWER('остальные записал в findings')) })
+  await turn($)
+  await submit($, `спроси кагую ${Q}`)
+  await settle()
+  expect(w.notices).toHaveLength(1)
+  expect(WAKES(w)).toHaveLength(1)
+  await $.tool.call({ tool: 'Skill', skill: 'makarasty-tools:kaguya', args: 'совсем другой вопрос про договор' })
+  await settle()
+  expect(w.notices).toHaveLength(2)
+  expect(WAKES(w)).toHaveLength(1)
+})
+
+test('an answer that comes after he wrote again is shown and wakes nothing', async ($, on) => {
+  const release: { go?: () => void } = {}
+  const hold = new Promise<void>((r) => { release.go = r })
+  const w = world(on, { live: false, label: 'TALK', hold, verdicts: Array.from({ length: 3 }, () => ANSWER('остальные записал в findings')) })
+  await turn($)
+  await submit($, `спроси кагую ${Q}`)
+  await submit($, 'а теперь другое')
+  release.go?.()
+  await settle()
+  expect(w.notices).toHaveLength(1)
+  expect(WAKES(w)).toHaveLength(0)
+})
+
+test('a PASS at a turn end is shown and waits for his next prompt: nothing is submitted', async ($, on) => {
+  const w = world(on)
+  await turn($)
+  expect(w.notices).toHaveLength(1)
+  expect(w.submitted.filter((s) => s.includes('Kaguya'))).toEqual([])
 })

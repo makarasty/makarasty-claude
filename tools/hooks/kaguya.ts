@@ -43,6 +43,8 @@ let ownerSeq = 0
 // send-backs since the person's last own prompt: at most one, so a chat that answers a send-back with another push is
 // never sent back in a loop
 let backs = 0
+// wake-ups since his last own prompt: at most one (see `wake`)
+let wakes = 0
 const judged = new Set<string>()
 // `final` is the turn's last answer (the label and the repeat check read it); `report` every text block of the turn, what the dossier's [R] holds; `owner`, when the session's rows gave it, replaces task.owner in the dossier.
 type Snapshot = { turn: Turn; task: Task; final: string; asked: string; at: number; said: string[]; seq: number; owner?: Prompt[]; report?: string }
@@ -597,7 +599,7 @@ async function atPrompt($: D, text: string): Promise<void> {
   if (label !== 'DOUBT') return
   const v = await judge($, prev, 'D', 'DOUBT', 'doubt', 'his doubt')
   if ((v === undefined && (await chatState($)) !== 'on') || (await mode($)) === 'off') return
-  await deliver($, shownOf(v), prev, 'row', seq)
+  await deliver($, shownOf(v), prev, 'submit', seq)
 }
 
 // ---- Kaguya's own message. One builder per verdict gives both what the person reads (a system notice, starting «Кагуя:»,
@@ -641,22 +643,40 @@ const noteOfConsult = (c: Consult | undefined): string => c === undefined
 
 // ---- delivery: the notice is the person's; `prompt.submit` (a new turn) only while his last prompt is still the one the
 // report answered, a row the model reads at its next step otherwise; backs caps both at one until his next own prompt
-const say = async ($: Pick<D, 'session'>, text: string): Promise<void> => { await $.session.append({ message: { type: 'system', content: [{ type: 'text', text }] } }).catch(() => undefined) }
+// A reading ends after the dispatch that started it, so every failure on the way back to the chat leaves a FAILED line in the
+// ledger: the first live run (2026-12-10) lost a whole answer with no trace at all.
+async function failed($: D, where: string, err: unknown): Promise<void> {
+  const repo = await repoOf($).catch((): Repo => ({ top: '', main: '' }))
+  await logEntry($, repo, 'verdicts', { trigger: where, verdict: 'FAILED', fail: String(err).slice(0, 300) }).catch(() => undefined)
+}
+async function append($: D, type: 'system' | 'user', text: string): Promise<void> {
+  // a refusal by a plugin above comes back as { deny }, not as a rejection
+  await $.session.append({ message: { type, content: [{ type: 'text', text }] } }).then((r) => (r.deny === undefined ? undefined : failed($, `append ${type}`, `refused: ${r.deny}`)), (err: unknown) => failed($, `append ${type}`, err))
+}
+const say = ($: D, text: string): Promise<void> => append($, 'system', text)
 const firstLine = (s: Snapshot): string => clip((s.report ?? s.final).split('\n').map((l) => l.trim()).find((l) => l !== '') ?? '', 80)
-async function deliver($: D, shown: Shown, s: Snapshot, how: 'submit' | 'row' | 'hand', seq = s.seq): Promise<void> {
+// A row appended while the session is idle reaches the transcript, and the app, only with the next turn (a live run of 2026-12-10:
+// the «Кагуя:» row of a reading that ended after the turn showed up with his next prompt). So when a reading ends after its
+// turn, a short prompt starts a turn and the row goes out with it; once until his next own prompt.
+const WAKE = "Kaguya's answer is already shown to the person as her own message; do not repeat or retell it. Add one line only where you disagree with it, with a fact; otherwise answer «ок»."
+async function wake($: D, text: string, seq: number): Promise<void> {
+  if (ownerSeq !== seq || wakes > 0) return
+  wakes++
+  await $.prompt.submit({ text })
+}
+// `submit`: an automatic verdict (a turn's end, his doubt), whose send-back is a prompt. `hand`: a check or a question he asked.
+async function deliver($: D, shown: Shown, s: Snapshot, how: 'submit' | 'hand', seq = s.seq): Promise<void> {
   const late = ownerSeq !== seq
   // a verdict that comes after he wrote again says which report it is about
   await say($, late ? shown.notice.replace(/^Кагуя:/u, `Кагуя: про отчёт «${firstLine(s)}» (ты уже писал после него):`) : shown.notice)
-  if (shown.action === undefined || (how !== 'hand' && backs > 0)) return
-  if (how === 'submit') {
-    if (late || (await mode($)) === 'off') return
-    backs++
-    // a new prompt into the chat after its turn: the send-back reaches the chat, and through it the person
-    await $.prompt.submit({ text: shown.action })
+  if (how === 'hand') {
+    if (late) { if (shown.action !== undefined) await append($, 'user', shown.action) } else await wake($, shown.action ?? WAKE, seq)
     return
   }
-  if (how === 'row') backs++
-  await $.session.append({ message: { type: 'user', content: [{ type: 'text', text: shown.action }] } }).catch(() => undefined)
+  if (shown.action === undefined || backs > 0 || late || (await mode($)) === 'off') return
+  backs++
+  // a new prompt into the chat after its turn: the send-back reaches the chat, and through it the person
+  await $.prompt.submit({ text: shown.action })
 }
 async function lastVerdicts($: D): Promise<string> {
   const b = await ledger($), repo = await repoOf($).catch((): Repo => ({ top: '', main: '' })), sid = (await $.session.id().catch(() => '')).slice(0, 8)
@@ -708,15 +728,17 @@ async function manual($: D, args: string, asked = false): Promise<Reply | undefi
   const snap = check ? prev : liveSnap()
   if (snap === undefined) return replyOf('Кагуя: в этом чате ещё нет законченного хода, который можно перечитать')
   const q = check ? '' : args.trim()
-  // the work done so far is part of the key: a question asked again after more work in the same turn is a new reading
-  const work = snap.task.calls.filter((c) => !(c.tool === 'Skill' && /kaguya$/u.test(c.target))).length + snap.turn.edits.length
-  if (reading === undefined || reading.snap !== prev || reading.q !== q || reading.work !== work) {
-    reading = { snap: prev, q, work, handed: false }
+  // the chat often repeats the question through the skill in its own spelling (case, a question mark): the same reading
+  const same = q.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
+  // the files written so far are part of the key: a question asked again after more writing in the same turn is a new reading; other calls (a tool search) are not
+  const work = snap.turn.edits.length
+  if (reading === undefined || reading.snap !== prev || reading.q !== same || reading.work !== work) {
+    reading = { snap: prev, q: same, work, handed: false }
     const seq = ownerSeq
     // never awaited: the reading takes minutes and his prompt goes through at once
     void (check
       ? judge($, snap, 'D', 'MANUAL', 'manual', 'by hand').then(shownOf, () => shownOf(undefined)).then((s) => deliver($, s, snap, 'hand', seq))
-      : consult($, snap, q).catch(() => noteOfConsult(undefined)).then((text) => say($, text))).catch(() => undefined)
+      : consult($, snap, q).catch(() => noteOfConsult(undefined)).then(async (text) => { await say($, text); await wake($, WAKE, seq) })).catch((err: unknown) => failed($, 'reading', err))
   }
   const r = reading
   if (r.handed) return undefined
@@ -735,7 +757,7 @@ const ASKS = [
 const plainAsk = (text: string): string | undefined => ASKS.map((re) => re.exec(text)?.[1]?.trim()).find((q) => q !== undefined && q !== '')
 
 export const register: Register = (on) => {
-  task = freshTask(); turn = freshTurn(); turnNo = 0; previous = undefined; said = []; firstSeen = false; chat = undefined; chatRead = false; ownerSeq = 0; backs = 0; lastEnd = 0; prunedDay = ''; judged.clear(); reading = undefined
+  task = freshTask(); turn = freshTurn(); turnNo = 0; previous = undefined; said = []; firstSeen = false; chat = undefined; chatRead = false; ownerSeq = 0; backs = 0; wakes = 0; lastEnd = 0; prunedDay = ''; judged.clear(); reading = undefined
 
   // Who opened the turn: only composer and bridge prompts are his words; the rest is data about the turn.
   on('prompt.submit', { text: /[\s\S]?/u }, async ($, e, next) => {
@@ -747,7 +769,7 @@ export const register: Register = (on) => {
         // «кагуя выкл» typed as plain words switches her off at once, not only when the model calls the skill
         ?? /^\s*(?:кагуя|kaguya)[\s,]+((?:выкл|вимк|off|вкл|увімк|on)\p{L}*)[\s.!]*$/iu.exec(ownWords(e.text))?.[1]
     // «спроси кагую …» and the like are a question for her, whatever the chat does with the skill
-    const asked = slash === undefined && ownerOrigin(kind) ? plainAsk(ownWords(e.text)) : undefined
+    const asked = slash === undefined && (ownerOrigin(kind) || kind === 'sdk') ? plainAsk(ownWords(e.text)) : undefined
     const cmd = slash ?? asked
     // A typed /kaguya: the context can only ride in with the prompt. The reading itself is not awaited (2026-12-10): the
     // prompt goes through at once and her answer is appended as her own message when the reading ends. The reading starts
@@ -759,7 +781,7 @@ export const register: Register = (on) => {
       const at = await $.clock.now()
       if (!firstSeen) { firstSeen = true; task.first = { at, text: ownWords(e.text).slice(0, 8000), origin: kind } }
       if (ownerOrigin(kind)) {
-        backs = 0
+        backs = 0; wakes = 0
         const paste = pastes(e.text).slice(0, 12000)
         task.owner.push({ at, text: ownWords(e.text).slice(0, 8000), origin: kind, ...(paste === '' ? {} : { pasted: paste }) })
       }

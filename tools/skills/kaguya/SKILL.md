@@ -19,6 +19,8 @@ message when it shows up.
   3 facts, the strongest point against and what is not checked. When he asks for her opinion in other words, call this
   skill with his question as args.
 
+When her answer to a check or a question comes after the turn ended, a short prompt starts a turn so her message reaches the chat at once (once per message of his); an automatic PASS, or an answer after he wrote again, is only shown and waits for his next prompt.
+
 What this chat gets is a short English block, only when she sends a report back: her text is already shown to the person;
 do not repeat it; per demand say in one line: done (with the check) or disputed (with the fact). Do the agreed ones in
 this turn; a disputed one waits for the person. A send-back after a push comes in as a new prompt, at most once until his
