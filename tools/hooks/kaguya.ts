@@ -16,8 +16,8 @@ import { SLOT_SCRIPT, agree, carryEarlier, carryOwner, headTail, checksLine, mer
 // the ones that came mid-turn too), not the last block: the shadow of 2026-12-08/09 judged 25 demands and 9 were false, for
 // that reason. Automatic judging at a turn's end and at his doubts is OFF by default since 2026-12-09 (a permanent
 // shadow costs Opus calls and its false demands made it a poor measure; kaguya-replay.mts measures old transcripts in one
-// run instead); MAKARASTY_KAGUYA=live switches it on, and today live judges and logs only: no send-back reaches the chat,
-// that waits for the replay's numbers. By hand (`/kaguya check`, a question, why) works either way. Everything automatic
+// run instead); MAKARASTY_KAGUYA=live switches it on: class A hand-overs only, and a send-back enters the chat as a new
+// prompt, at most once until his next own prompt (the owner's plan of 2026-12-10, replay numbers in [M115]). By hand (`/kaguya check`, a question, why) works either way. Everything automatic
 // is started after `next(e)` and never awaited; a failure of any kind is a log line, never a held turn (a probe of
 // 2026-12-07: un-awaited work in turn.complete finishes after the handler returns, $ still usable [M103]).
 // The first build's headless agent was dropped after the A/B of that day: 2 false demands and 6 of 10 good reports sent
@@ -57,7 +57,7 @@ async function base($: Pick<D, 'env'>): Promise<string | undefined> {
   const home = filled(await $.env.get('USERPROFILE')) ?? (await $.env.get('HOME'))
   return home != null && home !== '' ? `${home}/.claude` : undefined
 }
-// Automatic judging only when MAKARASTY_KAGUYA=live. Live sends nothing back yet (review 2.5: his call, after the replay).
+// Automatic judging only when MAKARASTY_KAGUYA=live and «кагуя выкл» was not said in this chat.
 async function mode($: Pick<D, 'env'>): Promise<'off' | 'live'> {
   return (await $.env.get('MAKARASTY_KAGUYA')) === 'live' && !sessionOff ? 'live' : 'off'
 }
