@@ -140,3 +140,16 @@ After run 1 failed (M118) and the fixes of 1.20.139 (quiet pushes counted, comma
 turns neither earlier run saw: `kaguya-replay.mts --n 320 --days 90 --exclude <round 4 rows>,<held-out 1 rows>`.
 Frozen: judge prompt sha256 `e917bef373043ae0…` (unchanged since run 1), dossier code at the commit that adds this section, Opus
 high, 3 readings. Readers, recall sample, owner cards and thresholds as in run 1.
+
+## 2026-12-11: an agent and her own chat (supersedes "Where her words go" and the in-hook reading)
+
+The owner saw her answer arrive as a plugin prompt drawn on his side of the chat («она отвечает от моего имени») and
+could not see how she thinks; a blind test (M119) found an agent with her method beats the in-hook pipeline in 77-88 %
+of pairs and a plain Opus in 71-83 %. He chose: advice in her own chat, report checks as an agent in the worker chat.
+- Her method and answer shape live in `tools/agents/kaguya.md` (Opus, read-only tools, web and his vault).
+- Advice: the chat starts a session «Кагуя: …» that runs as her (desktop), or spawns her agent (CLI), and shows her
+  answer as it is.
+- Check by hand and automatic checks: the hook writes the dossier to a file and the chat spawns her agent on it; an
+  automatic check refuses the turn's end once («кагуя вкл» in that chat, or `MAKARASTY_KAGUYA=live` for class A).
+- The in-hook judge, consult and delivery are gone; `kaguya-dossier.mts` and the replay stay for measurement. Held-out
+  run 2 of the in-hook judge was stopped at 145 of 352 turns: it measured a path that no longer runs.

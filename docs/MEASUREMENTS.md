@@ -2589,3 +2589,19 @@ back if corrections rise. `docs/CONTEXT.md`.
   a push to a repository with CI and no result; one reader checked no `gh` run, and the replay's `gh run list` found no
   run for at least one such commit, so some of these may be reader errors. Not cross-read.
 - **Not done:** adjudication of the 11 splits; the owner's 30 cards.
+
+## M119 — Kaguya's advice, blind, three builds against a plain Opus on 36 of his real questions (2026-12-10..11)
+- **Source:** `.cache/kaguya-advice/run1..3` (git-ignored): 45 questions from his chats (Jul-Dec 2026), 36 that stand
+  alone; arms K (the in-hook consult, run 1 at f4e6c273, run 2 at 3d42df13), A (the agent `tools/agents/kaguya.md` as
+  the system prompt, Opus high, Read/Grep/Glob/WebSearch/WebFetch, read-only Bash), P (plain Opus with his rules,
+  profile, vault and the web), S (P told to answer in her structure). Opus and Sonnet judges, both orders, a pair
+  score averaged; 95 % bootstrap intervals; a Sonnet fact-checker with the web and vault.
+- **Win rate against P (Opus / Sonnet judge):** K run 1 0.00 / 0.015; K run 2 0.11 / 0.40; A 0.71 [0.57-0.83] /
+  0.83 [0.74-0.92] (0.71 / 0.85 without the 5 questions used to tune). A against S 0.61 / 0.53 (no clear edge: the
+  lead over P is mostly the structure: one pick, the point against, unknowns with checks, the look-up rule).
+- **Why K lost:** its notice was clipped, tagged ([X1], option letters), then long and repetitive (median 1,467 then
+  4,429 characters against P's 3,343); judges preferred a verdict, a small table and a short check line.
+- **False claims:** K 2.1 % and 2.0 %, A 4.0 % (24 of 593; one changed a pick: q21, a custom image import the cited
+  Oracle page says is not in the free tier), P 4.4 % on a sample of 10. The bar (1 %, none that changes a pick) fails;
+  the agent prompt now re-opens the source of every fact a pick rests on.
+- **Judge agreement:** kappa 0.19-0.51; rubric items move with the pair, read them as rough. One run per arm.

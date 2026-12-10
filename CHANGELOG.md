@@ -1,5 +1,23 @@
 # Changelog
 
+## makarasty-tools 1.20.140 — 2026-12-11
+
+- **Kaguya is an agent you can watch: advice in her own chat, checks as her agent in the worker chat.** The owner,
+  2026-12-11: her answer came as a plugin prompt drawn on his side («она отвечает от моего имени») and her thinking was
+  hidden («было бы лучше агентом или отдельным чатом»). A blind test on 36 of his real questions [M119]: the agent
+  (`tools/agents/kaguya.md`, Opus, Read/Grep/Glob/WebSearch/WebFetch and read-only Bash, her method and a plain answer
+  shape) beat a plain Opus 0.71 / 0.83 (Opus / Sonnet judge) and the in-hook build 0.88 / 0.81. Now «спроси кагую …»,
+  «кагуя, как думаешь …», «мнение кагуи …» and `/kaguya <question>` give the chat context to start her own session
+  «Кагуя: …» (desktop) or spawn her agent (CLI); «кагуя, проверь» writes the dossier to a file and the chat spawns her
+  agent on it; an automatic check («кагуя вкл», or `MAKARASTY_KAGUYA=live` for class A) refuses the turn's end once
+  (`classic.Stop`) with that file. The in-hook judge, consult, delivery and doubt paths are removed (kaguya.ts ~870 to
+  ~540 lines); the dossier and replay code stay. The agent re-opens the source of every fact a pick rests on (her
+  false-claim rate was 4.0 %, one changed a pick). Checked: `claude plugin test tools` 830 pass, 0 fail (in-hook judge
+  tests removed with it); `kaguya-selftest.mts` 45 passed; `claude -p "кагуя, как думаешь, что приготовить на
+  завтрак"` spawned `makarasty-tools:kaguya` and the chat showed «Кагуя: на завтрак сделай омлет …»; «кагуя вкл» then a
+  file task: the end was refused once and her agent answered «Кагуя: пропускаю …». Not checked: her own chat started
+  from the desktop app, and a by-hand check live.
+
 ## makarasty-tools 1.20.139 — 2026-12-10
 
 - **Kaguya: her answer is in the message the app draws, the advice reads like an answer, and the facts see quiet

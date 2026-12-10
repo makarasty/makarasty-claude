@@ -1,33 +1,28 @@
 ---
-description: "Kaguya, a strict checker: re-reads this chat's last report against what was asked and the sources, PASS or send back with proofs; also answers a question or a decision on her own. kaguya, strict check, kaguya on / off, кагуя вкл, кагуя выкл, Кагуя-тян проверь, строго проверь последний ответ; ask kaguya, спроси кагую, кагуя, как думаешь, мнение кагуи. Not a diff review (review)."
-argument-hint: [check | off | on | why | a question]
+description: "Kaguya, the owner's strict second opinion: answers a question or a decision on her own, checks this chat's last report. kaguya, strict check, kaguya on / off, кагуя вкл, кагуя выкл, Кагуя-тян проверь, строго проверь последний ответ; ask kaguya, спроси кагую, кагуя, как думаешь, мнение кагуи. Not a diff review (review)."
+argument-hint: [check | off | on | a question]
 ---
 
-The kaguya hook answers this call itself; there is nothing to run. Her answer is not written by this chat: when her reading
-ends (30-90 s later or more, never holding his prompt) the hook submits it as a prompt that opens with «Кагуя: …», her
-whole text in Russian, then one line for this chat. This call returns at once with "Kaguya is reading"; do not answer for
-her, and do not retell her text when it arrives.
+Kaguya is not read inside a hook. Her role is `agents/kaguya.md` (the agent `makarasty-tools:kaguya`, Opus, read-only: the
+web, his notes, his rules, the project). The hook only decides when she is asked and tells this chat what to do. You never
+answer for her and never retell her.
 
-- `check` (or nothing): she re-reads the report before the person's message, PASS or SEND_BACK with demands and proofs.
-- `why`: her last verdicts in this chat. `on` / `off`: the switch for this chat («кагуя вкл», «кагуя выкл», typed as plain
-  words too). The choice is kept in her ledger, so a plugin reload does not undo it. With `on`, every hand-over of the
-  chat (a push, a publication, and edits or commits) is checked at the turn's end, and his doubt («ты уверен?») too.
-  Without it nothing is checked on its own unless `MAKARASTY_KAGUYA=live`, which checks class A only (a push, a
-  publication, text that leaves the machine). `MAKARASTY_KAGUYA=off` turns her off everywhere, by hand too.
-- Anything else is a question or a decision for her («спроси кагую …», «кагуя, как думаешь …», «мнение кагуи …» are caught
-  from his plain words without this skill): she answers from the facts of the last finished turn, in plain words for
-  someone who saw nothing: the pick, her whole answer, why, what would change it, the point against, what is not checked,
-  the sources by name. When he asks for her opinion in other words, call this skill with his question as args.
+- **A question or a decision** («спроси кагую …», «кагуя, как думаешь …», «мнение кагуи …», `/kaguya <question>`; when he
+  asks for her opinion in other words, call this skill with his question as args). The hook has added the instruction to his
+  message; follow it. In the desktop app start her own chat with `mcp__ccd_session__start_session` (initiation
+  "user_asked", context "fresh", title «Кагуя: <short question>», use_worktree false, the same folder; the prompt: you are
+  Kaguya, read her role file and follow it for the whole session, his question in his words, 3-6 lines of what this chat is
+  about and the facts it holds that she needs) and tell him in one line, with the session link. Without that tool (the
+  CLI) spawn the agent `makarasty-tools:kaguya` (model opus) with the same and show her answer as it is.
+- **A check by hand** (`check`, «кагуя, проверь …»). The hook writes a dossier file of the last finished turn from the chat's
+  own records and gives you its path. Spawn the agent on it (model opus), show her answer as it is, then per demand say in
+  one line: done now (with the check) or disputed (with the fact).
+- **The automatic check.** With «кагуя вкл» in this chat (every hand-over: a push, a publication, edits, commits), or
+  `MAKARASTY_KAGUYA=live` (a push, a publication, text that leaves the machine), the end of a hand-over is refused once per
+  message of his, with the dossier path: spawn her agent on it, act on her demands, then finish.
+- **The switches.** «кагуя вкл» / «кагуя выкл» (typed as plain words, `/kaguya on|off`, or args `on`/`off`) switch the
+  automatic check for this chat; the choice is kept in her ledger and survives a plugin reload. Tell him the result in one
+  line. `MAKARASTY_KAGUYA=off` turns everything off, by hand too.
 
-The prompt is the one place her text reaches him: a system notice row is not drawn by the app and, while the chat is idle,
-reaches the transcript only with the next turn. So an answer to a check or a question, and a send-back after a push or
-after his doubt, are prompts (once per message of his); an automatic PASS, or any answer that comes after he wrote again, is
-only a notice and waits for his next prompt.
-
-What this chat reads under her text is one line in Russian. After a send-back: per demand one line, done (with the check)
-or disputed (with the fact); do the agreed ones in this turn, a disputed one waits for the person. After an answer: do not
-retell it; one line, only where this chat disagrees, with a fact.
-
-Verdicts are logged to `<config dir>/makarasty/kaguya/<project>/` (`MAKARASTY_KAGUYA_DIR` moves that folder); the judge
-model is `MAKARASTY_KAGUYA_MODEL` (default opus). The judge reads the whole turn: every text block of it and his messages
-since the last judged report, mid-turn ones included.
+The ledger is `<config dir>/makarasty/kaguya/` (`MAKARASTY_KAGUYA_DIR` moves it): the trigger log, the budget of small-model
+labels, the dossier files (30 days), the per-chat switch.
