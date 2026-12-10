@@ -381,6 +381,12 @@ test('no reading yet (fresh, resumed or compacted window): context.mts answers f
   expect(parsed(must(must(w.runs[0]).stdin))).toMatchObject({ hook_event_name: 'UserPromptSubmit', session_id: 's1', prompt: 'go on' })
 })
 
+test('a resumed chat past the mark keeps the standing relaunch answer when context.mts answers', async ($, on) => {
+  const w = world(on, { answers: `${RELAUNCH}\n` })
+  w.say(`${reminder(910000)}\n`)
+  expect((await $.classic.UserPromptSubmit(prompt())).additionalContext).toEqual([reminder(910000, RELAUNCH)])
+})
+
 test('and when context.mts has nothing to say, neither do the gates', async ($, on) => {
   world(on, {})
   expect((await $.classic.UserPromptSubmit(prompt())).additionalContext).toBeUndefined()

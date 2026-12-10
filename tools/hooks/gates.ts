@@ -335,7 +335,12 @@ async function remind($: Dollar, e: { prompt: string; session_id: string; transc
   if (tokens === undefined) {
     // The window has had no response yet: context.mts reads the size from the transcript.
     const r = await $.process.run(['node', `${$.plugin.root}/hooks/context.mts`], { stdin: JSON.stringify({ ...e, hook_event_name: 'UserPromptSubmit' }), timeoutMs: 5000, env: nodeEnv($.plugin.root) }).catch(() => undefined)
-    return filled(r?.stdout.trim()) ?? undefined
+    const out = filled(r?.stdout.trim())
+    // context.mts prints the plain reminder: a resumed chat past the mark would get "do not hand off unasked" over his standing answer.
+    const k = out == null ? undefined : /context is at (\d+)k tokens/u.exec(out)?.[1]
+    const home = k === undefined ? undefined : await base($)
+    const standing = home == null || home === '' ? undefined : standingRelaunch((await $.fs.read(`${home}/answers.md`).catch(() => '')).replace(/^﻿/u, ''))
+    return standing !== undefined && k !== undefined ? reminder(Number(k) * 1000, standing) : out ?? undefined
   }
   const dir = await base($)
   if ((dir == null || dir === '')) return undefined

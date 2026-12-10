@@ -1,5 +1,12 @@
 # Changelog
 
+## makarasty-tools 1.20.133 — 2026-12-10
+
+- **A resumed chat past the context mark relaunches on his standing answer.** With no usage reading yet (a fresh,
+  resumed or compacted window) the reminder came from `context.mts`, which never read `answers.md`, so a resumed
+  500K+ chat was told "do not hand off unasked" over «Да, все чаты». `gates.ts` now turns that text into the relaunch
+  reminder when the standing answer is there. Found by the prompt-audit run of 1.20.131. Test in `gates.test.ts`.
+
 ## makarasty-tools 1.20.132 — 2026-12-10
 
 - **report page: a short option title is never cut in the viewer tabs.** On a LifeLines page with four options at 1920
