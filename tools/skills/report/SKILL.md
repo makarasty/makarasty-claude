@@ -265,15 +265,16 @@ project with Playwright, or set `REPORT_PLAYWRIGHT`.
 ### What the reader sees
 
 - **The viewer in every question**, modes **One** (one screen large), **Side by side** (the two chosen screens; «Show
-  all N» on demand), **Curtain** (two same-size screens, a drag line; the default for a same-size before and after,
-  and in a report inline with the player under it), **Overlay** (an opacity slider) and **Difference** (changed pixels
+  all N» on demand; the default for two or more screens, owner 2026-12-10), **Curtain** (two same-size screens, a
+  drag line), **Overlay** (an opacity slider) and **Difference** (changed pixels
   painted over the screen, stills only). Curtain, Overlay and Difference need the same size (within 2 %); otherwise the
   question falls back to Side by side and says so. One mode for the whole page; one switch shows or hides marks on the
   whole page.
 - **Left and Right are chosen apart**: two tab rows, one per side, the same option may sit on both. The side colours
   (cyan left, amber right) carry through the table and the full screen.
 - **Full screen** fits the picture to the window with its legend and a strip of picks; the button that opened it, Esc
-  or a click on empty space closes it. A screen opens at its own pixels (1:1) on request.
+  or a click on empty space closes it. A screen opens at its own pixels (1:1) on request,
+  and **Zoom** (−, the percent, +) enlarges the pictures up to 4x the fitted size; the canvas then scrolls.
 - **The table**: one column per option, today first and the recommendation right after it; rows are what it changes,
   how sure, then your facts. Picks sit in the table and in the full-screen strip.
 - **Clips** of one question run on one clock: play/pause, a scrubber with event markers, ← → one frame, Home/End, 0.5x,
@@ -312,7 +313,7 @@ and ends with `all checks passed`; anything else is not sent. Look at every shot
 scroll or anything past the window edge, a console error, a picture or clip that does not load, a glyph off the centre
 of its badge or button, text over text, the chat name in the bar squeezed below 14 characters, option columns that do
 not line up, a mark off its picture or missing from the legend, a viewer mode that renders blank or is disabled without
-a reason, Marks that do not hide or show everywhere, anything below moving when a pick, Marks, a comment, Details, the
+a reason, Zoom in that does not enlarge the picture or a zoom label that does not take it back, Marks that do not hide or show everywhere, anything below moving when a pick, Marks, a comment, Details, the
 Left/Right tabs or the case tabs change, full screen that does not cover the window or close on Esc, the same button
 and an empty-space click (or closes after a curtain drag), clips off the shared clock by over 0.15 s or a scrub that
 keeps playing, copied answers that miss a pick, comment or Skip, answers lost on reload or with storage blocked, and

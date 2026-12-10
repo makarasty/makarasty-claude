@@ -200,6 +200,12 @@ a.sr:hover { background: var(--panel); }
 
 .v-canvas { min-width: 0; padding: 16px; display: flex; justify-content: center; align-items: flex-start; overflow: hidden; }
 .v-canvas.big { justify-content: flex-start; overflow: auto; }
+/* zoomed or at real pixels the panes keep their size and the canvas scrolls, instead of squeezing into the width */
+.v-canvas.big .panes { width: max-content; grid-template-columns: repeat(var(--cols), var(--cell)); }
+.seg.zoom button { display: inline-grid; place-items: center; padding: 0 10px; }
+.seg.zoom .zl { min-width: 4.2em; font-variant-numeric: tabular-nums; }
+/* a phone zooms the page itself with two fingers, and the row has no room for it */
+@media (max-width: 700px) { .seg.zoom { display: none; } }
 .frame { position: relative; flex: none; overflow: hidden; border-radius: 4px; background: #000; box-shadow: 0 0 0 1px var(--line2); touch-action: pan-y; }
 .frame.zin { cursor: zoom-in; }
 .frame.zout { cursor: zoom-out; }
@@ -236,6 +242,10 @@ html[data-marks="off"] .mks, html[data-marks="off"] .leg ol, html[data-marks="of
 .mn { display: grid; place-items: center; min-width: 20px; height: 20px; border-radius: 10px; background: var(--pink); color: #1a0716; font: 700 12px/1 var(--font); }
 .leg.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 24px; min-height: calc(var(--rows, 0) * 24px + 40px); }
 .leg.pair .lg[data-side="r"] { grid-column: 2; }
+.lstack { display: grid; grid-template-columns: minmax(0, 1fr); }
+.leg.pair .lg { min-width: 0; }
+.lstack > * { grid-area: 1 / 1; min-width: 0; }
+.lstack > .ghost { visibility: hidden; }
 .leg h4 { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; color: var(--ink); font-size: 14px; font-weight: 600; }
 .pairwrap { flex: none; max-width: 100%; }
 .panes { display: grid; grid-template-columns: repeat(var(--cols), minmax(0, var(--cell))); justify-content: center; gap: 20px; width: 100%; }
@@ -253,7 +263,9 @@ html[data-marks="off"] .mks, html[data-marks="off"] .leg ol, html[data-marks="of
 .viewer.full > * { flex: none; }
 .viewer.full > .v-canvas { flex: 1 1 0; }
 .viewer.full .v-q { display: flex; }
-.viewer.full .v-canvas { min-height: 0; overflow: auto; align-items: center; }
+/* safe: a legend taller than its reserve overflows downwards and scrolls; plain center pushed the picture's top out of
+   reach above the window (a LifeLines page of tall shots at 1440, 2026-12-10). */
+.viewer.full .v-canvas { min-height: 0; overflow: auto; align-items: safe center; }
 .viewer.full .v-canvas.big { align-items: flex-start; }
 .viewer.full .v-picks { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; padding: 10px 12px 14px; border-top: 1px solid var(--line); }
 .v-ph { margin-top: 28px; }

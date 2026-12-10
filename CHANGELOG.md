@@ -1,5 +1,20 @@
 # Changelog
 
+## makarasty-tools 1.20.129 — 2026-12-10
+
+- **report page: nothing below moves when other screens are chosen, Side by side by default, a zoom.** A LifeLines
+  page whose four same-size tall screens carry 8, 9, 7 and 8 marks moved everything below by 57-208 px on a Left/Right
+  tab: the legend reserved rows by count, and labels wrap. Every legend of the case now lies hidden in the same cell as
+  the shown one, so the cell is as tall as the longest. In full screen a legend taller than its reserve pushed the top
+  of a tall picture above the window, out of reach of a curtain drag: the canvas centres with `safe center` and
+  scrolls down instead. On the owner's words relayed from that chat: the viewer opens in Side by side («пусть базово
+  будет side by side»), and a Zoom group (−, the percent, +) enlarges the pictures up to 4x the fitted size («зум,
+  чтобы можно было увеличивать именно элемент с картинками»; browser zoom cannot, the viewer refits); a phone has no
+  zoom group, it zooms the page with two fingers and its tool row has no room. check.mts now
+  also fails on a Zoom in that does not enlarge the picture or a label that does not take it back, and counts no hidden
+  legend copy. Test: check.mts on the LifeLines page and the two sample pages: all checks passed; `node selftest.mts`
+  all passed; `node shots.mts --selftest` done.
+
 ## makarasty-tools 1.20.128 — 2026-12-10
 
 - **title-status: a /compact of an idle chat takes its mark off.** A chat that ended on a question kept 🔵 after the

@@ -305,10 +305,10 @@ const PROBE = String.raw`(() => {
     const imgs = [...cv.querySelectorAll('img')];
     const drawn = (root) => [...root.querySelectorAll('.mk')].filter((m) => m.getBoundingClientRect().width > 0 && getComputedStyle(m.closest('.mks')).visibility !== 'hidden').length;
     const marks = [];
-    for (const pane of cv.querySelectorAll('.pane')) marks.push([name(pane), drawn(pane), pane.querySelectorAll('.leg li').length]);
+    for (const pane of cv.querySelectorAll('.pane')) marks.push([name(pane), drawn(pane), pane.querySelectorAll('.leg li:not(.ghost li)').length]);
     const wrap = cv.querySelector('.pairwrap');
-    if (wrap) for (const side of ['l', 'r']) marks.push(['the ' + (side === 'l' ? 'left' : 'right') + ' screen', drawn(wrap.querySelector('.layer[data-side="' + side + '"]') || D.createElement('i')), wrap.querySelectorAll('.lg[data-side="' + side + '"] li').length]);
-    return JSON.stringify({ mode: cv.dataset.mode, frames: frames.length, none: !!cv.querySelector('.dim'), broken: cv.querySelectorAll('.broken').length, imgBad: imgs.filter((i) => !i.complete || !i.naturalWidth).length, vids: cv.querySelectorAll('video').length, vidBad: [...cv.querySelectorAll('video')].filter((x) => x.error).length, marks, drawnAll: drawn(cv), listed: cv.querySelectorAll('.leg li').length });
+    if (wrap) for (const side of ['l', 'r']) marks.push(['the ' + (side === 'l' ? 'left' : 'right') + ' screen', drawn(wrap.querySelector('.layer[data-side="' + side + '"]') || D.createElement('i')), wrap.querySelectorAll('.lg[data-side="' + side + '"] li:not(.ghost li)').length]);
+    return JSON.stringify({ mode: cv.dataset.mode, frames: frames.length, none: !!cv.querySelector('.dim'), broken: cv.querySelectorAll('.broken').length, imgBad: imgs.filter((i) => !i.complete || !i.naturalWidth).length, vids: cv.querySelectorAll('video').length, vidBad: [...cv.querySelectorAll('video')].filter((x) => x.error).length, marks, drawnAll: drawn(cv), listed: cv.querySelectorAll('.leg li:not(.ghost li)').length });
   };
   const olds = {};
   const mark = (n) => { olds[n] = V(n).querySelector('.v-canvas').firstElementChild; return 'ok'; };
@@ -664,6 +664,18 @@ async function checkViewer(page: Pg, v: ViewerInfo, W: number, H: number, fails:
   };
   for (const m of v.modes) await step(fails, `${who} mode ${m.mode}`, () => tryMode(m));
   if (last !== first && first !== '') await repaint(page, n, () => page.click(`${q} .seg [data-mode="${first}"]`, { timeout: 4000 }));
+  // Zoom enlarges the picture and the label takes it back (owner 2026-12-10: screens too small to read, browser zoom refits).
+  await step(fails, `${who} zoom`, async () => {
+    // A phone has no zoom group: it zooms the page itself.
+    if ((await page.evaluate(`getComputedStyle(document.querySelector('${q} .seg.zoom')).display`)) === 'none') return;
+    const width = async (): Promise<number> => nums(await call(page, 'rect', `${q} .v-canvas .frame`))[2] ?? 0;
+    const w0 = await width();
+    await repaint(page, n, () => page.click(`${q} .seg.zoom button[aria-label="Zoom in"]`, { timeout: 4000 }));
+    const w1 = await width();
+    if (!(w1 >= w0 * 1.2)) f(`Zoom in did not enlarge the picture (${Math.round(w0)} -> ${Math.round(w1)} px)`);
+    await repaint(page, n, () => page.click(`${q} .seg.zoom .zl`, { timeout: 4000 }));
+    if (Math.abs((await width()) - w0) > 1) f('the zoom label did not bring the fitted size back');
+  });
 
   if (v.picks > 0) {
     await step(fails, `${who} pick`, async () => {

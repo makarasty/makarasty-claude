@@ -25,7 +25,7 @@ interface Window {
   type QType = 'one' | 'multi' | 'rank';
   type Mode = 'one' | 'side' | 'curtain' | 'overlay' | 'diff';
   type Quick = 'all' | 'any' | 'skip';
-  type IconName = 'check' | 'chev' | 'left' | 'right' | 'circle' | 'square' | 'grow' | 'shrink' | 'swap';
+  type IconName = 'check' | 'chev' | 'left' | 'right' | 'circle' | 'square' | 'grow' | 'shrink' | 'swap' | 'minus' | 'plus';
   type Kid = Node | string | number | false | null | undefined | Kid[];
   type Attr = string | number | boolean | null | undefined | ((e: Event) => void);
 
@@ -42,7 +42,7 @@ interface Window {
     k: number; letter: string; today: boolean; title: string; pickLabel: string;
   }
   interface Viewer {
-    root: HTMLElement; top: HTMLElement; seg: HTMLElement; marks: HTMLButtonElement; fit: HTMLButtonElement; full: HTMLButtonElement;
+    root: HTMLElement; top: HTMLElement; seg: HTMLElement; marks: HTMLButtonElement; fit: HTMLButtonElement; zoom: HTMLButtonElement; full: HTMLButtonElement;
     sides: HTMLElement; cases: HTMLElement | null; note: HTMLElement; canvas: HTMLElement; player: HTMLElement; picks: HTMLElement;
     pl: Pl.Player | null; tok: number; ph: HTMLElement | null;
   }
@@ -53,7 +53,7 @@ interface Window {
   interface Chat { name: string; account: string }
   interface Doc { chats: Chat[]; qs: Question[] }
   interface Meta { kind: string; title: string; doc: string; lead: string; notes: Record<string, string>; poster: Record<string, number>; dpr: Record<string, number>; media: Record<string, string> }
-  interface ViewState { cx: number; l: number; r: number; one: number; mode: Mode | ''; fit: boolean; x: number; o: number; all: boolean }
+  interface ViewState { cx: number; l: number; r: number; one: number; mode: Mode | ''; fit: boolean; z: number; x: number; o: number; all: boolean }
   interface Clip { src: string; box: HTMLElement; kind: 'video' | 'image'; poster: number }
 
   /* ---------- helpers ---------- */
@@ -109,6 +109,8 @@ interface Window {
     grow: '<path d="M9.5 2.5h4v4M6.5 13.5h-4v-4M13.5 2.5L9 7M2.5 13.5L7 9"/>',
     shrink: '<path d="M13.5 6.5h-4v-4M2.5 9.5h4v4M9.5 6.5L14 2M6.5 9.5L2 14"/>',
     swap: '<path d="M3 5.5h9.5M10 3l2.5 2.5L10 8M13 10.5H3.5M6 8l-2.5 2.5L6 13"/>',
+    minus: '<path d="M3.5 8h9"/>',
+    plus: '<path d="M3.5 8h9M8 3.5v9"/>',
   };
   const icon = (n: IconName, cls = ''): HTMLElement => {
     const s = h('span', { class: 'ico ' + cls, 'aria-hidden': 'true' });
@@ -137,6 +139,10 @@ interface Window {
   const FPS = 25;
   // Upscaling a screenshot more than this blurs its text; 1:1 shows the real pixels.
   const MAXUP = 1.5;
+  // Zoom on top of the fitted size, for screens too small to read (owner 2026-12-10: «зум, чтобы можно было увеличивать
+  // именно элемент с картинками»; browser zoom cannot do it, the viewer refits to the window).
+  const ZMAX = 4;
+  const ZSTEP = 1.25;
 
   /* ---------- parse (the ask grammar) ---------- */
   // A path may hold spaces and one level of parentheses ("a (1).png"); a trailing "title" is dropped. The same pattern as report.mts.
@@ -334,7 +340,7 @@ interface Window {
   /* ---------- state ---------- */
   const KEY = `ask-page:${META.kind}:${META.doc}`;
   const S: { pick: Record<number, number[]>; note: Record<number, string>; skip: Record<number, Quick>; marks: boolean; view: Record<number, ViewState> } = { pick: {}, note: {}, skip: {}, marks: true, view: {} };
-  const blankView = (): ViewState => ({ cx: 0, l: -1, r: -1, one: -1, mode: '', fit: true, x: 50, o: 50, all: false });
+  const blankView = (): ViewState => ({ cx: 0, l: -1, r: -1, one: -1, mode: '', fit: true, z: 1, x: 50, o: 50, all: false });
   const isQuick = (v: unknown): v is Quick => v === 'all' || v === 'any' || v === 'skip';
   function load(): void {
     try {
@@ -347,7 +353,7 @@ interface Window {
       for (const [n, a] of Object.entries(isRec(j['view']) ? j['view'] : {})) {
         if (!isRec(a)) continue;
         const b = blankView();
-        S.view[Number(n)] = { cx: num(a['cx'], 0), l: num(a['l'], -1), r: num(a['r'], -1), one: num(a['one'], -1), mode: isMode(a['mode']) ? a['mode'] : '', fit: typeof a['fit'] === 'boolean' ? a['fit'] : b.fit, x: num(a['x'], 50), o: num(a['o'], 50), all: a['all'] === true };
+        S.view[Number(n)] = { cx: num(a['cx'], 0), l: num(a['l'], -1), r: num(a['r'], -1), one: num(a['one'], -1), mode: isMode(a['mode']) ? a['mode'] : '', fit: typeof a['fit'] === 'boolean' ? a['fit'] : b.fit, z: num(a['z'], 1), x: num(a['x'], 50), o: num(a['o'], 50), all: a['all'] === true };
       }
       if (typeof j['marks'] === 'boolean') S.marks = j['marks'];
     } catch {
@@ -544,7 +550,9 @@ interface Window {
     if (!ks.includes(V.l)) V.l = (el.find((o) => o.today) ?? el[0])?.k ?? -1;
     if (!ks.includes(V.r)) V.r = (el.find((o) => o.k !== V.l && o.rec) ?? el.find((o) => o.k !== V.l))?.k ?? -1;
     if (!ks.includes(V.one)) V.one = V.r >= 0 ? V.r : V.l;
-    if (V.mode === '') V.mode = modeWhy(q, V.cx, 'curtain') === '' ? 'curtain' : el.length >= 2 ? 'side' : 'one';
+    // Side by side first (owner 2026-12-10, on a LifeLines page: «пусть базово будет side by side»).
+    if (V.mode === '') V.mode = el.length >= 2 ? 'side' : 'one';
+    if (!(V.z >= 1 && V.z <= ZMAX)) V.z = 1;
     if (!(V.x >= 0 && V.x <= 100)) V.x = 50;
     if (!(V.o >= 0 && V.o <= 100)) V.o = 50;
     return V;
@@ -561,8 +569,13 @@ interface Window {
       MODES.map(([m, t]) => h('button', { type: 'button', 'data-mode': m, 'aria-pressed': 'false', onclick: () => { viewState(q).mode = m; save(); paint(q); } }, t)));
     const marks = h('button', { class: 'tg', type: 'button', 'aria-pressed': 'true', title: 'Marks on the screens', onclick: () => { S.marks = !S.marks; save(); paintMarks(); } }, h('span', { class: 'sw' }), 'Marks');
     const fit = h('button', { class: 'tool', type: 'button', 'aria-pressed': 'false', title: 'Real pixels of the screen', onclick: () => { const V = viewState(q); V.fit = !V.fit; save(); paint(q); } }, '1:1');
+    const zoomBy = (k: number): void => { const V = viewState(q); V.z = clamp(Math.round(V.z * k * 100) / 100, 1, ZMAX); save(); paint(q); };
+    const zout = h('button', { type: 'button', title: 'Zoom out', 'aria-label': 'Zoom out', onclick: () => { zoomBy(1 / ZSTEP); } }, icon('minus'));
+    const zoom = h('button', { type: 'button', class: 'zl', title: 'Back to the fitted size', onclick: () => { zoomBy(0); } }, '100%');
+    const zin = h('button', { type: 'button', title: 'Zoom in', 'aria-label': 'Zoom in', onclick: () => { zoomBy(ZSTEP); } }, icon('plus'));
     const full = h('button', { class: 'tool wide', type: 'button', onclick: () => { setFull(q, !viewOf(q).root.classList.contains('full')); } });
-    const top = h('div', { class: 'v-top' }, h('div', { class: 'v-q' }, h('span', { class: 'folio num' }, String(q.n).padStart(2, '0')), h('b', {}, q.title)), seg, h('div', { class: 'v-tools' }, marks, fit, full));
+    const top = h('div', { class: 'v-top' }, h('div', { class: 'v-q' }, h('span', { class: 'folio num' }, String(q.n).padStart(2, '0')), h('b', {}, q.title)), seg,
+      h('div', { class: 'v-tools' }, marks, h('div', { class: 'seg zoom', role: 'group', 'aria-label': 'Zoom' }, zout, zoom, zin), fit, full));
     const sides = h('div', { class: 'v-sides' });
     const cases = q.cases.length > 1 ? h('div', { class: 'v-cases', role: 'tablist', 'aria-label': 'Cases' }) : null;
     const note = h('p', { class: 'v-note', role: 'status' });
@@ -570,7 +583,7 @@ interface Window {
     const player = h('div', { class: 'v-player' });
     const picksEl = h('div', { class: 'v-picks', role: 'group', 'aria-label': 'Your choice' }, q.cols.filter((o) => !o.ref).map((o) => pickBtn(q, o, true)));
     const root = h('div', { class: 'viewer', 'data-q': q.n }, top, sides, cases, note, canvas, player, picksEl);
-    const v: Viewer = { root, top, seg, marks, fit, full, sides, cases, note, canvas, player, picks: picksEl, pl: null, tok: 0, ph: null };
+    const v: Viewer = { root, top, seg, marks, fit, zoom, full, sides, cases, note, canvas, player, picks: picksEl, pl: null, tok: 0, ph: null };
     q.v = v;
     // Full screen closes on a click that starts and ends on empty space, never after a curtain drag (owner item 1).
     let downEmpty = false;
@@ -598,6 +611,10 @@ interface Window {
     }, h('b', {}, m.n))));
   }
   const legList = (sh: Shot): HTMLElement => h('ol', {}, sh.marks.map((m) => h('li', {}, h('b', { class: 'mn' }, m.n), h('span', {}, m.label))));
+  // Every legend of the case lies hidden in the same cell as the shown one, so the cell is as tall as the longest legend
+  // with its wrapped lines and choosing other screens moves nothing below. A row count was not enough: labels wrap (a
+  // LifeLines page, 2026-12-10: 8 against 9 marks moved everything below by 57-208 px).
+  const legStack = (shown: Kid, ghosts: HTMLElement[]): HTMLElement => h('div', { class: 'lstack' }, h('div', {}, shown), ghosts.map((g) => h('div', { class: 'ghost', 'aria-hidden': 'true', inert: true }, g)));
 
   // Media into a box the caller sized; clips go to the player, which keeps every clip of the view on one clock.
   function fillBox(box: HTMLElement, sh: Shot, clips: Clip[]): void {
@@ -644,6 +661,7 @@ interface Window {
       b.setAttribute('aria-pressed', String(m === V.mode && why === ''));
     }
     v.fit.setAttribute('aria-pressed', String(!V.fit));
+    v.zoom.textContent = `${Math.round(V.z * 100)}%`;
     v.full.replaceChildren(icon(full ? 'shrink' : 'grow'), h('span', {}, full ? 'Exit full screen' : 'Full screen'));
     v.full.setAttribute('aria-pressed', String(full));
     v.full.title = full ? 'Exit full screen (Esc)' : 'Open full screen';
@@ -692,7 +710,7 @@ interface Window {
     if (PAIR.has(mode) && L !== undefined && R !== undefined && aShot !== null && bShot !== null) {
       const a = aShot;
       const b = bShot;
-      const s = V.fit ? Math.min(W / a.w, H / a.h, MAXUP) : 1;
+      const s = (V.fit ? Math.min(W / a.w, H / a.h, MAXUP) : 1) * V.z;
       const w = Math.round(a.w * s);
       const hh = Math.round(a.h * s);
       const f = h('div', { class: 'frame hit ' + mode, style: `width:${w}px;height:${hh}px;--x:${V.x}%;--o:${V.o / 100}` });
@@ -726,10 +744,11 @@ interface Window {
         f.append(hd);
         setX.set(f, moveTo);
       }
+      const headed = (o: Opt, sh: Shot): HTMLElement[] => [h('h4', {}, h('b', { class: 'lt' }, o.letter), o.title), legList(sh)];
+      const ghosts = (): HTMLElement[] => el.flatMap((o) => { const g = shotAt(o, cx); return g !== null && g.marks.length > 0 ? [h('div', {}, headed(o, g))] : []; });
       const legs: HTMLElement[] = [];
-      if (a.marks.length > 0 && mode === 'curtain') legs.push(h('div', { class: 'lg', 'data-side': 'l' }, h('h4', {}, h('b', { class: 'lt' }, L.letter), L.title), legList(a)));
-      if (b.marks.length > 0) legs.push(h('div', { class: 'lg', 'data-side': 'r' }, h('h4', {}, h('b', { class: 'lt' }, R.letter), R.title), legList(b)));
-      // Room for the longest legend of this case, so choosing other screens moves nothing below.
+      if (mode === 'curtain') legs.push(h('div', { class: 'lg', 'data-side': 'l' }, legStack(a.marks.length > 0 ? headed(L, a) : null, ghosts())));
+      legs.push(h('div', { class: 'lg', 'data-side': 'r' }, legStack(b.marks.length > 0 ? headed(R, b) : null, ghosts())));
       const most = Math.max(0, ...el.map(marksIn));
       kids.push(h('div', { class: 'pairwrap', style: `width:${w}px` }, f, most > 0 ? h('div', { class: 'leg pair', style: `--rows:${most}` }, legs) : null));
     } else if (!PAIR.has(mode) && el.length > 0) {
@@ -750,6 +769,7 @@ interface Window {
           if (c === 1 || cell / maxW >= 0.7) { cols = c; s = Math.min(cell / maxW, H / maxH, MAXUP); break; }
         }
       } else cols = clamp(Math.floor((W + G) / (maxW + G)), 1, list.length);
+      s *= V.z;
       const most = Math.max(0, ...shotsL.map((x) => x.marks.length));
       const grid = h('div', { class: 'panes', style: `--cols:${cols};--cell:${Math.round(maxW * s)}px` });
       list.forEach((o, li) => {
@@ -768,7 +788,7 @@ interface Window {
         });
         box.classList.add(v.root.classList.contains('full') ? (V.fit ? 'zin' : 'zout') : 'zin');
         grid.append(h('figure', { class: 'pane', 'data-k': o.k, 'data-side': sidePair ? (li > 0 ? 'r' : 'l') : null }, list.length > 1 ? h('figcaption', {}, h('b', { class: 'lt' }, o.letter), h('span', {}, o.title)) : null, box,
-          most > 0 ? h('div', { class: 'leg', style: `--rows:${most}` }, sh.marks.length > 0 ? legList(sh) : null) : null));
+          most > 0 ? h('div', { class: 'leg', style: `--rows:${most}` }, legStack(sh.marks.length > 0 ? legList(sh) : null, shotsL.filter((x) => x.marks.length > 0).map(legList))) : null));
       });
       kids.push(grid);
     }
@@ -779,7 +799,7 @@ interface Window {
     void Promise.all(fresh.map((i) => i.decode().catch(() => undefined))).then(() => {
       if (v.tok !== tok) return;
       cv.replaceChildren(...kids);
-      cv.classList.toggle('big', !V.fit);
+      cv.classList.toggle('big', !V.fit || V.z > 1);
     });
     // player: one clock for every clip in view, a scrub pauses it (owner item 11)
     if (clips.length > 0 && window.createPlayer !== undefined) {
