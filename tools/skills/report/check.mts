@@ -249,6 +249,8 @@ const PROBE = String.raw`(() => {
       }
       // The tab rows keep every tab in view.
       if (innerWidth <= 600) for (const t of all('.tabs .tab')) lim('tab past the window edge: ' + name(t) + ' (px)', t.getBoundingClientRect().right - innerWidth, 0);
+      // A short title is never cut to an ellipsis beside long ones (owner 2026-12-10: «Now» showed as «N…»).
+      for (const t of all('.tabs .tab .tt')) if ([...t.textContent].length <= 12) lim('short tab title cut: ' + name(t) + ' (px)', t.scrollWidth - t.clientWidth, 1);
     }
     // The name in the bar is not cut.
     for (const e of all('.bar .chat b', root)) {

@@ -1,5 +1,14 @@
 # Changelog
 
+## makarasty-tools 1.20.132 — 2026-12-10
+
+- **report page: a short option title is never cut in the viewer tabs.** On a LifeLines page with four options at 1920
+  the title «Now» showed as «N…» while the long titles kept about 200 px: flex shrinks every tab by its width share. A
+  tab whose title has 12 characters or fewer no longer shrinks; long ones still end in an ellipsis. check.mts now fails
+  on a short tab title cut (a copy of the page without the fix fails with «short tab title cut: q1 .tt «Now» (px): 6»).
+  Test: check.mts on the LifeLines page and the two sample pages, five widths and the answers run: all checks passed;
+  `node selftest.mts` 198 passed.
+
 ## makarasty-tools 1.20.131, makarasty 1.18.29 — 2026-12-10
 
 Fixes from Anthropic's `/claude-api prompt-audit` and `harness-audit` run over both plugins (owner's ask, 2026-12-10):

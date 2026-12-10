@@ -597,9 +597,10 @@ interface Window {
 
   function tabRow(q: Question, side: string, cur: number, onpick: (k: number) => void, label: string): HTMLElement {
     const V = viewState(q);
+    // A short title never shrinks: flex shrinks by width share, which cut «Now» to «N…» beside long titles (owner 2026-12-10).
     return h('div', { class: 'tabs', 'data-side': side, role: 'group', 'aria-label': label },
       h('span', { class: 'tl-l' }, label),
-      shown(q, V.cx).map((o) => h('button', { type: 'button', class: 'tab', 'data-k': o.k, 'aria-pressed': String(o.k === cur), title: o.title, onclick: () => { onpick(o.k); } },
+      shown(q, V.cx).map((o) => h('button', { type: 'button', class: 'tab', 'data-k': o.k, 'aria-pressed': String(o.k === cur), title: o.title, style: [...o.title].length <= 12 ? 'flex-shrink:0' : null, onclick: () => { onpick(o.k); } },
         h('b', { class: 'lt' }, o.letter), h('span', { class: 'tt' }, o.title))));
   }
 
