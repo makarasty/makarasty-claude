@@ -48,6 +48,7 @@ function app(on: On, o: { label?: () => string | Promise<string>; parent?: strin
   on('turn.start', (_$, e) => ({ turnId: e.turnId }))
   on('turn.complete', (_$, e) => ({ text: e.answer }))
   on('session.messages', () => ({ value: [] }))
+  on('classic.SessionStart', () => ({}))
   // The status label's reply; a test without one gets no answer, as when the model call fails.
   on('model.complete', async () => (o.label === undefined ? { deny: 'no model in this test' } : { value: { isAnswered: true as const, text: await o.label(), usage: { input_tokens: 1, output_tokens: 1, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 } } }))
   on('agent.list', () => { const rows = o.agents?.() ?? []; return rows === 'deny' ? { deny: 'agent list unavailable' } : { value: rows } })
@@ -119,6 +120,30 @@ test('a page stays purple over his other turns until his answers from it come ba
   await $.turn.complete(turnInput('Принял ответы.', { turnId: 't3' }))
   await settle()
   expect(a.title()).toBe('Chats: status icon')
+})
+
+// 2026-12-10: a handed-off chat he compacted by hand kept 🔵 from its last question.
+test('his /compact of an idle chat clears its mark and the open question; a compaction mid-turn keeps the yellow', async ($, on) => {
+  const a = app(on)
+  await $.turn.start({ text: 'сделай', turnId: 't1' })
+  await $.tool.call({ tool: 'mcp__ccd_turn__wrap_up', recap: 'Карточка выше.', ask: 'Запустить новый чат?', actions: [{ label: 'Да' }] })
+  await $.turn.complete(turnInput('Нажми карточку выше.'))
+  await settle()
+  expect(a.title()).toBe('🔵 Chats: status icon')
+  await $.classic.SessionStart({ source: 'compact', transcript_path: '/x/t.jsonl' })
+  await settle()
+  expect(a.title()).toBe('Chats: status icon')
+  // a task notification's turn after it no longer finds the old question open
+  await $.prompt.submit(promptInput({ text: ENDED, origin: { kind: 'task-notification' } }))
+  await $.turn.start({ text: ENDED, turnId: 't2' })
+  await $.turn.complete(turnInput('Ок.', { turnId: 't2' }))
+  await settle()
+  expect(a.title()).toBe('Chats: status icon')
+  await $.turn.start({ text: 'дальше', turnId: 't3' })
+  await settle()
+  await $.classic.SessionStart({ source: 'compact', transcript_path: '/x/t.jsonl' })
+  await settle()
+  expect(a.title()).toBe('🟡 Chats: status icon')
 })
 
 test('an open dialog is blue while it waits and yellow once answered', async ($, on) => {

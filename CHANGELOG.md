@@ -1,5 +1,13 @@
 # Changelog
 
+## makarasty-tools 1.20.128 — 2026-12-10
+
+- **title-status: a /compact of an idle chat takes its mark off.** A chat that ended on a question kept 🔵 after the
+  owner compacted it by hand (a handed-off chat, «хотя он уже компактнут и не нужен»): a /compact runs no turn, so
+  nothing cleared it. The hook now listens to SessionStart with source `compact` (it fires right after a manual
+  /compact; the after-compact note lands there in this machine's transcripts) and clears the mark and the open
+  question or page; an auto-compaction in the middle of a turn keeps the yellow. Test in `title-status.test.ts`.
+
 ## makarasty-tools 1.20.127 — 2026-12-10
 
 - **report: every page on the new runtime (the «Документ-решение» page the owner approved on 2026-12-10).**

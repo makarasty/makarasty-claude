@@ -193,6 +193,17 @@ export const register: Register = (on) => {
     return next(e)
   }).catch((_$, e, next) => next(e))
 
+  // A compaction of an idle chat is his /compact: he dealt with the chat, so its question or page no longer waits
+  // (2026-12-10: a handed-off chat he compacted kept 🔵 «хотя он уже компактнут и не нужен»). An auto-compaction mid-turn
+  // leaves the yellow alone.
+  on('classic.SessionStart', { source: 'compact' }, async ($, e, next) => {
+    if (wish !== WORK) {
+      questioned = pagePending = false
+      void show($, '')
+    }
+    return next(e)
+  }).catch((_$, e, next) => next(e))
+
   on('turn.start', { text: ANY }, async ($, e, next) => {
     if (!notice) questioned = false
     waits = ownBackground = false
