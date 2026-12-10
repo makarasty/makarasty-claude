@@ -1,5 +1,27 @@
 # Changelog
 
+## makarasty-tools 1.20.135 — 2026-12-10
+
+- **title-status: 🟡 holds while any background work runs, and every decision is logged.** The Kaguya chat lost its mark
+  at 15:59 while two coder agents and a 15-minute replay still ran: the busy check asked only the engine's agent list,
+  where an agent that handed its work to a background shell of its own no longer counts. The turn end now also reads
+  the Stop hook's `background_tasks` (every task in flight): a running agent or workflow keeps 🟡, and a running shell
+  lets "it goes on by itself" stay 🟡 instead of 🟠 even when an earlier turn started it. Measured live on a headless
+  turn: an agent running gave `listed 1, tasks.agents 1` and 🟡; after it ended, the label decided. If neither list can
+  be read, launched agents are tracked by id until their notice or hand-back names them, not cleared by the first notice.
+  A subagent loop's turn or prompt no longer resets the main chat's open question or page.
+- **Decision log:** each turn end, label and compaction writes a row to
+  `~/.claude/makarasty/title-status/<session>.<copy>.jsonl` (last 300 rows; `MAKARASTY_TITLE_TRACE=off` stops it). The
+  copy id shows when two loaded copies of the hook write one chat's title: the report-shell chat got no mark, then 🟠,
+  then no mark at one turn end, which fits that, unproven.
+- **Label prompt:** commits left local while another chat in the repo works, and work it names as another chat's, read as
+  DONE. `title-status-label.mts` holds the prompt; `title-status-label-eval.mts` runs it on real turn ends through
+  `claude -p` (cases in the git-ignored `.cache/title-status/label-cases.jsonl`, real texts stay off the public repo):
+  14 of 14 cases right in 2 runs each (old prompt 12 of 14); the report-shell final read DONE 19 of 20 times on both
+  prompts, so its 🟠 did not come from that label.
+- Tests: four new in `title-status.test.ts` (work in flight by the Stop list, a shell from an earlier turn, a subagent's
+  turn, the trace row); `claude plugin test tools` 853 pass, 0 fail.
+
 ## makarasty-tools 1.20.134 — 2026-12-10
 
 - **Finders are Haiku at medium.** The economy line said "every Sonnet spawn high (coder or finder)" while the owner's

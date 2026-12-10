@@ -26,7 +26,8 @@ function app(on: On, o: { label?: () => string | Promise<string>; parent?: strin
   on('session.cwd', () => ({ value: 'C:\\work' }))
   on('fs.exists', () => ({ value: false }))
   on('fs.read', () => ({ deny: 'ENOENT' }))
-  on('fs.write', () => ({ value: undefined }))
+  const files = new Map<string, string>()
+  on('fs.write', (_$, e) => { files.set(e.path.replaceAll('\\', '/'), e.text); return { value: undefined } })
   on('fs.list', () => ({ deny: 'ENOENT' }))
   on('tool.call', async (_$, e) => {
     const c = fieldsOf(e)
@@ -49,10 +50,11 @@ function app(on: On, o: { label?: () => string | Promise<string>; parent?: strin
   on('turn.complete', (_$, e) => ({ text: e.answer }))
   on('session.messages', () => ({ value: [] }))
   on('classic.SessionStart', () => ({}))
+  on('classic.Stop', () => ({}))
   // The status label's reply; a test without one gets no answer, as when the model call fails.
   on('model.complete', async () => (o.label === undefined ? { deny: 'no model in this test' } : { value: { isAnswered: true as const, text: await o.label(), usage: { input_tokens: 1, output_tokens: 1, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 } } }))
   on('agent.list', () => { const rows = o.agents?.() ?? []; return rows === 'deny' ? { deny: 'agent list unavailable' } : { value: rows } })
-  return { titles, title: () => title, sets: () => sets, clock }
+  return { titles, title: () => title, sets: () => sets, clock, files }
 }
 
 test('the mark replaces any old mark and keeps the title', () => {
@@ -245,6 +247,65 @@ test('with the engine list failing, a background agent keeps it yellow until a t
   expect(a.title()).toBe('Chats: status icon')
 })
 
+// 2026-12-10, the Kaguya chat at 15:59: a coder agent had handed its work to a background replay of its own and stopped, so the
+// engine's agent list showed nothing busy and the mark went off while the app showed two agents and the replay running.
+const task = (type: string, status = 'running') => ({ id: `${type}-1`, type, status, description: type })
+test('work in flight by the Stop hook keeps it yellow when the agent list shows nothing busy', async ($, on) => {
+  const a = app(on, { agents: () => [agent('completed')], label: () => 'DONE' })
+  await $.turn.start({ text: 'собери три части', turnId: 't1' })
+  await $.tool.call({ tool: 'Agent', description: 'Kaguya delivery', prompt: 'p', run_in_background: true })
+  await $.classic.Stop({ stop_hook_active: false, background_tasks: [task('subagent')] })
+  await $.turn.complete(turnInput('Пока агенты работают, делаю правило про оценку времени. Жду три сборки.'))
+  await settle()
+  expect(a.title()).toBe('🟡 Chats: status icon')
+  await $.turn.start({ text: ENDED, turnId: 't2' })
+  await $.classic.Stop({ stop_hook_active: false, background_tasks: [task('subagent'), task('shell'), task('shell', 'completed')] })
+  await $.turn.complete(turnInput('Другой чат сейчас тоже правит gates.ts. При коммите возьму только свою вставку. Жду агентов.', { turnId: 't2' }))
+  await settle()
+  expect(a.title()).toBe('🟡 Chats: status icon')
+  await $.turn.start({ text: ENDED, turnId: 't3' })
+  await $.classic.Stop({ stop_hook_active: false, background_tasks: [task('subagent', 'completed')] })
+  await $.turn.complete(turnInput('Все три сборки пришли, проверки зелёные, всё закоммичено и описано в KAGUYA.md.', { turnId: 't3' }))
+  await settle()
+  expect(a.title()).toBe('Chats: status icon')
+})
+
+test('"it goes on by itself" stays yellow while a shell from an earlier turn runs, and is orange with nothing in flight', async ($, on) => {
+  const a = app(on, { label: () => 'RUNNING' })
+  await $.turn.start({ text: 'жду прогон', turnId: 't1' })
+  await $.classic.Stop({ stop_hook_active: false, background_tasks: [task('shell')] })
+  await $.turn.complete(turnInput('Прогон ещё идёт; результат придёт уведомлением, тогда продолжу сам.', { turnId: 't1' }))
+  await settle()
+  expect(a.title()).toBe('🟡 Chats: status icon')
+  await $.turn.start({ text: 'ну что?', turnId: 't2' })
+  await $.classic.Stop({ stop_hook_active: false, background_tasks: [] })
+  await $.turn.complete(turnInput('Прогон ещё идёт; результат придёт уведомлением, тогда продолжу сам.', { turnId: 't2' }))
+  await settle()
+  expect(a.title()).toBe('🟠 Chats: status icon')
+})
+
+test('a subagent loop\'s turn and prompt leave the main chat\'s question, page and mark alone', async ($, on) => {
+  const a = app(on)
+  await $.turn.start({ text: 'сделай', turnId: 't1' })
+  await $.tool.call({ tool: 'mcp__ccd_turn__wrap_up', recap: 'Готово наполовину.', ask: 'Какой вариант оставить?', actions: [{ label: 'Первый' }] })
+  await $.turn.complete(turnInput('Выбери вариант.'))
+  await settle()
+  expect(a.title()).toBe('🔵 Chats: status icon')
+  const sub = { text: 'Brief for the coder', turnId: 's1', agentId: 'a1' }
+  await $.turn.start(sub)
+  await $.prompt.submit(promptInput({ text: 'Brief', origin: { kind: 'composer' } }))
+  await settle()
+  expect(a.title()).toBe('🔵 Chats: status icon')
+})
+
+test('each turn end leaves a trace row with what was seen and the mark chosen', async ($, on) => {
+  const a = app(on, { agents: () => 'deny', env: { USERPROFILE: 'C:/Users/me' } })
+  await launched($, a)
+  await settle()
+  const rows = ([...a.files.entries()].find(([k]) => /^C:\/Users\/me\/\.claude\/makarasty\/title-status\/me\.\w+\.jsonl$/u.test(k))?.[1] ?? '').trim().split('\n').map((l): unknown => JSON.parse(l))
+  expect(rows.at(-1)).toMatchObject({ at: 'end', why: 'agents', mark: WORK, fallback: 1 })
+})
+
 test('a background dev server, an agent id printed by a grep, or a grep of report.mts neither keep it yellow nor turn it blue', async ($, on) => {
   const a = app(on)
   await $.turn.start({ text: 'сделай', turnId: 't1' })
@@ -413,7 +474,7 @@ test('a wrap_up that says it is blocked on him is blue even without a question',
 
 test('a label that comes back after he wrote again does not overwrite the working mark', async ($, on) => {
   let release = (): void => undefined
-  const a = app(on, { label: () => new Promise<string>((done) => { release = () => done('STUCK') }) })
+  const a = app(on, { label: () => new Promise<string>((done) => { release = () => { done('STUCK') } }) })
   await $.turn.start({ text: 'сделай', turnId: 't1' })
   await $.turn.complete(turnInput(LEFT))
   await settle()

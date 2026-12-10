@@ -1,5 +1,7 @@
 import type { EngineInterface, Register, ToolCallResult } from 'claude-code'
 import { asText, field, fieldsOf, has } from './narrow.mts'
+import { configDir } from './consent.ts'
+import { STATUS_MODEL, STATUS_SYSTEM, statusPrompt } from './title-status-label.mts'
 
 // A mark at the start of the chat's sidebar title, one colour for what the chat needs from him, none when it is done.
 // The app's own dots go out once the chat is opened; a title stays (owner, 2026-12-02: «в названии все время висело»;
@@ -26,11 +28,24 @@ export const titled = (title: string, mark: Mark): string => {
 // from notices: an end notice often arrives as a mid-turn attachment or a hand-back message with no task id, and a hook that
 // counted only the notices it read kept 52 % of such chats yellow for good (2026-12-07, 175 turn ends measured in transcripts).
 const BUSY = new Set<string>(['pending', 'running', 'waiting'])
-// Only if the engine's list is unavailable: an Agent result that says it launched in the background (a foreground agent's
-// result also carries "agentId: …" and never reports an end), until a task-notification prompt arrives. One notice clears
-// every agent then, which is the limit of this fallback.
+// The engine's agent list is not enough: an agent that handed its work to a background shell of its own and stopped is no
+// longer busy there, while the app still shows it and the shell runs (2026-12-10: the Kaguya chat lost 🟡 at 15:59 with
+// two coder agents and a 15-minute replay still running). The Stop hook's `background_tasks` lists every task in flight.
+const AGENT_TASK = /agent|workflow/iu
+const LIVE_TASK = /^(running|pending)$/iu
+type InFlight = { agents: number; shells: number }
+export const inFlight = (tasks: unknown): InFlight | undefined => {
+  if (!Array.isArray(tasks)) return undefined
+  const live = tasks.filter((t) => LIVE_TASK.test(asText(field(t, 'status') ?? '')))
+  const agents = live.filter((t) => AGENT_TASK.test(asText(field(t, 'type') ?? ''))).length
+  return { agents, shells: live.length - agents }
+}
+// Only if neither list can be read: an Agent result that says it launched in the background (a foreground agent's result
+// also carries "agentId: …" and never reports an end), until the notice or hand-back that names its id.
 const LAUNCHED = /^Async agent launched/u
 export const launchedAsync = (text: string): boolean => LAUNCHED.test(text.trim())
+export const launchedId = (text: string): string => /\bagentId:\s*(\w+)/u.exec(text)?.[1] ?? ''
+export const endedIds = (text: string): string[] => [...text.matchAll(/<task-id>(\w+)<\/task-id>|<agent-message from="(\w+)"/gu)].map((m) => m[1] ?? m[2] ?? '')
 
 // What makes a finished turn wait on the person: a question or a page to look at.
 const PAGE = /\bnode\b[^\n|;&]*[\s"'/\\](?:report|shots)\.mts\b/u
@@ -39,34 +54,13 @@ const PAGE = /\bnode\b[^\n|;&]*[\s"'/\\](?:report|shots)\.mts\b/u
 const FOR_HIM = /[\\/]Desktop[\\/][^\\/"'\n]+\.html\b/u
 export const endsOnQuestion = (answer: string): boolean => /\?[\s*_)»"'`]*$/u.test(answer.trim().split('\n').filter((l) => l.trim() !== '').at(-1) ?? '')
 
-// The rest is read from the final message by one small-model label, in any language: words alone cannot tell "pushed"
-// from "the commits wait locally for the last chat to push them" (the 2026-12-09 chat he showed kept no mark).
-export const STATUS_SYSTEM = `You read the last message a coding assistant wrote to a person at the end of its turn. The message can be
-in any language or a mix (Russian, Ukrainian, English, voice dictation). Decide what the chat needs from the person now.
-Judge what it does, not which words it uses. Answer with exactly one label and nothing else.
-
-DONE     The task is finished, or this is only an answer, an explanation or a note. Nothing waits on the person.
-         Lines that say what was not checked do not change this.
-ANSWER   It asks the person to answer, choose, approve or confirm something before it goes on, even without a
-         question mark ("say which one", "жду твоего слова"), or offers a next step and waits for his word
-         ("if you want, I will ...", "say so and I will change it", "name the project and I will start it").
-ACTION   The person must do a step himself: run a command, sign in, restart an app, open and look at a page,
-         file or screen, press something in another app, send a text it wrote for him, tell someone something
-         ("only you can tell him", "worth passing to Rost"), or run a cleanup it names ("can go to the bin with X").
-STUCK    The task is not finished and nothing is asked: it stopped on an obstacle (another chat, a refused or
-         blocked command, a failing test or CI, missing access), left planned steps undone, or waits for
-         something that is not running.
-RUNNING  It says its own background work is still running and it will go on by itself when that ends.`
-export const STATUS_MODEL = 'sonnet'
 const LABEL_MARK: Record<string, Mark> = { DONE: '', ANSWER, ACTION, STUCK, RUNNING: WORK }
 /** The mark a label reply names, or undefined when the reply holds no label. */
 export const markOfLabel = (reply: string): Mark | undefined => LABEL_MARK[/[A-Z]{4,}/u.exec(reply.trim().toUpperCase())?.[0] ?? '']
 // A short final ("Готово.", "Запушено.") waits on nobody unless it asks, and a question is caught above without a call.
 export const LABEL_MIN = 60
-export const statusPrompt = (asked: string, final: string): string => {
-  const body = final.length > 3000 ? `${final.slice(0, 1200)}\n…\n${final.slice(-1800)}` : final
-  return `The person's last message:\n${asked.slice(0, 600)}\n\nThe assistant's last message:\n${body}`
-}
+
+const inSubagent = (e: unknown): boolean => { const a = field(e, 'agentId'); return typeof a === 'string' && a !== '' }
 
 // One hook per event may go without a matcher in a module, and the inbox and the loop guard hold those: these match all.
 const ANY = /[\s\S]*/u
@@ -96,7 +90,10 @@ let notice = false // the prompt that begins the next turn is a task notificatio
 let ownBackground = false // this turn started a background shell or a monitor: a "will go on by itself" can be true
 let asked = '' // the prompt that began this turn, for the label
 let turnNo = 0 // a label that comes back after a newer turn began is dropped
-let unreported = false // fallback only: a background agent was launched and no task notification has come since
+const launched = new Map<string, number>() // fallback only: background agents launched and not reported back, by id
+// A notice can arrive inside a running turn, where no prompt carries its id: a fallback id this old is taken as ended.
+const STALE_LAUNCH_MS = 3 * 3600_000
+let stopTasks: { turn: number; f: InFlight } | undefined // what this turn's Stop hook listed in flight
 let turnMs: number | undefined // how long the turn that just ended ran, for the phone's finish line; unknown until the turn ends
 // When this turn began. The Stop that sends the finish line runs before turn.complete reports turnMs, so without it every
 // short turn read as "length unknown" and was sent (2026-12-07: three lines of 20-40 s turns reached his phone after the fix).
@@ -179,16 +176,37 @@ function show($: Dollar, mark: Mark): Promise<void> {
 
 // The label is asked after the turn has ended, never holding it; the title stays yellow the few seconds it takes. A label
 // that fails leaves no mark, as before the colours.
-async function labelled($: Dollar & Pick<EngineInterface, 'model'>, final: string): Promise<void> {
+async function labelled($: Dollar & Pick<EngineInterface, 'model' | 'fs' | 'session'>, final: string): Promise<void> {
   const no = turnNo
   let mark: Mark = ''
   if (final.length >= LABEL_MIN && (await enabled($))) {
     const l = await $.model.complete({ model: STATUS_MODEL, effort: 'low', maxTokens: 8, timeoutMs: 15000, system: [{ text: STATUS_SYSTEM, cache: true }], prompt: statusPrompt(asked, final) }).catch(() => undefined)
     mark = (l?.isAnswered === true ? markOfLabel(l.text ?? '') : undefined) ?? ''
     // "it goes on by itself" with nothing of its own running would stay yellow for good: it is stuck instead
-    if (mark === WORK && !ownBackground) mark = STUCK
+    if (mark === WORK && !ownBackground && (stopTasks?.turn !== no || stopTasks.f.shells === 0)) mark = STUCK
   }
   if (no === turnNo) await show($, mark)
+  void trace($, { at: 'label', turn: no, dropped: no !== turnNo, mark, final: final.slice(-160) })
+}
+
+// The last decisions, for the next wrong mark: ~/.claude/makarasty/title-status/<session>.<copy>.jsonl (2026-12-10: three wrong
+// marks in a day could be explained only from transcripts, and one of them, the agent list's, not even from those).
+const TRACE_MAX = 300
+const traced: string[] = []
+// Which loaded copy of this module wrote a row: the report-shell chat got "no mark", then 🟠, then "no mark" at one turn end,
+// as two copies deciding apart would (not proven: the transcript does not say who wrote a title).
+const instance = Math.random().toString(36).slice(2, 8)
+async function trace($: Pick<EngineInterface, 'env' | 'fs' | 'session' | 'clock'>, row: Record<string, unknown>): Promise<void> {
+  try {
+    const dir = await configDir($)
+    if (dir === undefined || (await $.env.get('MAKARASTY_TITLE_TRACE')) === 'off') return
+    traced.push(JSON.stringify({ t: new Date(await $.clock.now()).toISOString(), instance, ...row }))
+    traced.splice(0, Math.max(0, traced.length - TRACE_MAX))
+    // One file per copy, so two copies in one chat cannot overwrite each other's rows.
+    await $.fs.write(`${dir}/makarasty/title-status/${(await $.session.id()).replace(/[^\w.-]/gu, '_')}.${instance}.jsonl`, `${traced.join('\n')}\n`)
+  } catch {
+    // a trace that cannot be written never touches the mark
+  }
 }
 
 export const register: Register = (on) => {
@@ -202,6 +220,7 @@ export const register: Register = (on) => {
   // (2026-12-10: a handed-off chat he compacted kept 🔵 «хотя он уже компактнут и не нужен»). An auto-compaction mid-turn
   // leaves the yellow alone.
   on('classic.SessionStart', { source: 'compact' }, async ($, e, next) => {
+    void trace($, { at: 'compact', wish })
     if (wish !== WORK) {
       questioned = pagePending = false
       void show($, '')
@@ -209,7 +228,17 @@ export const register: Register = (on) => {
     return next(e)
   }).catch((_$, e, next) => next(e))
 
+  // The main loop's Stop runs inside turn.complete's next(e); a subagent's is SubagentStop. The matcher only keeps this
+  // hook off the module's one matcher-less Stop slot (gates.ts holds it).
+  on('classic.Stop', { stop_hook_active: [true, false] }, async (_$, e, next) => {
+    const f = inFlight(field(e, 'background_tasks'))
+    if (f !== undefined) stopTasks = { turn: turnNo, f }
+    return next(e)
+  }).catch((_$, e, next) => next(e))
+
   on('turn.start', { text: ANY }, async ($, e, next) => {
+    // Only the main loop's turns: a subagent's would reset what this chat's own turn asked and showed.
+    if (inSubagent(e)) return next(e)
     if (!notice) questioned = false
     waits = ownBackground = false
     asked = e.text
@@ -222,7 +251,7 @@ export const register: Register = (on) => {
   }).catch((_$, e, next) => next(e))
 
   on('tool.call', { tool: ANY }, async ($, e, next) => {
-    if (typeof field(e, 'agentId') === 'string' && field(e, 'agentId') !== '') return next(e)
+    if (inSubagent(e)) return next(e)
     if (writing && /^mcp__ccd_session_mgmt__(get_session|set_session_title)$/u.test(e.tool)) return next(e)
     // A dialog open on the person: blue while it waits, yellow again once answered.
     if (e.tool === 'AskUserQuestion') {
@@ -235,7 +264,7 @@ export const register: Register = (on) => {
     if (wish !== WORK || (await $.clock.now().catch(() => 0)) - wroteAt > RECHECK_MS) void show($, WORK)
     const r = await next(e)
     if (!passed(r)) return r
-    if (e.tool === 'Agent' && launchedAsync(textOf(r))) unreported = true
+    if (e.tool === 'Agent' && launchedAsync(textOf(r))) launched.set(launchedId(textOf(r)), await $.clock.now().catch(() => 0))
     const i = fieldsOf(e)
     if (e.tool === 'mcp__ccd_session_mgmt__set_session_title' && i['session_id'] === 'self') void show($, wish)
     if (e.tool === 'mcp__ccd_turn__wrap_up') recap = asText(i['recap'] ?? '').trim()
@@ -248,8 +277,9 @@ export const register: Register = (on) => {
   }).catch((_$, e, next) => next(e))
 
   on('prompt.submit', { text: ANY }, async (_$, e, next) => {
+    if (inSubagent(e)) return next(e)
     notice = e.origin.kind === 'task-notification'
-    if (e.origin.kind === 'task-notification') unreported = false
+    for (const id of endedIds(e.text)) launched.delete(id)
     if (e.origin.kind === 'composer' || e.origin.kind === 'bridge') { typed = true; if (PAGE_ANSWERS.test(e.text)) pagePending = false }
     return next(e)
   }).catch((_$, e, next) => next(e))
@@ -258,16 +288,26 @@ export const register: Register = (on) => {
     if (has(e.agentId)) return next(e)
     turnMs = e.durationMs // before next: the Stop checks run under it and read this
     const r = await next(e)
+    const decide = (mark: Mark | 'label', why: string, extra: Record<string, unknown> = {}): void => {
+      void trace($, { at: 'end', turn: turnNo, why, mark, reason: e.reason, aborted: e.isAborted, questioned, pagePending, ...extra })
+      if (mark === 'label') void labelled($, e.answer.trim()).catch(() => undefined)
+      else void show($, mark)
+    }
     // A Stop check that sends the chat back keeps it working.
-    if (field(r, 'block') !== undefined) { void show($, WORK); return r }
-    if (e.isAborted) { void show($, ''); return r }
-    if (e.reason !== 'answer') { void show($, ERROR); return r }
+    if (field(r, 'block') !== undefined) { decide(WORK, 'sent back'); return r }
+    if (e.isAborted) { decide('', 'interrupted'); return r }
+    if (e.reason !== 'answer') { decide(ERROR, 'error'); return r }
     if (endsOnQuestion(e.answer)) questioned = true
-    if (questioned) { void show($, ANSWER); return r }
-    if (pagePending) { void show($, ACTION); return r }
-    const busy = await $.agent.list().then((rows) => rows.some((a) => a.parentId === undefined && BUSY.has(a.status)), () => undefined)
-    if (busy ?? unreported) { void show($, WORK); return r }
-    void labelled($, e.answer.trim()).catch(() => undefined)
+    if (questioned) { decide(ANSWER, 'question'); return r }
+    if (pagePending) { decide(ACTION, 'page'); return r }
+    const listed = await $.agent.list().then((rows) => rows.filter((a) => a.parentId === undefined && BUSY.has(a.status)).length, () => undefined)
+    const tasks = stopTasks?.turn === turnNo ? stopTasks.f : undefined
+    const now = await $.clock.now().catch(() => 0)
+    for (const [id, at] of launched) if (now - at > STALE_LAUNCH_MS) launched.delete(id)
+    const fallback = listed === undefined && tasks === undefined ? launched.size : 0
+    const seen = { listed, tasks, fallback }
+    if ((listed ?? 0) + (tasks?.agents ?? 0) + fallback > 0) { decide(WORK, 'agents', seen); return r }
+    decide('label', 'label', seen)
     return r
   }).catch((_$, e, next) => next(e))
 }
