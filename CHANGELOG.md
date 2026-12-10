@@ -1,5 +1,11 @@
 # Changelog
 
+## makarasty-tools 1.20.134 — 2026-12-10
+
+- **Finders are Haiku at medium.** The economy line said "every Sonnet spawn high (coder or finder)" while the owner's
+  CLAUDE.md said "Haiku to locate"; asked after the prompt audit, he picked Haiku (2026-12-10). The line, `README.md`
+  and `docs/MODELS.md` now say a finder is Haiku at `medium` and a Sonnet coder `high`.
+
 ## makarasty-tools 1.20.133 — 2026-12-10
 
 - **A resumed chat past the context mark relaunches on his standing answer.** With no usage reading yet (a fresh,

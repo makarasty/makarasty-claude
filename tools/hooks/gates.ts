@@ -118,9 +118,9 @@ export const afterCompact = (transcript: string): string =>
 // Token economy rules, once per main session (SessionStart does not fire in subagents). MAKARASTY_ECONOMY=off drops it.
 export const economy =
   'Token economy: spawn the narrowest agent (Explore for read-only search; makarasty:fleet-coder for edits and makarasty:fleet-reviewer for review if installed, ' +
-  'else general-purpose) and set model and effort on every spawn: every Sonnet spawn high (coder or finder, never medium), reviewer Opus medium (high for diffs over ~400 lines or ' +
+  'else general-purpose) and set model and effort on every spawn: a finder Haiku medium, a Sonnet coder high (never medium), reviewer Opus medium (high for diffs over ~400 lines or ' +
   'security), judgement and design Opus (a profile Effort: line wins). Noisy work with a short result (screenshot walks, wide searches) goes to a subagent; one probe stays here. Screenshots at ' +
-  'scale 0.5; show one when the person wants it. Read big files with ' +
+  'scale 0.5; show one when asked. Read big files with ' +
   'the Grep tool and a line range; `git diff --stat` before a full diff; scope checks to the files you touched.'
 
 // Named, not fixed: a terse-reply rule from another plugin made cheap subagents drop defects they had seen, and this line
