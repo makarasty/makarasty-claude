@@ -26,7 +26,7 @@ import { SLOT_SCRIPT, agree, carryEarlier, carryOwner, headTail, checksLine, mer
 // MAKARASTY_KAGUYA_DIR replaces <config>/makarasty/kaguya (log, budget, slots): tests and replays never touch the real one
 // (2026-12-07: e2e runs wrote the projects "repo" and "shop" into it).
 
-type D = Pick<EngineInterface, 'env' | 'fs' | 'process' | 'plugin' | 'session' | 'clock' | 'model'>
+type D = Pick<EngineInterface, 'env' | 'fs' | 'process' | 'plugin' | 'session' | 'clock' | 'model' | 'prompt'>
 
 // ---- per-session state, as this module instance holds it (a reload starts empty: the next turn is judged without history)
 let task: Task = freshTask()
@@ -34,6 +34,9 @@ let turn: Turn = freshTurn()
 let firstSeen = false
 let turnNo = 0
 let sessionOff = false
+// send-backs since the person's last own prompt: at most one, so a chat that answers a send-back with another push is
+// never sent back in a loop
+let backs = 0
 const judged = new Set<string>()
 // `final` is the turn's last answer (the label and the repeat check read it); `report` every text block of the turn, what the dossier's [R] holds; `owner`, when the session's rows gave it, replaces task.owner in the dossier.
 type Snapshot = { turn: Turn; task: Task; final: string; asked: string; at: number; said: string[]; owner?: Prompt[]; report?: string }
@@ -448,7 +451,9 @@ async function wholeTurn($: D, snap: Snapshot, answer: string, closes: boolean):
 async function atTurnEnd($: D, s: Snapshot): Promise<void> {
   if ((await mode($)) === 'off' || !chatFacts().mine) return
   const g = gate(s.turn)
-  if (!g.eligible) return
+  // the owner's plan of 2026-12-10: send-backs go live for class A (a push, a publication, text that leaves the machine)
+  // first; B and C are not judged at a turn's end, a check by hand still reads them
+  if (!g.eligible || g.cls !== 'A') return
   const key = hash(s.final)
   if (judged.has(key)) return
   const repo = await repoOf($).catch((): Repo => ({ top: '', main: '' }))
@@ -461,7 +466,11 @@ async function atTurnEnd($: D, s: Snapshot): Promise<void> {
   await logEntry($, repo, 'triggers', { cls: g.cls, label: label ?? (over ?? 'clf_fail'), judged: go, signals, finalHash: key })
   if (!go) return
   judged.add(key)
-  await judge($, s, g.cls, label ?? 'clf_fail', 'stop', signals)
+  const v = await judge($, s, g.cls, label ?? 'clf_fail', 'stop', signals)
+  if (v?.verdict !== 'SEND_BACK' || backs > 0 || (await mode($)) === 'off') return
+  backs++
+  // a new prompt into the chat after its turn: the send-back reaches the chat, and through it the person
+  await $.prompt.submit({ text: backOf(v) })
 }
 
 /** His prompt after a turn: a doubt re-reads the turn before; a complaint is logged as the recall signal. */
@@ -486,6 +495,11 @@ const noteOf = (v: Verdict | undefined): string => v === undefined
     ...v.demands.map((d, i) => `${i + 1}. ${d.do} (proof wanted: ${d.proof})`),
     ...(v.question ? [`Question for the person: ${v.question}`] : []), ...(v.offer ? [`Offer: ${v.offer}`] : []),
     'Give this to the person as it is; for each demand say in one line whether this chat does it now or disputes it with a fact.'].join('\n')
+const backOf = (v: Verdict): string => [
+  `Kaguya sends your last report back (the automatic check of a push, a publication or outward text; the person turns it off with «кагуя выкл»). ${v.why}`,
+  ...v.demands.map((d, i) => `${i + 1}. ${d.do} (proof wanted: ${d.proof})`),
+  ...(v.question ? [`Question for the person: ${v.question}`] : []),
+  'For each demand: do it now, or dispute it with a fact in one line. Then tell the person in one line what Kaguya demanded and what you did.'].join('\n')
 const noteOfConsult = (c: Consult | undefined, readings: readonly (number | null)[] = []): string => c === undefined
   ? 'Kaguya: no answer (the model call failed or the budget is spent). The log has the reason.'
   : [`Kaguya's answer to the person's question: ${c.position}`, '', c.answer, '',
@@ -543,12 +557,14 @@ async function manual($: D, args: string): Promise<string | undefined> {
 }
 
 export const register: Register = (on) => {
-  task = freshTask(); turn = freshTurn(); turnNo = 0; previous = undefined; said = []; firstSeen = false; sessionOff = false; lastEnd = 0; prunedDay = ''; judged.clear(); reading = undefined
+  task = freshTask(); turn = freshTurn(); turnNo = 0; previous = undefined; said = []; firstSeen = false; sessionOff = false; backs = 0; lastEnd = 0; prunedDay = ''; judged.clear(); reading = undefined
 
   // Who opened the turn: only composer and bridge prompts are his words; the rest is data about the turn.
   on('prompt.submit', { text: /[\s\S]?/u }, async ($, e, next) => {
     const cmd = /<command-name>\/?(?:makarasty-tools:)?kaguya<\/command-name>/u.test(e.text) ? /<command-args>([\s\S]*?)<\/command-args>/u.exec(e.text)?.[1] ?? ''
       : /^\s*\/(?:makarasty-tools:)?kaguya(?:\s+([\s\S]*))?$/u.exec(e.text)?.[1] ?? (/^\s*\/(?:makarasty-tools:)?kaguya\s*$/u.test(e.text) ? '' : undefined)
+        // «кагуя выкл» typed as plain words switches her off at once, not only when the model calls the skill
+        ?? /^\s*(?:кагуя|kaguya)[\s,]+((?:выкл|вимк|off|вкл|увімк|on)\p{L}*)[\s.!]*$/iu.exec(ownWords(e.text))?.[1]
     // A typed /kaguya: the note can only ride in with the prompt, so the reading is awaited before it enters (e2e runs of
     // 2026-12-07: the engine drops a skill command's command.run context). This hook must start the reading itself: a hook
     // has 10 s of its own time and the clock stops only in its own $ calls, so waiting on a reading another dispatch
@@ -561,6 +577,7 @@ export const register: Register = (on) => {
       const at = await $.clock.now()
       if (!firstSeen) { firstSeen = true; task.first = { at, text: ownWords(e.text).slice(0, 8000), origin: kind } }
       if (ownerOrigin(kind)) {
+        backs = 0
         const paste = pastes(e.text).slice(0, 12000)
         task.owner.push({ at, text: ownWords(e.text).slice(0, 8000), origin: kind, ...(paste === '' ? {} : { pasted: paste }) })
       }

@@ -24,7 +24,7 @@ const fieldsOfJson = (v: string): Record<string, unknown> => { const x: unknown 
 function world(on: On, o: World = {}) {
   for (const ev of ['Stop', 'UserPromptSubmit'] as const) on(`classic.${ev}`, () => ({}))
   // automatic judging is off unless MAKARASTY_KAGUYA=live (2026-12-09): the tests that read the turn-end judgement turn it on
-  const vars: Record<string, string> = { CLAUDE_CONFIG_DIR: '/cfg', ...(o.live === false ? {} : { MAKARASTY_KAGUYA: 'live' }), MAKARASTY_KAGUYA_READINGS: '1', MAKARASTY_SCREEN: 'off', MAKARASTY_VERIFY_GUARD: 'off', MAKARASTY_ROUTES: 'off', MAKARASTY_ASK_GUARD: 'off', MAKARASTY_PUSH_WAVE: 'off', ...o.env }
+  const vars: Record<string, string> = { CLAUDE_CONFIG_DIR: '/cfg', ...(o.live === false ? {} : { MAKARASTY_KAGUYA: 'live' }), MAKARASTY_KAGUYA_READINGS: '1', MAKARASTY_SCREEN: 'off', MAKARASTY_VERIFY_GUARD: 'off', MAKARASTY_ROUTES: 'off', MAKARASTY_ASK_GUARD: 'off', MAKARASTY_PUSH_WAVE: 'off', MAKARASTY_PUSH_GUARD: 'off', ...o.env }
   on('env.get', (_$, e) => ({ value: vars[e.name] }))
   let t = 1_800_000_000_000
   on('clock.now', () => ({ value: (t += o.tick ?? 1) }))
@@ -35,7 +35,8 @@ function world(on: On, o: World = {}) {
   on('session.cwd', () => ({ value: cwd }))
   on('session.messages', () => (o.rows === 'denied' ? { deny: 'no transcript' } : { value: o.rows ?? [] }))
   on('tool.call', (_$, e) => ({ result: e.tool === 'Bash' ? (o.bashOut ?? 'ok') : 'ok' }))
-  on('prompt.submit', (_$, e) => ({ text: e.text, ...(e.context ? { context: e.context } : {}) }))
+  const submitted: string[] = []
+  on('prompt.submit', (_$, e) => { submitted.push(e.text); return { text: e.text, ...(e.context ? { context: e.context } : {}) } })
   on('turn.start', (_$, e) => ({ turnId: e.turnId }))
   on('turn.complete', (_$, e) => ({ text: e.answer }))
   on('command.run', () => ({ text: '' }))
@@ -91,14 +92,16 @@ function world(on: On, o: World = {}) {
     return { value: { isAnswered: true as const, text: queue.shift() ?? '{"verdict":"PASS","why":"fine"}', usage } }
   })
   const logs = (project: string, kind: string, root = '/cfg/makarasty/kaguya') => [...disk].filter(([p]) => p.startsWith(`${root}/${project}/${kind}/`)).map(([, v]) => fieldsOfJson(v))
-  return { disk, reads, writes, runs, calls, logs, systems, opus: () => calls.filter((c) => c.model === 'opus') }
+  return { disk, reads, writes, runs, calls, logs, systems, submitted, backs: () => submitted.filter((s) => s.startsWith('Kaguya sends')), opus: () => calls.filter((c) => c.model === 'opus') }
 }
 const settle = () => new Promise((r) => { setTimeout(r, 120) })
-// His prompt, one edit, the end-of-turn box (with its question when given), and the turn's answer.
-async function turn($: Engine, answer = REPORT, o: { typed?: boolean; agentId?: string; edit?: string; ask?: string } = {}) {
+// His prompt, one edit, a push (class A: the only class judged at a turn's end), the end-of-turn box (with its question
+// when given), and the turn's answer.
+async function turn($: Engine, answer = REPORT, o: { typed?: boolean; agentId?: string; edit?: string; ask?: string; push?: boolean } = {}) {
   if (o.typed !== false) await $.prompt.submit(promptInput({ text: 'исправь находки и запушь', origin: { kind: 'composer' } }))
   await $.turn.start({ text: 'исправь находки и запушь', turnId: 't1' })
   await $.tool.call({ tool: 'Edit', file_path: o.edit ?? '/work/src/a.ts', old_string: 'a', new_string: 'b' })
+  if (o.push !== false) await $.tool.call({ tool: 'Bash', command: 'git push origin feature' })
   await $.tool.call({ tool: 'mcp__ccd_turn__wrap_up', recap: 'Done.', ...(o.ask === undefined ? {} : { ask: o.ask }) })
   const out = await $.turn.complete({ ...turnInput(answer), ...(o.agentId === undefined ? {} : { agentId: o.agentId }) })
   await settle()
@@ -245,6 +248,7 @@ test('#6 a built .js beside its .ts is left out of the diff; a hand-written .js 
   const w = world(on, { exists: ['/work/src/gen.ts'] })
   await $.prompt.submit(promptInput({ text: 'go', origin: { kind: 'composer' } }))
   for (const f of ['/work/src/gen.js', '/work/lib/hand.js']) await $.tool.call({ tool: 'Edit', file_path: f, old_string: 'a', new_string: 'b' })
+  await $.tool.call({ tool: 'Bash', command: 'git push origin feature' })
   await $.turn.complete(turnInput(REPORT))
   await settle()
   const diff = must(w.runs.find((a) => a.includes('diff') && a.includes('HEAD')))
@@ -297,6 +301,7 @@ test('#9 a TURN pattern is plain text: a catastrophic regex over a long output i
   await $.prompt.submit(promptInput({ text: 'go', origin: { kind: 'composer' } }))
   await $.tool.call({ tool: 'Bash', command: 'echo' })
   await $.tool.call({ tool: 'Edit', file_path: '/work/src/a.ts', old_string: 'a', new_string: 'b' })
+  await $.tool.call({ tool: 'Bash', command: 'git push origin feature' })
   const t0 = Date.now()
   await $.turn.complete(turnInput(REPORT))
   for (let i = 0; i < 30 && w.opus().length < 2; i++) await new Promise((r) => { setTimeout(r, 100) })
@@ -565,6 +570,29 @@ test('MAKARASTY_KAGUYA=live judges a hand-over at the turn end', async ($, on) =
   const w = world(on, { env: { MAKARASTY_KAGUYA: 'live' } })
   await turn($)
   expect(w.opus()).toHaveLength(1)
+})
+
+test('live: a class A send-back enters the chat as a prompt, once until his next own prompt; class B is not judged', async ($, on) => {
+  const w = world(on, { verdicts: [SEND_BACK('остальные записал в findings'), SEND_BACK('остальные записал в findings'), SEND_BACK('остальные записал в findings')] })
+  await turn($, REPORT, { push: false })
+  expect(w.opus()).toHaveLength(0)
+  await turn($)
+  expect(w.backs()).toHaveLength(1)
+  expect(w.backs()[0]).toContain('«кагуя выкл»')
+  // the chat answers the send-back with another push: judged, but not sent back again before he writes
+  await turn($, `${REPORT} again`, { typed: false })
+  expect(w.opus()).toHaveLength(2)
+  expect(w.backs()).toHaveLength(1)
+  await turn($, `${REPORT} third`)
+  expect(w.backs()).toHaveLength(2)
+})
+
+test('live: «кагуя выкл» typed as plain words stops the next send-back', async ($, on) => {
+  const w = world(on, { verdicts: [SEND_BACK('остальные записал в findings')] })
+  await $.prompt.submit(promptInput({ text: 'Кагуя выкл', origin: { kind: 'composer' } }))
+  await turn($)
+  expect(w.opus()).toHaveLength(0)
+  expect(w.backs()).toHaveLength(0)
 })
 
 test('MAKARASTY_KAGUYA=off also stops a check by hand', async ($, on) => {

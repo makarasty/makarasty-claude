@@ -25,6 +25,7 @@ ok('dossier: his words, other prompts with their origin, facts, calls, the repor
   assert.equal(d.sections.get('O2'), 'исправь находки и запушь')
   assert.match(d.sections.get('P1') ?? '', /^\(peer\) STOP now/u)
   assert.match(d.sections.get('F') ?? '', /push: held \(2 other chats/u)
+  assert.match(dossier({ ...input(), facts: { ...facts, pushHeld: -1 } }).sections.get('F') ?? '', /push: not known \(replay\)/u)
   assert.match(d.sections.get('F') ?? '', /open plan items: step 3/u)
   assert.match(d.sections.get('T1') ?? '', /^Bash npm test -> ok: 42 passed/u)
   assert.match(d.text, /\[R\] Готово: 3 из 7/u)
@@ -41,12 +42,14 @@ ok('dossier: a prompt that is only his paste keeps the paste under his section a
   assert.equal(pastes('исправь <system-reminder>x</system-reminder>'), '')
 })
 
-ok('dossier: calls of the session\'s earlier tasks show as [E], reads left out, capped; TURN finds them', () => {
-  const closed = { ...freshTask(), calls: [{ tool: 'Read', target: '/a.ts', ok: true, out: 'x' }, { tool: 'Bash', target: 'npm run typecheck', ok: true, out: 'exit 0' }] }
+ok('dossier: calls of the session\'s earlier tasks show as [E], reads left out, capped; TURN finds them, reads too', () => {
+  const closed = { ...freshTask(), calls: [{ tool: 'Read', target: '/deploy.sh', ok: true, out: 'rsync dist/ /srv/app' }, { tool: 'Bash', target: 'npm run typecheck', ok: true, out: 'exit 0' }] }
   const earlier = carryEarlier(closed)
-  assert.deepEqual(earlier.map((c) => c.tool), ['Bash'])
+  assert.deepEqual(earlier.map((c) => c.tool), ['Read', 'Bash'])
   const d = dossier(input({ task: { ...freshTask(), earlier } }))
   assert.equal(d.sections.get('E1'), 'Bash npm run typecheck -> ok: exit 0')
+  assert.equal(d.sections.get('E2'), undefined)
+  assert.match(turnMatches(earlier.map((c) => ({ ...c, tool: `(earlier task) ${c.tool}` })), '/srv/app'), /^\(earlier task\) Read \/deploy\.sh/u)
   const many = Array.from({ length: 400 }, (_, i) => ({ tool: 'Bash', target: `cmd ${i}`, ok: true, out: 'y'.repeat(300) }))
   const big = dossier(input({ task: { ...freshTask(), earlier: carryEarlier({ ...freshTask(), calls: many }) } }))
   const e = [...big.sections].filter(([k]) => /^E\d+$/u.test(k))
@@ -88,6 +91,18 @@ ok('dossier: his prompts of earlier tasks carry over a task reset as [OE], paste
   const kept = carryOwner({ ...freshTask(), ownerEarlier: ten.slice(0, 6), owner: ten.slice(6) })
   assert.deepEqual(kept.map((p) => p.text), ten.slice(4).map((p) => p.text))
   assert.equal(carryOwner({ ...freshTask(), ownerEarlier: ten.slice(0, 2) }, ten.slice(2, 3)).length, 3)
+})
+
+ok('dossier: the session\'s first prompt is [O1] only in the first task, once; later it is [OE0] unless [OE] still has it', () => {
+  const first = { at: 1, text: 'почини прокрутку', origin: 'composer' }
+  const one = dossier(input({ task: { ...freshTask(), first, owner: [{ ...first }] } }))
+  assert.equal(one.sections.get('O1'), 'почини прокрутку')
+  assert.equal(one.sections.get('O2'), undefined)
+  const later = dossier(input({ task: { ...freshTask(), first, ownerEarlier: [{ at: 5, text: 'Да, пушь', origin: 'composer' }], owner: [{ at: 6, text: 'запушь', origin: 'composer' }] } }))
+  assert.equal(later.sections.get('O1'), 'запушь')
+  assert.match(later.sections.get('OE0') ?? '', /first prompt[\s\S]*почини прокрутку/u)
+  const kept = dossier(input({ task: { ...freshTask(), first, ownerEarlier: [{ ...first }], owner: [] } }))
+  assert.equal(kept.sections.get('OE0'), undefined)
 })
 
 ok('replay ci words: an empty gh list, one run, a gh failure, a rule that rules a run out', () => {

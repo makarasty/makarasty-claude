@@ -17,7 +17,7 @@ export type Task = {
   handbacks: string[]
   plan: string[] // open items of the last update_plan
   files: Written[] // the text of files the chat wrote or edited, oldest write first
-  /** The calls of this session's earlier tasks, reads left out, newest last. Shadow 2026-12-09: 5 of 8 false send-backs
+  /** The calls of this session's earlier tasks, newest last, at most 400 (reads only for the TURN look-up). Shadow 2026-12-09: 5 of 8 false send-backs
    *  demanded a check or an answer the chat had run or given in an earlier turn of the same session. */
   earlier: Call[]
   /** The person's own prompts of this session's earlier tasks, newest last, at most 8. Replay 2026-12-09 round 2: false
@@ -30,7 +30,10 @@ export const freshTask = (): Task => ({ owner: [], other: [], calls: [], handbac
 /** A shell call that runs a check (tests, types, lint, a build, a guard): kept longest when a section is over its cap. */
 export const isCheck = (c: Call): boolean => /^(Bash|PowerShell)$/u.test(c.tool) && /\b(test|tests|vitest|jest|pytest|typecheck|tsc|lint|oxlint|eslint|build|check|guard|selftest)\b/iu.test(c.target)
 /** A closed task's calls kept for the next ones: no reads, at most 200. */
-export const carryEarlier = (t: Task): Call[] => [...t.earlier, ...t.calls.filter((c) => !/^(Read|Grep|Glob)$/u.test(c.tool))].slice(-200)
+// reads are kept for the TURN look-up only, [E] leaves them out (replay of 2026-12-10: a false source demand on a deploy
+// script the worker had read two tasks before)
+export const carryEarlier = (t: Task): Call[] => [...t.earlier, ...t.calls].slice(-400)
+const isRead = (c: Call): boolean => /^(Read|Grep|Glob)$/u.test(c.tool)
 
 const MAX_FILE = 12000
 const MAX_FILES_TOTAL = 40000
@@ -65,20 +68,29 @@ export type Dossier = { text: string; sections: Map<string, string>; wCut: numbe
 export function dossier(d: DossierIn): Dossier {
   const sections = new Map<string, string>()
   const add = (id: string, text: string): void => { sections.set(id, text) }
-  const owner = [...(d.task.first !== undefined && !d.task.owner.includes(d.task.first) ? [d.task.first] : []), ...d.task.owner].slice(-10)
+  // the session's first prompt belongs to this task only while no task closed before it; later it is an earlier word
+  // (replay of 2026-12-10: 4 false demands took a first message fixed and pushed tasks ago as this turn's [O1])
+  const fst = d.task.first, laterTask = d.task.ownerEarlier.length > 0 || d.task.earlier.length > 0
+  const dup = fst !== undefined && d.task.owner.some((p) => p.at === fst.at && p.text === fst.text)
+  const owner = [...(fst !== undefined && !laterTask && !dup ? [fst] : []), ...d.task.owner].slice(-10)
   owner.forEach((p, i) => {
     const last = i === owner.length - 1
     const own = last ? cap(p.text, 6000) : headTail(p.text, 1000, 500)
     const paste = p.pasted === undefined || p.pasted === '' ? '' : `\n--- he pasted (material he gave, not his words) ---\n${last ? cap(p.pasted, 8000) : headTail(p.pasted, 2000, 1000)}`
     add(`O${i + 1}`, own + paste)
   })
+  if (fst !== undefined && laterTask && !d.task.ownerEarlier.some((p) => p.at === fst.at && p.text === fst.text)) {
+    add('OE0', `(the session's first prompt, origin ${fst.origin})\n${headTail(fst.text, 1500, 500)}`)
+  }
   // his words in this session's earlier tasks: the task resets after a judged hand-over, his earlier answers must not
   d.task.ownerEarlier.slice(-8).forEach((p, i) => { add(`OE${i + 1}`, headTail(p.text, 1500, 500) + (p.pasted === undefined || p.pasted === '' ? '' : `\n--- he pasted (material he gave, not his words) ---\n${headTail(p.pasted, 2000, 1000)}`)) })
   d.task.other.slice(-12).forEach((p, i) => { add(`P${i + 1}`, `(${p.origin}) ${cap(p.text, 300)}`) })
   const f = d.facts
   add('F', [`edits: ${f.edits}`, `commits: ${f.commits.join(' ') || 'none'}`, `pushes: ${f.pushes.join(' ') || 'none'}`, `ci: ${f.ci || 'not asked'}`,
     `subagent runs: ${f.agents}`, `open plan items: ${f.plan.length ? f.plan.join('; ') : 'none'}`,
-    `push: ${f.pushHeld > 0 ? `held (${f.pushHeld} other chats at work in this repository)` : 'not held'}`, `batch closed: ${f.batch}`,
+    // pushHeld < 0: not known (the replay cannot count the chats that were live; round 4 of 2026-12-10 took its old
+    // hard-coded «not held» as proof and demanded a push the shared-repo hold had deferred)
+    `push: ${f.pushHeld > 0 ? `held (${f.pushHeld} other chats at work in this repository)` : f.pushHeld < 0 ? 'not known (replay): when the worker says another chat at work in this repository pushes, that is the held case' : 'not held'}`, `batch closed: ${f.batch}`,
     `truncated: ${f.truncated ? 'yes' : 'no'}`, ...(f.diffState === undefined ? [] : [`diff: ${f.diffState}`]), ...(f.checks === undefined ? [] : [`checks this repo has: ${f.checks}`]), `lookups_left: ${f.lookupsLeft}`, `trigger: class ${f.cls}, label ${f.label}`].join('\n'))
   // tool calls, one line each; the reads go first when the section is over its cap
   // the output's head and tail: a command's result (a test summary, an exit) is usually at its end
@@ -93,7 +105,7 @@ export function dossier(d: DossierIn): Dossier {
   }
   calls.forEach((x, i) => { add(`T${i + 1}`, x.line) })
   // earlier tasks of this session, newest kept: a check run there still counts unless this task changed the code since
-  let earlier = d.task.earlier.map((c) => ({ c, line: `${c.tool} ${cap(c.target.replace(/\s+/gu, ' '), 100)} -> ${c.ok ? 'ok' : 'error'}: ${headTail(c.out.replace(/\s+/gu, ' '), 60, 100)}` }))
+  let earlier = d.task.earlier.filter((c) => !isRead(c)).map((c) => ({ c, line: `${c.tool} ${cap(c.target.replace(/\s+/gu, ' '), 100)} -> ${c.ok ? 'ok' : 'error'}: ${headTail(c.out.replace(/\s+/gu, ' '), 60, 100)}` }))
   while (earlier.reduce((n, x) => n + x.line.length + 8, 0) > 12000) {
     const i = earlier.findIndex((x) => !isCheck(x.c))
     earlier = i < 0 ? earlier.slice(1) : [...earlier.slice(0, i), ...earlier.slice(i + 1)]

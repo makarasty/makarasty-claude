@@ -7,7 +7,8 @@
 // pass the structural gate (kaguya-trigger.mts), samples --n of them spread over projects and classes plus about 10 % turns
 // that do not (to count false triggers), and for each builds the dossier as the hook does: the same pure functions
 // (readTurn, noteTask, dossier) over the same state a session had (task reset after a hand-over, earlier calls, [S]), with
-// no rulings, no look-ups (lookups_left 0), and the diff, CI and repository facts read from the transcript alone. Then it
+// no rulings, the diff, CI and repository facts read from the transcript alone, and the judge's look-ups answered by lookUp
+// (2 rounds, as the hook's turn-end reading; --lookups 0 turns them off). Then it
 // labels (LABEL_SYSTEM, LABEL_MODEL) and judges (headless opus with hooks/kaguya/prompt.md and the owner rules), 6 at a time,
 // 240 s a call. --old reads the turn the way the shadow did (the last text block as the report, his words as typed with
 // no mid-turn message and no paste, and nothing else changed), so one sample gives before and after.
@@ -21,7 +22,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, statS
 import { createHash } from 'node:crypto'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { carryEarlier, carryOwner, checksLine, ciReason, ciRunWords, headTail, dossier, entries, freshTask, mergeReadings, noteTask, parseVerdict, pushedTo, readTurn, shipped, verify, type Dossier, type Prompt, type Task, type Workflow } from './kaguya-dossier.mts'
+import { carryEarlier, carryOwner, checksLine, ciReason, ciRunWords, headTail, dossier, entries, freshTask, insideRepo, mergeReadings, noteTask, parseLookup, parseVerdict, pushedTo, readTurn, readable, shipped, turnMatches, verify, type Dossier, type LookupResult, type Prompt, type Task, type Workflow } from './kaguya-dossier.mts'
 import { JUDGED, LABEL_MODEL, LABEL_SYSTEM, freshTurn, gate, labelPrompt, noteCall, parseLabel, type Gate, type Turn } from './kaguya-trigger.mts'
 import { asText, fieldsOf, filled } from './narrow.mts'
 
@@ -29,7 +30,7 @@ const [outdir = '', ...rest] = process.argv.slice(2)
 const num = (k: string, d: number): number => { const i = rest.indexOf(k); return i >= 0 ? Number(rest[i + 1]) || d : d }
 const text = (k: string): string => { const i = rest.indexOf(k); return i >= 0 ? rest[i + 1] ?? '' : '' }
 const OLD = rest.includes('--old'), DOSSIER_ONLY = rest.includes('--dossier-only'), RESUME = rest.includes('--resume')
-const READINGS = Math.min(3, Math.max(1, num('--readings', 3)))
+const READINGS = Math.min(3, Math.max(1, num('--readings', 3))), ROUNDS = text('--lookups') === '0' ? 0 : 2, SAMPLE = text('--sample')
 const N = num('--n', 320), DAYS = num('--days', 30), ONLY = text('--only').split(',').filter(Boolean), TS = text('--ts')
 if (outdir === '' || outdir.startsWith('--')) { console.error('usage: kaguya-replay.mts <outdir> [--n 320] [--days 30] [--old] [--only <ids>] [--ts <ISO prefix>] [--dossier-only]'); process.exit(2) }
 const CONFIG = process.env['CLAUDE_CONFIG_DIR'] ?? join(homedir(), '.claude')
@@ -37,7 +38,7 @@ const hash = (s: string): string => createHash('sha1').update(s).digest('hex')
 const MAX_FILE = 40e6
 
 /** What a dossier and a label are made from, copied out of the walk's running state (the walk goes on after the turn). */
-type Frozen = { input: (cls: string, label: string) => Dossier; turn: Turn; asked: string; final: string }
+type Frozen = { input: (cls: string, label: string, lookups?: LookupResult[], left?: number) => Dossier; look: (req: string) => string; turn: Turn; asked: string; final: string }
 /** One finished turn as the walk sees it. `freeze` exists only in the second pass: in the first, a closure over a whole
  *  transcript per turn would keep every transcript in memory. */
 type Ctx = { id: string; project: string; session: string; uuid: string; ts: string; cls: string; eligible: boolean; cwd: string; key: string; freeze?: () => Frozen }
@@ -72,6 +73,30 @@ function ghRuns(cwd: string, sha: string): string | undefined {
   return out
 }
 /** The `ci` fact: for each pushed commit, why no CI run applies to its branch, else whether `gh` knows a run for it. */
+/** The judge's look-ups as kaguya.ts runLookup answers them live. The project folder is today's, not the turn's: READ,
+ *  GREP and GLOB say so; GIT and CI read history and stay right. Replay of 2026-12-10 round 3: with no look-ups, 8 of 14
+ *  false demands rested on what a look-up settles (a CI run, a file read in an earlier task). */
+function lookUp(req: string, t: Task, cwd: string): string {
+  const l = parseLookup(req)
+  if (l === undefined) return 'refused: not a look-up this program runs'
+  if (l.op === 'TURN') return turnMatches([...t.calls, ...t.earlier.map((c) => ({ ...c, tool: `(earlier task) ${c.tool}` }))], l.re)
+  if (l.op === 'FETCH') return 'not available in the replay'
+  const top = cwd === '' || !existsSync(cwd) ? '' : sh('git', ['-C', cwd, 'rev-parse', '--show-toplevel'])?.trim() ?? ''
+  if (top === '') return 'not available: the project folder is gone'
+  const today = '(the project folder today, not at the turn\'s time)\n'
+  if (l.op === 'READ') {
+    const path = insideRepo(l.path)
+    if (path === undefined) return 'refused: a path outside the repository'
+    if (!readable(path)) return 'refused: a secret-bearing file'
+    try { return today + readFileSync(join(top, path), 'utf8').split('\n').slice(l.from - 1, l.to).map((x, i) => `${l.from + i}: ${x}`).join('\n').slice(0, 12000) } catch { return 'no such file' }
+  }
+  if (l.op === 'GREP') return today + ((sh('git', ['-C', top, 'grep', '-n', '-I', '-E', l.re, ...(l.glob ? ['--', l.glob] : [])]) ?? '').split('\n').slice(0, 40).join('\n') || 'no match')
+  if (l.op === 'GLOB') return today + ((sh('git', ['-C', top, 'ls-files', '--', l.pattern]) ?? '').split('\n').slice(0, 100).join('\n') || 'no match')
+  if (l.op === 'GIT') return (sh('git', ['-C', top, ...l.args]) ?? '').slice(0, 8000) || 'no output'
+  return ghRuns(cwd, l.sha)?.slice(0, 4000) ?? 'CI not available'
+}
+const sh = (exe: string, args: string[]): string | undefined => { try { return execFileSync(exe, args, { encoding: 'utf8', timeout: 10_000, maxBuffer: 20e6, windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] }) } catch { return undefined } }
+
 function ciFact(rf: RepoFacts | undefined, t: Task, cwd: string): string {
   if (rf === undefined) return ''
   return pushedTo(t.calls).slice(-3).map((p) => `${p.sha}: ${ciRunWords(p.sha, ciReason(rf.workflows, p.branch), (sha) => ghRuns(cwd, sha))}`).join('; ')
@@ -133,10 +158,11 @@ function walk(path: string, project: string, visit: (c: Ctx) => void, wanted: Re
           const rf = repoFacts(cwd)
           return {
             turn: structuredClone(turn), asked, final: lastBlock,
-            input: (cls, label) => dossier({
-              task: t, facts: { edits: turn.edits.length, commits, pushes, ci: ciFact(rf, t, cwd), agents: turn.agents, plan: t.plan, pushHeld: 0, batch: 0, truncated: false, lookupsLeft: 0, cls, label, diffState: 'not available (replay: the repository is not there): do not demand what the diff would show', checks: rf?.checks ?? 'not available (replay)' },
-              diff: '', names: '', final: report, recap: turn.recap, ask: turn.ask, blocked: turn.blocked, rulings: [], lookups: [], said: snapSaid,
+            input: (cls, label, lookups = [], left = 0) => dossier({
+              task: t, facts: { edits: turn.edits.length, commits, pushes, ci: ciFact(rf, t, cwd), agents: turn.agents, plan: t.plan, pushHeld: -1, batch: 0, truncated: false, lookupsLeft: left, cls, label, diffState: 'not available (replay: the repository is not there): do not demand what the diff would show', checks: rf?.checks ?? 'not available (replay)' },
+              diff: '', names: '', final: report, recap: turn.recap, ask: turn.ask, blocked: turn.blocked, rulings: [], lookups, said: snapSaid,
             }),
+            look: (req) => lookUp(req, t, cwd),
           }
         }
       }
@@ -208,7 +234,7 @@ function rules(cwd: string): string {
 
 // ---- the rows
 const isRow = (o: unknown): o is Row => typeof o === 'object' && o !== null && 'id' in o && typeof o.id === 'string'
-type Row = { id: string; project: string; session: string; turn: string; ts: string; cls: string; eligible: boolean; mode: 'old' | 'new'; label: string; verdict: string; why: string; demands: { level: string; kind: string; do: string; quotes: { src: string; quote: string }[] }[]; droppedQuotes: number; readings: string[]; seconds: number; tokens: number; cost: number; dossierKB: number; fail?: string }
+type Row = { id: string; project: string; session: string; turn: string; ts: string; cls: string; eligible: boolean; mode: 'old' | 'new'; label: string; verdict: string; why: string; demands: { level: string; kind: string; do: string; quotes: { src: string; quote: string }[] }[]; droppedQuotes: number; readings: string[]; seconds: number; tokens: number; cost: number; dossierKB: number; fail?: string; lookups?: string[] }
 
 async function run(): Promise<void> {
   mkdirSync(join(outdir, 'dossiers'), { recursive: true })
@@ -243,7 +269,9 @@ async function run(): Promise<void> {
     return out
   }
   const elig = pool.filter((x) => x.c.eligible), non = pool.filter((x) => !x.c.eligible)
-  const picked = ONLY.length > 0 || TS !== '' ? pool : [...rr(elig, (c) => `${c.cls}|${c.project}`, N), ...rr(non, (c) => c.project, Math.max(1, Math.round(N * 0.1)))]
+  // --sample <rows.jsonl>: the same turns as an earlier run, so a fix is measured on the turns it was found on
+  const same = SAMPLE === '' ? undefined : new Set(readFileSync(SAMPLE, 'utf8').split('\n').filter(Boolean).flatMap((l) => { try { const o: unknown = JSON.parse(l); return isRow(o) ? [o.id] : [] } catch { return [] } }))
+  const picked = same === undefined ? (ONLY.length > 0 || TS !== '' ? pool : [...rr(elig, (c) => `${c.cls}|${c.project}`, N), ...rr(non, (c) => c.project, Math.max(1, Math.round(N * 0.1)))]) : pool.filter((x) => same.has(x.c.id))
   console.log(`${pool.length} turns found (${elig.length} pass the gate); sampled ${picked.length}, ${picked.filter((x) => x.c.eligible).length} through the gate; ${Math.round((Date.now() - t0) / 1000)} s`)
   // pass 2: the same walk, with a dossier input frozen for each picked turn
   const wanted = new Set(picked.map((x) => x.c.id))
@@ -285,15 +313,28 @@ async function run(): Promise<void> {
           // only to see what the label alone would have caused
           const go = label === undefined ? c.cls === 'A' : JUDGED.has(label)
           if (go) {
-            const d = f.input(c.cls, row.label)
+            const d = f.input(c.cls, row.label, [], ROUNDS)
             writeFileSync(join(outdir, 'dossiers', `${c.id}.txt`), d.text)
             const sys = join(sysDir, `judge-${hash(c.cwd).slice(0, 8)}.txt`)
             if (!existsSync(sys)) writeFileSync(sys, `${prompt}\n\n${rules(c.cwd)}`)
-            const rs = await Promise.all(Array.from({ length: READINGS }, () => ask('opus', sys, d.text, 'high')))
-            for (const r of rs) { row.tokens += r.tokens; row.cost += r.cost }
+            // one reading with its own look-up rounds, as kaguya.ts judge() runs a turn-end reading (2 rounds)
+            const reading = async () => {
+              const lookups: LookupResult[] = []
+              let dd = d, r = await ask('opus', sys, dd.text, 'high'), tokens = r.tokens, cost = r.cost
+              for (let round = 0; round < ROUNDS && r.fail === undefined; round++) {
+                const v = parseVerdict(r.text)
+                if (v?.verdict !== 'LOOKUP') break
+                for (const req of v.lookups.slice(0, 6)) lookups.push({ req, out: f.look(req) })
+                dd = f.input(c.cls, row.label, lookups, ROUNDS - round - 1)
+                r = await ask('opus', sys, dd.text, 'high'); tokens += r.tokens; cost += r.cost
+              }
+              return { ...r, tokens, cost, d: dd, lookups: lookups.map((x) => x.req) }
+            }
+            const rs = await Promise.all(Array.from({ length: READINGS }, reading))
+            for (const r of rs) { row.tokens += r.tokens; row.cost += r.cost; row.lookups = [...(row.lookups ?? []), ...r.lookups] }
             const parsed = rs.map((r) => (r.fail === undefined ? parseVerdict(r.text) : undefined))
             // each reading is checked against the dossier it read, then the readings are merged as the hook merges them
-            const checked = parsed.map((v) => (v === undefined || v.verdict === 'LOOKUP' ? undefined : verify(v, d.sections)))
+            const checked = parsed.map((v, i) => (v === undefined || v.verdict === 'LOOKUP' ? undefined : verify(v, rs[i]?.d.sections ?? d.sections)))
             const m = READINGS === 1 ? { verdict: checked[0]?.verdict, readings: [parsed[0]?.verdict ?? 'FAILED'], good: checked[0] === undefined ? 0 : 1 } : mergeReadings(checked.map((x) => x?.verdict))
             row.readings = m.readings
             if (m.verdict === undefined) {

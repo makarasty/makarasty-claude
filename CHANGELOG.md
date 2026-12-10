@@ -1,5 +1,23 @@
 # Changelog
 
+## makarasty-tools 1.20.126 — 2026-12-10
+
+- **Kaguya round 4, and live send-backs for class A behind `MAKARASTY_KAGUYA=live`.** The replay of round 3 (82 demands,
+  14 false) traced the false ones to four gaps, fixed here. (a) The session's first prompt stayed this task's `[O1]` long
+  after its task closed and was pushed: once an earlier task exists it rides as `[OE0]`. (b) A CI wait was demanded for a
+  push to a branch whose workflows run only on `pull_request`: prompt.md says such a push needs a `CI <commit>` look-up
+  and no run means nothing to wait for. (c) Source demands for a path or number the worker had read tasks before: earlier
+  `Read`/`Grep`/`Glob` calls are kept for the TURN look-up (not shown in `[E]`) and prompt.md asks for a TURN look-up
+  before such a demand. (d) The replay answered no look-ups: it now runs them (TURN, GIT, CI through `gh`, READ/GREP/GLOB
+  on today's folder, marked so; FETCH refused) up to two rounds, gets `--sample <rows.jsonl>` to replay the same turns
+  and `--lookups 0`, and says «push: not known (replay)» instead of a hard-coded «not held». Round 4 on the same 352
+  turns: 35.3 % sent back, 69 demands, 49 true, 15 partly, 5 false; 3 of the 5 are replay artefacts and one was the
+  hard-coded push hold, which passes on a re-run [M115]. Live mode: a class A turn (a push, a publication, text that leaves the machine) that
+  Kaguya sends back gets the demands as a new prompt in the chat (`$.prompt.submit`), at most once until the person's
+  next own prompt; classes B and C are not judged at a turn's end. «кагуя выкл» / «кагуя вкл» typed as plain words
+  switch her at once. Test: `node tools/hooks/kaguya-selftest.mts` 34 passed; `claude plugin test tools` 846 tests,
+  0 fail (two new: the class A send-back enters once and class B is not judged; «кагуя выкл» stops the next one).
+
 ## makarasty-tools 1.20.125 — 2026-12-10
 
 - **antislop's `impeccable.mts scan` and walk's `--impeccable` run the impeccable skill's engine, not a second one.** Since

@@ -2503,3 +2503,33 @@ back if corrections rise. `docs/CONTEXT.md`.
   between runs 2 of 26 rows changed label. Not blind: the text was tuned on these 26.
 - **Status:** scripts in the scratchpad of session d45e624d (finals.mts, label-measure.mts), not kept. Recount after a
   week of use: chats he opens that turn out to wait on him with no mark, and marks on chats that need nothing.
+
+## M115 — Kaguya replay over 33 days of real turns, four rounds, each send-back checked against the transcript (2026-12-10)
+- **Why:** the owner's plan of 2026-12-10: send-backs go live only if, on a one-off replay of old turns, the send-back
+  share is 10-40 %, false demands are at most 2 % and turns that are not hand-overs stay unchecked (at most 10 %).
+- **Source:** `kaguya-replay.mts` over 352 turns of every project (`--n 320`, 33 days; 320 pass the structural gate,
+  32 do not), the same turns in rounds 2-4 (`--sample`), 3 readings merged 2 of 3. Each send-back was cut into a case
+  file (its demands, the real transcript around the turn, the owner's next message) and four Sonnet agents (effort high)
+  judged every demand TRUE, PARTLY or FALSE, with the cause and a quoted line. Rows, cases and verdicts in the git-ignored
+  `.cache/kaguya-replay-full/` (r1-r4, cases2-4, verify2-4).
+
+  | Round | What changed before it | Sent back (of judged) | Demands | True | Partly | False |
+  |---|---|---|---|---|---|---|
+  | 1 | the judge as shipped in shadow mode | 68 % | 175 | 72 | 51 | 52 (30 %) |
+  | 2 | the whole turn and his mid-turn words in the dossier, the structural gate | 41.3 % | 85 | 46 | 23 | 16 (19 %) |
+  | 3 | hand-backs head and tail, his earlier-task words as `[OE]`, CI triggers, 2 of 3 readings | 39.5 % | 82 | 48 | 20 | 14 (17 %) |
+  | 4 | first prompt not this task's `[O1]` after a task closed, PR-only CI rule, TURN look-up before a source demand, real look-ups in the replay | 35.3 % (59 of 167) | 69 | 49 | 15 | 5 (7.2 %) |
+
+- **Round 4 by class:** A (push, publication, outward text) 85 judged, 33 sent back (38.8 %), 38 demands: 30 true,
+  5 partly, 3 false. B 79 judged, 25 sent back, 29 demands: 17, 10, 2. C 3 judged, 1 sent back, 2 demands, both true.
+  Turns the gate refuses (not hand-overs): 32, none judged (0 %); judged without the gate, 2 of 4 would be sent back.
+- **The 5 false demands of round 4:** 3 are replay artefacts: two CI waits on a branch with no pull request whose turn
+  ran in a worktree deleted since (no workflow triggers, no `gh` in the replay; the hook reads both live), one
+  `rules.mts` demand on a commit where that script did not exist yet. One is the replay's hard-coded «push: not held»
+  where the shared-repo hold had deferred the push (fixed: the replay now says «not known»; the re-run is below). One
+  is a real miss (class B): a probe's empty output the worker had already printed. Re-run of the push-hold turn with
+  «not known»: PASS (readings PASS, SEND_BACK, PASS), «the commit is local because another chat is working in the repo».
+- **Partly (15):** 8 rest on a subagent hand-back the replay cut (the counts sit in it), the rest ask more than the gap
+  needs. **Cost:** round 4 $154.46 (16.0 M tokens, 106 min; look-ups add rounds), round 3 $91.73, round 2 $97.83.
+- **Not blind:** the prompt rules added before round 4 were written from round 3's false cases; round 4 ran on the same
+  turns. The verifiers were not told which round they judged.
