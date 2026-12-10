@@ -186,7 +186,8 @@ export const parallel =
   'not all pieces. Before any wait (a wakeup, a notice, a background run), start every step that does not need what you wait for. Chats or agents that share one ' +
   'dev server which reloads on every save get their own check server where the project can run one (a build preview ' +
   'on its own port, or a copy of the commit under check), not turns or time windows. When the work turns out bigger, ' +
-  "re-plan the steps left. The person's time costs more than tokens. Any chat may spawn agents, start or message a chat it " +
+  "re-plan the steps left. The person's time costs more than tokens. Time estimates are agent time (parallel agents, minutes " +
+  'when it is minutes), never a person\'s hours. Any chat may spawn agents, start or message a chat it ' +
   'started, or run research when the work needs it (owner, 2026-12-02); what spends money (tokens are not money here) or touches another chat\'s work is asked first. ' +
   'New ground (a vendor or third-party API, an integration, a library or tool new to the project) on more than a small fix: read before building: ' +
   'its docs, its changelog and closed issues and PRs on the error or feature (the traps its authors already hit), and git log or blame of the lines ' +

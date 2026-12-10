@@ -1,5 +1,29 @@
 # Changelog
 
+## makarasty-tools 1.20.136 — 2026-12-10
+
+- **Kaguya as one method for checks and advice (`docs/KAGUYA.md`), her own message in the chat, a per-chat switch.**
+  The owner, 2026-12-10: a tool to trust, turned on per task, whose answer he sees in the chat as hers, for any question
+  that needs a strict answer, conceptually right and fit for stronger models. Three red teams (architecture, test
+  validity, his flow) shaped it. (a) Delivery: every verdict and answer is a system notice «Кагуя: …» in his language
+  (`session.append`), and the chat gets a separate English action block (do or dispute each demand, do not repeat her);
+  a by-hand check or question no longer holds his prompt (async); a doubt's verdict is delivered, not dropped; a verdict
+  that lands after his next prompt is a notice only, naming the old report. «кагуя вкл/выкл» is per chat, kept in her
+  ledger (`state/<session>.json`) across reloads; a chat that is on judges every hand-over (classes A and B), global
+  `MAKARASTY_KAGUYA=live` still only class A, `off` is the kill switch. «спроси кагую …», «кагуя, как думаешь …»,
+  «мнение кагуи …» start a consult without the model calling the skill. `MAKARASTY_KAGUYA_MODEL` names the model.
+  (b) Advice for any question: one decision shape (decision, options, his criteria with sources, pick, what it wins on,
+  what would flip it, against, unknowns; an amount is one kind of pick); a Sonnet frame call sets the stakes, and low
+  stakes get one reading and no look-ups; readings agree only on the same pick, otherwise she shows the spread; a claim
+  whose facts all fail the quote check is flagged; a fresh chat can ask. New look-ups: `NOTES <regex>` over his vault
+  (`MAKARASTY_KAGUYA_VAULT`, secret notes never read) and `SEARCH <query>` (a headless researcher with WebSearch and
+  WebFetch; the program fetches each page again and keeps only quotes found on it) [M116]. (c) The judge prompt is the
+  method with principles instead of case rules, 19,993 bytes from 25,362, no count cap, his-language fields;
+  `tools/hooks/kaguya/regression.jsonl` holds 36 known cases: known-false demands 4 → 2, real catches lost 6 → 7 of 28,
+  inside the noise of a non-blind set [M117]. (d) Every chat's working rules now say time estimates are agent time,
+  never a person's hours (`gates.ts` `parallel`, R151, T16). Test: `claude plugin test tools` 867 pass, 0 fail;
+  `kaguya-selftest.mts` 41 passed. Not checked: how the desktop app draws her notice.
+
 ## makarasty-tools 1.20.135 — 2026-12-10
 
 - **title-status: 🟡 holds while any background work runs, and every decision is logged.** The Kaguya chat lost its mark

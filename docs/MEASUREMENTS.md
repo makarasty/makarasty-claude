@@ -2533,3 +2533,34 @@ back if corrections rise. `docs/CONTEXT.md`.
   needs. **Cost:** round 4 $154.46 (16.0 M tokens, 106 min; look-ups add rounds), round 3 $91.73, round 2 $97.83.
 - **Not blind:** the prompt rules added before round 4 were written from round 3's false cases; round 4 ran on the same
   turns. The verifiers were not told which round they judged.
+
+## M116 — Kaguya's advice on questions unlike a refund: three real consults and the web search look-up (2026-12-10)
+- **Why:** the owner, 2026-12-10: Kaguya must answer any question that needs a strict answer (breakfast, a device to
+  buy, whether to rewrite a project), not only an amount; outside facts must reach her with sources.
+- **Source:** a scratch harness that loads `kaguya.ts` `register()` with a node-backed `$`, each model call answered by
+  `claude -p`; one run each, no repeat, not blind.
+- **Results:** breakfast in a fresh chat: stakes low, 1 Sonnet frame call and 1 Opus reading, 30 s, $0.072, a pick with
+  amounts and one unknown (milk in the fridge). Raspberry Pi 5 8 GB against an N100 mini PC under $250: stakes medium,
+  vault notes plus 2 searches, 3 readings picked the same option, 131 s, $0.494 models + $0.127 search; it cited a web
+  review and a vault note on his game servers, and said the price it found dated from 2024. Rewrite a Telegram bot
+  project in Go: stakes high, vault plus 2 searches, 3 readings agreed (do not rewrite), 95 s, $0.774 + $0.181, 14 facts
+  kept and 0 dropped; no reading used GREP though one listed unknown (webhook or polling) needed only that.
+- **SEARCH look-up alone:** one price question, 59 s, $0.10, both quotes the researcher returned were found again on
+  their pages by the program's own fetch.
+- **Not measured:** whether her answers beat a plain model's (the advice test in `docs/KAGUYA.md`), and how the app
+  draws her notice.
+
+## M117 — Kaguya's judge prompt rewritten as principles: 36 regression cases, old against new (2026-12-10)
+- **Why:** the owner, 2026-12-10: the judge must be right for conceptual reasons, not rules patched per replay case,
+  and keep working on stronger models. prompt.md went from 25,362 to 19,993 bytes: the method (frame, evidence, decide,
+  attack each demand, unknowns) on one question, case rules turned into principles, no count cap on demands, the
+  owner-facing fields in his language, a person's-hours estimate named as a defect.
+- **Source:** `tools/hooks/kaguya/regression.jsonl`, 36 turns from rounds 3-4 of M115: 13 known-false demands (expect
+  none), 22 real catches (expect a demand), 1 mixed. `kaguya-replay.mts --sample --readings 3 --days 45` with today's
+  replay code, the old prompt (HEAD) and the new one on the same day; about $1.1 a turn, $118 for three runs.
+- **Results:** known-false demands made: old 4, new 2 (the new prompt stopped the two CI waits on a branch with no
+  pull request; it still demands a re-read of a probe output already printed, and a source the replay cannot show).
+  Real catches lost of 28: old 6 (one turn failed all readings), new 7; two of the new losses are findings the readings
+  named under different demand kinds, which the 2-of-3 merge by kind drops.
+- **Not blind:** these turns are the ones the old rules were written from, and the same prompt on two days disagreed on
+  5 of 36. The difference between the prompts is inside that noise; the held-out test in `docs/KAGUYA.md` decides.

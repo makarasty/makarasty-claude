@@ -526,7 +526,9 @@ test('parallel: size from the code, shape picked unasked, long parts keep one ag
   expect(parallel).toMatch(/Any chat may spawn agents, start or message a chat it started, or run research/u)
   // +470 on 12-07: read the docs, changelog, closed issues and git history before building on new ground [M100].
   expect(parallel).toMatch(/closed issues and PRs on the error or feature/u)
-  expect(parallel.length).toBeLessThan(2200)
+  // +100 on 12-10: chats estimated work in a person's hours where parallel agents take minutes (owner: «1 час будет равен 10»).
+  expect(parallel).toMatch(/Time estimates are agent time/u)
+  expect(parallel.length).toBeLessThan(2300)
 })
 
 // 2026-11-23: answers in chat with links, a file only on ask or when it cannot fit, scope as named [M88].

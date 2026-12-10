@@ -80,7 +80,7 @@ function lookUp(req: string, t: Task, cwd: string): string {
   const l = parseLookup(req)
   if (l === undefined) return 'refused: not a look-up this program runs'
   if (l.op === 'TURN') return turnMatches([...t.calls, ...t.earlier.map((c) => ({ ...c, tool: `(earlier task) ${c.tool}` }))], l.re)
-  if (l.op === 'FETCH') return 'not available in the replay'
+  if (l.op === 'FETCH' || l.op === 'NOTES' || l.op === 'SEARCH') return 'not available in the replay'
   const top = cwd === '' || !existsSync(cwd) ? '' : sh('git', ['-C', cwd, 'rev-parse', '--show-toplevel'])?.trim() ?? ''
   if (top === '') return 'not available: the project folder is gone'
   const today = '(the project folder today, not at the turn\'s time)\n'

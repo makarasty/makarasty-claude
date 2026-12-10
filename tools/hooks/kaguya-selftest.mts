@@ -2,12 +2,12 @@
 // quote check, the closed look-up list, the masking, and a transcript's main chain. Run: node tools/hooks/kaguya-selftest.mts
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { mkdtempSync, readFileSync, rmSync, utimesSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import * as D from './kaguya-dossier.mts'
 import { ownWords, pastes } from './own-words.mts'
-import { agree, carryEarlier, carryOwner, ciRunWords, headTail, dossier, entries, fromMessages, mergeBlock, noteTask, readTurn, shipped, freshTask, mask, turnMatches, maskedJson, parseConsult, parseLookup, parseVerdict, quoteHolds, readable, recordWrite, verify, type DossierIn, type Task } from './kaguya-dossier.mts'
+import { carryEarlier, checkConsult, frameBlock, higher, parseFrame, settle, carryOwner, ciRunWords, headTail, dossier, entries, fromMessages, mergeBlock, noteTask, readTurn, shipped, freshTask, mask, turnMatches, maskedJson, parseConsult, parseLookup, parseVerdict, quoteHolds, readable, recordWrite, verify, type DossierIn, type Task } from './kaguya-dossier.mts'
 // the slot script arrives with round 2; before it, the slot case fails on an empty script
 const SLOT_SCRIPT = 'SLOT_SCRIPT' in D && typeof D.SLOT_SCRIPT === 'string' ? D.SLOT_SCRIPT : ''
 
@@ -140,30 +140,158 @@ ok('verdict: the JSON object bare or fenced; unknown kinds and levels never beco
   assert.equal(parseVerdict('{"verdict":"MAYBE"}'), undefined)
 })
 
-ok('consult: the JSON bare or fenced; a non-string fact and a missing field are handled; an empty ANSWER or an unknown verdict is none', () => {
-  const c = parseConsult('thinking\n```json\n{"verdict":"ANSWER","position":"ask for all","facts":[{"src":"O1","quote":"q","shows":"s"},"loose text",{"src":"R","quote":5},{"src":"R","quote":"ok quote","shows":3}],"unknown":["x",1]}\n```')
-  assert.equal(c?.position, 'ask for all')
-  assert.equal(c?.answer, '')
-  assert.deepEqual(c?.facts, [{ src: 'O1', quote: 'q', shows: 's' }, { src: 'R', quote: 'ok quote', shows: '' }])
-  assert.deepEqual(c?.unknown, ['x'])
-  assert.equal(parseConsult('{"verdict":"LOOKUP","lookups":["GREP x"]}')?.lookups[0], 'GREP x')
+// ---- the consult: one decision shape for every question (owner, 2026-12-10) ----
+const answer = (o: Record<string, unknown>): string => JSON.stringify({ verdict: 'ANSWER', position: 'p', ...o })
+ok('consult shape: decision, options, criteria with sources, pick, wins_on, flip, claims, facts and general with ids, unknowns; an empty ANSWER or an unknown verdict is none', () => {
+  const c = parseConsult(`thinking\n\`\`\`json\n${answer({
+    stakes: 'high', stakes_why: 'a rewrite costs weeks', decision: 'переписать ли инструмент на Go', options: [{ id: 'A', what: 'оставить TypeScript' }, { what: 'переписать на Go' }, { id: 'C' }],
+    criteria: [{ what: 'один инструмент на задачу', src: '[RULES]', quote: 'one tool per job' }, { what: 'скорость старта' }], pick: 'A', wins_on: ['стоимость', 3], flip: 'старт дольше 500 мс',
+    claims: [{ text: 'старт уже 44 мс', cites: ['f1', 7] }, { cites: ['f1'] }], facts: [{ src: 'O1', quote: 'q', shows: 's' }, 'loose text', { src: 'R', quote: 5 }, { id: 'f9', src: 'R', quote: 'ok quote', shows: 3 }],
+    general: [{ claim: 'Go builds static binaries', confidence: 'high' }, { claim: 'x', confidence: 'sure' }, { id: 'g7' }], unknown: ['cold start on CI — run it once', 1],
+  })}\n\`\`\``)
+  assert.ok(c !== undefined)
+  assert.deepEqual([c.stakes, c.stakesWhy, c.decision, c.pick, c.flip], ['high', 'a rewrite costs weeks', 'переписать ли инструмент на Go', 'A', 'старт дольше 500 мс'])
+  assert.deepEqual(c.options, [{ id: 'A', what: 'оставить TypeScript' }, { id: 'B', what: 'переписать на Go' }])
+  assert.deepEqual(c.criteria, [{ what: 'один инструмент на задачу', src: 'RULES', quote: 'one tool per job' }, { what: 'скорость старта', src: '', quote: '' }])
+  assert.deepEqual(c.winsOn, ['стоимость'])
+  assert.deepEqual(c.claims, [{ text: 'старт уже 44 мс', cites: ['f1'], support: 'none' }])
+  assert.deepEqual(c.facts, [{ id: 'f1', src: 'O1', quote: 'q', shows: 's' }, { id: 'f9', src: 'R', quote: 'ok quote', shows: '' }])
+  assert.deepEqual(c.general, [{ id: 'g1', claim: 'Go builds static binaries', confidence: 'high' }, { id: 'g2', claim: 'x', confidence: 'low' }])
+  assert.deepEqual([c.unknown, c.amount, c.dropped, c.flags, c.spread, c.agreement], [['cold start on CI — run it once'], null, 0, [], [], 'one'])
+  // no rating reads as the middle depth, never as low
+  assert.equal(parseConsult(answer({}))?.stakes, 'medium')
+  assert.equal(parseConsult('{"verdict":"LOOKUP","lookups":["NOTES завтрак"]}')?.lookups[0], 'NOTES завтрак')
   assert.equal(parseConsult('{"verdict":"ANSWER"}'), undefined)
   assert.equal(parseConsult('{"verdict":"PASS","position":"p"}'), undefined)
   assert.equal(parseConsult('no json'), undefined)
 })
 
-ok('consult: items, demand and floor parsed; readings agree only on equal demands; the merge block marks each item quote', () => {
-  const one = (d: number | null, q = 'вернуть деньги за все'): string => JSON.stringify({ verdict: 'ANSWER', position: 'p', items: [{ what: 'setup fee', amount: 199, src: 'O1', quote: q }, { what: 'bad', amount: 'x' }], demand: d, floor: 100 })
-  const a = parseConsult(one(199)), b = parseConsult(one(199.001)), c = parseConsult(one(355, 'a quote that is not there'))
-  assert.deepEqual(a?.items, [{ what: 'setup fee', amount: 199, src: 'O1', quote: 'вернуть деньги за все' }])
-  assert.equal(a?.floor, 100)
-  assert.equal(parseConsult('{"verdict":"ANSWER","position":"p","demand":"lots"}')?.demand, null)
-  assert.ok(agree([a, b, a]) && !agree([a, c, a]) && !agree([a, undefined, a]) && agree([parseConsult('{"verdict":"ANSWER","position":"p"}'), parseConsult('{"verdict":"ANSWER","position":"q"}')]))
-  const block = mergeBlock([a, undefined, c], new Map([['O1', 'мы хотим вернуть деньги за все, реально']]))
-  assert.match(block, /^Reading 1: position: p\ndemand: 199, floor: 100\n- setup fee: 199 \[O1: "вернуть деньги за все"\] holds: yes/u)
-  assert.match(block, /Reading 2: no answer/u)
-  assert.match(block, /Reading 3:[\s\S]*holds: no$/u)
+ok('consult amount: one optional kind of pick, its sum built from its items (the model\'s own sum only without items), anchor, floor, unit', () => {
+  const a = parseConsult(answer({ amount: { items: [{ what: 'setup fee', amount: 199, src: 'O1', quote: 'вернуть деньги за все' }, { what: 'month', amount: 156.5, src: 'R', quote: 'x' }, { what: 'bad', amount: 'x' }], sum: 9999, anchor: 400, floor: 300, unit: 'USD' } }))
+  assert.deepEqual(a?.amount, { items: [{ what: 'setup fee', amount: 199, src: 'O1', quote: 'вернуть деньги за все' }, { what: 'month', amount: 156.5, src: 'R', quote: 'x' }], sum: 355.5, anchor: 400, floor: 300, unit: 'USD' })
+  assert.equal(parseConsult(answer({ amount: { sum: 120, unit: 'EUR' } }))?.amount?.sum, 120)
+  assert.equal(parseConsult(answer({ amount: { sum: 'lots' } }))?.amount, null)
+  assert.equal(parseConsult(answer({ amount: null }))?.amount, null)
 })
+
+ok('readings agree on the same pick: option ids of a shared frame, words without one, amounts to the cent; three different picks are a spread, never a consensus', () => {
+  const frame = [{ id: 'A', what: 'keep TypeScript' }, { id: 'B', what: 'rewrite in Go' }, { id: 'C', what: 'rewrite in Rust' }]
+  const pick = (p: string): D.Consult | undefined => parseConsult(answer({ pick: p }))
+  assert.deepEqual(settle([pick('A'), pick('A'), pick('A')], frame), { agreement: 'agree', spread: [{ pick: 'keep TypeScript', readings: 3 }], best: 0, merge: false })
+  assert.deepEqual(settle([pick('B'), pick('A'), pick('B')], frame), { agreement: 'majority', spread: [{ pick: 'rewrite in Go', readings: 2 }, { pick: 'keep TypeScript', readings: 1 }], best: 0, merge: false })
+  // the red team's case: three readings that pick X, Y and Z do not agree (the old check compared only the null demands)
+  const three = settle([pick('A'), pick('B'), pick('C')], frame)
+  assert.deepEqual([three.agreement, three.merge, three.spread.length], ['merged', true, 3])
+  // no shared frame: a pick is its option's words, so two readings' own "A" that mean different things differ
+  const own = (id: string, what: string): D.Consult | undefined => parseConsult(answer({ options: [{ id, what }], pick: id }))
+  assert.equal(settle([own('A', 'Keep TypeScript!'), own('B', 'keep typescript')]).agreement, 'agree')
+  assert.equal(settle([own('A', 'keep TypeScript'), own('A', 'rewrite in Go')]).agreement, 'merged')
+  // a reading that failed is no vote: two that agree still agree, one alone is one reading
+  assert.equal(settle([pick('A'), undefined, pick('A')], frame).agreement, 'agree')
+  assert.deepEqual(settle([undefined, pick('C'), undefined], frame), { agreement: 'one', spread: [{ pick: 'rewrite in Rust', readings: 1 }], best: 1, merge: false })
+  assert.deepEqual(settle([undefined, undefined], frame).best, undefined)
+  // amounts: equal to the cent agree; different sums are merged by items (M108), never decided by a majority
+  const sum = (x: number): D.Consult | undefined => parseConsult(answer({ amount: { sum: x } }))
+  assert.equal(settle([sum(199), sum(199.001), sum(199)]).agreement, 'agree')
+  assert.deepEqual(settle([sum(199), sum(355), sum(199)]), { agreement: 'merged', spread: [{ pick: '199', readings: 2 }, { pick: '355', readings: 1 }], best: 0, merge: true })
+  assert.deepEqual(settle([sum(5)]), { agreement: 'one', spread: [], best: 0, merge: false })
+})
+
+ok('the merge block: each reading\'s pick, items and facts, every quote marked against that reading\'s own sections', () => {
+  const a = parseConsult(answer({ pick: 'A', amount: { items: [{ what: 'setup fee', amount: 199, src: 'O1', quote: 'вернуть деньги за все' }] }, facts: [{ src: 'X1', quote: 'the price is 120 dollars', shows: 'price' }] }))
+  const c = parseConsult(answer({ pick: 'B', amount: { items: [{ what: 'setup fee', amount: 355, src: 'O1', quote: 'a quote that is not there' }] }, facts: [{ src: 'X1', quote: 'the price is 120 dollars', shows: 'price' }] }))
+  const block = mergeBlock([{ c: a, sections: new Map([['O1', 'мы хотим вернуть деньги за все, реально'], ['X1', 'the price is 120 dollars today']]) }, { c: undefined, sections: new Map() }, { c, sections: new Map([['O1', 'мы хотим вернуть деньги за все'], ['X1', 'another look-up']]) }])
+  assert.match(block, /^Reading 1: picks: 199\nposition: p\nsum: 199, anchor: null, floor: null\n- setup fee: 199 \[O1: "вернуть деньги за все"\] holds: yes\n- fact f1: price \[X1: "the price is 120 dollars"\] holds: yes/u)
+  assert.match(block, /Reading 2: no answer/u)
+  // the same quote under reading 3's X1 is not there: its X1 is another look-up
+  assert.match(block, /Reading 3:[\s\S]*holds: no\n- fact f1: price \[X1: "the price is 120 dollars"\] holds: no$/u)
+})
+
+ok('unsourced: claims whose facts all fail the quote check are marked, the dropped facts counted, a failed criterion loses its source, a high-stakes pick on general knowledge flagged', () => {
+  const sections = new Map([['O1', 'я хочу завтрак без глютена, быстро, до 10 минут'], ['RULES', '# How to answer me\n- one tool per job, measured'], ['Q', 'что приготовить на завтрак?']])
+  const c = parseConsult(answer({
+    stakes: 'low', criteria: [{ what: 'без глютена', src: 'O1', quote: 'я хочу завтрак без глютена' }, { what: 'invented', src: 'O1', quote: 'a criterion he never wrote' }],
+    claims: [{ text: 'без глютена', cites: ['f1'] }, { text: 'яйца варятся 8 минут', cites: ['g1'] }, { text: 'он любит овсянку', cites: ['f2'] }],
+    facts: [{ src: 'O1', quote: 'я хочу завтрак без глютена', shows: 'his diet' }, { src: 'O1', quote: 'он любит овсянку по утрам', shows: 'invented' }], general: [{ claim: 'eggs boil in 8 minutes', confidence: 'high' }],
+  }))
+  assert.ok(c !== undefined)
+  const k = checkConsult(c, sections)
+  assert.deepEqual(k.claims.map((x) => x.support), ['fact', 'general', 'none'])
+  assert.deepEqual([k.facts.map((f) => f.id), k.dropped], [['f1'], 1])
+  assert.deepEqual(k.criteria.map((x) => x.src), ['O1', ''])
+  assert.deepEqual(k.flags, ['без источника 1 из 3 утверждений: он любит овсянку'])
+  // every fact fails: the whole answer is marked unsourced, with the count
+  const none = checkConsult({ ...c, claims: [{ text: 'a', cites: ['f2'], support: 'none' }] }, sections)
+  assert.match(none.flags[0] ?? '', /^без источника: ни один факт под ответом не прошёл проверку цитат \(отброшено фактов: 1\)$/u)
+  // no claim at all is no source either
+  assert.match(checkConsult({ ...c, claims: [] }, sections).flags[0] ?? '', /ни одно утверждение/u)
+  // a high-stakes pick that rests on general knowledge only
+  const high = checkConsult({ ...c, stakes: 'high', claims: [{ text: 'b', cites: ['g1'], support: 'none' }] }, sections)
+  assert.ok(high.flags.some((f) => f.startsWith('ставки высокие')), high.flags.join('|'))
+  // his rules are a section a fact may cite
+  assert.equal(checkConsult({ ...c, facts: [{ id: 'f1', src: 'RULES', quote: 'one tool per job, measured', shows: 'rule' }] }, sections).dropped, 0)
+  // an amount item whose quote fails is counted for him
+  const amt = checkConsult({ ...c, amount: { items: [{ what: 'fee', amount: 5, src: 'O1', quote: 'not in his words at all' }], sum: 5, anchor: null, floor: null, unit: '' } }, sections)
+  assert.ok(amt.flags.includes('статей суммы без подтверждённой цитаты: 1'))
+})
+
+ok('an empty dossier is a consult\'s material: a fresh chat gives no [O], the facts and an empty report, and a fact may cite the question', () => {
+  const d = dossier({ task: freshTask(), facts: { ...facts, edits: 0, commits: [], plan: [], pushHeld: 0, lookupsLeft: 0 }, diff: '', names: '', final: '', recap: '', ask: '', blocked: false, rulings: [], lookups: [{ req: 'NOTES завтрак', out: 'Health/food.md:3\nзавтрак: без глютена' }] })
+  assert.deepEqual([...d.sections.keys()], ['F', 'R', 'X1'])
+  assert.equal(d.sections.get('R'), '')
+  const sections = new Map(d.sections).set('Q', 'что мне приготовить на завтрак?')
+  assert.ok(quoteHolds({ src: 'Q', quote: 'что мне приготовить на завтрак' }, sections) && quoteHolds({ src: 'X1', quote: 'завтрак: без глютена' }, sections))
+})
+
+ok('the frame: stakes, decision, options, criteria, amount, a vault pattern and at most 2 web queries; no stakes is no frame; the block the readings get', () => {
+  const f = parseFrame('{"stakes":"medium","stakes_why":"money","decision":"какой ноутбук","options":[{"id":"A","what":"MacBook Air"},{"id":"B","what":"ThinkPad"}],"criteria":[{"what":"тихий","src":"O1","quote":"хочу тихий"}],"amount":false,"notes":"ноутбук|laptop","search":["MacBook Air M5 price","ThinkPad X1 review","third","x"]}')
+  assert.deepEqual([f?.stakes, f?.options.length, f?.notes, f?.search], ['medium', 2, 'ноутбук|laptop', ['MacBook Air M5 price', 'ThinkPad X1 review']])
+  assert.equal(parseFrame('{"decision":"x"}'), undefined)
+  assert.equal(parseFrame('{"stakes":"huge"}'), undefined)
+  const block = f === undefined ? '' : frameBlock(f)
+  assert.match(block, /^\[FRAME\] [^\n]*not evidence[\s\S]*\n- A: MacBook Air\n- B: ThinkPad\ncriteria:\n- тихий \(O1\)\nthe pick is an amount: no$/u)
+  assert.ok(higher('low', 'high') === 'high' && higher('high', 'low') === 'high' && higher('medium', 'medium') === 'medium')
+})
+
+ok('NOTES: his vault searched in a process of its own, cited as path:line with lines around it; secret-bearing notes, dot folders and other files never read', () => {
+  const vault = mkdtempSync(join(tmpdir(), 'kaguya-vault-'))
+  try {
+    const put = (p: string, text: string): void => { mkdirSync(join(vault, p, '..'), { recursive: true }); writeFileSync(join(vault, p), text) }
+    put('Health/food.md', '# Food\nзавтрак: без глютена, до 10 минут\nкофе без сахара\nline 4\nline 5\nline 6')
+    put('Days/2025/2025-01-03.md', 'сегодня на завтрак была овсянка')
+    put('secrets.md', 'завтрак token=sk-ant-api03-SECRETSECRETSECRETSECRET')
+    put('credentials/bank.md', 'завтрак pin 1234')
+    put('.obsidian/workspace.md', 'завтрак in the app settings')
+    put('Health/food.txt', 'завтрак in a text file')
+    const run = (re: string, dir = vault): string => spawnSync(process.execPath, ['-e', D.VAULT_SCRIPT, dir, re, D.SECRET_PATH.source], { encoding: 'utf8' }).stdout
+    const out = run('завтрак|breakfast')
+    assert.match(out, /Health\/food\.md:2\n# Food\nзавтрак: без глютена, до 10 минут\nкофе без сахара\nline 4/u)
+    assert.match(out, /Days\/2025\/2025-01-03\.md:1\nсегодня на завтрак была овсянка/u)
+    assert.ok(!/SECRET|1234|app settings|text file/u.test(out), out)
+    // a note named by the pattern shows its head
+    assert.match(run('food'), /^Health\/food\.md:1\n# Food/u)
+    assert.match(run('ничего такого'), /^no match in 2 notes$/u)
+    assert.match(run('('), /^refused: not a valid pattern$/u)
+    assert.match(run('x', join(vault, 'nope')), /^no vault at /u)
+    assert.deepEqual([parseLookup('NOTES завтрак|breakfast'), parseLookup('SEARCH MacBook Air M5 price'), parseLookup('NOTES x')], [{ op: 'NOTES', re: 'завтрак|breakfast' }, { op: 'SEARCH', query: 'MacBook Air M5 price' }, undefined])
+  } finally { rmSync(vault, { recursive: true, force: true }) }
+})
+
+ok('SEARCH: the researcher\'s quotes reach the judge only when the program finds them again on the fetched page', () => {
+  const found = D.parseFound('Here:\n```json\n[{"url":"https://example.com/a","quote":"The 16GB model now costs $385 from today.","date":"2026-11-02"},{"url":"ftp://x/y","quote":"a quote long enough to pass"},{"url":"https://example.com/b","quote":"short"},{"url":"https://example.com/c","quote":"A sentence the page never had in it."}]\n```')
+  assert.deepEqual(found.map((f) => f.url), ['https://example.com/a', 'https://example.com/c'])
+  const page = D.pageText('<html><script>var x = "The 16GB model"</script><p>The 16GB&nbsp;model <b>now</b> costs &#36;385 from today.</p><p>It&#8217;s &ldquo;fast&rdquo;</p></html>')
+  assert.ok(D.onPage(page, 'The 16GB model now costs $385 from today.'))
+  // a quote under 20 characters proves nothing
+  assert.ok(!D.onPage(page, 'It’s “fast”'))
+  assert.ok(D.onPage(D.pageText('<p>It&#8217;s &ldquo;fast&rdquo; and quiet, measured.</p>'), 'It’s “fast” and quiet, measured.'))
+  assert.ok(!D.onPage(page, 'A sentence the page never had in it.'))
+  const text = D.searchResult(found, [true, false])
+  assert.match(text, /^web search, 1 of 2 quotes found again on their page by the program\n- https:\/\/example\.com\/a \(page date: 2026-11-02, the researcher's reading\)\n {2}"The 16GB model now costs \$385 from today\."$/u)
+  assert.ok(!text.includes('never had'))
+})
+
+
 
 ok('written files: a Write is the last version, Edits add their new text, a secret path keeps none, the cap leaves out the oldest', () => {
   let f = recordWrite([], 'Write', { file_path: 'C:\\Users\\x\\Desktop\\letter.md', content: 'first version' }, 1)

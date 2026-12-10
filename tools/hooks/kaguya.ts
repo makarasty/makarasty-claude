@@ -4,7 +4,8 @@ import { ownWords, pastes } from './own-words.mts'
 import { chatFacts } from './title-status.ts'
 import { liveChats } from './push-wave.ts'
 import { DOUBT_MAX, DOUBT_MODEL, DOUBT_SYSTEM, JUDGED, LABEL_MODEL, LABEL_SYSTEM, freshTurn, gate, labelPrompt, noteCall, parseDoubt, parseLabel, type Turn } from './kaguya-trigger.mts'
-import { SLOT_SCRIPT, agree, carryEarlier, carryOwner, headTail, checksLine, mergeBlock, mergeReadings, dossier, fromMessages, insideRepo, freshTask, maskedJson, noteTask, parseLookup, quoteHolds, readTurn, shipped, turnMatches, parseConsult, parseVerdict, readable, verify, type Consult, type Lookup, type LookupResult, type Prompt, type SessionRow, type Task, type Verdict } from './kaguya-dossier.mts'
+import { SLOT_SCRIPT, carryEarlier, carryOwner, headTail, checksLine, mergeBlock, mergeReadings, dossier, fromMessages, insideRepo, freshTask, maskedJson, noteTask, parseLookup, quoteHolds, readTurn, shipped, turnMatches, parseConsult, parseVerdict, readable, verify, type Consult, type Lookup, type LookupResult, type Prompt, type SessionRow, type Task, type Verdict } from './kaguya-dossier.mts'
+import { FRAME_MODEL, FRAME_SYSTEM, PAGE_SCRIPT, SECRET_PATH, VAULT_SCRIPT, checkConsult, frameBlock, higher, mask, onPage, pageText, parseFound, parseFrame, researchPrompt, searchResult, settle, type Frame, type Level } from './kaguya-dossier.mts'
 
 // Kaguya, the strict second reader of a hand-over (owner, 2026-12-07: a checker that refuses «не проверено» when the
 // check can run, demands the unfixed findings, argues with facts, also with him). Shape from the Fable review of that day
@@ -33,13 +34,18 @@ let task: Task = freshTask()
 let turn: Turn = freshTurn()
 let firstSeen = false
 let turnNo = 0
-let sessionOff = false
+// «кагуя вкл / выкл» in this chat: unset until he says it; kept in the ledger (state/<session id>.json), read once after a reload
+type Chat = 'on' | 'off' | undefined
+let chat: Chat
+let chatRead = false
+// his own prompts so far: a verdict that arrives after a newer one is shown, never submitted into the chat
+let ownerSeq = 0
 // send-backs since the person's last own prompt: at most one, so a chat that answers a send-back with another push is
 // never sent back in a loop
 let backs = 0
 const judged = new Set<string>()
 // `final` is the turn's last answer (the label and the repeat check read it); `report` every text block of the turn, what the dossier's [R] holds; `owner`, when the session's rows gave it, replaces task.owner in the dossier.
-type Snapshot = { turn: Turn; task: Task; final: string; asked: string; at: number; said: string[]; owner?: Prompt[]; report?: string }
+type Snapshot = { turn: Turn; task: Task; final: string; asked: string; at: number; said: string[]; seq: number; owner?: Prompt[]; report?: string }
 // The answers of this session's earlier main turns: the dossier's [S] (what was already reported).
 let said: string[] = []
 let previous: Snapshot | undefined
@@ -57,17 +63,41 @@ async function base($: Pick<D, 'env'>): Promise<string | undefined> {
   const home = filled(await $.env.get('USERPROFILE')) ?? (await $.env.get('HOME'))
   return home != null && home !== '' ? `${home}/.claude` : undefined
 }
-// Automatic judging only when MAKARASTY_KAGUYA=live and «кагуя выкл» was not said in this chat.
-async function mode($: Pick<D, 'env'>): Promise<'off' | 'live'> {
-  return (await $.env.get('MAKARASTY_KAGUYA')) === 'live' && !sessionOff ? 'live' : 'off'
-}
-/** The ledger folder: log, budget, slots. */
+/** The ledger folder: log, budget, slots, per-chat state. */
 async function ledger($: Pick<D, 'env'>): Promise<string | undefined> {
   const own = filled(await $.env.get('MAKARASTY_KAGUYA_DIR'))
   if (own !== undefined) return own.replaceAll('\\', '/')
   const b = await base($)
   return b === undefined ? undefined : `${b}/makarasty/kaguya`
 }
+async function stateFile($: Pick<D, 'env' | 'session'>): Promise<string | undefined> {
+  const b = await ledger($)
+  return b === undefined ? undefined : `${b}/state/${(await $.session.id().catch(() => 'x')).replace(/[^\w-]/gu, '_')}.json`
+}
+/** This chat's switch: from memory, or from the ledger once after a plugin reload (a reload starts the module empty). */
+async function chatState($: Pick<D, 'env' | 'fs' | 'session'>): Promise<Chat> {
+  if (!chatRead) {
+    chatRead = true
+    const f = await stateFile($)
+    const v = f === undefined ? undefined : await $.fs.read(f).then((t) => asText(fieldsOf(JSON.parse(t))['chat'])).catch(() => undefined)
+    chat = v === 'on' || v === 'off' ? v : undefined
+  }
+  return chat
+}
+async function setChat($: Pick<D, 'env' | 'fs' | 'session'>, v: 'on' | 'off'): Promise<void> {
+  chat = v; chatRead = true
+  const f = await stateFile($)
+  if (f !== undefined) await $.fs.write(f, JSON.stringify({ chat: v })).catch(() => undefined)
+}
+// Automatic judging: MAKARASTY_KAGUYA=off never; «кагуя вкл» in this chat always; «кагуя выкл» never; otherwise only
+// when MAKARASTY_KAGUYA=live (class A hand-overs, atTurnEnd).
+async function mode($: Pick<D, 'env' | 'fs' | 'session'>): Promise<'off' | 'live'> {
+  const env = await $.env.get('MAKARASTY_KAGUYA')
+  if (env === 'off') return 'off'
+  const c = await chatState($)
+  return c === 'on' || (c === undefined && env === 'live') ? 'live' : 'off'
+}
+const judgeModel = async ($: Pick<D, 'env'>): Promise<string> => filled(await $.env.get('MAKARASTY_KAGUYA_MODEL')) ?? 'opus'
 async function git($: Pick<D, 'process'>, dir: string, args: string[], ms = 5000): Promise<string> {
   const r = await $.process.run(['git', '-C', dir, ...args], { timeoutMs: ms, env: { GIT_OPTIONAL_LOCKS: '0' } }).catch(() => undefined)
   return r?.exitCode === 0 ? r.stdout : ''
@@ -173,8 +203,39 @@ async function withSlot<T>($: D, fallback: T, run: (slot: Slot) => Promise<T>): 
   return fallback
 }
 
-// ---- the look-ups the judge may ask for: the hook runs them, read-only, bounded
-async function runLookup($: D, repo: Repo, l: Lookup, t: Task, allowedUrls: string): Promise<string> {
+/** What one consult shares across its readings: the web searches started (one per query, at most 3) and what they cost. */
+type Outside = { searches: Map<string, Promise<string>>; usd: number }
+// ---- the look-ups the judge may ask for: the hook runs them, read-only, bounded. `out` is given by a consult only: the
+// web search runs for a question to her, never for a report check.
+async function runLookup($: D, repo: Repo, l: Lookup, t: Task, allowedUrls: string, out?: Outside): Promise<string> {
+  if (l.op === 'NOTES') {
+    // his vault: notes are walked in a process of their own (a pattern from the model never runs in the hook), secret-bearing
+    // paths never opened, the excerpts masked as every logged text is
+    const vault = (filled(await $.env.get('MAKARASTY_KAGUYA_VAULT')) ?? 'D:/obsidian/Value').replaceAll('\\', '/')
+    const r = await $.process.run(['node', '-e', VAULT_SCRIPT, vault, l.re, SECRET_PATH.source], { timeoutMs: 10000 }).catch(() => undefined)
+    return r?.exitCode === 0 ? mask(r.stdout) || 'no output' : 'notes not available (the search did not finish in 10 s)'
+  }
+  if (l.op === 'SEARCH') {
+    if (out === undefined) return 'refused: a web search runs only for a question to Kaguya'
+    if ((await $.env.get('MAKARASTY_KAGUYA_SEARCH')) === 'off') return 'not available: web search is off (MAKARASTY_KAGUYA_SEARCH=off)'
+    const key = l.query.trim().toLowerCase()
+    const had = out.searches.get(key)
+    if (had !== undefined) return had
+    if (out.searches.size >= 3) return 'refused: at most 3 web searches a question'
+    // a headless researcher with web tools only (no settings, plugins or MCP servers: --restricted, --strict-mcp-config); its
+    // quotes are not trusted: each page is fetched again here and a quote that is not on it never reaches the judge
+    const run = (async (): Promise<string> => {
+      const r = await $.process.run(['claude', '-p', '--restricted', '--strict-mcp-config', '--tools', 'WebSearch,WebFetch', '--allowedTools', 'WebSearch,WebFetch', '--model', 'sonnet', '--no-session-persistence', '--output-format', 'json', researchPrompt(l.query)], { timeoutMs: 240000, env: { MAKARASTY_KAGUYA: 'off' }, ...(repo.top === '' ? {} : { cwd: repo.top }) }).catch(() => undefined)
+      if (r?.exitCode !== 0) return 'web search not available (the researcher did not finish in 240 s)'
+      let text = ''
+      try { const o = fieldsOf(JSON.parse(r.stdout)); text = asText(o['result']); out.usd += Number(o['total_cost_usd']) || 0 } catch { return 'web search not available (the researcher answered no JSON)' }
+      const found = parseFound(text)
+      const checked = await Promise.all(found.map(async (f) => onPage(pageText((await $.process.run(['node', '-e', PAGE_SCRIPT, f.url], { timeoutMs: 20000 }).catch(() => undefined))?.stdout ?? ''), f.quote)))
+      return mask(searchResult(found, checked))
+    })()
+    out.searches.set(key, run)
+    return run
+  }
   if (l.op === 'READ') {
     // checked again here, whoever built the look-up: the path leaves the repository or names a secret-bearing file
     const path = insideRepo(l.path)
@@ -292,6 +353,7 @@ async function judge($: D, s: Snapshot, cls: string, label: string, trigger: 'st
     const rel = s.turn.edits.map((p) => p.replaceAll('\\', '/').replace(`${repo.top}/`, ''))
     const rulingLines = await rulingsFor($, repo, rel)
     const system = [{ text: await $.fs.read(`${$.plugin.root}/hooks/kaguya/prompt.md`), cache: true as const }, { text: await rules($, repo), cache: true as const }]
+    const model = await judgeModel($)
     const rounds = trigger === 'stop' ? 2 : 3
     // replay 2026-12-09: the same 150 turns judged twice flipped 27 verdicts; a turn-end or doubt judgement is three
     // readings in parallel and a send-back needs two of them (MAKARASTY_KAGUYA_READINGS=1 for one, as a check by hand is)
@@ -309,7 +371,7 @@ async function judge($: D, s: Snapshot, cls: string, label: string, trigger: 'st
         const over = await spend($, trigger === 'stop' ? cls : 'D', 'opus')
         if (over !== undefined) { fail = over; skipped = mine === 0; v = undefined; break }
         mine++; calls++
-        const r = await $.model.complete({ model: 'opus', effort: 'high', maxTokens: 8000, timeoutMs: 150000, system, prompt: built.text }).catch((err: unknown) => ({ isAnswered: false as const, reason: String(err) }))
+        const r = await $.model.complete({ model, effort: 'high', maxTokens: 8000, timeoutMs: 150000, system, prompt: built.text }).catch((err: unknown) => ({ isAnswered: false as const, reason: String(err) }))
         if ('usage' in r && r.usage !== undefined) usage += (r.usage.input_tokens ?? 0) + (r.usage.output_tokens ?? 0) + (r.usage.cache_creation_input_tokens ?? 0)
         if (!r.isAnswered) { fail = `model: ${'reason' in r ? r.reason.slice(0, 200) : 'no answer'}`; v = undefined; break }
         v = parseVerdict(r.text ?? '')
@@ -362,71 +424,118 @@ async function judge($: D, s: Snapshot, cls: string, label: string, trigger: 'st
   }
 }
 
-/** The owner's question answered by Kaguya herself, from the last finished turn's dossier plus `[Q]`. Same budget, look-ups
- *  and 240 s cap as `judge`; every fact whose quote is not in the dossier is dropped. Never throws: the note says when
- *  there is no answer, and the log has the reason. */
+/** The owner's question answered by Kaguya herself, by the method of docs/KAGUYA.md. One cheap frame call first (the small
+ *  model, FRAME_SYSTEM) rates the stakes, names the decision, its options and his criteria, and asks for his notes and the
+ *  web; the stakes set the depth: low is one reading with no look-ups, medium and high three readings with look-ups while
+ *  the question's token and time budget lasts, settled by `settle` (all the same pick, a majority, or a merge reading).
+ *  A low frame whose reading rates the stakes higher gets the two more readings. His notes and the web quotes the frame
+ *  asks for are fetched once, before the readings, so every reading has the same material. A chat with no work yet is
+ *  fine: the question, his rules and his notes are the material. Never throws: the note says when there is no answer,
+ *  and the log has the reason. */
 async function consult($: D, s: Snapshot, question: string): Promise<string> {
   const t0 = await $.clock.now()
   const repo = await repoOf($).catch((): Repo => ({ top: '', main: '' }))
   const q = question.slice(0, 4000)
   const line: Record<string, unknown> = { question: q.slice(0, 300) }
-  let c: Consult | undefined, usage = 0, calls = 0, kept = 0, dropped = 0, wCut = 0
+  const outside: Outside = { searches: new Map(), usd: 0 }
+  let c: Consult | undefined, usage = 0, calls = 0, wCut = 0
+  const lookedUp = new Set<string>()
   try {
-    const m = await measured($, repo, s)
+    // nothing done in this chat yet: no git process is started to measure nothing
+    const idle = s.task.calls.length === 0 && s.turn.edits.length === 0
+    const m: Measured = idle ? { diff: '', names: '', ci: '', pushHeld: 0, commits: [], pushes: [], diffState: undefined, checks: 'not read (no work in this chat yet)' } : await measured($, repo, s)
     const rulingLines = await rulingsFor($, repo, s.turn.edits.map((p) => p.replaceAll('\\', '/').replace(`${repo.top}/`, '')))
-    const system = [{ text: await $.fs.read(`${$.plugin.root}/hooks/kaguya/consult.md`), cache: true as const }, { text: await rules($, repo), cache: true as const }]
-    // one reading: the dossier, the question, look-up rounds; `merge` is the [M] block of three earlier readings
-    const reading = async (merge: string): Promise<{ c: Consult | undefined; sections: Map<string, string>; wCut: number; fail?: string }> => {
-      const lookups: LookupResult[] = []
-      const rounds = merge === '' ? 3 : 0
-      const build = (left: number) => { const d = dossierOf(s, m, 'D', 'CONSULT', rulingLines, lookups, left); return { text: `${d.text}\n\n[Q] ${q}${merge === '' ? '' : `\n\n[M]\n${merge}`}`, sections: new Map(d.sections).set('Q', q), wCut: d.wCut } }
-      let built = build(rounds), r1: Consult | undefined
-      for (let round = 0; round <= rounds; round++) {
-        if ((await $.clock.now()) - t0 > 480000) return { c: undefined, ...built, fail: 'time: 480 s' }
-        const over = await spend($, 'D', 'opus')
-        if (over !== undefined) return { c: undefined, ...built, fail: over }
-        calls++
-        const r = await $.model.complete({ model: 'opus', effort: 'high', maxTokens: 8000, timeoutMs: 150000, system, prompt: built.text }).catch((err: unknown) => ({ isAnswered: false as const, reason: String(err) }))
-        if ('usage' in r && r.usage !== undefined) usage += (r.usage.input_tokens ?? 0) + (r.usage.output_tokens ?? 0) + (r.usage.cache_creation_input_tokens ?? 0)
-        if (!r.isAnswered) return { c: undefined, ...built, fail: `model: ${'reason' in r ? r.reason.slice(0, 200) : 'no answer'}` }
-        r1 = parseConsult(r.text ?? '')
-        if (r1 === undefined) return { c: undefined, ...built, fail: 'unparseable answer' }
-        if (r1.verdict !== 'LOOKUP') return { c: r1, ...built }
-        if (round === rounds) return { c: undefined, ...built, fail: 'still asking for look-ups after the last round' }
-        for (const req of r1.lookups.slice(0, 6)) {
-          const l = parseLookup(req)
-          lookups.push({ req, out: l === undefined ? 'refused: not a look-up this program runs' : await runLookup($, repo, l, s.task, built.text).catch(() => 'failed') })
-        }
-        built = build(rounds - round - 1)
+    const ruleText = await rules($, repo)
+    const system = [{ text: await $.fs.read(`${$.plugin.root}/hooks/kaguya/consult.md`), cache: true as const }, { text: ruleText, cache: true as const }]
+    const model = await judgeModel($)
+    const lookUp = async (req: string, text: string): Promise<LookupResult> => {
+      lookedUp.add(req)
+      const l = parseLookup(req)
+      return { req, out: l === undefined ? 'refused: not a look-up this program runs' : await runLookup($, repo, l, s.task, text, outside).catch(() => 'failed') }
+    }
+    const plain = dossierOf(s, m, 'D', 'CONSULT', rulingLines, [], 0)
+    let frame: Frame | undefined
+    if ((await spend($, 'D', 'small')) === undefined) {
+      const r = await $.model.complete({ model: FRAME_MODEL, effort: 'low', maxTokens: 2000, timeoutMs: 60000, system: [{ text: FRAME_SYSTEM, cache: true }, { text: ruleText, cache: true }], prompt: `${headTail(plain.text, 20000, 8000)}\n\n[Q] ${q}` }).catch(() => undefined)
+      if (r?.isAnswered === true) { usage += r.usage.input_tokens + r.usage.output_tokens + (r.usage.cache_creation_input_tokens ?? 0); frame = parseFrame(r.text) }
+    }
+    // no frame (the call failed or answered no JSON): the stakes are not known, so the depth is the middle one
+    let stakes: Level = frame?.stakes ?? 'medium'
+    line['frame'] = frame === undefined ? 'failed' : { stakes: frame.stakes, why: frame.stakesWhy.slice(0, 200), options: frame.options.length, notes: frame.notes, search: frame.search }
+    // budgets by what is at stake, in time and tokens; a look-up round leaves 3 minutes for the answer
+    const deadline = (): number => (stakes === 'low' ? 180000 : 540000)
+    const tokenCap = (): number => (stakes === 'low' ? 150000 : stakes === 'medium' ? 600000 : 1200000)
+    const room = async (): Promise<boolean> => usage < tokenCap() && (await $.clock.now()) - t0 < deadline() - 180000
+    // his notes always (a local read), the web only above low stakes
+    const pre: LookupResult[] = []
+    const fetchPre = async (web: boolean): Promise<void> => {
+      const reqs = [...(frame !== undefined && frame.notes !== '' && !pre.some((x) => x.req.startsWith('NOTES ')) ? [`NOTES ${frame.notes}`] : []), ...(web ? (frame?.search ?? []).map((x) => `SEARCH ${x}`).filter((x) => !pre.some((y) => y.req === x)) : [])]
+      pre.push(...(await Promise.all(reqs.map((req) => lookUp(req, plain.text)))))
+    }
+    await fetchPre(stakes !== 'low')
+    type Run = { c: Consult | undefined; sections: Map<string, string>; wCut: number; lookups: LookupResult[]; fail?: string }
+    // one reading: the dossier, the question, the frame, look-up rounds while the budget lasts; `merge` is the [M] block
+    const reading = async (merge: string, deep: boolean, from: readonly LookupResult[] = pre): Promise<Run> => {
+      const lookups: LookupResult[] = [...from]
+      const build = (left: boolean) => {
+        const d = dossierOf(s, m, 'D', 'CONSULT', rulingLines, lookups, left ? 1 : 0)
+        return { text: `${d.text}\n\n[Q] ${q}${frame === undefined ? '' : `\n\n${frameBlock(frame)}`}${merge === '' ? '' : `\n\n[M]\n${merge}`}`, sections: new Map(d.sections).set('Q', q).set('RULES', ruleText), wCut: d.wCut }
       }
-      return { c: undefined, ...built, fail: 'no answer' }
+      let left = deep && (await room()), built = build(left)
+      // the loop ends by the budget; 6 rounds only guard against a model that never stops asking
+      for (let round = 0; round < 6; round++) {
+        if ((await $.clock.now()) - t0 > deadline()) return { c: undefined, ...built, lookups, fail: `time: ${deadline() / 1000} s` }
+        const over = await spend($, 'D', 'opus')
+        if (over !== undefined) return { c: undefined, ...built, lookups, fail: over }
+        calls++
+        const r = await $.model.complete({ model, effort: 'high', maxTokens: 8000, timeoutMs: 150000, system, prompt: built.text }).catch((err: unknown) => ({ isAnswered: false as const, reason: String(err) }))
+        if ('usage' in r && r.usage !== undefined) usage += (r.usage.input_tokens ?? 0) + (r.usage.output_tokens ?? 0) + (r.usage.cache_creation_input_tokens ?? 0)
+        if (!r.isAnswered) return { c: undefined, ...built, lookups, fail: `model: ${'reason' in r ? r.reason.slice(0, 200) : 'no answer'}` }
+        const got = parseConsult(r.text ?? '')
+        if (got === undefined) return { c: undefined, ...built, lookups, fail: 'unparseable answer' }
+        if (got.verdict !== 'LOOKUP') return { c: got, ...built, lookups }
+        if (!left) return { c: undefined, ...built, lookups, fail: 'asked for look-ups with none left' }
+        const asked = built.text
+        lookups.push(...(await Promise.all(got.lookups.slice(0, 6).map((req) => lookUp(req, asked)))))
+        left = await room()
+        built = build(left)
+      }
+      return { c: undefined, ...built, lookups, fail: 'still asking for look-ups after 6 rounds' }
     }
-    // M108 (2026-12-09): one reading gave $1,432 to $2,535 on the same question across runs; three readings and a merge
-    // that keeps every item a holding quote carries make the same material give one answer
-    const three = await Promise.all([reading(''), reading(''), reading('')])
-    const got = three.filter((x) => x.c !== undefined)
-    let built = three[0] ?? { c: undefined, sections: new Map<string, string>(), wCut: 0 }
-    if (got.length === 0) line['fail'] = three.find((x) => x.fail !== undefined)?.fail ?? 'no answer'
-    else if (agree(three.map((x) => x.c))) { built = got[0] ?? built; c = built.c; line['readings'] = 'agree' }
-    else {
-      const merged = await reading(mergeBlock(three.map((x) => x.c), built.sections))
-      line['readings'] = three.map((x) => x.c?.demand ?? null)
-      built = merged.c === undefined ? (got[0] ?? built) : merged
-      c = built.c
-      if (merged.c === undefined) line['mergeFail'] = merged.fail ?? 'no answer'
+    // M108 (2026-12-09): one reading gave $1,432 to $2,535 on the same question across runs; above low stakes three
+    // readings, and their picks are compared before any one is believed
+    let runs = await Promise.all(stakes === 'low' ? [reading('', false)] : [reading('', true), reading('', true), reading('', true)])
+    const own = runs[0]?.c?.stakes
+    if (runs.length === 1 && own !== undefined && own !== 'low') {
+      stakes = higher(stakes, own)
+      await fetchPre(true)
+      runs = [...runs, ...(await Promise.all([reading('', true), reading('', true)]))]
     }
-    wCut = built.wCut
-    if (c !== undefined) {
-      const sections = built.sections
-      const facts = c.facts.filter((f) => quoteHolds(f, sections))
-      kept = facts.length; dropped = c.facts.length - facts.length
-      c = { ...c, facts }
+    const st = settle(runs.map((r) => r.c), frame?.options ?? [])
+    let final = st.best === undefined ? undefined : runs[st.best], agreement = st.agreement
+    if (final === undefined) line['fail'] = runs.find((r) => r.fail !== undefined)?.fail ?? 'no answer'
+    else if (st.merge) {
+      // the merge reading sees every reading's look-ups, each once
+      const all = [...new Map(runs.flatMap((r) => r.lookups).map((x) => [x.req, x])).values()]
+      const merged = await reading(mergeBlock(runs, frame?.options ?? []), false, all)
+      if (merged.c === undefined) { agreement = 'split'; line['mergeFail'] = merged.fail ?? 'no answer' }
+      else final = merged
     }
+    if (final?.c !== undefined) {
+      wCut = final.wCut
+      c = checkConsult({ ...final.c, stakes: higher(stakes, final.c.stakes), agreement, spread: st.spread }, final.sections)
+    }
+    line['readings'] = agreement === 'agree' || agreement === 'one' ? agreement : st.spread
+    line['readingFails'] = runs.flatMap((r) => (r.fail === undefined ? [] : [r.fail])).slice(0, 3)
   } catch (err) { line['fail'] = String(err).slice(0, 300); c = undefined }
-  Object.assign(line, { position: (c?.position ?? '').slice(0, 300), answer: (c?.answer ?? '').slice(0, 1500), factsKept: kept, factsDropped: dropped, lookups: [], writtenCut: wCut, tokens: usage, calls, seconds: Math.round(((await $.clock.now()) - t0) / 1000) })
+  Object.assign(line, {
+    stakes: c?.stakes ?? '', agreement: c?.agreement ?? '', pick: (c?.pick ?? '').slice(0, 40), position: (c?.position ?? '').slice(0, 300), answer: (c?.answer ?? '').slice(0, 1500),
+    factsKept: c?.facts.length ?? 0, factsDropped: c?.dropped ?? 0, flags: c?.flags ?? [], lookups: [...lookedUp].map((x) => x.slice(0, 200)), writtenCut: wCut,
+    tokens: usage, calls, searchUsd: Math.round(outside.usd * 1000) / 1000, seconds: Math.round(((await $.clock.now()) - t0) / 1000),
+  })
   await logEntry($, repo, 'consults', line).catch(() => undefined)
   if (c === undefined) await logEntry($, repo, 'verdicts', { trigger: 'consult', verdict: 'FAILED', fail: line['fail'] ?? 'no answer' }).catch(() => undefined)
-  return noteOfConsult(c, Array.isArray(line['readings']) ? line['readings'].map((x: unknown) => (typeof x === 'number' ? x : null)) : [])
+  return noteOfConsult(c)
 }
 
 /** The snapshot's report and his words from the session's rows (`$.session.messages()`): every text block of the turn, and
@@ -451,9 +560,10 @@ async function wholeTurn($: D, snap: Snapshot, answer: string, closes: boolean):
 async function atTurnEnd($: D, s: Snapshot): Promise<void> {
   if ((await mode($)) === 'off' || !chatFacts().mine) return
   const g = gate(s.turn)
-  // the owner's plan of 2026-12-10: send-backs go live for class A (a push, a publication, text that leaves the machine)
-  // first; B and C are not judged at a turn's end, a check by hand still reads them
-  if (!g.eligible || g.cls !== 'A') return
+  // the owner's plan of 2026-12-10: with MAKARASTY_KAGUYA=live alone only class A (a push, a publication, text that leaves
+  // the machine) is judged at a turn's end; «кагуя вкл» in this chat adds class B (edits, commits). A check by hand reads any
+  const chatOn = (await chatState($)) === 'on'
+  if (!g.eligible || !(g.cls === 'A' || (chatOn && g.cls === 'B'))) return
   const key = hash(s.final)
   if (judged.has(key)) return
   const repo = await repoOf($).catch((): Repo => ({ top: '', main: '' }))
@@ -467,15 +577,14 @@ async function atTurnEnd($: D, s: Snapshot): Promise<void> {
   if (!go) return
   judged.add(key)
   const v = await judge($, s, g.cls, label ?? 'clf_fail', 'stop', signals)
-  if (v?.verdict !== 'SEND_BACK' || backs > 0 || (await mode($)) === 'off') return
-  backs++
-  // a new prompt into the chat after its turn: the send-back reaches the chat, and through it the person
-  await $.prompt.submit({ text: backOf(v) })
+  // a failed reading is shown only where he switched her on for this chat: there he expects an answer for every report
+  if ((v === undefined && !chatOn) || (await mode($)) === 'off') return
+  await deliver($, shownOf(v), s, 'submit')
 }
 
 /** His prompt after a turn: a doubt re-reads the turn before; a complaint is logged as the recall signal. */
 async function atPrompt($: D, text: string): Promise<void> {
-  const prev = previous
+  const prev = previous, seq = ownerSeq
   // only after a turn that did work: a doubt about a plain answer has nothing to re-read, and it keeps the calls few
   if ((await mode($)) === 'off' || prev === undefined || !gate(prev.turn).eligible || !chatFacts().mine) return
   const own = ownWords(text).trim()
@@ -485,28 +594,70 @@ async function atPrompt($: D, text: string): Promise<void> {
   if (label === undefined || label === 'OTHER') return
   const repo = await repoOf($).catch((): Repo => ({ top: '', main: '' }))
   await logEntry($, repo, 'triggers', { cls: 'D', label, judged: label === 'DOUBT', previousJudged: judged.has(hash(prev.final)), finalHash: hash(prev.final) })
-  if (label === 'DOUBT') await judge($, prev, 'D', 'DOUBT', 'doubt', 'his doubt')
+  if (label !== 'DOUBT') return
+  const v = await judge($, prev, 'D', 'DOUBT', 'doubt', 'his doubt')
+  if ((v === undefined && (await chatState($)) !== 'on') || (await mode($)) === 'off') return
+  await deliver($, shownOf(v), prev, 'row', seq)
 }
 
-// The verdict as a note the chat reads in the same turn: the person asked for it, so it must reach him.
-const noteOf = (v: Verdict | undefined): string => v === undefined
-  ? 'Kaguya: no verdict (the model call failed or the budget is spent; it never holds the chat). The shadow log has the reason.'
-  : [`Kaguya's verdict on the report before the person's call: ${v.verdict}. ${v.why}`,
-    ...v.demands.map((d, i) => `${i + 1}. ${d.do} (proof wanted: ${d.proof})`),
-    ...(v.question ? [`Question for the person: ${v.question}`] : []), ...(v.offer ? [`Offer: ${v.offer}`] : []),
-    'Give this to the person as it is; for each demand say in one line whether this chat does it now or disputes it with a fact.'].join('\n')
-const backOf = (v: Verdict): string => [
-  `Kaguya sends your last report back (the automatic check of a push, a publication or outward text; the person turns it off with «кагуя выкл»). ${v.why}`,
-  ...v.demands.map((d, i) => `${i + 1}. ${d.do} (proof wanted: ${d.proof})`),
-  ...(v.question ? [`Question for the person: ${v.question}`] : []),
-  'For each demand: do it now, or dispute it with a fact in one line. Then tell the person in one line what Kaguya demanded and what you did.'].join('\n')
-const noteOfConsult = (c: Consult | undefined, readings: readonly (number | null)[] = []): string => c === undefined
-  ? 'Kaguya: no answer (the model call failed or the budget is spent). The log has the reason.'
-  : [`Kaguya's answer to the person's question: ${c.position}`, '', c.answer, '',
-    ...(c.facts.length ? ['Facts:', ...c.facts.map((f) => `- ${f.shows} [${f.src}: "${f.quote}"]`)] : []),
-    ...(readings.length ? [`Three independent readings gave ${readings.map((x) => (x === null ? 'no sum' : String(x))).join(', ')}; this answer merges them${c.floor === null ? '' : `, floor ${c.floor}`}.`] : []),
-    ...(c.against ? [`Strongest point against: ${c.against}`] : []), ...(c.unknown.length ? [`Not checked: ${c.unknown.join('; ')}`] : []),
-    'Give this to the person as it is. This chat may add one line under it where it disagrees, with a fact.'].join('\n')
+// ---- Kaguya's own message. One builder per verdict gives both what the person reads (a system notice, starting «Кагуя:»,
+// never read by the model) and what the chat gets (a short English action block); the full quotes stay in the ledger.
+// The words of `why`, demands, proof and question are the judge's, in the owner's language (prompt.md): not translated here.
+type Shown = { notice: string; action?: string }
+const clip = (t: string, n: number): string => (t.length > n ? `${t.slice(0, n - 1)}…` : t)
+// what she checked, for «Чем проверено:»: the items she found done and checked, else her look-ups
+function checksOf(v: Verdict): string[] {
+  const done = v.asked.map(fieldsOf).filter((a) => a['state'] === 'done-checked').map((a) => `${clip(asText(a['item']), 90)}${asText(a['src']) === '' ? '' : ` [${asText(a['src'])}]`}`).filter((t) => t !== '')
+  return (done.length ? done : v.lookups.map((l) => clip(l, 90))).slice(0, 3)
+}
+const tagsOf = (d: Verdict['demands'][number]): string => [...new Set(d.evidence.map((q) => q.src).filter((x) => x !== ''))].map((x) => ` [${x}]`).join('')
+function shownOf(v: Verdict | undefined): Shown {
+  if (v === undefined) return { notice: 'Кагуя: не смогла проверить (модель не ответила или кончился дневной лимит). Причина записана в журнале.' }
+  if (v.verdict === 'PASS') {
+    const c = checksOf(v)
+    return { notice: `Кагуя: ${v.why}\nЧем проверено: ${c.length ? c.join('; ') : 'прочитала отчёт и ход работы, сверх этого ничего не запускала.'}` }
+  }
+  const notice = [`Кагуя: ${v.why}`, ...v.demands.map((d, i) => `${i + 1}. ${d.do}\n   Чем доказать: ${d.proof}${tagsOf(d)}`),
+    ...(v.question ? [`Вопрос: ${v.question}`] : []), ...(v.offer ? [`Предложение: ${v.offer}`] : [])].join('\n')
+  const action = v.verdict === 'SEND_BACK' && v.demands.length > 0
+    ? ['Kaguya sends your last report back (the person can switch her off in this chat with «кагуя выкл»). Her text is already shown to the person; do not repeat it. Per demand say in one line: done (with the check) or disputed (with the fact).',
+      ...v.demands.map((d, i) => `${i + 1}. ${d.do} (proof wanted: ${d.proof})`)].join('\n')
+    : undefined
+  return { notice, ...(action === undefined ? {} : { action }) }
+}
+// a consult is a notice and nothing to act on: her position, at most 3 facts as short source tags, the point against, the unknown
+const noteOfConsult = (c: Consult | undefined): string => c === undefined
+  ? 'Кагуя: не смогла ответить (модель не ответила или кончился дневной лимит). Причина записана в журнале.'
+  : [`Кагуя: ${c.position || c.answer}`,
+    ...(c.facts.length ? [`Опоры: ${c.facts.slice(0, 3).map((f) => `[${f.src}] ${clip(f.shows, 70)}`).join('; ')}`] : []),
+    ...(c.amount === null ? [] : [`Сумма: ${c.amount.sum}${c.amount.unit ? ` ${c.amount.unit}` : ''}${c.amount.anchor === null ? '' : `, начать с ${c.amount.anchor}`}${c.amount.floor === null ? '' : `, не ниже ${c.amount.floor}`}`]),
+    // readings that did not pick the same thing are shown as they are, never as one confident answer
+    ...(c.spread.length > 1 ? [`Чтения разошлись: ${c.spread.map((x) => `${clip(x.pick, 40)} — ${x.readings}`).join(', ')}`] : []),
+    ...(c.flip ? [`Изменит ответ: ${c.flip}`] : []),
+    ...(c.against ? [`Против: ${c.against}`] : []), ...(c.unknown.length ? [`Не проверено: ${c.unknown.join('; ')}`] : []),
+    ...(c.dropped > 0 ? [`Отброшено фактов без подтверждения в источнике: ${c.dropped}`] : []),
+    // the program's own flags (an answer with no source, a high-stakes pick on general knowledge): lines he must read
+    ...(c.flags.length ? [`Внимание: ${c.flags.join('; ')}`] : [])].join('\n')
+
+// ---- delivery: the notice is the person's; `prompt.submit` (a new turn) only while his last prompt is still the one the
+// report answered, a row the model reads at its next step otherwise; backs caps both at one until his next own prompt
+const say = async ($: Pick<D, 'session'>, text: string): Promise<void> => { await $.session.append({ message: { type: 'system', content: [{ type: 'text', text }] } }).catch(() => undefined) }
+const firstLine = (s: Snapshot): string => clip((s.report ?? s.final).split('\n').map((l) => l.trim()).find((l) => l !== '') ?? '', 80)
+async function deliver($: D, shown: Shown, s: Snapshot, how: 'submit' | 'row' | 'hand', seq = s.seq): Promise<void> {
+  const late = ownerSeq !== seq
+  // a verdict that comes after he wrote again says which report it is about
+  await say($, late ? shown.notice.replace(/^Кагуя:/u, `Кагуя: про отчёт «${firstLine(s)}» (ты уже писал после него):`) : shown.notice)
+  if (shown.action === undefined || (how !== 'hand' && backs > 0)) return
+  if (how === 'submit') {
+    if (late || (await mode($)) === 'off') return
+    backs++
+    // a new prompt into the chat after its turn: the send-back reaches the chat, and through it the person
+    await $.prompt.submit({ text: shown.action })
+    return
+  }
+  if (how === 'row') backs++
+  await $.session.append({ message: { type: 'user', content: [{ type: 'text', text: shown.action }] } }).catch(() => undefined)
+}
 async function lastVerdicts($: D): Promise<string> {
   const b = await ledger($), repo = await repoOf($).catch((): Repo => ({ top: '', main: '' })), sid = (await $.session.id().catch(() => '')).slice(0, 8)
   const dir = `${b ?? ''}/${projectName(repo.main)}/verdicts`
@@ -515,65 +666,96 @@ async function lastVerdicts($: D): Promise<string> {
   for (const n of mine) {
     try { const o = fieldsOf(JSON.parse(await $.fs.read(`${dir}/${n}`))); lines.push(`${asText(o['ts'])} ${asText(o['verdict'])} (${asText(o['trigger'])}): ${asText(o['why']) || asText(o['fail'])}`) } catch { /* skipped */ }
   }
-  return lines.length ? `Kaguya's last verdicts in this chat:\n${lines.join('\n')}` : 'Kaguya: no verdict in this chat yet.'
+  return lines.length ? `Кагуя: последние вердикты в этом чате:\n${lines.join('\n')}` : 'Кагуя: в этом чате ещё не было вердиктов'
 }
 // One by-hand reading per finished turn: a typed /kaguya enters as a prompt and the model may also call the Skill. They
 // share one reading and its note is handed over once, so the chat never reads the same verdict twice.
-let reading: { snap: Snapshot | undefined, q: string, p: Promise<string>, handed: boolean } | undefined
+let reading: { snap: Snapshot | undefined, q: string, work: number, handed: boolean } | undefined
 /** What a question is answered from: the last finished turn plus the work of the turn running now. A finished hand-over
  *  starts a new `task` object, so the calls of the running turn are not in `previous.task` (the real case: the chat called
  *  the skill mid-turn, right after writing the letter, and the reading saw only the progress line before it). The calls
- *  of this very Skill call are left out. */
-function liveSnap(): Snapshot | undefined {
+ *  of this very Skill call are left out. A chat with no work yet gives the empty task: a question needs no turn before it
+ *  (owner, 2026-12-10: she answers any question, a breakfast too). */
+function liveSnap(): Snapshot {
   const p = previous
   const calls = task.calls.filter((c) => !(c.tool === 'Skill' && /kaguya$/u.test(c.target)))
-  if (p === undefined && calls.length === 0 && turn.edits.length === 0) return undefined
   if (p?.task === task) return p
   const own = (xs: Task['owner']): Task['owner'] => xs.filter((x) => !(p?.task.owner.includes(x) ?? false))
   const merged: Task = p === undefined ? task : { ...((p.task.first ?? task.first) === undefined ? {} : { first: p.task.first ?? task.first }), owner: [...p.task.owner, ...own(task.owner)], other: [...p.task.other, ...task.other], calls: [...p.task.calls, ...calls], handbacks: [...p.task.handbacks, ...task.handbacks], plan: task.plan, earlier: p.task.earlier, ownerEarlier: p.task.ownerEarlier, files: [...p.task.files.filter((f) => !task.files.some((g) => g.path === f.path)), ...task.files] }
-  return { turn: p === undefined ? turn : { ...p.turn, edits: [...p.turn.edits, ...turn.edits] }, task: merged, final: p?.final ?? '', ...(p?.report === undefined ? {} : { report: p.report }), asked: task.owner.at(-1)?.text ?? p?.asked ?? '', at: p?.at ?? 0, said: p?.said ?? said.slice(-4), ...(p?.owner === undefined ? {} : { owner: [...p.owner, ...own(task.owner)] }) }
+  return { turn: p === undefined ? turn : { ...p.turn, edits: [...p.turn.edits, ...turn.edits] }, task: merged, final: p?.final ?? '', ...(p?.report === undefined ? {} : { report: p.report }), asked: task.owner.at(-1)?.text ?? p?.asked ?? '', at: p?.at ?? 0, said: p?.said ?? said.slice(-4), seq: p?.seq ?? ownerSeq, ...(p?.owner === undefined ? {} : { owner: [...p.owner, ...own(task.owner)] }) }
 }
-/** The skill: `kaguya` / `kaguya check` re-reads the turn before and answers with the verdict; `why` lists the last
- *  verdicts; `off` and `on` switch this chat; anything else is the person's question, answered by `consult`. The keywords
- *  are the whole args, so a question that starts with "why" or "on" is still a question. The answer is a note for the
- *  chat, or undefined when there is none. */
-async function manual($: D, args: string): Promise<string | undefined> {
+/** The skill and the plain words: `kaguya` / `kaguya check` re-read the turn before; `why` lists the last verdicts; `off` and
+ *  `on` switch this chat; anything else, or `asked` (his plain «спроси кагую …»), is the person's question for `consult`. The
+ *  keywords are the whole args, so a question that starts with "why" or "on" is still a question. A reading is never awaited:
+ *  the chat gets a context line at once and her answer arrives later as her own message (`deliver`). `notice` is what the
+ *  person is told now, `context` what the model reads in the same call; undefined when the reading is already handed over. */
+type Reply = { context: string; notice?: string }
+const SHOWN = "Kaguya's reply is already shown to the person as her own message; do not repeat or retell it."
+const replyOf = (notice: string): Reply => ({ notice, context: `${SHOWN} (${notice.split('\n')[0] ?? ''})` })
+async function manual($: D, args: string, asked = false): Promise<Reply | undefined> {
   const a = args.trim().toLowerCase()
-  const word = (w: string): boolean => new RegExp(`^(?:${w})[\\s.!?]*$`, 'u').test(a)
-  if (word('off|выкл\\p{L}*|вимк\\p{L}*')) { sessionOff = true; return 'Kaguya is off for this chat.' }
-  if (word('on|вкл\\p{L}*|увімк\\p{L}*')) { sessionOff = false; return `Kaguya is on for this chat.${(await $.env.get('MAKARASTY_KAGUYA')) === 'live' ? '' : " Automatic judging at a turn's end is off (MAKARASTY_KAGUYA is not live); a check by hand works."}` }
-  if (word('why')) return lastVerdicts($)
-  if ((await $.env.get('MAKARASTY_KAGUYA')) === 'off') return 'Kaguya is off (MAKARASTY_KAGUYA=off).'
-  const check = a === '' || word('check'), prev = previous
+  const word = (w: string): boolean => !asked && new RegExp(`^(?:${w})[\\s.!?]*$`, 'u').test(a)
+  const killed = (await $.env.get('MAKARASTY_KAGUYA')) === 'off'
+  if (word('off|выкл\\p{L}*|вимк\\p{L}*')) { await setChat($, 'off'); return replyOf('Кагуя выключена в этом чате') }
+  if (word('on|вкл\\p{L}*|увімк\\p{L}*')) {
+    if (killed) return replyOf('Кагуя выключена переменной MAKARASTY_KAGUYA=off: в этом чате её не включить')
+    await setChat($, 'on')
+    return replyOf('Кагуя включена в этом чате: проверяет каждый отчёт о сдаче работы')
+  }
+  if (word('why')) return replyOf(await lastVerdicts($))
+  if (killed) return replyOf('Кагуя выключена переменной MAKARASTY_KAGUYA=off')
+  const check = !asked && (a === '' || word('check')), prev = previous
   const snap = check ? prev : liveSnap()
-  if (snap === undefined) return check ? 'Kaguya: there is no finished turn in this chat to read yet.' : 'Kaguya: this chat has no finished turn yet to take facts from.'
+  if (snap === undefined) return replyOf('Кагуя: в этом чате ещё нет законченного хода, который можно перечитать')
   const q = check ? '' : args.trim()
-  if (reading === undefined || reading.snap !== prev || reading.q !== q) reading = { snap: prev, q, p: (check ? judge($, snap, 'D', 'MANUAL', 'manual', 'by hand').then(noteOf) : consult($, snap, q)).catch(() => noteOf(undefined)), handed: false }
+  // the work done so far is part of the key: a question asked again after more work in the same turn is a new reading
+  const work = snap.task.calls.filter((c) => !(c.tool === 'Skill' && /kaguya$/u.test(c.target))).length + snap.turn.edits.length
+  if (reading === undefined || reading.snap !== prev || reading.q !== q || reading.work !== work) {
+    reading = { snap: prev, q, work, handed: false }
+    const seq = ownerSeq
+    // never awaited: the reading takes minutes and his prompt goes through at once
+    void (check
+      ? judge($, snap, 'D', 'MANUAL', 'manual', 'by hand').then(shownOf, () => shownOf(undefined)).then((s) => deliver($, s, snap, 'hand', seq))
+      : consult($, snap, q).catch(() => noteOfConsult(undefined)).then((text) => say($, text))).catch(() => undefined)
+  }
   const r = reading
-  const note = await r.p
   if (r.handed) return undefined
   r.handed = true
-  return note
+  return { context: 'Kaguya is reading; her answer will appear as her own message in this chat; do not answer for her.' }
 }
+// His plain words that ask her opinion, so it never depends on the model choosing to call the skill: «спроси кагую …»,
+// «кагуя, как думаешь …», «мнение кагуи …» (Russian, Ukrainian, English). The rest of the message is the question.
+const NAME = String.raw`(?:кагу\p{L}*|kaguya)`, SEP = String.raw`[\s,:—–-]+`
+const ASKS = [
+  new RegExp(String.raw`^\s*(?:спроси|спросите|спитай|спитайте|ask)\s+(?:у\s+)?${NAME}${SEP}([\s\S]+)$`, 'iu'),
+  new RegExp(String.raw`^\s*${NAME}${SEP}(?:как\s+(?:ты\s+)?(?:думаешь|считаешь)|як\s+(?:ти\s+)?(?:думаєш|вважаєш)|what\s+do\s+you\s+think)${SEP}([\s\S]+)$`, 'iu'),
+  new RegExp(String.raw`^\s*(?:мнение|мнения|думка|думку|opinion\s+of)\s+${NAME}${SEP}([\s\S]+)$`, 'iu'),
+  new RegExp(String.raw`^\s*kaguya['’]s\s+opinion(?:\s+(?:on|about))?${SEP}([\s\S]+)$`, 'iu'),
+]
+const plainAsk = (text: string): string | undefined => ASKS.map((re) => re.exec(text)?.[1]?.trim()).find((q) => q !== undefined && q !== '')
 
 export const register: Register = (on) => {
-  task = freshTask(); turn = freshTurn(); turnNo = 0; previous = undefined; said = []; firstSeen = false; sessionOff = false; backs = 0; lastEnd = 0; prunedDay = ''; judged.clear(); reading = undefined
+  task = freshTask(); turn = freshTurn(); turnNo = 0; previous = undefined; said = []; firstSeen = false; chat = undefined; chatRead = false; ownerSeq = 0; backs = 0; lastEnd = 0; prunedDay = ''; judged.clear(); reading = undefined
 
   // Who opened the turn: only composer and bridge prompts are his words; the rest is data about the turn.
   on('prompt.submit', { text: /[\s\S]?/u }, async ($, e, next) => {
-    const cmd = /<command-name>\/?(?:makarasty-tools:)?kaguya<\/command-name>/u.test(e.text) ? /<command-args>([\s\S]*?)<\/command-args>/u.exec(e.text)?.[1] ?? ''
+    const kind = e.origin?.kind ?? 'unclassified'
+    // counted before any reading starts: a reading started by this prompt is not "late" for it
+    if (ownerOrigin(kind)) ownerSeq++
+    const slash = /<command-name>\/?(?:makarasty-tools:)?kaguya<\/command-name>/u.test(e.text) ? /<command-args>([\s\S]*?)<\/command-args>/u.exec(e.text)?.[1] ?? ''
       : /^\s*\/(?:makarasty-tools:)?kaguya(?:\s+([\s\S]*))?$/u.exec(e.text)?.[1] ?? (/^\s*\/(?:makarasty-tools:)?kaguya\s*$/u.test(e.text) ? '' : undefined)
         // «кагуя выкл» typed as plain words switches her off at once, not only when the model calls the skill
         ?? /^\s*(?:кагуя|kaguya)[\s,]+((?:выкл|вимк|off|вкл|увімк|on)\p{L}*)[\s.!]*$/iu.exec(ownWords(e.text))?.[1]
-    // A typed /kaguya: the note can only ride in with the prompt, so the reading is awaited before it enters (e2e runs of
-    // 2026-12-07: the engine drops a skill command's command.run context). This hook must start the reading itself: a hook
-    // has 10 s of its own time and the clock stops only in its own $ calls, so waiting on a reading another dispatch
-    // started (command.run, run first) cut it off at 10 s. The look-up slot wait sleeps on that clock: a reading that
-    // waits 10 s for a slot loses its note (fail open, the verdict is still logged).
-    const note = cmd === undefined ? undefined : await manual($, cmd).catch(() => undefined)
-    const out = await next(note === undefined ? e : { ...e, context: [...(e.context ?? []), note] })
+    // «спроси кагую …» and the like are a question for her, whatever the chat does with the skill
+    const asked = slash === undefined && ownerOrigin(kind) ? plainAsk(ownWords(e.text)) : undefined
+    const cmd = slash ?? asked
+    // A typed /kaguya: the context can only ride in with the prompt. The reading itself is not awaited (2026-12-10): the
+    // prompt goes through at once and her answer is appended as her own message when the reading ends. The reading starts
+    // here because command.run, run first, may not carry context (e2e runs of 2026-12-07: the engine drops it).
+    const reply = cmd === undefined ? undefined : await manual($, cmd, asked !== undefined).catch(() => undefined)
+    const out = await next(reply === undefined ? e : { ...e, context: [...(e.context ?? []), reply.context] })
+    if (reply?.notice !== undefined) await say($, reply.notice)
     if (!('deny' in out)) {
-      const kind = e.origin?.kind ?? 'unclassified'
       const at = await $.clock.now()
       if (!firstSeen) { firstSeen = true; task.first = { at, text: ownWords(e.text).slice(0, 8000), origin: kind } }
       if (ownerOrigin(kind)) {
@@ -611,8 +793,9 @@ export const register: Register = (on) => {
     noteTask(task, { tool: e.tool, input, ok, out: 'deny' in r ? `refused: ${asText(r.deny)}` : asText(r.text ?? r.result ?? ''), turn: turnNo })
     // the model called the skill: the reading's verdict rides back on the call's result, for the chat to show
     if (ok && e.tool === 'Skill' && /kaguya$/u.test(asText(input['skill']))) {
-      const note = await manual($, asText(input['args'])).catch(() => undefined)
-      if (note !== undefined) return { ...r, context: [...(r.context ?? []), note] }
+      const reply = await manual($, asText(input['args'])).catch(() => undefined)
+      if (reply?.notice !== undefined) await say($, reply.notice)
+      if (reply !== undefined) return { ...r, context: [...(r.context ?? []), reply.context] }
     }
     return r
   }).catch((_$, e, next) => next(e))
@@ -621,7 +804,7 @@ export const register: Register = (on) => {
   on('turn.complete', { reason: 'answer' }, async ($, e, next) => {
     const r = await next(e)
     if (e.agentId !== undefined) return r
-    const snap: Snapshot = { turn, task, final: e.answer, asked: task.owner.at(-1)?.text ?? task.first?.text ?? '', at: await $.clock.now().catch(() => 0), said: said.slice(-4) }
+    const snap: Snapshot = { turn, task, final: e.answer, asked: task.owner.at(-1)?.text ?? task.first?.text ?? '', at: await $.clock.now().catch(() => 0), said: said.slice(-4), seq: ownerSeq }
     if (e.answer.trim() !== '') said = [...said.slice(-5), e.answer.slice(0, 8000)]
     previous = snap
     turn = freshTurn()

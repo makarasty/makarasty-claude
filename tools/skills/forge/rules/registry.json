@@ -3726,6 +3726,42 @@
     "since": "2026-12-07"
    },
    "measured": "2026-12-07: trigger precision 0.94, recall 0.73, false triggers 5.6 % [M102]; judge v3.1 on 18 cases: 26/26 bad reports sent back, 0 false demands, minor 24 % [M103]; in production: shadow log, rated by the owner after a week"
+  },
+  {
+   "id": "R151",
+   "rule": "An estimate of how long work takes is agent time: what the agents doing it in parallel take, from runs measured here, in minutes when it is minutes, never a person's hours.",
+   "ru": "Оценка времени работы — в агентском времени: сколько займут агенты параллельно, по замерам на этой машине, в минутах, если это минуты; не в часах человека.",
+   "layer": "plugin",
+   "enforced": "text",
+   "enforcer": "tools/hooks/gates.ts (parallel)",
+   "complaints": [
+    "owner 2026-12-10 (53a04cb4): «чаты оценивают задачи в часах ... не в часах агентского времени ... 1 час будет равен 10 ... может занять вообще 10 минут»; «как я уже не раз жаловался»"
+   ],
+   "complaintChats": 1,
+   "conflicts": [],
+   "status": "active",
+   "sources": [
+    {
+     "file": "tools/hooks/gates.ts",
+     "anchor": "parallel: Time estimates are agent time",
+     "date": "2026-12-10"
+    },
+    {
+     "file": "tools/hooks/kaguya/prompt.md",
+     "anchor": "time estimates in agent time",
+     "date": "2026-12-10"
+    }
+   ],
+   "inForce": [
+    {
+     "text": "tools:hooks/gates.ts",
+     "has": "Time estimates are agent time"
+    }
+   ],
+   "field": {
+    "regex": "(агентских час|в часах|часах агентск|часы агентск)",
+    "since": "2026-12-10"
+   }
   }
  ],
  "industry": [

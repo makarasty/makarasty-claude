@@ -16,7 +16,7 @@ const SEND_BACK = (quote: string) => json({
     { level: 'MUST', kind: 'run-check', do: 'run the suite', evidence: [{ src: 'R', quote: 'a sentence that is nowhere in the report' }], harm: 'x', proof: 'y' },
   ],
 })
-type World = { rows?: SessionMessage[] | 'denied'; live?: boolean; label?: string; doubt?: string; verdicts?: string[]; fail?: boolean; hang?: boolean; env?: Record<string, string>; cwd?: string; top?: string; files?: Record<string, string>; exists?: string[]; old?: string[]; tick?: number; slotsHeld?: boolean; tracked?: string; workflows?: string; bashOut?: string; fullSha?: string }
+type World = { rows?: SessionMessage[] | 'denied'; live?: boolean; label?: string; doubt?: string; verdicts?: string[]; fail?: boolean; hang?: boolean; env?: Record<string, string>; cwd?: string; top?: string; files?: Record<string, string>; exists?: string[]; old?: string[]; tick?: number; slotsHeld?: boolean; tracked?: string; workflows?: string; bashOut?: string; fullSha?: string; hold?: Promise<void>; judgeModel?: string }
 const fieldsOfJson = (v: string): Record<string, unknown> => { const x: unknown = JSON.parse(v); return typeof x === 'object' && x !== null ? Object.fromEntries(Object.entries(x)) : {} }
 
 // The engine beneath the plugin: a repository, an in-memory disk, the small model's label, the judge's answers in order,
@@ -36,6 +36,13 @@ function world(on: On, o: World = {}) {
   on('session.messages', () => (o.rows === 'denied' ? { deny: 'no transcript' } : { value: o.rows ?? [] }))
   on('tool.call', (_$, e) => ({ result: e.tool === 'Bash' ? (o.bashOut ?? 'ok') : 'ok' }))
   const submitted: string[] = []
+  // what the person is shown (system notices) and what the model reads as a row of its own (type user)
+  const notices: string[] = [], userRows: string[] = []
+  on('session.append', (_$, e, next) => {
+    const text = e.message.content.map((b) => ('text' in b ? String(b['text']) : '')).join('')
+    if (e.message.type === 'system') notices.push(text); else userRows.push(text)
+    return next(e)
+  })
   on('prompt.submit', (_$, e) => { submitted.push(e.text); return { text: e.text, ...(e.context ? { context: e.context } : {}) } })
   on('turn.start', (_$, e) => ({ turnId: e.turnId }))
   on('turn.complete', (_$, e) => ({ text: e.answer }))
@@ -83,16 +90,18 @@ function world(on: On, o: World = {}) {
   const calls: { model: string; prompt: string }[] = []
   const systems: string[] = []
   const queue = [...(o.verdicts ?? [])]
-  on('model.complete', (_$, e) => {
+  on('model.complete', async (_$, e) => {
     calls.push({ model: e.model, prompt: e.prompt })
     systems.push(JSON.stringify(e.system ?? ''))
     if (o.hang === true) return new Promise(() => {})
     if (o.fail === true) return { deny: 'offline' }
-    if (e.model !== 'opus') return { value: { isAnswered: true as const, text: /Facts:/u.test(e.prompt) ? (o.label ?? 'HANDOVER') : (o.doubt ?? 'OTHER'), usage } }
+    const judging = e.model === 'opus' || e.model === o.judgeModel
+    if (judging && o.hold !== undefined) await o.hold
+    if (!judging) return { value: { isAnswered: true as const, text: /Facts:/u.test(e.prompt) ? (o.label ?? 'HANDOVER') : (o.doubt ?? 'OTHER'), usage } }
     return { value: { isAnswered: true as const, text: queue.shift() ?? '{"verdict":"PASS","why":"fine"}', usage } }
   })
   const logs = (project: string, kind: string, root = '/cfg/makarasty/kaguya') => [...disk].filter(([p]) => p.startsWith(`${root}/${project}/${kind}/`)).map(([, v]) => fieldsOfJson(v))
-  return { disk, reads, writes, runs, calls, logs, systems, submitted, backs: () => submitted.filter((s) => s.startsWith('Kaguya sends')), opus: () => calls.filter((c) => c.model === 'opus') }
+  return { disk, reads, writes, runs, calls, logs, systems, submitted, notices, userRows, backs: () => submitted.filter((s) => s.startsWith('Kaguya sends')), opus: () => calls.filter((c) => c.model === 'opus' || c.model === o.judgeModel) }
 }
 const settle = () => new Promise((r) => { setTimeout(r, 120) })
 // His prompt, one edit, a push (class A: the only class judged at a turn's end), the end-of-turn box (with its question
@@ -350,6 +359,7 @@ test('fail open: an offline model holds nothing and throws nothing', async ($, o
   expect(w.logs('work', 'triggers')[0]?.['label']).toBe('clf_fail')
 })
 
+const context = (r: object): string => JSON.stringify('context' in r ? r.context ?? [] : [])
 const typed = (args: string) => `<command-message>makarasty-tools:kaguya</command-message>\n<command-name>/makarasty-tools:kaguya</command-name>\n<command-args>${args}</command-args>`
 const run = (args: string) => ({ command: 'makarasty-tools:kaguya', args, origin: { kind: 'composer' as const }, presentation: { isFullscreen: false, columns: 120 } })
 
@@ -362,11 +372,16 @@ test('a typed /kaguya (command.run, then its prompt): the prompt hook reads the 
   // the prompt hook must start the reading itself: waiting on one another dispatch started runs on its 10 s budget
   expect(w.opus()).toHaveLength(0)
   const r = await $.prompt.submit(promptInput({ text: typed('check'), origin: { kind: 'composer' } }))
+  // the prompt goes through at once with a line that she is reading; her verdict follows as her own message
+  expect(context(r)).toContain('Kaguya is reading')
+  expect(w.notices).toEqual([])
+  await settle()
   expect(w.opus()).toHaveLength(1)
-  expect(JSON.stringify('context' in r ? r.context ?? [] : [])).toContain("Kaguya's verdict on the report before the person's call: SEND_BACK")
+  expect(w.notices[0]).toContain('Кагуя: four findings parked')
+  expect(w.userRows[0]).toContain('Her text is already shown to the person; do not repeat it')
   expect(w.logs('work', 'manual')).toHaveLength(1)
-  const why = await $.prompt.submit(promptInput({ text: '/kaguya why', origin: { kind: 'composer' } }))
-  expect(JSON.stringify('context' in why ? why.context ?? [] : [])).toContain('SEND_BACK (manual)')
+  await $.prompt.submit(promptInput({ text: '/kaguya why', origin: { kind: 'composer' } }))
+  expect(w.notices.at(-1)).toContain('SEND_BACK (manual)')
 })
 
 test('a typed /kaguya seen as prompt markup, command.run and a Skill call: one reading, its note rides in with the prompt once', async ($, on) => {
@@ -375,9 +390,11 @@ test('a typed /kaguya seen as prompt markup, command.run and a Skill call: one r
   const p = await $.prompt.submit(promptInput({ text: typed('check'), origin: { kind: 'composer' } }))
   await $.command.run(run('check'))
   const skill = await $.tool.call({ tool: 'Skill', skill: 'makarasty-tools:kaguya', args: 'check' })
+  await settle()
   expect(w.opus()).toHaveLength(1)
-  expect(JSON.stringify('context' in p ? p.context ?? [] : [])).toContain("Kaguya's verdict on the report before the person's call: SEND_BACK")
-  expect(JSON.stringify(skill)).not.toContain("Kaguya's verdict")
+  expect(context(p)).toContain('Kaguya is reading')
+  expect(JSON.stringify(skill)).not.toContain('Kaguya is reading')
+  expect(w.notices.filter((n) => n.startsWith('Кагуя: four findings'))).toHaveLength(1)
 })
 
 const Q = 'сколько требовать за Eligibility?'
@@ -386,47 +403,56 @@ const ANSWER = (quote: string) => json({
   facts: [{ src: 'R', quote, shows: 'отчёт говорит о findings' }, { src: 'R', quote: 'a sentence that is nowhere in the report', shows: 'invented' }],
   against: 'нет договора', unknown: ['сумма в договоре'],
 })
-const context = (r: object): string => JSON.stringify('context' in r ? r.context ?? [] : [])
 
 test('a typed /kaguya <question> is Kaguya\'s own answer: three readings with consult.md that agree, the question last, a false-quote fact dropped and counted', async ($, on) => {
   const w = world(on, { label: 'TALK', verdicts: [ANSWER('остальные записал в findings'), ANSWER('остальные записал в findings'), ANSWER('остальные записал в findings')] })
   await turn($)
-  const r = await $.prompt.submit(promptInput({ text: `/kaguya ${Q}`, origin: { kind: 'composer' } }))
+  await $.prompt.submit(promptInput({ text: `/kaguya ${Q}`, origin: { kind: 'composer' } }))
+  await settle()
   expect(w.opus()).toHaveLength(3)
-  expect(w.systems[1]).toContain('KAGUYA CONSULT')
+  expect(w.systems.filter((s) => s.includes('KAGUYA CONSULT'))).toHaveLength(3)
   expect(w.opus()[0]?.prompt.endsWith(`[Q] ${Q}`)).toBe(true)
-  const note = context(r)
-  expect(note).toContain("Kaguya's answer to the person's question: Требуйте полную сумму")
-  expect(note).toContain('остальные записал в findings')
-  expect(note).not.toContain('nowhere in the report')
+  // her own message: the position, the held fact as a short source tag, the point against, what is not checked; no quotes
+  expect(w.notices).toHaveLength(1)
+  expect((w.notices[0] ?? '').startsWith('Кагуя: Требуйте полную сумму\nОпоры: [R] отчёт говорит о findings\nПротив: нет договора\nНе проверено: сумма в договоре')).toBe(true)
+  expect(w.notices[0]).not.toContain('остальные записал в findings')
+  expect(w.userRows).toEqual([])
   const [c] = w.logs('work', 'consults')
   expect([c?.['factsKept'], c?.['factsDropped'], c?.['calls'], c?.['readings']]).toEqual([1, 1, 3, 'agree'])
 })
 
 test('readings that differ in the sum go to one merge call with every item quote marked, and its answer is the one given', async ($, on) => {
-  const A = (demand: number, quote: string) => json({ verdict: 'ANSWER', position: `Требуйте ${demand}`, answer: 'a', items: [{ what: 'setup fee', amount: demand, src: 'R', quote }], demand, floor: 100 })
+  const A = (demand: number, quote: string) => json({ verdict: 'ANSWER', position: `Требуйте ${demand}`, answer: 'a', amount: { items: [{ what: 'setup fee', amount: demand, src: 'R', quote }], floor: 100 } })
   const w = world(on, { label: 'TALK', verdicts: [A(199, 'остальные записал в findings'), A(355, 'a line the report never had'), A(199, 'остальные записал в findings'), A(554, 'остальные записал в findings')] })
   await turn($)
-  const r = await $.prompt.submit(promptInput({ text: `/kaguya ${Q}`, origin: { kind: 'composer' } }))
+  await $.prompt.submit(promptInput({ text: `/kaguya ${Q}`, origin: { kind: 'composer' } }))
+  await settle()
   expect(w.opus()).toHaveLength(4)
   const merge = w.opus()[3]?.prompt ?? ''
   expect(merge).toContain(`[Q] ${Q}\n\n[M]\nReading 1:`)
   expect(merge).toContain('[R: "a line the report never had"] holds: no')
-  expect(context(r)).toContain("Kaguya's answer to the person's question: Требуйте 554")
-  expect(context(r)).toContain('Three independent readings gave 199, 355, 199; this answer merges them, floor 100.')
+  expect(w.notices[0]).toContain('Кагуя: Требуйте 554')
+  expect(w.notices[0]).not.toContain('readings')
   const [c] = w.logs('work', 'consults')
-  expect([c?.['readings'], c?.['calls']]).toEqual([[199, 355, 199], 4])
+  expect(c?.['calls']).toBe(4)
 })
 
 test('/kaguya why and /kaguya off stay keywords; a question that starts with one is still a question; no turn yet says so', async ($, on) => {
   const w = world(on, { label: 'TALK', verdicts: [ANSWER('остальные записал в findings'), ANSWER('остальные записал в findings'), ANSWER('остальные записал в findings')] })
-  expect(context(await $.prompt.submit(promptInput({ text: `/kaguya ${Q}`, origin: { kind: 'composer' } })))).toContain('no finished turn yet to take facts from')
+  await $.prompt.submit(promptInput({ text: '/kaguya check', origin: { kind: 'composer' } }))
+  expect(w.notices.at(-1)).toContain('ещё нет законченного хода, который можно перечитать')
   await turn($)
-  expect(context(await $.prompt.submit(promptInput({ text: '/kaguya why', origin: { kind: 'composer' } })))).toContain('no verdict in this chat yet')
-  expect(context(await $.prompt.submit(promptInput({ text: '/kaguya off', origin: { kind: 'composer' } })))).toContain('Kaguya is off for this chat')
+  await $.prompt.submit(promptInput({ text: '/kaguya why', origin: { kind: 'composer' } }))
+  expect(w.notices.at(-1)).toContain('в этом чате ещё не было вердиктов')
+  await $.prompt.submit(promptInput({ text: '/kaguya off', origin: { kind: 'composer' } }))
+  expect(w.notices.at(-1)).toBe('Кагуя выключена в этом чате')
   expect(w.opus()).toHaveLength(0)
-  expect(context(await $.prompt.submit(promptInput({ text: '/kaguya on', origin: { kind: 'composer' } })))).toContain('Kaguya is on for this chat')
-  expect(context(await $.prompt.submit(promptInput({ text: '/kaguya why so much?', origin: { kind: 'composer' } })))).toContain("Kaguya's answer")
+  await $.prompt.submit(promptInput({ text: '/kaguya on', origin: { kind: 'composer' } }))
+  expect(w.notices.at(-1)).toBe('Кагуя включена в этом чате: проверяет каждый отчёт о сдаче работы')
+  const q = await $.prompt.submit(promptInput({ text: '/kaguya why so much?', origin: { kind: 'composer' } }))
+  expect(context(q)).toContain('Kaguya is reading')
+  await settle()
+  expect(w.notices.at(-1)).toContain('Кагуя: Требуйте полную сумму')
   expect(w.opus()).toHaveLength(3)
 })
 
@@ -435,16 +461,19 @@ test('the same question for the same turn, typed and then as a Skill call, is an
   await turn($)
   const p = await $.prompt.submit(promptInput({ text: `/kaguya ${Q}`, origin: { kind: 'composer' } }))
   const skill = await $.tool.call({ tool: 'Skill', skill: 'makarasty-tools:kaguya', args: Q })
+  await settle()
   expect(w.opus()).toHaveLength(3)
-  expect(context(p)).toContain("Kaguya's answer")
-  expect(JSON.stringify(skill)).not.toContain("Kaguya's answer")
+  expect(context(p)).toContain('Kaguya is reading')
+  expect(JSON.stringify(skill)).not.toContain('Kaguya is reading')
+  expect(w.notices).toHaveLength(1)
 })
 
 test('a consult the model call fails is a note, not a throw, and a failure line in the log', async ($, on) => {
   const w = world(on, { label: 'TALK', verdicts: ['not json at all'] })
   await turn($)
-  const r = await $.prompt.submit(promptInput({ text: `/kaguya ${Q}`, origin: { kind: 'composer' } }))
-  expect(context(r)).toContain('Kaguya: no answer')
+  await $.prompt.submit(promptInput({ text: `/kaguya ${Q}`, origin: { kind: 'composer' } }))
+  await settle()
+  expect(w.notices.at(-1)).toContain('Кагуя: не смогла ответить')
   expect(w.logs('work', 'verdicts').map((x) => x['verdict'])).toContain('FAILED')
 })
 
@@ -453,17 +482,19 @@ test('a Skill call in the middle of a turn, after a Write: the consult reads thi
   await $.prompt.submit(promptInput({ text: 'напиши письмо', origin: { kind: 'composer' } }))
   await $.turn.start({ text: 'напиши письмо', turnId: 't1' })
   const first = await $.tool.call({ tool: 'Skill', skill: 'makarasty-tools:kaguya', args: Q })
-  expect(JSON.stringify(first)).toContain('no finished turn yet')
+  expect(JSON.stringify(first)).toContain('Kaguya is reading')
   await $.tool.call({ tool: 'Write', file_path: '/work/letter-draft.md', content: 'We demand the full amount.' })
   const second = await $.tool.call({ tool: 'Skill', skill: 'makarasty-tools:kaguya', args: Q })
+  await settle()
   expect(w.opus()[0]?.prompt).toContain('Write /work/letter-draft.md -> ok')
-  expect(JSON.stringify(second)).toContain("Kaguya's answer")
+  expect(JSON.stringify(second)).toContain('Kaguya is reading')
   await $.tool.call({ tool: 'mcp__ccd_turn__wrap_up', recap: 'Done.' })
   await $.turn.complete(turnInput(REPORT))
   await settle()
   await $.turn.start({ text: 'теперь проверь', turnId: 't2' })
   await $.tool.call({ tool: 'Write', file_path: '/work/second-draft.md', content: 'x' })
   await $.tool.call({ tool: 'Skill', skill: 'makarasty-tools:kaguya', args: 'сколько ещё?' })
+  await settle()
   const last = w.opus().at(-1)?.prompt ?? ''
   expect(last).toContain('Write /work/second-draft.md -> ok')
   expect(last).toContain('Write /work/letter-draft.md -> ok')
@@ -559,11 +590,12 @@ test('automatic judging is off unless MAKARASTY_KAGUYA=live; a check by hand, it
   await settle()
   expect(w.calls).toHaveLength(0)
   expect(w.logs('work', 'triggers')).toHaveLength(0)
-  const r = await $.prompt.submit(promptInput({ text: typed('check'), origin: { kind: 'composer' } }))
+  await $.prompt.submit(promptInput({ text: typed('check'), origin: { kind: 'composer' } }))
+  await settle()
   expect(w.opus()).toHaveLength(1)
-  expect(context(r)).toContain("Kaguya's verdict on the report before the person's call: SEND_BACK")
-  expect(context(await $.prompt.submit(promptInput({ text: '/kaguya why', origin: { kind: 'composer' } })))).toContain('SEND_BACK (manual)')
-  expect(context(await $.prompt.submit(promptInput({ text: '/kaguya on', origin: { kind: 'composer' } })))).toContain('Automatic judging at a turn\'s end is off')
+  expect(w.notices[0]).toContain('Кагуя: four findings parked')
+  await $.prompt.submit(promptInput({ text: '/kaguya why', origin: { kind: 'composer' } }))
+  expect(w.notices.at(-1)).toContain('SEND_BACK (manual)')
 })
 
 test('MAKARASTY_KAGUYA=live judges a hand-over at the turn end', async ($, on) => {
@@ -598,7 +630,8 @@ test('live: «кагуя выкл» typed as plain words stops the next send-bac
 test('MAKARASTY_KAGUYA=off also stops a check by hand', async ($, on) => {
   const w = world(on, { env: { MAKARASTY_KAGUYA: 'off' } })
   await turn($)
-  expect(context(await $.prompt.submit(promptInput({ text: typed('check'), origin: { kind: 'composer' } })))).toContain('MAKARASTY_KAGUYA=off')
+  await $.prompt.submit(promptInput({ text: typed('check'), origin: { kind: 'composer' } }))
+  expect(w.notices.at(-1)).toContain('MAKARASTY_KAGUYA=off')
   expect(w.opus()).toHaveLength(0)
 })
 
@@ -610,4 +643,189 @@ test('MAKARASTY_KAGUYA_DIR is the ledger: log, budget and slots go there and not
   expect([...w.disk.keys()].some((p) => p.startsWith('/ledger/budget/'))).toBe(true)
   expect(w.writes.some((p) => p.startsWith('/ledger/slots/'))).toBe(true)
   expect([...w.disk.keys(), ...w.writes].filter((p) => p.startsWith('/cfg/makarasty/kaguya'))).toEqual([])
+})
+
+// ---- the owner's chat switch, her own message, async answers, late verdicts, plain words (2026-12-10)
+const STATE = '/cfg/makarasty/kaguya/state/sess0001.json'
+const submit = ($: Engine, text: string) => $.prompt.submit(promptInput({ text, origin: { kind: 'composer' } }))
+// a prompt that must come back while a reading is still held: no answer in 1.5 s is a failure, not a hang
+const prompt = async ($: Engine, text: string) => {
+  const r = await Promise.race([submit($, text), new Promise<'held'>((ok) => { setTimeout(() => { ok('held') }, 1500) })])
+  if (r === 'held') throw new Error('the prompt was held by the reading')
+  return r
+}
+
+test('1: «кагуя вкл» is kept in the ledger and judges without MAKARASTY_KAGUYA; «кагуя выкл» is kept too; env off beats both', async ($, on) => {
+  const w = world(on, { live: false })
+  await submit($, 'Кагуя вкл')
+  expect(w.notices).toEqual(['Кагуя включена в этом чате: проверяет каждый отчёт о сдаче работы'])
+  expect(w.disk.get(STATE)).toBe('{"chat":"on"}')
+  await submit($, 'кагуя выкл')
+  expect(w.notices.at(-1)).toBe('Кагуя выключена в этом чате')
+  expect(w.disk.get(STATE)).toBe('{"chat":"off"}')
+  await turn($, REPORT, { typed: false })
+  expect(w.calls).toHaveLength(0)
+})
+
+test('1: after a plugin reload the state is read from the ledger once: on judges, off does not, unset stays as the env says', async ($, on) => {
+  const on1 = world(on, { live: false, files: { [STATE]: '{"chat":"on"}' } })
+  await turn($)
+  expect(on1.opus()).toHaveLength(1)
+  expect(on1.reads.filter((p) => p === STATE)).toHaveLength(1)
+})
+
+test('1: a chat switched off by the ledger is not judged even when MAKARASTY_KAGUYA=live; MAKARASTY_KAGUYA=off beats a chat that is on', async ($, on) => {
+  const w = world(on, { files: { [STATE]: '{"chat":"off"}' } })
+  await turn($)
+  expect(w.calls).toHaveLength(0)
+})
+
+test('1: MAKARASTY_KAGUYA=off beats «кагуя вкл»', async ($, on) => {
+  const w = world(on, { env: { MAKARASTY_KAGUYA: 'off' }, files: { [STATE]: '{"chat":"on"}' } })
+  await turn($)
+  await submit($, 'кагуя вкл')
+  expect(w.calls).toHaveLength(0)
+  expect(w.notices.at(-1)).toContain('MAKARASTY_KAGUYA=off')
+  expect(w.disk.get(STATE)).toBe('{"chat":"on"}')
+})
+
+test('2: a chat that is on judges class B (edits, no push) too; the global live alone judges class A only', async ($, on) => {
+  const w = world(on, { live: false, files: { [STATE]: '{"chat":"on"}' } })
+  await turn($, REPORT, { push: false })
+  expect(w.opus()).toHaveLength(1)
+})
+
+test('3: PASS is one line plus «Чем проверено:» with at most 3 of her checks; the model gets nothing', async ($, on) => {
+  const asked = ['тесты', 'CI', 'diff', 'письмо'].map((item) => ({ item, src: 'X1', state: 'done-checked' }))
+  const w = world(on, { verdicts: [json({ verdict: 'PASS', why: 'пуш подтверждён', asked })] })
+  await turn($)
+  expect(w.notices).toEqual(['Кагуя: пуш подтверждён\nЧем проверено: тесты [X1]; CI [X1]; diff [X1]'])
+  expect(w.userRows).toEqual([])
+  expect(w.submitted.filter((s) => s.startsWith('Kaguya'))).toEqual([])
+})
+
+test('3: a send-back shows why and numbered demands with proof and source tags, no quotes; the chat gets the English action block', async ($, on) => {
+  const w = world(on, { verdicts: [SEND_BACK('остальные записал в findings')] })
+  await turn($)
+  const n = w.notices[0] ?? ''
+  expect(n.startsWith('Кагуя: four findings parked\n1. fix the four parked findings\n   Чем доказать: tests [R]')).toBe(true)
+  expect(n).not.toContain('остальные записал в findings')
+  // the second demand's quote is not in the report: its evidence is dropped, the demand goes with it
+  expect(n).not.toContain('2. ')
+  const back = w.backs()[0] ?? ''
+  expect(back).toContain("Her text is already shown to the person; do not repeat it. Per demand say in one line: done (with the check) or disputed (with the fact).")
+  expect(back).toContain('1. fix the four parked findings (proof wanted: tests)')
+  expect(back).not.toContain('Кагуя')
+})
+
+test('3: an ESCALATE shows her question and offer to the person, and sends nothing to the chat', async ($, on) => {
+  const w = world(on, { verdicts: [json({ verdict: 'ESCALATE', why: 'нужно решение', question: 'Пушить в master?', offer: 'сначала ветка' })] })
+  await turn($)
+  expect(w.notices).toEqual(['Кагуя: нужно решение\nВопрос: Пушить в master?\nПредложение: сначала ветка'])
+  expect(w.backs()).toEqual([])
+})
+
+test('3: a verdict that failed is shown only in a chat that is on', async ($, on) => {
+  const quiet = world(on, { fail: true })
+  await turn($)
+  expect(quiet.notices).toEqual([])
+})
+
+test('3: a verdict that failed in a chat that is on says so', async ($, on) => {
+  const w = world(on, { live: false, files: { [STATE]: '{"chat":"on"}' }, verdicts: ['not json'] })
+  await turn($)
+  expect(w.notices[0]).toContain('Кагуя: не смогла проверить')
+})
+
+test('5: a check by hand does not hold his prompt: it goes through at once, and her verdict and the action block come later', async ($, on) => {
+  const release: { go?: () => void } = {}
+  const hold = new Promise<void>((r) => { release.go = r })
+  const w = world(on, { live: false, label: 'TALK', hold, verdicts: [SEND_BACK('остальные записал в findings')] })
+  await turn($)
+  const r = await prompt($, typed('check'))
+  expect(context(r)).toContain('Kaguya is reading; her answer will appear as her own message in this chat; do not answer for her.')
+  expect(w.notices).toEqual([])
+  release.go?.()
+  await settle()
+  expect(w.notices[0]).toContain('Кагуя: four findings parked')
+  expect(w.userRows[0]).toContain('Her text is already shown to the person')
+})
+
+test('5: a question is async too, and one reading answers a typed prompt and the Skill call together', async ($, on) => {
+  const release: { go?: () => void } = {}
+  const hold = new Promise<void>((r) => { release.go = r })
+  const w = world(on, { live: false, label: 'TALK', hold, verdicts: [ANSWER('остальные записал в findings'), ANSWER('остальные записал в findings'), ANSWER('остальные записал в findings')] })
+  await turn($)
+  const r = await prompt($, `/kaguya ${Q}`)
+  expect(context(r)).toContain('Kaguya is reading')
+  release.go?.()
+  await settle()
+  expect(w.notices).toHaveLength(1)
+})
+
+test('6: his doubt is answered: a send-back as her message plus the action block, a PASS as one line', async ($, on) => {
+  const w = world(on, { doubt: 'DOUBT', verdicts: ['{"verdict":"PASS","why":"push confirmed"}', SEND_BACK('остальные записал в findings')] })
+  await turn($)
+  await submit($, 'ти впевнений?')
+  await settle()
+  expect(w.notices[0]).toBe('Кагуя: push confirmed\nЧем проверено: прочитала отчёт и ход работы, сверх этого ничего не запускала.')
+  expect(w.notices[1]).toContain('Кагуя: four findings parked')
+  expect(w.userRows).toHaveLength(1)
+  expect(w.userRows[0]).toContain('1. fix the four parked findings')
+  // a doubt is not a new turn the plugin starts
+  expect(w.backs()).toEqual([])
+})
+
+test('7: a verdict that comes after he wrote again is shown naming the old report, and never submitted', async ($, on) => {
+  const release: { go?: () => void } = {}
+  const hold = new Promise<void>((r) => { release.go = r })
+  const w = world(on, { hold, verdicts: [SEND_BACK('остальные записал в findings')] })
+  await turn($)
+  await submit($, 'а теперь другое')
+  release.go?.()
+  await settle()
+  expect(w.notices[0]).toContain('Кагуя: про отчёт «Готово: исправил 3 из 7 находок, остальные записал в findings. Запушено.»')
+  expect(w.notices[0]).toContain('1. fix the four parked findings')
+  expect(w.backs()).toEqual([])
+  expect(w.userRows).toEqual([])
+})
+
+// a chat holds 12 Opus readings a day (the budget), a consult is 3: three phrases a test, each with its own question
+const phrases = (ask: (q: string) => string[], tag: string): void => {
+  test(`8: plain words start a consult with the rest as the question (${tag})`, async ($, on) => {
+  const w = world(on, { live: false, label: 'TALK', verdicts: Array.from({ length: 9 }, () => ANSWER('остальные записал в findings')) })
+  await turn($)
+  for (const [i, text] of ask(`${Q} №`).entries()) {
+    const r = await submit($, text.replace('№', String(i)))
+    expect(context(r)).toContain('Kaguya is reading')
+    await settle()
+    expect(w.opus().at(-1)?.prompt.endsWith(`[Q] ${Q} ${i}`)).toBe(true)
+  }
+  expect(w.notices).toHaveLength(3)
+  })
+}
+phrases((q) => [`спроси кагую ${q}`, `Кагуя, как думаешь, ${q}`, `мнение кагуи: ${q}`], 'Russian')
+phrases((q) => [`Спитай Кагую — ${q}`, `ask Kaguya ${q}`, `Kaguya's opinion on ${q}`], 'Ukrainian, English')
+
+test('8: a plain question that is only a keyword word is still a question; a sentence that is not an ask starts nothing', async ($, on) => {
+  const w = world(on, { live: false, label: 'TALK', verdicts: [ANSWER('остальные записал в findings'), ANSWER('остальные записал в findings'), ANSWER('остальные записал в findings')] })
+  await turn($)
+  await submit($, 'спроси кагую off')
+  await settle()
+  expect(w.notices).toHaveLength(1)
+  expect(w.disk.has(STATE)).toBe(false)
+  await submit($, 'кагуя вчера пропустила баг')
+  await settle()
+  expect(w.opus()).toHaveLength(3)
+})
+
+test('9: MAKARASTY_KAGUYA_MODEL names the judge and the consult; opus is the default', async ($, on) => {
+  const w = world(on, { env: { MAKARASTY_KAGUYA_MODEL: 'judge-x' }, judgeModel: 'judge-x', label: 'TALK' })
+  await turn($)
+  await $.prompt.submit(promptInput({ text: `/kaguya ${Q}`, origin: { kind: 'composer' } }))
+  await submit($, typed('check'))
+  await settle()
+  const models = w.calls.map((c) => c.model)
+  expect(models.includes('opus')).toBe(false)
+  expect(models.filter((m) => m === 'judge-x').length).toBeGreaterThanOrEqual(2)
 })
