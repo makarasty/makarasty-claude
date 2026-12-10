@@ -1,7 +1,7 @@
 // kaguya-replay.mts - a one-off replay of old transcripts through Kaguya, so the choice to turn live send-backs on is made
 // from numbers (owner's task of 2026-12-09, after a shadow of 25 demands with 9 false).
 //
-//   node kaguya-replay.mts <outdir> [--n 320] [--days 30] [--old] [--only <session-id-prefix,...>] [--ts <ISO prefix>] [--dossier-only] [--readings 3]
+//   node kaguya-replay.mts <outdir> [--n 320] [--days 30] [--old] [--only <session-id-prefix,...>] [--ts <ISO prefix>] [--dossier-only] [--readings 3] [--resume]
 //
 // Walks the main chains of ~/.claude/projects (one level: a chat's own transcript, never a subagent's), finds the turns that
 // pass the structural gate (kaguya-trigger.mts), samples --n of them spread over projects and classes plus about 10 % turns
@@ -21,14 +21,14 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, statS
 import { createHash } from 'node:crypto'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { carryEarlier, checksLine, ciReason, dossier, entries, freshTask, mergeReadings, noteTask, parseVerdict, pushedTo, readTurn, shipped, verify, type Dossier, type Prompt, type Task, type Workflow } from './kaguya-dossier.mts'
+import { carryEarlier, carryOwner, checksLine, ciReason, ciRunWords, headTail, dossier, entries, freshTask, mergeReadings, noteTask, parseVerdict, pushedTo, readTurn, shipped, verify, type Dossier, type Prompt, type Task, type Workflow } from './kaguya-dossier.mts'
 import { JUDGED, LABEL_MODEL, LABEL_SYSTEM, freshTurn, gate, labelPrompt, noteCall, parseLabel, type Gate, type Turn } from './kaguya-trigger.mts'
 import { asText, fieldsOf, filled } from './narrow.mts'
 
 const [outdir = '', ...rest] = process.argv.slice(2)
 const num = (k: string, d: number): number => { const i = rest.indexOf(k); return i >= 0 ? Number(rest[i + 1]) || d : d }
 const text = (k: string): string => { const i = rest.indexOf(k); return i >= 0 ? rest[i + 1] ?? '' : '' }
-const OLD = rest.includes('--old'), DOSSIER_ONLY = rest.includes('--dossier-only')
+const OLD = rest.includes('--old'), DOSSIER_ONLY = rest.includes('--dossier-only'), RESUME = rest.includes('--resume')
 const READINGS = Math.min(3, Math.max(1, num('--readings', 3)))
 const N = num('--n', 320), DAYS = num('--days', 30), ONLY = text('--only').split(',').filter(Boolean), TS = text('--ts')
 if (outdir === '' || outdir.startsWith('--')) { console.error('usage: kaguya-replay.mts <outdir> [--n 320] [--days 30] [--old] [--only <ids>] [--ts <ISO prefix>] [--dossier-only]'); process.exit(2) }
@@ -59,10 +59,22 @@ function repoFacts(cwd: string): RepoFacts | undefined {
   repoCache.set(cwd, facts)
   return facts
 }
-/** The `ci` fact: for each pushed commit, why no CI run applies to its branch, or that nobody asked (the replay has no gh). */
-function ciFact(rf: RepoFacts | undefined, t: Task): string {
+const ghCache = new Map<string, string | undefined>()
+/** The project folder's own `gh run list` for one commit, read-only: the JSON text, or undefined when the folder is gone,
+ *  the commit is not in it, or gh fails or takes over 15 s. Cached per folder and commit (a push is printed again in later turns). */
+function ghRuns(cwd: string, sha: string): string | undefined {
+  const key = `${cwd}|${sha}`
+  if (ghCache.has(key)) return ghCache.get(key)
+  const exec = (exe: string, args: string[]): string | undefined => { try { return execFileSync(exe, args, { cwd, encoding: 'utf8', timeout: 15_000, maxBuffer: 5e6, windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] }) } catch { return undefined } }
+  const full = cwd === '' || !existsSync(cwd) ? undefined : exec('git', ['rev-parse', '--verify', `${sha}^{commit}`])?.trim()
+  const out = full === undefined || full === '' ? undefined : exec('gh', ['run', 'list', '--commit', full, '--json', 'status,conclusion,event,headBranch', '-L', '5'])
+  ghCache.set(key, out)
+  return out
+}
+/** The `ci` fact: for each pushed commit, why no CI run applies to its branch, else whether `gh` knows a run for it. */
+function ciFact(rf: RepoFacts | undefined, t: Task, cwd: string): string {
   if (rf === undefined) return ''
-  return pushedTo(t.calls).slice(-3).map((p) => { const why = ciReason(rf.workflows, p.branch); return `${p.sha}: ${why === undefined ? 'not asked (replay)' : `no CI run applies (${why})`}` }).join('; ')
+  return pushedTo(t.calls).slice(-3).map((p) => `${p.sha}: ${ciRunWords(p.sha, ciReason(rf.workflows, p.branch), (sha) => ghRuns(cwd, sha))}`).join('; ')
 }
 
 // ---- the walk: one transcript, turn by turn, with the state the hook keeps over a session
@@ -86,7 +98,7 @@ function walk(path: string, project: string, visit: (c: Ctx) => void, wanted: Re
       for (const x of all.slice(s, end)) if ((x.kind === 'owner' || x.kind === 'queued') && x.text !== '') task.owner.push({ at: Date.parse(x.at) || 0, text: x.text, origin: 'composer' })
     }
     if (e.kind === 'start') task.other.push({ at: Date.parse(e.at) || 0, text: e.text.slice(0, note ? 3000 : 300), origin: 'machine' })
-    if (note) task.handbacks.push(e.text.slice(0, 1200))
+    if (note) task.handbacks.push(headTail(e.text, 4000, 4000))
     const turn = freshTurn()
     turn.machine = e.kind === 'start'
     const results = new Map(body.filter((x) => x.kind === 'result' && x.ref !== undefined).map((x) => [x.ref ?? '', x]))
@@ -122,7 +134,7 @@ function walk(path: string, project: string, visit: (c: Ctx) => void, wanted: Re
           return {
             turn: structuredClone(turn), asked, final: lastBlock,
             input: (cls, label) => dossier({
-              task: t, facts: { edits: turn.edits.length, commits, pushes, ci: ciFact(rf, t), agents: turn.agents, plan: t.plan, pushHeld: 0, batch: 0, truncated: false, lookupsLeft: 0, cls, label, diffState: 'not available (replay: the repository is not there): do not demand what the diff would show', checks: rf?.checks ?? 'not available (replay)' },
+              task: t, facts: { edits: turn.edits.length, commits, pushes, ci: ciFact(rf, t, cwd), agents: turn.agents, plan: t.plan, pushHeld: 0, batch: 0, truncated: false, lookupsLeft: 0, cls, label, diffState: 'not available (replay: the repository is not there): do not demand what the diff would show', checks: rf?.checks ?? 'not available (replay)' },
               diff: '', names: '', final: report, recap: turn.recap, ask: turn.ask, blocked: turn.blocked, rulings: [], lookups: [], said: snapSaid,
             }),
           }
@@ -132,7 +144,7 @@ function walk(path: string, project: string, visit: (c: Ctx) => void, wanted: Re
     }
     // the state after the turn, as the hook leaves it: [S] gets the answer, a hand-over closes the task
     if (lastBlock.trim() !== '') said = [...said.slice(-5), report.slice(0, 8000)]
-    if (g.eligible) { task = { ...freshTask(), ...(task.first === undefined ? {} : { first: task.first }), earlier: carryEarlier(task) }; lastEnd = work }
+    if (g.eligible) { task = { ...freshTask(), ...(task.first === undefined ? {} : { first: task.first }), earlier: carryEarlier(task), ownerEarlier: carryOwner(task, OLD ? task.owner : reading.owner) }; lastEnd = work }
   }
 }
 
@@ -195,6 +207,7 @@ function rules(cwd: string): string {
 }
 
 // ---- the rows
+const isRow = (o: unknown): o is Row => typeof o === 'object' && o !== null && 'id' in o && typeof o.id === 'string'
 type Row = { id: string; project: string; session: string; turn: string; ts: string; cls: string; eligible: boolean; mode: 'old' | 'new'; label: string; verdict: string; why: string; demands: { level: string; kind: string; do: string; quotes: { src: string; quote: string }[] }[]; droppedQuotes: number; readings: string[]; seconds: number; tokens: number; cost: number; dossierKB: number; fail?: string }
 
 async function run(): Promise<void> {
@@ -243,10 +256,12 @@ async function run(): Promise<void> {
   const labelFile = join(sysDir, 'label.txt')
   writeFileSync(labelFile, LABEL_SYSTEM)
   const prompt = readFileSync(join(import.meta.dirname, 'kaguya', 'prompt.md'), 'utf8')
-  const rows: Row[] = []
   const rowsFile = join(outdir, 'rows.jsonl')
-  writeFileSync(rowsFile, '')
-  const jobs = picked.map((x) => ({ ...x, f: frozen.get(x.c.id) })).filter((x): x is typeof x & { f: Frozen } => x.f !== undefined)
+  // --resume keeps the rows a cut-off run wrote (a power cut stopped the 2026-12-09 round-2 run at 267 of 352)
+  const rows: Row[] = RESUME && existsSync(rowsFile) ? readFileSync(rowsFile, 'utf8').split('\n').filter(Boolean).flatMap((l) => { try { const o: unknown = JSON.parse(l); return isRow(o) ? [o] : [] } catch { return [] } }) : []
+  if (!RESUME) writeFileSync(rowsFile, '')
+  const done = new Set(rows.map((r) => r.id))
+  const jobs = picked.map((x) => ({ ...x, f: frozen.get(x.c.id) })).filter((x): x is typeof x & { f: Frozen } => x.f !== undefined && !done.has(x.c.id))
   let next = 0
   await Promise.all(Array.from({ length: DOSSIER_ONLY ? 1 : Math.max(2, Math.floor(6 / READINGS)) }, async () => {
     while (next < jobs.length) {

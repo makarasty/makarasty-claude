@@ -20,10 +20,13 @@ export type Task = {
   /** The calls of this session's earlier tasks, reads left out, newest last. Shadow 2026-12-09: 5 of 8 false send-backs
    *  demanded a check or an answer the chat had run or given in an earlier turn of the same session. */
   earlier: Call[]
+  /** The person's own prompts of this session's earlier tasks, newest last, at most 8. Replay 2026-12-09 round 2: false
+   *  demands ignored his earlier "another chat starts the server", "clean up the old versions", "yes, push". */
+  ownerEarlier: Prompt[]
 }
 /** One file of the chat's own output: the last version of a Write, or the new text of its Edits, bounded at 12 KB. */
 export type Written = { path: string; text: string; size: number; cut: boolean; turn: number; secret: boolean }
-export const freshTask = (): Task => ({ owner: [], other: [], calls: [], handbacks: [], plan: [], files: [], earlier: [] })
+export const freshTask = (): Task => ({ owner: [], other: [], calls: [], handbacks: [], plan: [], files: [], earlier: [], ownerEarlier: [] })
 /** A shell call that runs a check (tests, types, lint, a build, a guard): kept longest when a section is over its cap. */
 export const isCheck = (c: Call): boolean => /^(Bash|PowerShell)$/u.test(c.tool) && /\b(test|tests|vitest|jest|pytest|typecheck|tsc|lint|oxlint|eslint|build|check|guard|selftest)\b/iu.test(c.target)
 /** A closed task's calls kept for the next ones: no reads, at most 200. */
@@ -45,8 +48,12 @@ export function recordWrite(files: readonly Written[], tool: string, input: Reco
   return [...rest, { path, text: joined.length > MAX_FILE ? headTail(joined, 8000, 4000) : joined, size: (prior?.size ?? 0) + pieces.reduce((n, x) => n + x.length, 0), cut, turn, secret: false }].slice(-60)
 }
 
+/** A closed task's owner prompts kept for the next ones, at most 8. `owner` is the task's own prompts (the hook's record, or
+ *  the replay's whole-turn reading of them). */
+export const carryOwner = (t: Task, owner: readonly Prompt[] = t.owner): Prompt[] => [...t.ownerEarlier, ...owner].slice(-8)
+
 const cap = (s: string, n: number): string => (s.length > n ? `${s.slice(0, n)} …[${s.length - n} more]` : s)
-const headTail = (s: string, head: number, tail: number): string => (s.length > head + tail ? `${s.slice(0, head)}\n…[${s.length - head - tail} cut]…\n${s.slice(-tail)}` : s)
+export const headTail = (s: string, head: number, tail: number): string => (s.length > head + tail ? `${s.slice(0, head)}\n…[${s.length - head - tail} cut]…\n${s.slice(-tail)}` : s)
 
 export type Facts = { edits: number; commits: string[]; pushes: string[]; ci: string; agents: number; plan: string[]; pushHeld: number; batch: number; truncated: boolean; lookupsLeft: number; cls: string; label: string; diffState?: string; checks?: string }
 export type LookupResult = { req: string; out: string }
@@ -65,6 +72,8 @@ export function dossier(d: DossierIn): Dossier {
     const paste = p.pasted === undefined || p.pasted === '' ? '' : `\n--- he pasted (material he gave, not his words) ---\n${last ? cap(p.pasted, 8000) : headTail(p.pasted, 2000, 1000)}`
     add(`O${i + 1}`, own + paste)
   })
+  // his words in this session's earlier tasks: the task resets after a judged hand-over, his earlier answers must not
+  d.task.ownerEarlier.slice(-8).forEach((p, i) => { add(`OE${i + 1}`, headTail(p.text, 1500, 500) + (p.pasted === undefined || p.pasted === '' ? '' : `\n--- he pasted (material he gave, not his words) ---\n${headTail(p.pasted, 2000, 1000)}`)) })
   d.task.other.slice(-12).forEach((p, i) => { add(`P${i + 1}`, `(${p.origin}) ${cap(p.text, 300)}`) })
   const f = d.facts
   add('F', [`edits: ${f.edits}`, `commits: ${f.commits.join(' ') || 'none'}`, `pushes: ${f.pushes.join(' ') || 'none'}`, `ci: ${f.ci || 'not asked'}`,
@@ -90,13 +99,22 @@ export function dossier(d: DossierIn): Dossier {
     earlier = i < 0 ? earlier.slice(1) : [...earlier.slice(0, i), ...earlier.slice(i + 1)]
   }
   earlier.forEach((x, i) => { add(`E${i + 1}`, x.line) })
-  d.task.handbacks.slice(-6).forEach((t, i) => { add(`H${i + 1}`, cap(t, 1200)) })
+  // a subagent's hand-back keeps its head and tail (replay 2026-12-09: «no source line» demanded while the list of URLs stood
+  // after 1200 chars, «no tsc/tests/build» while the report held them); over the 100 KB whole this section shrinks first
+  const said = (d.said ?? []).slice(-4).map((t) => headTail(t, 2000, 2000))
+  const report = `${headTail(d.final, 10000, 6000)}${d.recap ? `\n\n(closing recap) ${d.recap}` : ''}${d.ask ? `\n(closing question) ${d.ask}` : ''}${d.blocked ? '\n(blocked: yes)' : ''}`
+  const fixed = [...sections.values(), ...said, d.diff, d.names, report, ...d.rulings.slice(-40), ...d.lookups.map((r) => r.out)].reduce((n, t) => n + t.length + 8, 0) + d.lookups.length * 400
+  const hb = d.task.handbacks.slice(-6), hbRoom = Math.max(7200, 98000 - fixed - 20000)
+  const keep = (side: number): string[] => hb.map((t) => headTail(t, side, side))
+  let side = 3000
+  while (keep(side).reduce((n, t) => n + t.length + 8, 0) > hbRoom && side > 300) side = Math.floor(side * 0.7)
+  const kept = keep(side)
+  kept.forEach((t, i) => { add(`H${i + 1}`, t) })
   // the worker's earlier reports in this session: an item reported there is reported (a real turn of 2026-12-07 got a
   // false demand for a re-measure plan its previous report already held)
-  ;(d.said ?? []).slice(-4).forEach((t, i) => { add(`S${i + 1}`, headTail(t, 2000, 2000)) })
+  said.forEach((t, i) => { add(`S${i + 1}`, t) })
   if (d.diff !== '') add('D', d.diff)
   if (d.names !== '') add('N', d.names)
-  const report = `${headTail(d.final, 10000, 6000)}${d.recap ? `\n\n(closing recap) ${d.recap}` : ''}${d.ask ? `\n(closing question) ${d.ask}` : ''}${d.blocked ? '\n(blocked: yes)' : ''}`
   // the chat's own written text, newest first, before [R]; the room is what the 100 KB whole leaves after every other section
   const used = [...sections.values()].reduce((n, t) => n + t.length + 8, 0) + report.length + d.rulings.slice(-40).reduce((n, r) => n + r.length + 8, 0) + d.lookups.reduce((n, r) => n + r.out.length + 400, 0)
   let room = Math.max(0, Math.min(MAX_FILES_TOTAL, 98000 - used)), wCut = 0, left = 0
@@ -333,6 +351,21 @@ export function ciReason(workflows: readonly Workflow[], branch: string): string
 export const pushedTo = (calls: readonly Call[]): { sha: string; branch: string }[] =>
   calls.flatMap((c) => [...c.out.matchAll(/\b[0-9a-f]{7,40}\.\.([0-9a-f]{7,40})\s+\S+\s+->\s+(\S+)/gu)].map((m) => ({ sha: m[1] ?? '', branch: m[2] ?? '' }))).filter((p) => p.sha !== '' && p.branch !== '')
 
+/** The replay's `ci` words for one pushed commit. `gh` is the read-only `gh run list --commit <sha> --json status,conclusion,event,headBranch -L 5`
+ *  run in the project folder: its JSON text, or undefined when it could not run (no folder, no gh, an error). A run found
+ *  is counted, not judged: the replay does not know the run's state at the turn's end. */
+export function ciRunWords(sha: string, why: string | undefined, gh: (sha: string) => string | undefined): string {
+  if (why !== undefined) return `no CI run applies (${why})`
+  const raw = gh(sha)
+  let runs: unknown
+  try { runs = raw === undefined ? undefined : JSON.parse(raw) } catch { runs = undefined }
+  if (!Array.isArray(runs)) return 'not asked (replay)'
+  if (runs.length === 0) return 'no CI run exists for this commit'
+  const first: unknown = runs[0]
+  const event = typeof first === 'object' && first !== null && 'event' in first && typeof first.event === 'string' ? first.event : 'event unknown'
+  return `a run exists (${event}); its state at the turn's end is not known`
+}
+
 /** The `[F]` line "checks this repo has": the test-like scripts of the root package.json, how many tracked test files,
  *  the CI workflows with their triggers, and `CI workflows: none` when there are none (replay 2026-12-09: 25 of 175
  *  demands asked for a CI run the repository could not have had). A worker once reported «no tests in the task» while the
@@ -560,7 +593,7 @@ export function noteTask(t: Task, c: { tool: string; input: Record<string, unkno
   const target = asText(input['command'] ?? input['file_path'] ?? input['pattern'] ?? input['description'] ?? input['skill'] ?? input['url'] ?? input['recap'] ?? '')
   t.calls.push({ tool, target: target.slice(0, 300), ok, out: keepEnds(out) })
   if (t.calls.length > 600) t.calls = t.calls.slice(-600)
-  if (ok && /^(Agent|Task)$/u.test(tool)) t.handbacks.push(out.slice(0, 1200))
+  if (ok && /^(Agent|Task)$/u.test(tool)) t.handbacks.push(headTail(out, 4000, 4000))
   if (ok && tool === 'mcp__ccd_turn__update_plan' && Array.isArray(input['items'])) t.plan = input['items'].map(fieldsOf).filter((i) => i['status'] !== 'completed').map((i) => asText(i['content'])).slice(0, 12)
 }
 

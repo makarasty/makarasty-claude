@@ -329,6 +329,16 @@ test('the same report again is judged once; the earlier report rides as [S]', as
   expect(w.opus()[1]?.prompt).toContain('[S1] Готово: план замера через 14 дней записан.')
 })
 
+test('his words of an earlier judged task ride along as [OE1] after the task reset', async ($, on) => {
+  const w = world(on)
+  await $.prompt.submit(promptInput({ text: 'Сервер поднимет другой чат', origin: { kind: 'composer' } }))
+  await turn($, 'Готово: первая часть сделана, 12 тестов проходят.', { typed: false })
+  await turn($, 'Готово: вторая часть сделана, 15 тестов проходят.')
+  expect(w.opus()).toHaveLength(2)
+  expect(w.opus()[0]?.prompt).not.toContain('[OE1]')
+  expect(w.opus()[1]?.prompt).toContain('[OE1] Сервер поднимет другой чат')
+})
+
 test('fail open: an offline model holds nothing and throws nothing', async ($, on) => {
   const w = world(on, { fail: true })
   expect(await turn($)).toEqual({ text: REPORT })

@@ -4,7 +4,7 @@ import { ownWords, pastes } from './own-words.mts'
 import { chatFacts } from './title-status.ts'
 import { liveChats } from './push-wave.ts'
 import { DOUBT_MAX, DOUBT_MODEL, DOUBT_SYSTEM, JUDGED, LABEL_MODEL, LABEL_SYSTEM, freshTurn, gate, labelPrompt, noteCall, parseDoubt, parseLabel, type Turn } from './kaguya-trigger.mts'
-import { SLOT_SCRIPT, agree, carryEarlier, checksLine, mergeBlock, mergeReadings, dossier, fromMessages, insideRepo, freshTask, maskedJson, noteTask, parseLookup, quoteHolds, readTurn, shipped, turnMatches, parseConsult, parseVerdict, readable, verify, type Consult, type Lookup, type LookupResult, type Prompt, type SessionRow, type Task, type Verdict } from './kaguya-dossier.mts'
+import { SLOT_SCRIPT, agree, carryEarlier, carryOwner, headTail, checksLine, mergeBlock, mergeReadings, dossier, fromMessages, insideRepo, freshTask, maskedJson, noteTask, parseLookup, quoteHolds, readTurn, shipped, turnMatches, parseConsult, parseVerdict, readable, verify, type Consult, type Lookup, type LookupResult, type Prompt, type SessionRow, type Task, type Verdict } from './kaguya-dossier.mts'
 
 // Kaguya, the strict second reader of a hand-over (owner, 2026-12-07: a checker that refuses «не проверено» when the
 // check can run, demands the unfixed findings, argues with facts, also with him). Shape from the Fable review of that day
@@ -516,7 +516,7 @@ function liveSnap(): Snapshot | undefined {
   if (p === undefined && calls.length === 0 && turn.edits.length === 0) return undefined
   if (p?.task === task) return p
   const own = (xs: Task['owner']): Task['owner'] => xs.filter((x) => !(p?.task.owner.includes(x) ?? false))
-  const merged: Task = p === undefined ? task : { ...((p.task.first ?? task.first) === undefined ? {} : { first: p.task.first ?? task.first }), owner: [...p.task.owner, ...own(task.owner)], other: [...p.task.other, ...task.other], calls: [...p.task.calls, ...calls], handbacks: [...p.task.handbacks, ...task.handbacks], plan: task.plan, earlier: p.task.earlier, files: [...p.task.files.filter((f) => !task.files.some((g) => g.path === f.path)), ...task.files] }
+  const merged: Task = p === undefined ? task : { ...((p.task.first ?? task.first) === undefined ? {} : { first: p.task.first ?? task.first }), owner: [...p.task.owner, ...own(task.owner)], other: [...p.task.other, ...task.other], calls: [...p.task.calls, ...calls], handbacks: [...p.task.handbacks, ...task.handbacks], plan: task.plan, earlier: p.task.earlier, ownerEarlier: p.task.ownerEarlier, files: [...p.task.files.filter((f) => !task.files.some((g) => g.path === f.path)), ...task.files] }
   return { turn: p === undefined ? turn : { ...p.turn, edits: [...p.turn.edits, ...turn.edits] }, task: merged, final: p?.final ?? '', ...(p?.report === undefined ? {} : { report: p.report }), asked: task.owner.at(-1)?.text ?? p?.asked ?? '', at: p?.at ?? 0, said: p?.said ?? said.slice(-4), ...(p?.owner === undefined ? {} : { owner: [...p.owner, ...own(task.owner)] }) }
 }
 /** The skill: `kaguya` / `kaguya check` re-reads the turn before and answers with the verdict; `why` lists the last
@@ -568,7 +568,7 @@ export const register: Register = (on) => {
         // what a background agent hands back arrives as a notification: kept for [H], not cut to a line (as Kaguya v2)
         const isNote = /<task-notification\b/u.test(e.text)
         task.other.push({ at, text: e.text.slice(0, isNote ? 3000 : 300), origin: kind })
-        if (isNote) task.handbacks.push(e.text.slice(0, 1200))
+        if (isNote) task.handbacks.push(headTail(e.text, 4000, 4000))
       }
       if (e.turnId === undefined) turnOrigin = kind
       if (cmd === undefined && ownerOrigin(kind) && e.turnId === undefined) void atPrompt($, e.text).catch(() => undefined)
@@ -610,7 +610,7 @@ export const register: Register = (on) => {
     turn = freshTurn()
     // a judged hand-over closes the task: the next one starts from the person's next words
     const closes = gate(snap.turn).eligible
-    if (closes) task = { ...freshTask(), ...(task.first === undefined ? {} : { first: task.first }), earlier: carryEarlier(task) }
+    if (closes) task = { ...freshTask(), ...(task.first === undefined ? {} : { first: task.first }), earlier: carryEarlier(task), ownerEarlier: carryOwner(task) }
     void (async () => {
       // the whole turn is read from the session's own rows once the turn is over; the answer stays the report when they fail
       await wholeTurn($, snap, e.answer, closes)

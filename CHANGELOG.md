@@ -1,5 +1,25 @@
 # Changelog
 
+## makarasty-tools 1.20.124 — 2026-12-10
+
+- **Kaguya round 3: the judge no longer loses a hand-back's tail, his words of earlier tasks, or the CI fact.** Round 2
+  of the replay (321 hand-over turns, 41 % sent back, 85 demands: 46 true, 23 partly, 16 false) traced the false and partly
+  demands to three gaps. (a) A subagent's hand-back was cut to 1200 characters, so «no source line» was demanded while the
+  URLs stood after it, and «no tsc/tests/build» while the report held them: a hand-back is now recorded with its head and
+  tail (4000 each) and `[H1]..[H6]` show 3000 + 3000 of each; when the 100 KB whole is over, `[H]` shrinks first (down to
+  300 + 300) and keeps at least 7 KB, `[R]` is never cut. (b) The task reset after a judged hand-over dropped his earlier
+  answers («another chat starts the server», «clean up the old versions», «yes, push»): his last 8 prompts of the
+  session's earlier tasks (1500 + 500 each, pastes included) now ride as `[OE1]..[OE8]`, in the hook (`carryOwner` at the
+  reset, merged by `liveSnap`) and in the replay; `verify`/`quoteHolds` already accept any section, so they are quotable.
+  The replay's reading of his prompts is carried in the replay (the whole-turn reading), the hook's record in the hook.
+  (c) Replay only: for each pushed commit whose workflows may run, the replay asks `gh run list --commit <sha>` in the
+  project folder (read-only, 15 s, cached per commit, skipped when the folder, the commit or gh is missing) and writes `ci:
+  <sha>: no CI run exists for this commit` or `a run exists (<event>); its state at the turn's end is not known`; `no CI run
+  applies (...)` still wins when the triggers rule a run out. `kaguya-replay.mts` also gets `--resume` (keeps the rows of a
+  cut-off run). Smoke `--n 12 --readings 3`: 9 judged, 3 send-backs, 6 passes, 0 failures, 5 demands (3 quotes dropped),
+  mean 33 s a turn, $7.04; a dossier-only pass over 80 turns built `[OE1]` in 66 of them and the largest dossier was 87 KB.
+  Test: `node tools/hooks/kaguya-selftest.mts` 33 passed, 0 failed; `claude plugin test tools` 844 tests, 0 fail.
+
 ## makarasty-tools 1.20.123 — 2026-12-09
 
 - **Kaguya: the judge is told what CI the repository really has, and a send-back needs two of three readings.** The replay

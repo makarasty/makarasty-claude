@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import * as D from './kaguya-dossier.mts'
 import { ownWords, pastes } from './own-words.mts'
-import { agree, carryEarlier, dossier, entries, fromMessages, mergeBlock, noteTask, readTurn, shipped, freshTask, mask, turnMatches, maskedJson, parseConsult, parseLookup, parseVerdict, quoteHolds, readable, recordWrite, verify, type DossierIn } from './kaguya-dossier.mts'
+import { agree, carryEarlier, carryOwner, ciRunWords, headTail, dossier, entries, fromMessages, mergeBlock, noteTask, readTurn, shipped, freshTask, mask, turnMatches, maskedJson, parseConsult, parseLookup, parseVerdict, quoteHolds, readable, recordWrite, verify, type DossierIn, type Task } from './kaguya-dossier.mts'
 // the slot script arrives with round 2; before it, the slot case fails on an empty script
 const SLOT_SCRIPT = 'SLOT_SCRIPT' in D && typeof D.SLOT_SCRIPT === 'string' ? D.SLOT_SCRIPT : ''
 
@@ -52,6 +52,54 @@ ok('dossier: calls of the session\'s earlier tasks show as [E], reads left out, 
   const e = [...big.sections].filter(([k]) => /^E\d+$/u.test(k))
   assert.ok(e.reduce((sum, [, v]) => sum + v.length + 8, 0) <= 12000 && (e.at(-1)?.[1] ?? '').startsWith('Bash cmd 399'))
   assert.match(turnMatches([...freshTask().calls, ...earlier.map((c) => ({ ...c, tool: `(earlier task) ${c.tool}` }))], 'typecheck'), /^\(earlier task\) Bash npm run typecheck/u)
+})
+
+ok('dossier: a 5000-character hand-back reaches [H] with its tail; one note records head and tail; the 100 KB whole shrinks [H] first', () => {
+  const long = `${'a'.repeat(2500)}
+${'b'.repeat(2500)}
+sources: https://docs.example/stedi tsc, 243 tests, build`
+  const t = freshTask()
+  noteTask(t, { tool: 'Agent', input: {}, ok: true, out: long, turn: 1 })
+  assert.equal(t.handbacks[0], long)
+  const d = dossier(input({ task: { ...freshTask(), handbacks: [long] } }))
+  assert.ok((d.sections.get('H1') ?? '').endsWith('tsc, 243 tests, build') && (d.sections.get('H1') ?? '').length > 5000)
+  assert.ok(quoteHolds({ src: 'H1', quote: 'https://docs.example/stedi tsc, 243 tests, build' }, d.sections))
+  const cut: Task = freshTask()
+  noteTask(cut, { tool: 'Agent', input: {}, ok: true, out: `HEAD${'x'.repeat(20000)}TAIL`, turn: 1 })
+  assert.ok((cut.handbacks[0]?.startsWith('HEAD') ?? false) && (cut.handbacks[0]?.endsWith('TAIL') ?? false) && (cut.handbacks[0]?.length ?? 0) < 8100)
+  const filler = Array.from({ length: 12 }, (_, i) => ({ tool: 'Bash', target: `c${i}`, ok: true, out: 'y' }))
+  const huge = dossier(input({ task: { ...freshTask(), handbacks: Array.from({ length: 6 }, (_, i) => `H${i}${'z'.repeat(9000)}END${i}`), calls: filler }, final: 'f'.repeat(16000), diff: 'd'.repeat(40000) }))
+  assert.ok(huge.text.length <= 100000 && huge.text.includes('[R] ') && huge.text.endsWith('(closing recap) Done.'), 'the report is whole')
+  assert.ok((huge.sections.get('H1') ?? '').length < 6000, 'shrunk')
+  assert.equal(headTail('abc', 2, 2), 'abc')
+})
+
+ok('dossier: his prompts of earlier tasks carry over a task reset as [OE], pastes included, and are quotable', () => {
+  const closed: Task = { ...freshTask(), owner: [{ at: 1, text: 'Сервер поднимет другой чат', origin: 'composer' }, { at: 2, text: 'Да, пушь', origin: 'composer', pasted: 'страница с ответами: почисти и удали старые версии' }] }
+  const next: Task = { ...freshTask(), ownerEarlier: carryOwner(closed), owner: [{ at: 3, text: 'сделай дальше', origin: 'composer' }] }
+  const d = dossier(input({ task: next }))
+  assert.equal(d.sections.get('OE1'), 'Сервер поднимет другой чат')
+  assert.match(d.sections.get('OE2') ?? '', /^Да, пушь\n--- he pasted .*---\nстраница с ответами/u)
+  assert.ok(quoteHolds({ src: 'OE1', quote: 'Сервер поднимет другой чат' }, d.sections))
+  assert.ok(quoteHolds({ src: 'OE2', quote: 'почисти и удали старые версии' }, d.sections))
+  const v = verify({ verdict: 'SEND_BACK', why: '', asked: [], demands: [{ level: 'MUST', kind: 'run-check', do: 'x', evidence: [{ src: 'OE1', quote: 'Сервер поднимет другой чат' }], harm: '', proof: '', against: '' }], lookups: [], question: '', offer: '', pushback_ok: '', rulings: [], notes: [], not_verified: [] }, d.sections)
+  assert.equal(v.dropped, 0)
+  const ten = Array.from({ length: 12 }, (_, i) => ({ at: i, text: `word ${i}`, origin: 'composer' }))
+  const kept = carryOwner({ ...freshTask(), ownerEarlier: ten.slice(0, 6), owner: ten.slice(6) })
+  assert.deepEqual(kept.map((p) => p.text), ten.slice(4).map((p) => p.text))
+  assert.equal(carryOwner({ ...freshTask(), ownerEarlier: ten.slice(0, 2) }, ten.slice(2, 3)).length, 3)
+})
+
+ok('replay ci words: an empty gh list, one run, a gh failure, a rule that rules a run out', () => {
+  const calls: string[] = []
+  const gh = (out: string | undefined) => (sha: string): string | undefined => { calls.push(sha); return out }
+  assert.equal(ciRunWords('abc1234', undefined, gh('[]')), 'no CI run exists for this commit')
+  assert.equal(ciRunWords('abc1234', undefined, gh('[{"status":"completed","conclusion":"success","event":"push","headBranch":"main"}]')), "a run exists (push); its state at the turn's end is not known")
+  assert.equal(ciRunWords('abc1234', undefined, gh(undefined)), 'not asked (replay)')
+  assert.equal(ciRunWords('abc1234', undefined, gh('not json')), 'not asked (replay)')
+  const before = calls.length
+  assert.equal(ciRunWords('abc1234', 'the repo has no CI workflow', gh('[]')), 'no CI run applies (the repo has no CI workflow)')
+  assert.equal(calls.length, before, 'gh is not asked when the triggers rule a run out')
 })
 
 ok('dossier: over the [T] cap the oldest non-check calls go first, an old typecheck run stays', () => {
