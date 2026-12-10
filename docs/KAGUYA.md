@@ -133,3 +133,10 @@ The owner picked, 2026-12-10: «Только повтор других дней�
 - **Thresholds, per class:** false send-back rate (judged turns with an INVALID demand over judged turns) at most 2 %,
   reported with UNVERIFIABLE both excluded and counted false; send-back share 10-40 %; non-hand-over turns judged at most
   10 %; reader agreement reported (kappa). A class that meets them may go live; one that does not stays by hand.
+
+## Held-out run 2 (registered 2026-12-10, before any verdict)
+
+After run 1 failed (M118) and the fixes of 1.20.139 (quiet pushes counted, command tails kept), the same protocol on
+turns neither earlier run saw: `kaguya-replay.mts --n 320 --days 90 --exclude <round 4 rows>,<held-out 1 rows>`.
+Frozen: judge prompt sha256 `e917bef373043ae0…` (unchanged since run 1), dossier code at the commit that adds this section, Opus
+high, 3 readings. Readers, recall sample, owner cards and thresholds as in run 1.
