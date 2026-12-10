@@ -1,7 +1,7 @@
 // kaguya-replay.mts - a one-off replay of old transcripts through Kaguya, so the choice to turn live send-backs on is made
 // from numbers (owner's task of 2026-12-09, after a shadow of 25 demands with 9 false).
 //
-//   node kaguya-replay.mts <outdir> [--n 320] [--days 30] [--old] [--only <session-id-prefix,...>] [--ts <ISO prefix>] [--dossier-only] [--readings 3] [--resume]
+//   node kaguya-replay.mts <outdir> [--n 320] [--days 30] [--old] [--only <session-id-prefix,...>] [--ts <ISO prefix>] [--dossier-only] [--readings 3] [--resume] [--sample <rows.jsonl>] [--exclude <rows.jsonl,...>]
 //
 // Walks the main chains of ~/.claude/projects (one level: a chat's own transcript, never a subagent's), finds the turns that
 // pass the structural gate (kaguya-trigger.mts), samples --n of them spread over projects and classes plus about 10 % turns
@@ -14,6 +14,7 @@
 // no mid-turn message and no paste, and nothing else changed), so one sample gives before and after.
 // --readings is how many readings of the judge are merged (3 as the hook does, 1 for the old single reading).
 // --only and --ts pick named sessions and turns (a turn counts by the time it ended); --dossier-only stops before any model.
+// --sample replays the turns of an earlier rows.jsonl; --exclude leaves out the turns of the given rows files (held-out runs).
 //
 // Writes <outdir>/rows.jsonl (one row a turn, appended as each finishes), summary.json and dossiers/<id>.txt. The rows hold
 // his words: <outdir> belongs outside the repository (a temp folder, or .cache, which is git-ignored).
@@ -30,7 +31,7 @@ const [outdir = '', ...rest] = process.argv.slice(2)
 const num = (k: string, d: number): number => { const i = rest.indexOf(k); return i >= 0 ? Number(rest[i + 1]) || d : d }
 const text = (k: string): string => { const i = rest.indexOf(k); return i >= 0 ? rest[i + 1] ?? '' : '' }
 const OLD = rest.includes('--old'), DOSSIER_ONLY = rest.includes('--dossier-only'), RESUME = rest.includes('--resume')
-const READINGS = Math.min(3, Math.max(1, num('--readings', 3))), ROUNDS = text('--lookups') === '0' ? 0 : 2, SAMPLE = text('--sample')
+const READINGS = Math.min(3, Math.max(1, num('--readings', 3))), ROUNDS = text('--lookups') === '0' ? 0 : 2, SAMPLE = text('--sample'), EXCLUDE = text('--exclude')
 const N = num('--n', 320), DAYS = num('--days', 30), ONLY = text('--only').split(',').filter(Boolean), TS = text('--ts')
 if (outdir === '' || outdir.startsWith('--')) { console.error('usage: kaguya-replay.mts <outdir> [--n 320] [--days 30] [--old] [--only <ids>] [--ts <ISO prefix>] [--dossier-only]'); process.exit(2) }
 const CONFIG = process.env['CLAUDE_CONFIG_DIR'] ?? join(homedir(), '.claude')
@@ -268,10 +269,14 @@ async function run(): Promise<void> {
     }
     return out
   }
-  const elig = pool.filter((x) => x.c.eligible), non = pool.filter((x) => !x.c.eligible)
+  const idsOf = (file: string): string[] => readFileSync(file, 'utf8').split('\n').filter(Boolean).flatMap((l) => { try { const o: unknown = JSON.parse(l); return isRow(o) ? [o.id] : [] } catch { return [] } })
+  // --exclude <rows.jsonl,...>: turns any tuning saw are left out, so a held-out run measures only turns no fix was written from
+  const tuned = new Set(EXCLUDE.split(',').filter(Boolean).flatMap(idsOf))
+  const fresh = tuned.size === 0 ? pool : pool.filter((x) => !tuned.has(x.c.id))
+  const elig = fresh.filter((x) => x.c.eligible), non = fresh.filter((x) => !x.c.eligible)
   // --sample <rows.jsonl>: the same turns as an earlier run, so a fix is measured on the turns it was found on
-  const same = SAMPLE === '' ? undefined : new Set(readFileSync(SAMPLE, 'utf8').split('\n').filter(Boolean).flatMap((l) => { try { const o: unknown = JSON.parse(l); return isRow(o) ? [o.id] : [] } catch { return [] } }))
-  const picked = same === undefined ? (ONLY.length > 0 || TS !== '' ? pool : [...rr(elig, (c) => `${c.cls}|${c.project}`, N), ...rr(non, (c) => c.project, Math.max(1, Math.round(N * 0.1)))]) : pool.filter((x) => same.has(x.c.id))
+  const same = SAMPLE === '' ? undefined : new Set(idsOf(SAMPLE))
+  const picked = same === undefined ? (ONLY.length > 0 || TS !== '' ? fresh : [...rr(elig, (c) => `${c.cls}|${c.project}`, N), ...rr(non, (c) => c.project, Math.max(1, Math.round(N * 0.1)))]) : fresh.filter((x) => same.has(x.c.id))
   console.log(`${pool.length} turns found (${elig.length} pass the gate); sampled ${picked.length}, ${picked.filter((x) => x.c.eligible).length} through the gate; ${Math.round((Date.now() - t0) / 1000)} s`)
   // pass 2: the same walk, with a dossier input frozen for each picked turn
   const wanted = new Set(picked.map((x) => x.c.id))

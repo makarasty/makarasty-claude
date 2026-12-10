@@ -117,3 +117,19 @@ Thresholds, per class that goes live (a judged turn is a gated turn the label pa
 
 Cost estimate: about $3,100 of model calls and about 4 hours of his time; calendar time is set by how fast the live
 quota fills (measured in its first two days).
+
+## Held-out run 1 (registered 2026-12-10, before any verdict)
+
+The owner picked, 2026-12-10: «Только повтор других дней» (no live run) and «Урезанно, ~1,5 ч» of his time.
+- **Turns:** `kaguya-replay.mts --n 320 --days 60 --exclude <round 4 rows>`: 352 turns from 2026-10-12..12-10, none of
+  the 352 tuned on (overlap checked: 0), 320 through the gate.
+- **Frozen:** judge prompt sha256 `e917bef373043ae0…`, replay code at the commit that adds this section, judge Opus at
+  high effort, 3 readings merged 2 of 3, look-ups as the replay answers them.
+- **Readers:** every demand read by two readers who see the turn first and her demands after (Opus high, Sonnet high);
+  a split goes to an Opus adjudicator. Labels VALID / INVALID (an overreach flag instead of PARTLY) / UNVERIFIABLE (only
+  with a quoted proof: folder gone, file absent at that commit, a hand-back cut).
+- **Recall:** 60 turns she PASSED, read by an Opus reader who has not seen her verdict, listing major gaps.
+- **Owner:** 30 cards (every INVALID on class A first, then random), his labels win over the readers'.
+- **Thresholds, per class:** false send-back rate (judged turns with an INVALID demand over judged turns) at most 2 %,
+  reported with UNVERIFIABLE both excluded and counted false; send-back share 10-40 %; non-hand-over turns judged at most
+  10 %; reader agreement reported (kappa). A class that meets them may go live; one that does not stays by hand.
