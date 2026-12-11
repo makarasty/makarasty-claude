@@ -58,6 +58,8 @@ export const register: Register = (on, options) => {
   pushGuard(on, options)
   verifyGuard(on, options)
   kaguya(on, options)
+  // Also registers routes, leftovers, stale-links and answer-guard, the hooks that ride with its rule texts (after verify-guard:
+  // the leftover list comes only once the check refusal has passed).
   gates(on, options)
   detach(on, options)
   cards(on, options)

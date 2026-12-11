@@ -1,7 +1,7 @@
 import type { EngineInterface, Register } from 'claude-code'
 import { asText, field, fieldsOf, isList, isRecord, nodeEnv } from './narrow.mts'
 import { isPush } from './pace.ts'
-import { commitPushQ } from './push-guard.ts'
+import { commitPushQ, isKnownUrls, urlLines } from './push-guard.ts'
 
 // The owner, 2026-12-07: «запущено 4 чата, и они хотят закоммитить... спрашивать каждого чата нелогично». In 30 days
 // LifeLines had 136 commit/push questions in 74 of 254 chats, 20 windows where 2+ chats asked within 30 min, and 33 pushes
@@ -10,7 +10,8 @@ import { commitPushQ } from './push-guard.ts'
 // ~/.claude/projects/<repo folder>/; one written in the last 5 min whose turn is still open (turn-open.mts) is a chat at
 // work. While others work, a commit or push question is refused (commit your own paths, one line, no question); the last
 // chat to finish gets one Stop note
-// to push everything, or to ask once for main/master naming every commit that goes out. MAKARASTY_PUSH_WAVE=off drops it.
+// to push everything, or, for main/master of a repository he has not yet allowed pushes to (push-repos.mts, 2026-12-11), to ask once
+// naming every commit that goes out. MAKARASTY_PUSH_WAVE=off drops it.
 export const LIVE_MS = 5 * 60_000
 // A push holds the lock only while its own call runs; a lock older than this is from a chat that died mid-push.
 export const STALE_LOCK_MS = 30 * 60_000
@@ -81,7 +82,7 @@ export const hold = (n: number, tail: string): string =>
   `Not asked: ${n} other chat${n === 1 ? ' is' : 's are'} working in this repo right now (a turn still running, its transcript written in the last 5 min), so a commit or push ` +
   'question is not the person\'s to answer one chat at a time. Commit your own paths (`git commit -- <paths>`), say in one line ' +
   '«коммиты лежат локально, запушит последний чат», and finish without this question: the last chat to finish pushes everything, ' +
-  `and a push to main/master is asked once then, naming every chat's commits. ${tail}`
+  `and a push to main/master of a repository he has not yet allowed pushes to is asked once then, naming every chat's commits. ${tail}`
 const ASK_TAIL = 'Ask the other questions again without it, if there are any.'
 const BOX_TAIL = 'Call wrap_up again without the ask.'
 
@@ -92,16 +93,17 @@ export function parseLog(out: string): Unpushed[] {
     return { hash, at: Number(at) * 1000, subject: rest.join('\t') }
   })
 }
-export function waveNote(branch: string, upstream: string, commits: readonly Unpushed[], others: number): string {
+// `known`: the repository is one he already allowed pushes to (push-repos.mts), so main/master is pushed now like a work branch.
+export function waveNote(branch: string, upstream: string, commits: readonly Unpushed[], others: number, known = false): string {
   const cut = upstream.indexOf('/')
   const remote = cut > 0 ? upstream.slice(0, cut) : 'origin', dst = cut > 0 ? upstream.slice(cut + 1) : branch
   const list = commits.slice(0, LIST_MAX).map((c) => `- ${c.hash.slice(0, 8)} ${c.subject}`).join('\n') + (commits.length > LIST_MAX ? `\n- and ${commits.length - LIST_MAX} more` : '')
   const why = others === 0 ? 'this chat is the last one working in this repo (no other chat here has a turn running)' : 'the oldest unpushed commit is over 2 h old while other chats still work'
   const main = dst === 'main' || dst === 'master'
   return `Push wave: ${why}, and ${commits.length} commit${commits.length === 1 ? '' : 's'} on ${branch} ${commits.length === 1 ? 'is' : 'are'} not on ${upstream}, other chats' included:\n${list}\n` +
-    (main
-      ? `A push to ${dst} needs the person's word: ask once with AskUserQuestion, naming these commits, options «Да, пушь» / «Нет». Without his yes, do not push; say in one line that they stay local.`
-      : `Push them now with \`git push ${remote} ${branch === 'HEAD' ? `HEAD:${dst}` : branch}\` in its own call (a work branch needs no word) and say in one line what went out.`) +
+    (main && !known
+      ? `A push to ${dst} needs the person's word: ask once with AskUserQuestion, naming these commits, options «Да, пушь» / «Нет» (this repository is new to him; his yes is remembered for every chat). Without his yes, do not push; say in one line that they stay local.`
+      : `Push them now with \`git push ${remote} ${branch === 'HEAD' ? `HEAD:${dst}` : branch}\` in its own call (${main ? `${dst} of a repository he already allowed pushes to` : 'a work branch'} needs no word) and say in one line what went out.`) +
     ' Another chat\'s red test does not hold this push: name it in one line.'
 }
 
@@ -133,7 +135,8 @@ export async function waveStop($: Dollar, e: { session_id?: string }): Promise<s
   if ((await $.fs.read(wave).catch(() => '')).trim() === head.hash) return undefined
   await $.fs.write(wave, head.hash)
   waved.add(sid)
-  return waveNote(branch, upstream, commits, others)
+  const remote = upstream.slice(0, Math.max(upstream.indexOf('/'), 0)) || 'origin'
+  return waveNote(branch, upstream, commits, others, await isKnownUrls($, urlLines(await git($, cwd, 'remote', 'get-url', '--push', '--all', remote))))
 }
 
 const questionsOf = (qs: unknown): string[] => (isList(qs) ? qs : []).map((q) => (isRecord(q) ? asText(q['question']) : ''))

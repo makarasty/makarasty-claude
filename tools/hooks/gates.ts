@@ -3,6 +3,9 @@ import { register as routes, stopBlock } from './routes.ts'
 import { researchStop } from './verify-guard.ts'
 import { askStop, askStopSeen } from './ask-guard.ts'
 import { waveStop } from './push-wave.ts'
+import { answerStop, register as answerGuard } from './answer-guard.ts'
+import { register as leftovers } from './leftovers.ts'
+import { register as staleLinks } from './stale-links.ts'
 import { holding, skillStop } from './skill-router.ts'
 import { must, filled, nodeEnv } from './narrow.mts'
 import { chatFacts } from './title-status.ts'
@@ -130,7 +133,8 @@ export const economy =
 export const findings =
   'Findings: every defect you notice or item you skip gets its destination in the same line: fixed (only what your change ' +
   "broke or the task covers), asked (the turn's one question), recorded (docs/FINDINGS-OPEN.md, else " +
-  '~/.claude/makarasty/findings/<project>.md) or handed (which chat, card or person). A one-minute check is run, not named. ' +
+  '~/.claude/makarasty/findings/<project>.md) or handed (which chat, card or person). Recorded is only for a defect outside the task: ' +
+  'a task item is done now if small, else handed to an agent or session this chat starts. A one-minute check is run, not named. ' +
   'Never drop one to keep a reply short: the person trusts your report and does not re-check it.'
 
 // Intent written as status ("отправляем" became "Sent by the owner") and another chat's word relayed as outside fact
@@ -198,7 +202,9 @@ export const parallel =
 // searched every folder first. Desktop report files went from 18 chats in five months (all asked) to 19 in the week after a
 // "files for me are HTML on my Desktop" rule, half of them unasked [M88]. Main sessions only.
 export const delivery =
-  'Answers go in the chat: a one-line verdict, then a small table when there are several facts, and every file the answer ' +
+  'Answers go in the chat, written for someone who read none of it: the first line is the verdict and what is needed from the person; then ' +
+  'prose on why and the nuances still open, one real example each; every term or label explained on first use (internal ones like run ' +
+  'numbers or measurement ids left out); nothing said twice; «Чем проверено» last; a small table when there are several facts, and every file the answer ' +
   'rests on, the one they named included, written as a markdown link [name](path) they can click, as is each chat it used ' +
   '(its session link, [title](#local_<id>), else its transcript path). A file (HTML, PDF, document, artifact) is made only ' +
   'when the person asks for one («сделай отчёт», a page, a PDF: then the file is made, with the chat answer beside it) or ' +
@@ -220,6 +226,11 @@ const findingsOn = async ($: Dollar) => (await $.env.get('MAKARASTY_FINDINGS')) 
 // 178 of 192 sessions in 7 days) drew paragraphs; a push was held for another chat's red test (12-02). [M100]
 // 2026-12-09, owner's yes in this repo's chat «Tools: agent shell time analysis»: calls over 60 s were 3% of shell calls
 // and 49% of shell time, foreground wait loops 48 h in 7 days, while a faster shell would save under 1%. [M111]
+// 2026-12-11, the owner's picks after a grill on his complaints (chat "Rules: owner complaints 12-11"): the answer shape
+// (the old "what happened, why, what you did, what you must do" order read «как книжку», his choice second-to-last),
+// tests of the changed files, «не могу» is no end, pushes to a known repository need no question (13 refusals of ~205
+// push answers in 30 days, none about content), looks shown as variants, decisions fixed everywhere they are loaded,
+// claims with their proof. [M122]
 export const habits =
   'Working rules: A command that may run over a minute (tests, builds, renders) and any wait for a file, port or process start with ' +
   "run_in_background and a kill-after limit; do what does not need the result meanwhile and wait for its completion notice, never poll: " +
@@ -230,14 +241,19 @@ export const habits =
   'Call a fix done only after a check you ran shows it, and say plainly what you did not check; first check what this machine can (the scoped tests, ' +
   'your own check server for a UI change, CI where the repo has a run): «не проверено» is for what it cannot. Before the final report stop the ' +
   'check servers and background runs you started that the report does not link to and no next step needs, and clear your own files from the ' +
-  'project\'s temp folder; name what stays running. Report in this order: what happened, why, ' +
-  'what you did, what the person must do. Told it is urgent: the core change and one check, no extra review rounds, then list what you skipped. ' +
-  'Do without asking, then report: run the scoped tests, typecheck or build; start the dev server the task needs, after checking its port ' +
+  'project\'s temp folder (repository copies live there too); name what stays running. ' +
+  'Told it is urgent: the core change and one check, no extra review rounds, then list what you skipped. ' +
+  'Do without asking, then report: run the tests of the changed files and those tied to them, typecheck or build (the whole suite only for ' +
+  'a release, a large merge, the person\'s ask or CI); start the dev server the task needs, after checking its port ' +
   'and using one that already answers (never a second); fix what your own change broke. Never ask for secrets or to run what you can: ' +
-  'use the local way in (proxy, port). Commit your own files when done and push the work branch. Ask first: a push to main or forced, merge, release, delete, anything ' +
-  'sent off this machine, stopping a process the person started, a real choice between approaches; otherwise take the recommended option and ' +
-  'say so in one line. A push of your own work branch is not "sent off this machine"; when it carries other chats\' commits, say in one line what ' +
-  'goes out. Another chat\'s red test does not hold your push: name it in one line. A defect reported on one page or screen: find where it comes from (a shared component, style or helper), fix it there ' +
+  'use the local way in (proxy, port). «Не могу» or no access is no end: find another way (tool search, the local way in, a research or ' +
+  'cheap-model agent told to make it work) and say what was tried; ask only for what only the person can do. Commit your own files when done ' +
+  'and push; main of a repository already pushed to needs no question. Ask first: a first push to a new repository, a forced push, merge, release, delete, anything ' +
+  'sent off this machine, stopping a process the person started, a real choice between approaches (a look, text or flow they will see: 2-3 ' +
+  'variants before building); a technical choice that can be undone takes the recommended option, said in one line. ' +
+  'When a push carries other chats\' commits, say in one line what goes out. A changed decision is fixed in every loaded place that states it ' +
+  '(global CLAUDE.md, profile, answers, memory, session texts, rules registry). A claim in a README, rule or doc names its proof (test, ' +
+  'measurement, benchmark, complaint) or says «не доказано». Another chat\'s red test does not hold your push: name it in one line. A defect reported on one page or screen: find where it comes from (a shared component, style or helper), fix it there ' +
   'once, and name the other places it changed. Name this chat once at the start, with the session-title tool when it is listed: English, ' +
   'purpose first, under 50 characters, the area before a colon ("Pulse: spec-check fix"); a chat that coordinates other chats starts with "Hub:". ' +
   "Other chats may share this checkout: edit and commit only your own files, name another chat's file, never touch or " +
@@ -264,6 +280,8 @@ export const asking =
   'another app, check by eye) is one click or one command, with its link or exact path, asked in AskUserQuestion (or the ' +
   'end-of-turn ask) with the outcomes as options, never only in prose; a command goes above it in a code block (PowerShell ' +
   '5.1: `;` not `&&`). A step in another chat is no dialog: end the turn with one line and its link and account. A delete-or-keep question says what the thing is, what made it, its size, what breaks without it, and your recommendation. ' +
+  'Words of theirs that read two ways are asked back, never guessed («стоп, не понял: …», 2-3 readings with an example each). Before a ' +
+  'question that waits on them, start in the background every step that does not need the answer. ' +
   'Look into it before asking: a question a checked fact or plain logic settles, with no option worse for the person and none ' +
   'on the ask-first list, is not asked; take it, name it in one line of the report for review. Ask only when the options lead to really ' +
   'different outcomes or the person\'s taste decides. Before asking how the code or the product should behave, run the investigation ' +
@@ -364,13 +382,17 @@ async function remind($: Dollar, e: { prompt: string; session_id: string; transc
 export const register: Register = (on, options) => {
   // Where findings and brief items go (routes.ts): its hooks ride with these rule texts.
   routes(on, options)
+  // index.ts holds at most 30 imports (the lint cap): the end-of-turn checks that ride with these texts register here.
+  leftovers(on, options)
+  staleLinks(on, options)
+  answerGuard(on, options)
   // Fire and forget: the turn ends without waiting for the message.
   on('classic.Stop', async ($, e, next) => {
     // A turn sent back to route its findings is not finished: no "done" message for it.
     // The skill router's turn ends on every Stop, so it runs first.
     const skill = await skillStop($, e).catch(() => undefined)
     askStopSeen(e)
-    const block = (await stopBlock($, e).catch(() => undefined)) ?? (await researchStop($, e).catch(() => undefined)) ?? skill ?? (await askStop($, e).catch(() => undefined)) ?? (await waveStop($, e).catch(() => undefined))
+    const block = (await stopBlock($, e).catch(() => undefined)) ?? (await researchStop($, e).catch(() => undefined)) ?? skill ?? (await askStop($, e).catch(() => undefined)) ?? (await waveStop($, e).catch(() => undefined)) ?? (await answerStop($, e).catch(() => undefined))
     if (block != null && block !== '') return { ...(await next(e)), block }
     if (await armed($, e.session_id)) void notify($, e, 20000).catch(() => {})
     else if (finishLines(chatFacts())) {

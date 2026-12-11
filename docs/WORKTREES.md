@@ -91,6 +91,8 @@ still move it. It refuses a path that is relative, holds `..`, sits fewer than f
 or is outside `.claude/worktrees/` - and it prints the `git worktree move` line that would fix it. A
 worktree at `C:/wtmerge` is one slip from the drive root, so cleanup would refuse it forever and it would
 accumulate instead. The gate is `unsafe_path()` and the reasoning is in [`SAFETY.md`](SAFETY.md).
+An ordinary chat (no fleet) makes its repository copy only at `<project>/tmp/wt-<name>` (or `.claude/worktrees/`):
+`tools/hooks/leftovers.ts` refuses `git worktree add` anywhere else and lists copies still there at wrap_up.
 
 `clean` acts only on what is registered: a run that recorded nothing is a run `clean` reports and does not
 touch.

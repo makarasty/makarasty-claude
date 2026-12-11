@@ -9,12 +9,12 @@ import { commandIndex, failClosed, flat, head as joined, heredocs, isWrapper, ps
 // restore --staged, push --force-with-lease, switch/checkout -c/-b/-C/-B (the reflog keeps an overwritten branch tip;
 // this guard is about uncommitted work). The person can still run anything themselves with `!`.
 // A discard (third element `true`) is allowed in a private tree: a fleet worker's own worktree under `.claude/worktrees/`
-// or a clone under the OS temp dir, which no other session shares. A root-level `wt*` worktree (C:\wtmerge, /c/wtRM01) is not one for a discard.
+// or a clone under the OS temp dir, which no other session shares. A `wt*` worktree (<repo>/tmp/wt-x, or an old root-level C:\wtmerge, /c/wtRM01) is not one for a discard.
 // `git stash` and the autostash config (third element `temp`) are allowed only in a temp clone: refs/stash and the config are shared by every worktree of a repo.
 // Everything else is refused in every tree. `git add -A` / `add .` / `commit -a` sweep other sessions' files: refused in the shared tree.
-// `'sweep'` (add -A, commit -a) also runs in a root-level `wt*` worktree and in a folder this very line makes with `git init <path>`
+// `'sweep'` (add -A, commit -a) also runs in a `wt*` worktree (<repo>/tmp|temp|.tmp/wt-x; the root-level C:\wt* ones stay recognised so their work is not blocked, but are no longer advised, see leftovers.ts) and in a folder this very line makes with `git init <path>`
 // or `git clone`: no other session's files are there. Every other discard stays refused in a `wt*` worktree.
-// A worktree elsewhere is not seen (no process or file read here); upgrade if one bites.
+// A worktree elsewhere is not seen (no process read here; only a refused line has `.git` of the session's folder and its parents stat'ed, for `tmp/wt-x`); upgrade if one bites.
 // `'tree'` is `'sweep'` without the scratch-index exemption: a commit rewrite still hits the real HEAD.
 type Rule = [RegExp | ((s: string) => boolean), string, (boolean | 'sweep' | 'tree' | 'temp')?]
 // Git takes any unambiguous prefix of a long option (`reset --har` is --hard); an ambiguous prefix fails in git,
@@ -29,7 +29,8 @@ const noValues = (s: string, ...flags: string[]): string => s.replace(new RegExp
 // Hooks and signing are the repo owner's checks; the commit and ship skills forbid skipping them only in prose.
 const SKIP = "hooks and signing are the repo owner's checks, and skipping them is the person's call: ask them to run it themselves with `!`"
 // Where git runs. `cwd` is the session directory, `tmp` the OS temp dirs ($TMPDIR, $TEMP, $TMP).
-export type Where = { cwd?: string; tmp?: string[] }
+// linked: the roots of the session's own linked worktrees (a folder whose `.git` is a file), read once for a refused line.
+export type Where = { cwd?: string; tmp?: string[]; linked?: string[] }
 // A directory a path leads to from `base`: '?' when it cannot be read (a variable, `~`, `cd -`), which counts as shared.
 const TMPVAR = /^(\$\{?(TMPDIR|TEMP|TMP)\}?|\$env:(TMPDIR|TEMP|TMP)|%(TEMP|TMP)%)(?=\/|$)/iu
 const resolveDir = (base: string, path: string): string => {
@@ -131,7 +132,13 @@ const SCRATCH = (v: string): boolean => v.replace(/[\s.'"]+$/u, '').length > 0 &
 // The last GIT_INDEX_FILE= among a command's leading words decides.
 const lastIdx = (ws: string[]): boolean => { let v: string | undefined; for (const w of ws) { const m = /^(?:\$env:)?GIT_INDEX_FILE=([\s\S]*)$/iu.exec(w); if (m) v = (m[1] ?? '') } return v !== undefined && SCRATCH(v) }
 const norm = (x: string): string => x.toLowerCase().replace(/^\/([a-z])\//u, '$1:/')
-const isWt =(dir: string): boolean => /^(\/[a-z]|[a-z]:)\/wt[^/]*(\/|$)/u.test(dir.toLowerCase())
+// A `tmp/wt-x` folder is a worktree only when its root has a `.git` FILE (`linked`, read by the hook for a refused line): a plain folder or a
+// prune leftover there belongs to the shared tree, and `add -A` in it would stage the lot. The old root-level `C:\wt*` match stays as it was.
+const TMP_WT = /\/(tmp|temp|\.tmp)\/wt[^/]*(\/|$)/u
+const isWt = (dir: string, linked: string[] = []): boolean => {
+  const d = norm(dir)
+  return /^[a-z]:\/wt[^/]*(\/|$)/u.test(d) || (TMP_WT.test(d) && linked.some((r) => d === norm(r) || d.startsWith(`${norm(r)}/`)))
+}
 const RULES: Rule[] = [
   // Read-only stash subcommands pass, and create, which only writes a commit object; branch applies and
   // drops the stash, so it is refused too.
@@ -493,7 +500,7 @@ export function check(cmd: string, tool = 'Bash', where: Where = {}): string | n
     if ((via == null || via === '') && name.includes('$')) return `git ${name}: ${VARIABLE}`
     // A bare `$var` before a guarded subcommand word is read as git, so `$pkg restore` is refused too.
     const temp = isTemp(dir, where.tmp)
-    for (const [rule, why, discard] of RULES) if (!(discard === 'temp' ? temp : discard === 'sweep' ? own || isWt(dir) || made.has(norm(dir)) || idx === true : discard === 'tree' ? own || isWt(dir) || made.has(norm(dir)) : own && discard === true) && (typeof rule === 'function' ? rule(sub) : rule.test(sub))) return via != null && via !== '' ? `${via} ${name}: ${VARIABLE}` : `git ${name}: ${why}`
+    for (const [rule, why, discard] of RULES) if (!(discard === 'temp' ? temp : discard === 'sweep' ? own || isWt(dir, where.linked) || made.has(norm(dir)) || idx === true : discard === 'tree' ? own || isWt(dir, where.linked) || made.has(norm(dir)) : own && discard === true) && (typeof rule === 'function' ? rule(sub) : rule.test(sub))) return via != null && via !== '' ? `${via} ${name}: ${VARIABLE}` : `git ${name}: ${why}`
   }
   return null
   })()
@@ -521,8 +528,21 @@ export function denial(command: string, off: boolean, tool = 'Bash', where: Wher
   // No command is named as a way round: a discard by another route (`git show HEAD:f > f`) loses the same work.
   return why == null || why === '' ? why : `Blocked by makarasty-tools git-guard: ${why}. It is refused because it cannot be undone and other chats' uncommitted work may share this tree. ` +
     'Safe ways: commit your own change or copy the file aside first; undo your own edit by changing only the lines you edited; ' +
-    'or ask them to run it themselves with `!`. No answer in the chat releases this guard, so do not ask for a yes: it would be refused again (2026-11-17). A discard (reset --hard, checkout --) in your own `.claude/worktrees/` worktree or a temp clone is not guarded, and stash only in a temp clone (refs/stash is shared by every worktree); `add -A` and `commit -a` are also not guarded in a C:\\wt* worktree, but a discard there still is. ' +
+    'or ask them to run it themselves with `!`. No answer in the chat releases this guard, so do not ask for a yes: it would be refused again (2026-11-17). A discard (reset --hard, checkout --) in your own `.claude/worktrees/` worktree or a temp clone is not guarded, and stash only in a temp clone (refs/stash is shared by every worktree); `add -A` and `commit -a` are also not guarded in a `<project>/tmp/wt-<name>` worktree (the project\'s temp folder is where a repository copy goes), but a discard there still is. ' +
     'MAKARASTY_GIT_GUARD=off turns this off.'
+}
+
+// The folder at or above `cwd` whose `.git` is a file is a linked worktree's root (a clone or the main checkout has a `.git` directory).
+// Read only for a refused line, a few stats at most.
+async function linkedRoots($: { fs: { stat(path: string): Promise<{ kind: string }> } }, cwd: string): Promise<string[]> {
+  let d = cwd.replace(/\\/gu, '/').replace(/\/+$/u, '')
+  for (let i = 0; i < 12 && d !== ''; i++) {
+    const kind = (await $.fs.stat(`${d}/.git`).catch(() => undefined))?.kind
+    if (kind === 'file') return [d]
+    if (kind === 'dir') return []
+    d = d.slice(0, Math.max(0, d.lastIndexOf('/')))
+  }
+  return []
 }
 
 // The tools it reads the command of.
@@ -539,7 +559,8 @@ export const register: Register = on => {
     // Only a refused command needs to know whether its tree is private.
     if (refused(deny)) {
       const tmp = [await $.env.get('TMPDIR'), await $.env.get('TEMP'), await $.env.get('TMP')].filter((t): t is string => t != null && t !== '')
-      deny = first({ cwd: await $.session.cwd(), tmp })
+      const cwd = await $.session.cwd()
+      deny = first({ cwd, tmp, linked: await linkedRoots($, cwd) })
     }
     return refused(deny) ? { deny } : next(e)
   }).catch((_$, e, next) => next(e))

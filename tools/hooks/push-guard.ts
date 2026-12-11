@@ -3,9 +3,12 @@ import { gitSubs } from './git-guard.ts'
 import { PLUGIN_FRAME, ownWords } from './own-words.mts'
 import { flat, stripMarks } from './shell-words.ts'
 import { isTelegramPrompt, telegramWords } from './telegram.ts'
-import { deliveredPairs, inboxAnswer, type Heard } from './consent.ts'
+import { configDir, deliveredPairs, inboxAnswer, type Heard } from './consent.ts'
 import { itemId } from '../skills/inbox/core.mts'
 import { must, asText, field, isRecord, fieldsOf } from './narrow.mts'
+import { keyFile, repoKey, reposDir } from './push-repos.mts'
+import { asked, asksPush, bareVeto, pushQ, sendQ, tellsAll, withdraws, yes, yesToPush } from './push-words.mts'
+export { asksPush, commitPushQ, yesToPush } from './push-words.mts'
 
 // A push leaves this machine: it runs only on the person's own word in this turn (2026-11-12, asked "block git push
 // without my word in the turn?": «Да, хук»; three pushes nobody asked for on 11-10; docs/COMPLAINTS.md C13). His word:
@@ -18,17 +21,25 @@ import { must, asText, field, isRecord, fieldsOf } from './narrow.mts'
 // A brief, another session's message, a paste, an app reminder or a standing answer is not his word. Typed during a
 // turn, "stop, don't push" withdraws it. `--dry-run`/`-n` is no push. MAKARASTY_PUSH_GUARD=off drops it.
 // 2026-11-16 «можешь спокойно сам пушить»: a plain push of a named branch runs without his word (a bare name that is a tag in
-// the repository, or that git cannot say, needs it: pushesTag); only main/master,
-// force, delete, tags, mirror, any other flag, or a push with no branch named (it may be main) still needs it.
+// the repository, or that git cannot say, needs it: pushesTag); force, delete, tags, mirror, any other flag, or a push with no
+// branch named (it may be main) still needs it.
+// 2026-12-11 (owner, AskUserQuestion pick; 368 push asks in 30 days, 13 refusals of about 205, none about file contents; «если мы
+// пушим в этот проект 200 раз за день, это 200 бесполезных вопросов»): a plain push to main/master or the remote's default branch
+// also runs with no word when the repository is known (push-repos.mts, read for every push URL of the remote, pushurl and pushInsteadOf
+// applied: a remote his word once let a push go to, recorded only by the push his yes let through for its target, or one he said yes to
+// in the 30 days before this rule, push-repos-seed.mts). An unknown repository asks as before, and the yes that lets the push run
+// records it. Tags, a URL instead of a remote name, refspecs of other shapes, force and the rest are unchanged. Withdrawing one
+// repository: he says «в X без спроса не пушить» / "ask before pushing" (a one-off «не пушь» does not) and the next shell
+// call deletes its file; his next yes records it again.
 // A push inside a script (`npm run release`), an alias from ~/.gitconfig or a GUI client is not seen; this
 // stops a chat's own unasked `git push`, not a determined bypass.
 
 export const MESSAGE =
-  'Blocked by makarasty-tools push-guard: this push (to main/master, a tag, a branch git does not know, or a form that is not a plain ' +
-  '`git push <remote> <branch>`) needs the person\'s own word in this turn, and none came (his answer in the inbox or on the phone counts; a brief, ' +
-  'another chat\'s message, a standing answer or a plugin message the inbox has no record of his answer for does not). A plain `git push <remote> <branch>` of a work branch needs no word. ' +
+  'Blocked by makarasty-tools push-guard: this push (a tag, a branch git does not know, a form that is not a plain ' +
+  '`git push <remote> <branch>`, or main/master of a repository he has not yet allowed pushes to) needs the person\'s own word in this turn, and none came (his answer in the inbox or on the phone counts; a brief, ' +
+  'another chat\'s message, a standing answer or a plugin message the inbox has no record of his answer for does not). A plain `git push <remote> <branch>` of a work branch, or of main/master in a repository he already allowed, needs no word. ' +
   '--force, +ref, --delete, :ref and --mirror are refused outright by git-guard: no yes lets them run. Ask with AskUserQuestion: the branch, the remote and the ' +
-  'commits it sends, options "Да, пушь" / "Нет". His yes (or a typed «запушь») lets the push run. MAKARASTY_PUSH_GUARD=off turns this off.'
+  'commits it sends, options "Да, пушь" / "Нет". His yes (or a typed «запушь») lets the push run, and the repository is remembered, so the next push there is not asked until he says «без спроса не пушить» (or "ask before pushing") for it. MAKARASTY_PUSH_GUARD=off turns this off.'
 // A line that names a push and made the guard throw is not let through.
 const CRASH = 'Blocked by makarasty-tools push-guard: the guard hit an internal error reading this line, and a line it cannot read is not let through. Split it into a plain `git push <remote> <branch>` on its own, or ask the person to run it themselves with `!`. MAKARASTY_PUSH_GUARD=off turns this off.'
 
@@ -39,52 +50,27 @@ const ALIAS_PUSH = new RegExp(String.raw`^config\s.*\balias\.\S+\s+["']?!?(git[\
 export const HEARD_MESSAGE =
   'Blocked by makarasty-tools push-guard: heard-answers is the inbox\'s record of the person\'s own answers, written only by ' +
   'the plugin at the moment he answers. A chat does not read around it or write it. To get his word, ask him (AskUserQuestion).'
+// The folder of known repositories (push-repos.mts): a chat that writes it lets itself push to main unasked. The word itself is refused,
+// wherever it stands in a command or a path (a folder made with mkdir, a Join-Path, a link), except the two source files that carry
+// it in their names. Not seen: a link to the folder or to its parent under another name, a shell glob (push-r*), a path built at run
+// time; resolving a link needs a stat per path of a command, which the hook does not do (checked 2026-12-11: no cheap realpath here).
+const REPOS = /push-?repos/iu
+const REPOS_SOURCE = /push-?repos(?:-seed)?\.mts/giu
+const SEED_RUN = /push-?repos-seed/iu
+export const SEED_MESSAGE =
+  'Blocked by makarasty-tools push-guard: push-repos-seed with --write records repositories as allowed to push, which only the person decides. ' +
+  'Tell him to run it himself in the prompt with ! (for example: ! node tools/hooks/push-repos-seed.mts --write). The dry run, without --write, may be run here.'
+// What the seed reads: a chat that writes a transcript could forge the yes it finds.
+const TRANSCRIPT = /[\\/]projects[\\/][^\\/\s"']+[\\/][^\\/\s"']*\.jsonl/iu
+const WRITES = /(?<![=-])>|\btee\b|\bsed\s+(?:-\S+\s+)*-\w*i|\b(?:cp|mv|dd|truncate|install|ln)\b|Set-Content|Add-Content|Out-File|Copy-Item|Move-Item|WriteAllText|writeFile|appendFile/iu
+export const TRANSCRIPT_MESSAGE =
+  'Blocked by makarasty-tools push-guard: a session transcript (projects/<folder>/<session>.jsonl) is written by the app only; the person\'s push yes is read from it. Reading it is fine.'
+const touchesRecord = (text: string): boolean => REPOS.test(text.replace(REPOS_SOURCE, ''))
+const writesTranscript = (cmd: string): boolean => TRANSCRIPT.test(cmd) && WRITES.test(cmd.replace(/\d*>&\d+|\d*>\s*(?:\/dev\/null|nul\b)/giu, ' '))
+export const REPOS_MESSAGE =
+  'Blocked by makarasty-tools push-guard: push-repos is the record of the repositories the person allowed pushes to, written only by ' +
+  'the plugin when his yes lets a push run. A chat does not read around it or write it. To get his word, ask him (AskUserQuestion).'
 
-// The verb, not the noun or a name: пушь/пушим/запушь/запушить/пуш, push (not push-guard, pushed, Пушкин, push notifications).
-// This reading is for a question that offers a push and for a withdrawal; an order or a consent uses ORDER below.
-const PUSH = /(?<![a-zа-яёіїєґ])(за)?пуш(ь|и|им|имо|ить|ити|ни|нуть|ай|ьте|ите)?(?![a-zа-яёіїєґ-])|(?<![a-z-])push(?![a-z-])(?!\s+notification)/iu
-// An order or a consent to the chat: a verb form (запушь, пушим, пушимо, запушити), or a bare «пуш»/"push" only where it leads a clause
-// or follows a yes or "and"/"then" («Да, пуш», "yes, push"). The noun stays out: «почему упал пуш в CI», "fix the push script",
-// "why does git push hang". Not «пушу сам» (he pushes himself) or «залей файл».
-const ORDER = /(?<![a-zа-яёіїєґ])(?:(?:за)?пуш(?:ь|и|им|имо|ить|ити|ни|нуть|ай|ьте|ите)|запуш)(?![a-zа-яёіїєґ-])|(?:^|[.!?\n;,]\s*|(?<![a-zа-яёіїєґ])(?:и|да|ок|ага|давай|then|and|please|yes|ok|okay|sure|now)\s+)(?:push|пуш)(?![a-zа-яёіїєґ-])(?!\s+notification)/iu
-const LETTER = String.raw`(?<![a-zа-яёіїєґ])(?:`
-const END = String.raw`)(?![a-zа-яёіїєґ])`
-// A veto anywhere in his message cancels the consent, whatever else it says: a no, a put-off, a stop, "I do it myself"
-// («Нет, запушим вечером», «Хватит пушить», "hold the push", "I'll push it myself"). Matched on word boundaries.
-const VETO = new RegExp(`${LETTER}не|нет|ні|ніколи|никогда|never|nope|nah|позже|потім|пізніше|завтра|вечером|увечері|подожди|подождём|подождем|зачекай|погоди|постой|стой|жди|стоп|хватит|досить|отмени|отбой|отложи|скасуй|прекрати|припини|притормози|остановись|сам|сама|сами|no|not|later|tomorrow|wait|hang on|hold|pause|abort|skip|cancel|stop|myself|dont|cant|wont|shouldnt|wouldnt|couldnt|isnt|arent|doesnt|didnt|\\w+n[’'ʼ\`]t${END}`, 'iu')
-// «пушим потом»: a put-off after the verb. Before it («закоммить, потом запушь») «потом» only orders the steps. "after" cannot be
-// told the same way ("after the commit" or "after I review"), so it is no veto by itself: «Нет», "wait" and the like carry those cases.
-const PUT_OFF = /(?<![a-zа-яёіїєґ])(за)?пуш[^.!?\n]*(?<![a-zа-яёіїєґ])(потом|потім)(?![a-zа-яёіїєґ])/iu
-// A question written with no "?" (voice): «Нужно ли запушить», "should we push".
-const ASKY = new RegExp(`${LETTER}ли|чи${END}|^\\s*(?:should|shall|do|does|is|are|will|would|could|can|may)\\s+(?:i|we|you|it|he|they)\\b`, 'iu')
-// A negation or a condition in the same clause, softer than a veto («да, но сначала diff», «пушить рано», "no need to push"): not now.
-const NEG = new RegExp(`${LETTER}без|нельзя|рано|пока не|но|сначала|спочатку|without|no need|but|first${END}|${VETO.source}`, 'iu')
-const YES = /^\s*(да|ага|угу|ок|ok|okay|yes|yep|yeah|давай|конечно|го|пушь|пуш|пушим|запушь|push|sure|делай|сделай|подтверждаю|ладно|\+)(?![a-zа-яё])/iu
-const asked = (s: string): boolean => /[?？]\s*$/u.test(s.trim())
-
-// Clauses: «закоммить и запушь, без лишних вопросов» keeps its push; «закоммить, пушить не надо» does not.
-const sentences = (t: string): string[] => t.split(/(?<=[.!?\n;,])\s*/u)
-// A sentence that tells a push: has the verb in an order or consent form, is not a question, holds no negation.
-const tells = (s: string): boolean => ORDER.test(s) && !asked(s) && !NEG.test(s) && !ASKY.test(s)
-// A message that tells a push: one clause does, and nothing anywhere in it vetoes, puts it off or asks.
-const tellsAll = (text: string): boolean => !VETO.test(text) && !PUT_OFF.test(text) && !ASKY.test(text) && sentences(text).some(tells)
-export const asksPush = (text: string): boolean => tellsAll(ownWords(text))
-const withdraws = (text: string): boolean => sentences(ownWords(text)).some((s) => PUSH.test(s) && NEG.test(s) && !asked(s))
-// A bare veto typed or sent from the phone while a turn runs («стоп», «не надо», "wait"): short, so a long message that only
-// happens to hold a «не» is not read as one.
-const bareVeto = (text: string): boolean => { const w = ownWords(text).trim(); return w.length > 0 && w.length <= 80 && VETO.test(w) && !tellsAll(w) }
-// A yes, or an answer that itself tells the push ("Пушим", "запушь сейчас", typed as the dialog's own answer). «Да?» is a question.
-const yes = (answer: string): boolean => !asked(answer) && ((YES.test(answer) && !NEG.test(answer) && !PUT_OFF.test(answer) && !ASKY.test(answer)) || tellsAll(answer))
-// A question that offers a push («Пушим 3 коммита?»), not one that offers to hold it («Закоммитить локально, не пушить?»).
-// Judged per clause, so «Пушим 3 коммита? Другой чат не активен.» still offers it; «Пушу 3 коммита?» is the chat speaking.
-const pushQ = (q: string): boolean => sentences(q).some((s) => (PUSH.test(s) || /(?<![a-zа-яё])(за)?пушу(?![a-zа-яё])/iu.test(s)) && !NEG.test(s))
-// A question that sends something to a remote without the verb («Отправить на GitHub два коммита?»): an option that itself says
-// the push («Да, пушь») answers it, a bare «Да» does not.
-const sendQ = (q: string): boolean => /(?:отправ|залей|залит|выложи|выкат|send|upload|publish)[^.?!]*(?:github|гитхаб|origin|remote)/iu.test(q) && !NEG.test(q)
-// A question that offers a commit or a push (push-wave.ts holds it while other chats work): the verb, not the noun, so
-// «Откатить коммит abc?» is none; «Закоммитить локально, не пушить?» is one.
-const COMMIT_Q = /(?<![a-zа-яёіїєґ])(?:за)?коммит(?:ить|ити|им|имо|ь|ьте|нуть|ну|ю)(?![a-zа-яёіїєґ])|(?<![a-z-])commit(?:\s+(?:and|&)\s+push|\s+(?:it|this|these|them|the\s+changes|now|locally))(?![a-z-])/iu
-export const commitPushQ = (q: string): boolean => pushQ(q) || sendQ(q) || COMMIT_Q.test(q)
 
 // The text of an inbox-delivered answer says yes to a push (framed by the app or not: consent.ts reads it). Text alone
 // grants nothing: heardYes must hold for the same question.
@@ -158,9 +144,11 @@ const SEGMENT = new RegExp(String.raw`(?:^|[;&|\n])\s*(?:timeout\s+\d+[smhd]?\s+
 const LEADING_CD = new RegExp(String.raw`^\s*${CD}\s+(?:-(?:Literal)?Path\s+)?${TOKEN}\s*(?:&&|;)`, 'iu')
 // Why a line is not a plain push, so the refusal can say it. `form`: the shape of the line is what failed (other commands, a
 // variable, a flag), and the same push written alone might pass; otherwise the target itself needs his word.
-export type Why = { why: string; form: boolean }
+// `unknown`: the push is to main/master or the default branch and its push URLs are not all known (push-repos.mts): the only refusal
+// his yes turns into a record, and the URLs it records.
+export type Why = { why: string; form: boolean; unknown?: string[] | undefined }
 const form = (why: string): Why => ({ why, form: true })
-const target = (why: string): Why => ({ why, form: false })
+const target = (why: string, unknown?: string[]): Why => ({ why, form: false, unknown })
 // Case matters here: `git -c` (a config override) is not `git -C` (a path).
 // What can run other code or make the ref it pushes. Characters count anywhere; a word (eval, export, xargs, sh -c, alias) only where a
 // command starts, never inside a branch name (`feature/export-csv`, `fix/eval-harness`, `x/xargs`).
@@ -229,22 +217,51 @@ export const plainPush = (cmd: string, tool: string): boolean => {
   return p !== undefined && p.dst !== 'main' && p.dst !== 'master'
 }
 
-type Git = Pick<EngineInterface, 'process' | 'session'>
-// Whether git agrees that this push is of a work branch (see 2 above): true, or why not.
-export async function plainVerdict($: Git, cmd: string, tool: string): Promise<true | Why> {
-  const p = readPlain(cmd, tool)
-  if ('why' in p) return p
-  if (p.dst === 'main' || p.dst === 'master') return target(`${p.dst} always needs his word`) // no git read for the branch that always asks
+type Git = Pick<EngineInterface, 'process' | 'session' | 'env' | 'fs' | 'clock'>
+
+// The record of known repositories (push-repos.mts). A missing folder, an unreadable record or a URL with no key is "not known": he is
+// asked, never let through.
+async function isKnownUrl($: Pick<Git, 'env' | 'fs'>, url: string | undefined): Promise<boolean> {
+  const key = url === undefined ? undefined : repoKey(url)
+  const config = await configDir($)
+  return key !== undefined && config !== undefined && (await $.fs.exists(`${reposDir(config)}/${keyFile(key)}`).catch(() => false))
+}
+// A push goes to every push URL of the remote (`git remote get-url --push --all` applies pushurl and pushInsteadOf; the fetch URL does
+// not, so `git config remote.origin.pushurl <elsewhere>` in an earlier call would otherwise be let through): all of them must be known.
+export async function isKnownUrls($: Pick<Git, 'env' | 'fs'>, urls: readonly string[]): Promise<boolean> {
+  for (const u of urls) if (!(await isKnownUrl($, u))) return false
+  return urls.length > 0
+}
+export const urlLines = (out: string | undefined): string[] => (out ?? '').split(/\r?\n/u).map((l) => l.trim()).filter(Boolean)
+const pushUrls = async (git: Read, remote: string): Promise<string[]> => urlLines(await git('remote', 'get-url', '--push', '--all', remote))
+async function recordUrl($: Pick<Git, 'env' | 'fs'>, url: string | undefined, at: number): Promise<void> {
+  const key = url === undefined ? undefined : repoKey(url)
+  const config = await configDir($)
+  if (key === undefined || config === undefined || (await isKnownUrl($, url))) return
+  await $.fs.write(`${reposDir(config)}/${keyFile(key)}`, JSON.stringify({ key, at: new Date(at).toISOString() }))
+}
+type Read = (...args: string[]) => Promise<string | undefined>
+// git run in the repository the line names (the session's folder, then the -C or cd the line holds), or why that cannot be told.
+async function gitOf($: Git, p: PlainPush): Promise<Read | Why> {
   const cwd = await $.session.cwd().catch(() => undefined)
   if (cwd === undefined || cwd === '') return form('the session folder is unknown, so the repository cannot be read')
   // Git for Windows reads `-C /c/x` as C:\c\x: a path the shell wrote as /c/x goes to it as C:/x, and the session's own folder needs no -C.
   const named = p.repo[1] === undefined ? undefined : p.repo[1].replace(/^\/([A-Za-z])(?=\/|$)/u, (_m, d: string) => `${d.toUpperCase()}:`)
   const norm = (x: string): string => x.replaceAll(BS, '/').replace(/\/+$/u, '').toLowerCase()
   const repo = named === undefined || norm(named) === norm(cwd) ? [] : ['-C', named]
-  const git = async (...args: string[]): Promise<string | undefined> => {
+  return async (...args) => {
     const r = await $.process.run(['git', '-C', cwd, ...repo, ...args], { timeoutMs: 5000, env: { GIT_OPTIONAL_LOCKS: '0' } }).catch(() => undefined)
     return r?.exitCode === 0 ? r.stdout : undefined
   }
+}
+
+// Whether git agrees that this push is of a work branch, or of main/master or the default branch of a repository he allowed
+// pushes to (see 2 above): true, or why not.
+export async function plainVerdict($: Git, cmd: string, tool: string): Promise<true | Why> {
+  const p = readPlain(cmd, tool)
+  if ('why' in p) return p
+  const git = await gitOf($, p)
+  if (typeof git !== 'function') return git
   // A read that fails is not a verdict on the push: the line was valid in form, so the same push run from its own folder may pass.
   const remotes = (await git('remote'))?.split(/\r?\n/u)
   if (remotes === undefined) return form('git could not read the repository the line names')
@@ -260,13 +277,66 @@ export async function plainVerdict($: Git, cmd: string, tool: string): Promise<t
   if (p.src === 'HEAD' && p.dst !== 'HEAD' && head !== undefined && !branch(head)) return why(head)
   const dst = p.dst === 'HEAD' ? head : p.dst
   if (!branch(dst)) return why(dst ?? 'HEAD')
-  if (dst === 'main' || dst === 'master') return target(`${dst} always needs his word`)
+  if (dst === 'main' || dst === 'master') {
+    const urls = await pushUrls(git, p.remote)
+    return (await isKnownUrls($, urls)) ? true : target(`${dst} needs his word in a repository he has not yet allowed pushes to`, urls)
+  }
   // origin/HEAD is not set in a repository that was not cloned: then main and master above are all that is known.
   const dflt = (await git('symbolic-ref', `refs/remotes/${p.remote}/HEAD`))?.trim().replace(`refs/remotes/${p.remote}/`, '')
-  return dflt === dst ? target(`"${dst}" is the default branch of ${p.remote}`) : true
+  if (dflt !== dst) return true
+  const urls = await pushUrls(git, p.remote)
+  return (await isKnownUrls($, urls)) ? true : target(`"${dst}" is the default branch of ${p.remote}, a repository he has not yet allowed pushes to`, urls)
 }
 export async function plainPushOk($: Git, cmd: string, tool: string): Promise<boolean> {
   return (await plainVerdict($, cmd, tool)) === true
+}
+
+// Withdrawal (his words: «в X без спроса не пушить»). Names the message gives: Latin words that are no push words, matched loosely
+// (lower case, no - _ .) as part of the last part of a recorded key, so «lifelines» finds life-lines-app. With no name it is this
+// session's own repository (the remote origin, or the only remote). A name that matches no record forgets nothing, and the chat is
+// told so: it never falls back to this repository. Deleting is done by node, as gates.ts does: the engine has no fs delete.
+const STOP = new Set(['push', 'pushing', 'pushed', 'without', 'asking', 'ask', 'before', 'never', 'dont', 'don', 'didn', 'doesn', 'not', 'word', 'permission', 'this', 'that', 'the', 'for', 'repo', 'repository', 'project', 'please', 'again', 'main', 'master', 'origin', 'github', 'any', 'and', 'you', 'okay', 'from', 'anymore'])
+const squash = (x: string): string => x.toLowerCase().replace(/[-_.]/gu, '')
+const safeDecode = (x: string): string => { try { return decodeURIComponent(x) } catch { return x } }
+async function forget($: Git, text: string): Promise<string> {
+  try {
+    const config = await configDir($)
+    if (config === undefined) return 'Push consent: the record of allowed repositories could not be located; nothing was forgotten.'
+    const dir = reposDir(config)
+    const records = (await $.fs.list(dir).catch(() => [])).filter((f) => f.kind === 'file' && f.name.endsWith('.json')).map((f) => ({ file: f.name, key: safeDecode(f.name.slice(0, -5)) }))
+    const names = [...new Set(ownWords(text).toLowerCase().match(/[a-z][a-z0-9._-]{2,}/gu) ?? [])].filter((w) => !STOP.has(w) && squash(w).length >= 4)
+    let victims = records.filter((r) => names.some((n) => squash(r.key.split('/').at(-1) ?? '').includes(squash(n))))
+    if (names.length && !victims.length) {
+      return 'Push consent: no recorded repository matches ' + names.map((n) => '«' + n + '»').join(', ') + '; nothing was forgotten (recorded: ' + (records.map((r) => r.key.split('/').at(-1)).slice(0, 12).join(', ') || 'none') + ').'
+    }
+    if (!names.length) {
+      const cwd = await $.session.cwd().catch(() => '')
+      const out: Read = async (...a) => { const r = await $.process.run(['git', '-C', cwd, ...a], { timeoutMs: 5000, env: { GIT_OPTIONAL_LOCKS: '0' } }).catch(() => undefined); return r?.exitCode === 0 ? r.stdout : undefined }
+      const remotes = ((await out('remote')) ?? '').split(/\r?\n/u).filter(Boolean)
+      const remote = remotes.includes('origin') ? 'origin' : remotes.length === 1 ? remotes[0] : undefined
+      const keys = cwd === '' || remote === undefined ? [] : (await pushUrls(out, remote)).map(repoKey)
+      victims = records.filter((r) => keys.some((k) => k !== undefined && r.file === keyFile(k)))
+      if (!victims.length) return 'Push consent: this repository was not on the record of allowed ones; nothing to forget.'
+    }
+    for (const v of victims) await $.process.run(['node', '-e', 'require("fs").rmSync(process.argv[1],{force:true})', dir + '/' + v.file], { timeoutMs: 3000 }).catch(() => undefined)
+    return 'Push consent: forgot ' + victims.map((v) => v.key).join(', ') + '; the next push to main/master there asks him again.'
+  } catch { return 'Push consent: the record could not be read; nothing was forgotten.' }
+}
+
+// His word let this push run: the repository it goes to is allowed from now on, for every chat (push-repos.mts). Only the push that the
+// guard refused for its target (main/master or the default branch of a repository not yet allowed) records anything, and it records
+// the URLs that refusal named: a work-branch push, a tag or a push of another form says nothing about which repository he meant.
+// A failure here records nothing and never stops the push.
+async function remember($: Git, command: string, tools: string[]): Promise<void> {
+  try {
+    for (const t of tools) {
+      if (!pushes(command, t)) continue
+      const v = await plainVerdict($, command, t)
+      if (v === true || v.unknown === undefined) continue
+      for (const u of v.unknown) await recordUrl($, u, await $.clock.now())
+      return
+    }
+  } catch { /* the push goes on; the next one asks again */ }
 }
 
 // What the guard says of a command line: true (nothing to hold), or the refusal. A line that names a push and makes the guard throw
@@ -294,9 +364,22 @@ export const refusal = (w: Why): string => `Not a plain push: ${w.why}.${w.form 
 // forgets a word: one more question, never a push).
 let state = { ok: false, lastAsk: '' }
 
-// Called from the plugin's one prompt.submit hook (inbox.ts: the engine takes one per module without a matcher).
-export function notePrompt(e: { text: string; turnId?: string | undefined; origin?: { kind?: string; name?: string } }): void {
-  const typed = (e.origin?.kind === 'composer' || e.origin?.kind === 'bridge') && !PLUGIN_FRAME.test(ownWords(e.text))
+// His request to be asked again before pushes (2026-12-11, his pick: «в X без спроса не пушить» withdraws one repository): not a
+// one-off «не пушь», which withdraws only this turn's word. A negation of the push, then «без спроса/меня/разрешения»; or «спрашивай
+// перед пушем»; or "ask before pushing", "don't push without asking". «запушь без спроса» is the opposite and does not match.
+const ASK_AGAIN = /(?<![a-zа-яёіїєґ])(?:без\s+(?:спроса|вопросов|разрешения|моего\s+(?:слова|разрешения))\s+не\s+(?:за)?пуш|не\s+(?:за)?пуш\w*[^.!?\n]*без\s+(?:спроса|меня|разрешения|моего\s+(?:слова|разрешения))|спрашивай[^.!?\n]*(?:перед|до)\s+пуш|ask\s+(?:me\s+)?before\s+(?:you\s+)?push|(?:don['’ʼ]?t|do\s+not|never)\s+push[^.!?\n]*without\s+(?:asking|me|my\s+(?:word|ok|permission)))/iu
+export const asksAskAgain = (text: string): boolean => { const w = ownWords(text); return ASK_AGAIN.test(w) && !asked(w) }
+type Prompt = { text: string; turnId?: string | undefined; origin?: { kind?: string; name?: string } }
+const typedBy = (e: Prompt): boolean => (e.origin?.kind === 'composer' || e.origin?.kind === 'bridge') && !PLUGIN_FRAME.test(ownWords(e.text))
+
+// Called from the plugin's one prompt.submit hook (inbox.ts: the engine takes one per module without a matcher). Returns a line for the
+// chat when he asked to be asked again before pushes (the withdrawal is done here, where the hook has the engine).
+export async function notePrompt($: Git, e: Prompt): Promise<string | undefined> {
+  noteWord(e)
+  return typedBy(e) && asksAskAgain(e.text) ? forget($, e.text) : undefined
+}
+function noteWord(e: Prompt): void {
+  const typed = typedBy(e)
   if (e.turnId !== undefined && e.turnId !== '') { // typed into a running turn: his word, or his "stop, don't push", counts at once
     // A veto from the phone (this plugin's Telegram prompt) withdraws it too; only his typing in the chat grants one.
     const phone = e.origin?.kind === 'plugin' && e.origin.name === 'makarasty-tools' && isTelegramPrompt(e.text)
@@ -341,9 +424,7 @@ export const register: Register = (on) => {
     if ('deny' in r) return r
     const given = field(field(r, 'result'), 'answers')
     const answers = isRecord(given) ? given : {}
-    // The option he picked may say the push itself («Да, пушь») under a question worded without the verb («Отправить на
-    // GitHub?»): refused twice that way on 2026-11-20.
-    const hits = Object.entries(answers).filter(([q, a]) => typeof a === 'string' && ((pushQ(q) && yes(a)) || ((pushQ(q) || sendQ(q)) && tellsAll(a)))).map(([q]) => q)
+    const hits = Object.entries(answers).filter(([q, a]) => typeof a === 'string' && yesToPush(q, a)).map(([q]) => q)
     if (!hits.length) return r
     // Answered from the inbox (its answer file): the result is the inbox's, so his act must be on record too.
     const toolUseId = field(e, 'tool_use_id')
@@ -355,15 +436,20 @@ export const register: Register = (on) => {
   // The record of his answers (consent.ts Heard) is written by this plugin's hooks only: a chat that writes it itself forges his word.
   on('tool.call', { tool: /^(Write|Edit|MultiEdit|NotebookEdit)$/u }, async (_$, e, next) => {
     const p = fieldsOf(e)
-    return HEARD.test(asText(p['file_path'] ?? p['notebook_path'])) ? { deny: HEARD_MESSAGE } : next(e)
+    const path = asText(p['file_path'] ?? p['notebook_path'])
+    return HEARD.test(path) ? { deny: HEARD_MESSAGE } : touchesRecord(path) ? { deny: REPOS_MESSAGE } : TRANSCRIPT.test(path) ? { deny: TRANSCRIPT_MESSAGE } : next(e)
   }).catch((_$, e, next) => next(e))
 
   on('tool.call', { tool: /^(Bash|PowerShell|Monitor|mcp__terminal__run_in_terminal)$/u }, async ($, e, next) => {
     const command = asText(field(e, 'command'))
     if (HEARD.test(command)) return { deny: HEARD_MESSAGE }
+    if (SEED_RUN.test(command) && /--write(?![\w-])/u.test(command)) return { deny: SEED_MESSAGE }
+    if (touchesRecord(command)) return { deny: REPOS_MESSAGE }
+    if (writesTranscript(command)) return { deny: TRANSCRIPT_MESSAGE }
     // The person's terminal has an unknown shell: either reading refuses, as in the other guards.
     const tools = e.tool === 'mcp__terminal__run_in_terminal' ? ['Bash', 'PowerShell'] : [e.tool === 'PowerShell' ? 'PowerShell' : 'Bash']
-    if (state.ok || (await $.env.get('MAKARASTY_PUSH_GUARD')) === 'off') return next(e)
+    if (state.ok) { await remember($, command, tools); return next(e) }
+    if ((await $.env.get('MAKARASTY_PUSH_GUARD')) === 'off') return next(e)
     const verdict = await verdictOf($, command, tools)
     if (verdict === true) return next(e)
     return { deny: typeof verdict === 'string' ? verdict : refusal(verdict) }

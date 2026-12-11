@@ -1,6 +1,6 @@
 {
  "about": "The owner's rules for AI agents: where each is written, how it is enforced, the complaint it answers, and how rules.mts checks it. Universal rules only; project rules live in the project.",
- "updated": "2026-11-20",
+ "updated": "2026-12-11",
  "rules": [
   {
    "id": "R001",
@@ -339,7 +339,7 @@
    "sources": [
     {
      "file": "~/.claude/CLAUDE.md",
-     "anchor": "How to answer me, bullet 5 (line 8)"
+     "anchor": "How to answer me, bullet 9 (line 12)"
     },
     {
      "file": "tools/hooks/gates.ts",
@@ -446,7 +446,7 @@
    "sources": [
     {
      "file": "~/.claude/CLAUDE.md",
-     "anchor": "This machine, bullet 2 (line 30)"
+     "anchor": "This machine, bullet 2 (line 79)"
     },
     {
      "file": "tools/hooks/budget-guard.ts",
@@ -520,7 +520,7 @@
    "sources": [
     {
      "file": "~/.claude/CLAUDE.md",
-     "anchor": "This machine, bullet 4 (line 32)",
+     "anchor": "This machine, bullet 4 (line 81)",
      "date": "2026-10-19"
     },
     {
@@ -586,14 +586,15 @@
   },
   {
    "id": "R012",
-   "rule": "Every defect noticed beyond the ask, or item skipped, is named (where, what is wrong) with a destination in the same line (fixed only if the task covers it, asked, recorded in a findings file, or handed to a named chat/card/person); never fixed unasked, never dropped to keep a reply short.",
+   "rule": "Every defect noticed beyond the ask, or item skipped, is named (where, what is wrong) with a destination in the same line (fixed only if the task covers it, asked, recorded in a findings file, or handed to a named chat/card/person); recorded is only for a defect outside the task, a task item is done now if small or handed to an agent or session this chat starts (R159); never fixed unasked, never dropped to keep a reply short.",
    "ru": "Любой найденный дефект или пропущенный пункт называется (где, что не так) и сразу получает судьбу: исправлен, спрошен, записан в файл находок или передан. Без спроса не чинить, не терять.",
    "layer": "global",
    "enforced": "hook+text",
    "enforcer": "tools/hooks/routes.ts (refuses the end of a turn once when a finding has no destination)",
    "complaints": [
     "C23",
-    "cl6"
+    "cl6",
+    "T19"
    ],
    "complaintChats": 8,
    "conflicts": [
@@ -603,7 +604,7 @@
    "sources": [
     {
      "file": "~/.claude/CLAUDE.md",
-     "anchor": "What I still decide, bullet 1 (line 19)"
+     "anchor": "What I still decide, bullet 1 (line 41)"
     },
     {
      "file": "tools/hooks/gates.ts",
@@ -633,9 +634,18 @@
     {
      "file": "docs/MEASUREMENTS.md",
      "anchor": "M76"
+    },
+    {
+     "file": "docs/COMPLAINTS.md",
+     "anchor": "T19",
+     "date": "2026-12-11"
     }
    ],
    "inForce": [
+    {
+     "text": "gates:findings",
+     "has": "Recorded is only for a defect outside the task"
+    },
     {
      "text": "gates:findings",
      "has": "destination"
@@ -818,15 +828,16 @@
   },
   {
    "id": "R018",
-   "rule": "A git push runs only on the owner's word this turn; since 2026-11-16 a plain push of a named work branch runs unasked, while main/master, force, delete, tags, mirror, odd flags or no branch named still need his word.",
-   "ru": "Пуш только по моему слову в этом ходе. С 16.11 обычный пуш рабочей ветки можно без спроса; main/master, force, delete, теги, mirror - только с моим словом.",
+   "rule": "A git push runs only on the owner's word this turn; since 2026-11-16 a plain push of a named work branch runs unasked, and since 2026-12-11 so does a plain push to main/master of a repository already pushed to (push-repos.mts); an unknown repository, force, delete, tags, mirror, odd flags or no branch named still need his word, and his yes to a new repository is remembered for every chat.",
+   "ru": "Пуш только по моему слову в этом ходе. С 16.11 обычный пуш рабочей ветки без спроса; с 11.12 и пуш в main/master репозитория, куда я уже пушил (моё «да» на новый репозиторий запоминается для всех чатов). Новый репозиторий, force, delete, теги, mirror - только с моим словом.",
    "layer": "plugin",
    "enforced": "hook+text",
-   "enforcer": "tools/hooks/push-guard.ts (+ consent.ts, own-words.mts)",
+   "enforcer": "tools/hooks/push-guard.ts (+ consent.ts, own-words.mts, push-repos.mts, push-words.mts)",
    "complaints": [
     "C13",
     "cl1",
-    "cl9"
+    "cl9",
+    "C45"
    ],
    "complaintChats": 2,
    "conflicts": [
@@ -846,12 +857,13 @@
     },
     {
      "file": "~/.claude/CLAUDE.md",
-     "anchor": "Acting without asking, bullet 2 (line 12)",
-     "date": "2026-11-16"
+     "anchor": "Acting without asking, bullet 2 (line 33) and Pushes (line 38)",
+     "date": "2026-12-11"
     },
     {
      "file": "tools/hooks/gates.ts",
-     "anchor": "habits: Ask first: a push to main or forced"
+     "anchor": "habits: Commit your own files when done and push; main of a repository already pushed to needs no question",
+     "date": "2026-12-11"
     },
     {
      "file": "tools/hooks/consent.ts",
@@ -861,9 +873,23 @@
     {
      "file": "<2026-11-17 investigation notes>",
      "anchor": "cluster 9 and C13 recurrence"
+    },
+    {
+     "file": "docs/COMPLAINTS.md",
+     "anchor": "C45",
+     "date": "2026-12-11"
+    },
+    {
+     "file": "docs/MEASUREMENTS.md",
+     "anchor": "M122",
+     "date": "2026-12-11"
     }
    ],
    "inForce": [
+    {
+     "text": "gates:habits",
+     "has": "main of a repository already pushed to needs no question"
+    },
     {
      "hook": "push-guard",
      "env": "MAKARASTY_PUSH_GUARD",
@@ -925,6 +951,11 @@
     {
      "file": "<2026-11-17 investigation notes>",
      "anchor": "section 4, C7"
+    },
+    {
+     "file": "tools/hooks/gates.ts",
+     "anchor": "asking: Words of theirs that read two ways are asked back; background steps before a question (T18)",
+     "date": "2026-12-11"
     }
    ],
    "inForce": [
@@ -1156,7 +1187,7 @@
    "sources": [
     {
      "file": "~/.claude/CLAUDE.md",
-     "anchor": "How to answer me, bullet 3 (line 6)"
+     "anchor": "How to answer me, bullet 6 (line 9)"
     },
     {
      "file": "tools/hooks/gates.ts",
@@ -1187,7 +1218,7 @@
    "sources": [
     {
      "file": "~/.claude/CLAUDE.md",
-     "anchor": "How to answer me, bullet 4 (line 7)",
+     "anchor": "How to answer me, bullet 7 (line 10)",
      "date": "2026-11-16"
     },
     {
@@ -1260,8 +1291,8 @@
   },
   {
    "id": "R028",
-   "rule": "Without asking, then report: run scoped tests/typecheck/build, start the dev server the task needs (after checking its port), fix what the own change broke, commit own files, push the work branch; the end-of-turn ask stays empty for all of this.",
-   "ru": "Без вопросов, потом отчёт: узкие тесты/typecheck/build, нужный dev-сервер, что сломал сам, коммит своих файлов, пуш рабочей ветки. Поле ask пустое.",
+   "rule": "Without asking, then report: run the tests of the changed files and those tied to them (the whole suite only for a release, a large merge, his ask or CI), typecheck/build, start the dev server the task needs (after checking its port), fix what the own change broke, commit own files, push; the end-of-turn ask stays empty for all of this.",
+   "ru": "Без вопросов, потом отчёт: тесты изменённых файлов и связанных с ними (весь набор - для релиза, большого мержа, по моей просьбе или CI), typecheck/build, нужный dev-сервер, что сломал сам, коммит своих файлов, пуш. Поле ask пустое.",
    "layer": "global",
    "enforced": "text",
    "enforcer": null,
@@ -1278,12 +1309,13 @@
    "sources": [
     {
      "file": "~/.claude/CLAUDE.md",
-     "anchor": "Acting without asking, bullets 1-2 (lines 11-12)",
+     "anchor": "Acting without asking, bullets 1-2 (lines 32-33)",
      "date": "2026-11-16"
     },
     {
      "file": "tools/hooks/gates.ts",
-     "anchor": "habits: Do without asking, then report"
+     "anchor": "habits: Do without asking, then report",
+     "date": "2026-12-11"
     },
     {
      "file": "docs/COMPLAINTS.md",
@@ -1297,6 +1329,17 @@
     {
      "file": "<2026-11-17 investigation notes>",
      "anchor": "cluster 1 (11-16 5c818b10)"
+    },
+    {
+     "file": "docs/COMPLAINTS.md",
+     "anchor": "C47",
+     "date": "2026-12-11"
+    }
+   ],
+   "inForce": [
+    {
+     "text": "gates:habits",
+     "has": "run the tests of the changed files and those tied to them"
     }
    ]
   },
@@ -1314,7 +1357,7 @@
    "sources": [
     {
      "file": "~/.claude/CLAUDE.md",
-     "anchor": "Acting without asking, bullet 2 (line 12)",
+     "anchor": "Acting without asking, bullet 2 (line 33)",
      "date": "2026-11-16"
     }
    ]
@@ -1333,7 +1376,7 @@
    "sources": [
     {
      "file": "~/.claude/CLAUDE.md",
-     "anchor": "Acting without asking, bullet 3 (line 13)"
+     "anchor": "Acting without asking, bullet 3 (line 34)"
     },
     {
      "file": "CLAUDE.md",
@@ -1358,7 +1401,7 @@
    "sources": [
     {
      "file": "~/.claude/CLAUDE.md",
-     "anchor": "Acting without asking, bullet 4 (line 14)"
+     "anchor": "Acting without asking, bullet 4 (line 35)"
     },
     {
      "file": "tools/hooks/gates.ts",
@@ -1393,7 +1436,7 @@
    "sources": [
     {
      "file": "~/.claude/CLAUDE.md",
-     "anchor": "Acting without asking, bullet 5 (line 15)",
+     "anchor": "Acting without asking, bullet 5 (line 36)",
      "date": "2026-10-06"
     },
     {
@@ -1434,8 +1477,8 @@
   },
   {
    "id": "R033",
-   "rule": "A reversible behaviour choice not on the ask-first list: build the recommended option (as a setting with that default where the product has settings), say so in one line, do not ask.",
-   "ru": "Обратимый выбор поведения вне списка «спрашивать»: делай рекомендуемый вариант (настройкой с этим значением по умолчанию), скажи одной строкой, не спрашивай.",
+   "rule": "A technical choice that can be undone and is not on the ask-first list: build the recommended option (as a setting with that default where the product has settings), say so in one line, do not ask. A look, a text or a flow he will see is shown as 2-3 variants before building (R158).",
+   "ru": "Обратимый технический выбор вне списка «спрашивать»: делай рекомендуемый вариант (настройкой с этим значением по умолчанию), скажи одной строкой, не спрашивай. Что я увижу (вид, текст, поток) - сначала 2-3 варианта.",
    "layer": "global",
    "enforced": "text",
    "enforcer": null,
@@ -1448,50 +1491,77 @@
     "C3",
     "C7",
     "C15",
-    "R019"
+    "R019",
+    "R158"
    ],
    "status": "active",
    "sources": [
     {
      "file": "~/.claude/CLAUDE.md",
-     "anchor": "Acting without asking, bullet 6 (line 16)"
+     "anchor": "Acting without asking, bullet 6 (line 37; narrowed to technical choices 2026-12-11)",
+     "date": "2026-12-11"
     },
     {
      "file": "tools/hooks/gates.ts",
-     "anchor": "habits: otherwise take the recommended option; asking: a question a checked fact settles is not asked"
+     "anchor": "habits: a technical choice that can be undone takes the recommended option; asking: a question a checked fact settles is not asked",
+     "date": "2026-12-11"
     },
     {
      "file": "<2026-11-17 investigation notes>",
      "anchor": "C3, C7, section 4"
+    },
+    {
+     "file": "docs/COMPLAINTS.md",
+     "anchor": "T18",
+     "date": "2026-12-11"
+    }
+   ],
+   "inForce": [
+    {
+     "text": "gates:habits",
+     "has": "a technical choice that can be undone takes the recommended option"
     }
    ]
   },
   {
    "id": "R034",
-   "rule": "Ask first: a push to main or forced, merge, release/tag, delete, anything sent off this machine, stopping a process the owner started, a real choice between approaches; the owner decides these himself.",
-   "ru": "Спрашивать до действия: пуш в main или force, мерж, релиз, удаление, всё, что уходит с машины, остановка моего процесса, реальный выбор из подходов.",
+   "rule": "Ask first: a first push to a new repository (the yes is kept for every chat), a forced push, merge, release/tag, delete, anything sent off this machine, stopping a process the owner started, a real choice between approaches; the owner decides these himself. Main of a repository already pushed to needs no question (since 2026-12-11).",
+   "ru": "Спрашивать до действия: первый пуш в новый репозиторий, force-пуш, мерж, релиз, удаление, всё, что уходит с машины, остановка моего процесса, реальный выбор из подходов. Пуш в main уже известного репозитория - без вопроса (с 11.12).",
    "layer": "global",
    "enforced": "hook+text",
-   "enforcer": "tools/hooks/push-guard.ts, delete-guard.ts, kill-guard.ts (partial: push, delete, kill only)",
+   "enforcer": "tools/hooks/push-guard.ts (new repository, force), delete-guard.ts, kill-guard.ts (partial: push, delete, kill only)",
    "complaints": [],
    "complaintChats": null,
    "conflicts": [
     "R033",
-    "C7"
+    "C7",
+    "R152"
    ],
    "status": "active",
    "sources": [
     {
      "file": "~/.claude/CLAUDE.md",
-     "anchor": "What I still decide, bullet 1 (line 19)"
+     "anchor": "What I still decide, bullet 1 (line 41)"
     },
     {
      "file": "tools/hooks/gates.ts",
-     "anchor": "habits: Ask first"
+     "anchor": "habits: Ask first: a first push to a new repository, a forced push",
+     "date": "2026-12-11"
     },
     {
      "file": "<2026-11-17 investigation notes>",
      "anchor": "D1"
+    },
+    {
+     "file": "docs/COMPLAINTS.md",
+     "anchor": "C45",
+     "date": "2026-12-11"
+    }
+   ],
+   "inForce": [
+    {
+     "text": "gates:habits",
+     "has": "Ask first: a first push to a new repository, a forced push"
     }
    ]
   },
@@ -1509,7 +1579,7 @@
    "sources": [
     {
      "file": "~/.claude/CLAUDE.md",
-     "anchor": "What I still decide, bullet 2 (line 20)"
+     "anchor": "What I still decide, bullet 2 (line 42)"
     },
     {
      "file": "tools/hooks/gates.ts",
@@ -1533,7 +1603,7 @@
    "sources": [
     {
      "file": "~/.claude/CLAUDE.md",
-     "anchor": "What I still decide, bullet 3 (line 21)"
+     "anchor": "What I still decide, bullet 3 (line 43)"
     },
     {
      "file": "tools/hooks/gates.ts",
@@ -1559,7 +1629,7 @@
    "sources": [
     {
      "file": "~/.claude/CLAUDE.md",
-     "anchor": "What I still decide, bullet 4 (line 22)"
+     "anchor": "What I still decide, bullet 4 (line 44)"
     }
    ]
   },
@@ -1582,7 +1652,7 @@
    "sources": [
     {
      "file": "~/.claude/CLAUDE.md",
-     "anchor": "Agents, bullet 1 (line 25)",
+     "anchor": "Agents, bullet 1 (line 63)",
      "date": "2026-11-10"
     },
     {
@@ -1668,7 +1738,7 @@
    "sources": [
     {
      "file": "~/.claude/CLAUDE.md",
-     "anchor": "Agents, bullet 2 (line 26)"
+     "anchor": "Agents, bullet 2 (line 64)"
     },
     {
      "file": "docs/COMPLAINTS.md",
@@ -1695,7 +1765,7 @@
    "sources": [
     {
      "file": "~/.claude/CLAUDE.md",
-     "anchor": "This machine, bullet 1 (line 29)"
+     "anchor": "This machine, bullet 1 (line 78)"
     },
     {
      "file": "~/.claude/makarasty/profile.md",
@@ -1709,8 +1779,8 @@
   },
   {
    "id": "R042",
-   "rule": "Scope checks first (single project, single file, --changed); the whole suite only for a release, a large merge or an explicit ask; scope checks to the files touched.",
-   "ru": "Сначала узкие проверки (один проект, файл, --changed). Весь набор - только для релиза, большого мержа или по просьбе.",
+   "rule": "Scope checks first (single project, single file, --changed); the whole suite only for a release, a large merge, an explicit ask or CI; scope checks to the files touched.",
+   "ru": "Сначала узкие проверки (один проект, файл, --changed). Весь набор - только для релиза, большого мержа, по просьбе или CI.",
    "layer": "global",
    "enforced": "text",
    "enforcer": null,
@@ -1723,7 +1793,7 @@
    "sources": [
     {
      "file": "~/.claude/CLAUDE.md",
-     "anchor": "This machine, bullet 3 (line 31)"
+     "anchor": "This machine, bullet 3 (line 80)"
     },
     {
      "file": "tools/hooks/gates.ts",
@@ -1732,6 +1802,11 @@
     {
      "file": "<project>/CLAUDE.md",
      "anchor": "Commands (run the narrowest one)"
+    },
+    {
+     "file": "tools/hooks/gates.ts",
+     "anchor": "habits: run the tests of the changed files and those tied to them",
+     "date": "2026-12-11"
     }
    ]
   },
@@ -1752,7 +1827,7 @@
    "sources": [
     {
      "file": "~/.claude/CLAUDE.md",
-     "anchor": "This machine, bullet 5 (line 33)"
+     "anchor": "This machine, bullet 5 (line 82)"
     },
     {
      "file": "<project>/CLAUDE.md",
@@ -1778,7 +1853,7 @@
    "sources": [
     {
      "file": "~/.claude/CLAUDE.md",
-     "anchor": "ast-grep section (lines 36-40)"
+     "anchor": "ast-grep section (lines 89-93)"
     },
     {
      "file": "<project>/CLAUDE.md",
@@ -1800,7 +1875,7 @@
    "sources": [
     {
      "file": "~/.claude/CLAUDE.md",
-     "anchor": "svalka section (line 43)"
+     "anchor": "svalka section (line 96)"
     }
    ]
   },
@@ -1891,8 +1966,8 @@
   },
   {
    "id": "R049",
-   "rule": "Report in this order: what happened, why, what you did, what the person must do.",
-   "ru": "Отчёт по порядку: что случилось, почему, что сделал, что должен сделать я.",
+   "rule": "Report in this order: what happened, why, what you did, what the person must do (superseded 2026-12-11 by the verdict-first shape in `delivery`, R148 and R155).",
+   "ru": "Отчёт по порядку: что случилось, почему, что сделал, что должен сделать я: устарело с 11.12, теперь первая строка - вердикт и что нужно от меня.",
    "layer": "plugin",
    "enforced": "text",
    "enforcer": null,
@@ -1901,14 +1976,15 @@
    ],
    "complaintChats": null,
    "conflicts": [
-    "R077",
-    "C11"
+    "R148",
+    "R155"
    ],
-   "status": "active",
+   "status": "stale",
    "sources": [
     {
      "file": "tools/hooks/gates.ts",
-     "anchor": "habits: Report in this order"
+     "anchor": "habits: Report in this order (removed 2026-12-11; the answer shape is in delivery)",
+     "date": "2026-12-11"
     },
     {
      "file": "docs/COMPLAINTS.md",
@@ -1917,8 +1993,14 @@
     {
      "file": "<2026-11-17 investigation notes>",
      "anchor": "D4, C11"
+    },
+    {
+     "file": "docs/COMPLAINTS.md",
+     "anchor": "C48",
+     "date": "2026-12-11"
     }
-   ]
+   ],
+   "note": "2026-12-11: removed from `habits` after the owner read it as «как книжку» and picked verdict first [M122]."
   },
   {
    "id": "R050",
@@ -3606,8 +3688,8 @@
   },
   {
    "id": "R148",
-   "rule": "Answers go in chat: a one-line verdict, a small table for several facts, a clickable link to each file and chat the answer rests on. A file (HTML, PDF, document, artifact) only when he asks for one or the content cannot fit chat; a standing 'files are HTML on my Desktop' says what a file looks like, not that one is made. One named file is that file: no sweep of other folders.",
-   "ru": "Ответ в чате: вердикт одной строкой, маленькая таблица, если фактов несколько, ссылки на файлы и чаты, на которых он стоит. Файл (HTML, PDF, документ) только по моей просьбе или если в чат не влезает. Назвал один файл: это тот файл, без обхода всех папок.",
+   "rule": "Answers go in chat, written for someone who read none of it: the first line is the verdict and what is needed from him, then prose on why and the open nuances with one real example each, every term or label explained on first use (internal ones such as run numbers or measurement ids left out), nothing said twice, the check last, a small table for several facts, a clickable link to each file and chat the answer rests on. A file (HTML, PDF, document, artifact) only when he asks for one or the content cannot fit chat; a standing 'files are HTML on my Desktop' says what a file looks like, not that one is made.",
+   "ru": "Ответ в чате для того, кто ничего не читал: первая строка - вердикт и что нужно от меня; потом проза про «почему» и открытые нюансы с одним настоящим примером; термин или метка объяснены при первом упоминании (внутренние вроде номера прогона или M-номера не нужны); ничего дважды; «Чем проверено» в конце; маленькая таблица, если фактов несколько; ссылки на файлы и чаты. Файл (HTML, PDF, документ) только по моей просьбе или если в чат не влезает.",
    "layer": "plugin",
    "enforced": "text",
    "enforcer": null,
@@ -3625,7 +3707,7 @@
     {
      "file": "tools/hooks/gates.ts",
      "anchor": "delivery",
-     "date": "2026-11-23"
+     "date": "2026-12-11"
     },
     {
      "file": "tools/skills/report/SKILL.md",
@@ -3636,12 +3718,21 @@
      "file": "<project memory>/MEMORY.md",
      "anchor": "files to owner are html on desktop",
      "date": "2026-11-23"
+    },
+    {
+     "file": "docs/COMPLAINTS.md",
+     "anchor": "C48",
+     "date": "2026-12-11"
     }
    ],
    "inForce": [
     {
      "text": "gates:delivery",
      "has": "Answers go in the chat"
+    },
+    {
+     "text": "gates:delivery",
+     "has": "the first line is the verdict and what is needed from the person"
     }
    ],
    "field": {
@@ -3766,6 +3857,491 @@
     "regex": "(агентских час|в часах|часах агентск|часы агентск)",
     "since": "2026-12-10"
    }
+  },
+  {
+   "complaintChats": null,
+   "conflicts": [
+    "R018",
+    "R034"
+   ],
+   "status": "active",
+   "id": "R152",
+   "rule": "A plain push to main/master of a repository already pushed to runs with no question; a new repository asks once and his yes is kept for every chat (one record file per repository, written only by the hook); «в X без спроса не пушить» forgets it. Seeded with the repositories he said yes to in the 30 days before.",
+   "ru": "Пуш в main/master репозитория, куда я уже пушил, идёт без вопроса; новый репозиторий спрашивает один раз, моё «да» помнится для всех чатов; «в X без спроса не пушить» это забывает.",
+   "layer": "plugin",
+   "enforced": "hook+text",
+   "enforcer": "tools/hooks/push-guard.ts, push-repos.mts, push-words.mts, push-repos-seed.mts",
+   "complaints": [
+    "C45"
+   ],
+   "sources": [
+    {
+     "file": "tools/hooks/push-guard.ts",
+     "anchor": "header comment: 2026-12-11 known repositories",
+     "date": "2026-12-11"
+    },
+    {
+     "file": "docs/COMPLAINTS.md",
+     "anchor": "C45",
+     "date": "2026-12-11"
+    },
+    {
+     "file": "~/.claude/CLAUDE.md",
+     "anchor": "Acting without asking, Pushes (line 38)",
+     "date": "2026-12-11"
+    },
+    {
+     "file": "tools/hooks/gates.ts",
+     "anchor": "habits: main of a repository already pushed to needs no question",
+     "date": "2026-12-11"
+    },
+    {
+     "file": "docs/MEASUREMENTS.md",
+     "anchor": "M122",
+     "date": "2026-12-11"
+    }
+   ],
+   "inForce": [
+    {
+     "text": "gates:habits",
+     "has": "main of a repository already pushed to needs no question"
+    },
+    {
+     "hook": "push-guard",
+     "env": "MAKARASTY_PUSH_GUARD",
+     "canary": {
+      "fn": "yesToPush",
+      "args": [
+       "Пушим 3 коммита?",
+       "Да, пушь"
+      ],
+      "is": true
+     }
+    }
+   ],
+   "measured": "2026-12-11 [M122]: 368 push asks in 30 days, 13 «нет» of about 205 answers (6 %), none about the files a push carried; 74 of 142 chats asked twice or more."
+  },
+  {
+   "complaintChats": null,
+   "conflicts": [
+    "R043"
+   ],
+   "status": "active",
+   "id": "R153",
+   "rule": "Before the final report the chat clears what it left: running background shells, repository copies (worktrees) it added, its files in the project's temp folder; the end-of-turn box is refused once per distinct leftover set naming them, and a worktree outside <repo>/tmp, temp, .tmp or .claude/worktrees is refused.",
+   "ru": "Перед финальным отчётом чат убирает за собой: фоновые команды, свои worktree, свои файлы во временной папке проекта; ход с остатками возвращается один раз с их списком; worktree вне tmp/temp/.tmp проекта или .claude/worktrees не создаётся.",
+   "layer": "plugin",
+   "enforced": "hook+text",
+   "enforcer": "tools/hooks/leftovers.ts, git-guard.ts",
+   "complaints": [
+    "C46"
+   ],
+   "sources": [
+    {
+     "file": "tools/hooks/leftovers.ts",
+     "anchor": "header comment",
+     "date": "2026-12-11"
+    },
+    {
+     "file": "docs/COMPLAINTS.md",
+     "anchor": "C46",
+     "date": "2026-12-11"
+    },
+    {
+     "file": "tools/hooks/gates.ts",
+     "anchor": "habits: clear your own files from the project's temp folder (repository copies live there too)",
+     "date": "2026-12-11"
+    },
+    {
+     "file": "docs/MEASUREMENTS.md",
+     "anchor": "M122",
+     "date": "2026-12-11"
+    }
+   ],
+   "inForce": [
+    {
+     "text": "gates:habits",
+     "has": "repository copies live there too"
+    },
+    {
+     "hook": "leftovers",
+     "env": "MAKARASTY_LEFTOVERS",
+     "canary": {
+      "fn": "inTemp",
+      "args": [
+       "C:/p",
+       "C:/p/tmp/wt-a"
+      ],
+      "is": true
+     },
+     "via": "gates"
+    }
+   ],
+   "measured": "2026-12-11 [M122]: worktrees at the drive root in 8+ chats, about 9 GB freed on 12-09; about 9 chats asked for the clean-up by hand."
+  },
+  {
+   "complaintChats": null,
+   "conflicts": [
+    "R001",
+    "R042"
+   ],
+   "status": "active",
+   "id": "R154",
+   "rule": "Tests: run those of the changed files and those tied to them, the whole suite only for a release, a large merge, his ask or CI; «тесты не запускал» is refused once when an edited file has a test beside it and no run (or subagent brief) named it after the edit, with the narrow command in the refusal.",
+   "ru": "Тесты: запускай тесты изменённых файлов и связанных с ними, весь набор - для релиза, большого мержа, по моей просьбе или CI; «тесты не запускал» не проходит, если рядом с изменённым файлом есть тест и его не запускали.",
+   "layer": "plugin",
+   "enforced": "hook+text",
+   "enforcer": "tools/hooks/verify-guard.ts (untestedLines, TESTS_MESSAGE)",
+   "complaints": [
+    "C47"
+   ],
+   "sources": [
+    {
+     "file": "tools/hooks/verify-guard.ts",
+     "anchor": "testCandidates, ranTest, untestedLines, TESTS_MESSAGE",
+     "date": "2026-12-11"
+    },
+    {
+     "file": "docs/COMPLAINTS.md",
+     "anchor": "C47",
+     "date": "2026-12-11"
+    },
+    {
+     "file": "tools/hooks/gates.ts",
+     "anchor": "habits: run the tests of the changed files and those tied to them",
+     "date": "2026-12-11"
+    },
+    {
+     "file": "docs/MEASUREMENTS.md",
+     "anchor": "M122",
+     "date": "2026-12-11"
+    }
+   ],
+   "inForce": [
+    {
+     "text": "gates:habits",
+     "has": "run the tests of the changed files and those tied to them"
+    },
+    {
+     "hook": "verify-guard",
+     "env": "MAKARASTY_VERIFY_GUARD",
+     "canary": {
+      "fn": "testCandidates",
+      "args": [
+       "C:/p/src/a.ts"
+      ],
+      "match": "a\\.test\\.ts"
+     }
+    }
+   ],
+   "measured": "2026-12-11 [M122]: 18 of 28 harsh «не доделал» complaints followed a «не проверено» the chat could have checked [M100]; full-suite runs reported for small changes (59,437 tests)."
+  },
+  {
+   "complaintChats": null,
+   "conflicts": [
+    "R148",
+    "R049"
+   ],
+   "status": "active",
+   "id": "R155",
+   "rule": "The final answer opens with the verdict and what is needed from him and carries no internal label he never saw (measurement or rule id, «прогон/раунд/волна/агент N», «вариант B») unexplained; one that does is sent back once. «Не могу» or no access is no end: another way is tried first (tool search, the local way in, a research or cheap-model agent) and what was tried is said; an answer that hands the job back with nothing tried in the turn is sent back once.",
+   "ru": "Финальный ответ начинается с вердикта и что нужно от меня, без внутренних меток, которых я не видел (M-номера, R-номера, «прогон 4», «вариант B») без объяснения; с такой меткой ответ возвращается один раз. «Не могу» и «нет доступа» - не конец: сначала другой путь; ответ, который отдаёт работу обратно, ничего не попробовав, возвращается один раз.",
+   "layer": "plugin",
+   "enforced": "hook+text",
+   "enforcer": "tools/hooks/answer-guard.ts (unseenLabels, giveUp)",
+   "complaints": [
+    "C48"
+   ],
+   "sources": [
+    {
+     "file": "tools/hooks/answer-guard.ts",
+     "anchor": "header comment, unseenLabels, giveUp",
+     "date": "2026-12-11"
+    },
+    {
+     "file": "docs/COMPLAINTS.md",
+     "anchor": "C48",
+     "date": "2026-12-11"
+    },
+    {
+     "file": "tools/hooks/gates.ts",
+     "anchor": "delivery: the first line is the verdict; habits: «Не могу» or no access is no end",
+     "date": "2026-12-11"
+    },
+    {
+     "file": "docs/MEASUREMENTS.md",
+     "anchor": "M122",
+     "date": "2026-12-11"
+    }
+   ],
+   "inForce": [
+    {
+     "text": "gates:delivery",
+     "has": "the first line is the verdict and what is needed from the person"
+    },
+    {
+     "text": "gates:habits",
+     "has": "or no access is no end"
+    },
+    {
+     "hook": "answer-guard",
+     "env": "MAKARASTY_ANSWER_GUARD",
+     "canary": {
+      "fn": "unseenLabels",
+      "args": [
+       "Итог по M120: всё сделано.",
+       ""
+      ],
+      "match": "M120"
+     },
+     "via": "gates"
+    },
+    {
+     "hook": "answer-guard",
+     "env": "MAKARASTY_ANSWER_GUARD",
+     "canary": {
+      "fn": "giveUp",
+      "args": [
+       "Нет доступа, сделай вручную.",
+       false
+      ],
+      "match": "вручную"
+     },
+     "via": "gates"
+    }
+   ],
+   "measured": "2026-12-11 [M122]: finals with «M120», «прогон 4», «held-out» unexplained, «нет доступа» handed back with nothing tried; tuned on 8,627 real final answers (COMPLAINTS C48)."
+  },
+  {
+   "complaintChats": null,
+   "conflicts": [],
+   "status": "active",
+   "id": "R156",
+   "rule": "A decision he changed is fixed in every loaded place that states it (global CLAUDE.md, profile, answers, memory, session texts, rules registry); once a day a chat's first start in a project is told the dead paths those files name (forge/links.mts), and release.mts prints them.",
+   "ru": "Изменённое решение правится во всех загружаемых местах, где оно записано (глобальный CLAUDE.md, профиль, ответы, память, тексты сессии, реестр правил); раз в день первый чат проекта получает список мёртвых путей из этих файлов.",
+   "layer": "plugin",
+   "enforced": "hook+text",
+   "enforcer": "tools/hooks/stale-links.ts, tools/skills/forge/links.mts, release.mts",
+   "complaints": [
+    "C49"
+   ],
+   "sources": [
+    {
+     "file": "tools/hooks/stale-links.ts",
+     "anchor": "header comment, wording",
+     "date": "2026-12-11"
+    },
+    {
+     "file": "tools/skills/forge/links.mts",
+     "anchor": "header",
+     "date": "2026-12-11"
+    },
+    {
+     "file": "docs/COMPLAINTS.md",
+     "anchor": "C49",
+     "date": "2026-12-11"
+    },
+    {
+     "file": "tools/hooks/gates.ts",
+     "anchor": "habits: A changed decision is fixed in every loaded place",
+     "date": "2026-12-11"
+    },
+    {
+     "file": "docs/MEASUREMENTS.md",
+     "anchor": "M122",
+     "date": "2026-12-11"
+    }
+   ],
+   "inForce": [
+    {
+     "text": "gates:habits",
+     "has": "A changed decision is fixed in every loaded place"
+    },
+    {
+     "hook": "stale-links",
+     "env": "MAKARASTY_STALE_LINKS",
+     "canary": {
+      "fn": "wording",
+      "args": [
+       [
+        {
+         "file": "a.md",
+         "line": 1,
+         "ref": "old.mjs"
+        }
+       ],
+       "2026-12-11",
+       "links.mts"
+      ],
+      "match": "old\\.mjs"
+     },
+     "via": "gates"
+    }
+   ],
+   "measured": "2026-12-11 [M122]: loaded texts named files that no longer exist (compact-old.mjs in answers.md); fact age and neighbours designed, not built."
+  },
+  {
+   "complaintChats": null,
+   "conflicts": [],
+   "status": "active",
+   "id": "R157",
+   "rule": "Finished work from every chat is one Desktop page «✅ Сделано — <date>.html», one section per chat, merged under a lock; a page waiting on his pick starts with «❓»; check.mts fails a Desktop page without the mark and a done page written alone.",
+   "ru": "Сделанное из всех чатов - одна страница на рабочем столе «✅ Сделано — <дата>.html», раздел на чат; страница, которая ждёт моего выбора, начинается с «❓»; check.mts не пропускает страницу без метки и одиночную страницу «сделано».",
+   "layer": "plugin",
+   "enforced": "test",
+   "enforcer": "tools/skills/report/day.mts, report.mts, check.mts (selftest.mts: day page, concurrency, names)",
+   "complaints": [
+    "C50"
+   ],
+   "sources": [
+    {
+     "file": "tools/skills/report/day.mts",
+     "anchor": "header comment",
+     "date": "2026-12-11"
+    },
+    {
+     "file": "docs/COMPLAINTS.md",
+     "anchor": "C50",
+     "date": "2026-12-11"
+    },
+    {
+     "file": "tools/skills/report/check.mts",
+     "anchor": "Desktop naming checks (dayPages, nameProblem, onDesktop)",
+     "date": "2026-12-11"
+    }
+   ],
+   "inForce": [
+    {
+     "text": "tools:skills/report/day.mts",
+     "has": "Сделано — "
+    },
+    {
+     "text": "tools:skills/report/check.mts",
+     "has": "the page of the day"
+    }
+   ]
+  },
+  {
+   "complaintChats": null,
+   "conflicts": [
+    "R033",
+    "R019"
+   ],
+   "status": "active",
+   "id": "R158",
+   "rule": "Words of his that read two ways are asked back with 2-3 readings and an example each, never guessed; a look, text or flow he will see is shown as 2-3 variants before building; before a question that waits on him, every step that does not need the answer starts in the background.",
+   "ru": "Слова, которые читаются двояко, переспрашивай: 2-3 прочтения с примером, не угадывай; вид, текст или поток, который я увижу, - сначала 2-3 варианта; перед вопросом, который ждёт меня, запусти в фоне всё, что от ответа не зависит.",
+   "layer": "plugin",
+   "enforced": "text",
+   "enforcer": "tools/hooks/gates.ts (asking, habits)",
+   "complaints": [
+    "T18"
+   ],
+   "sources": [
+    {
+     "file": "tools/hooks/gates.ts",
+     "anchor": "asking: Words of theirs that read two ways are asked back; habits: a real choice between approaches (2-3 variants)",
+     "date": "2026-12-11"
+    },
+    {
+     "file": "~/.claude/CLAUDE.md",
+     "anchor": "Acting without asking, bullet 6 (line 37)",
+     "date": "2026-12-11"
+    },
+    {
+     "file": "docs/COMPLAINTS.md",
+     "anchor": "T18",
+     "date": "2026-12-11"
+    },
+    {
+     "file": "tools/skills/forge/SKILL.md",
+     "anchor": "section 4",
+     "date": "2026-12-11"
+    }
+   ],
+   "inForce": [
+    {
+     "text": "gates:asking",
+     "has": "read two ways are asked back"
+    },
+    {
+     "text": "gates:asking",
+     "has": "start in the background every step that does not need the answer"
+    },
+    {
+     "text": "gates:habits",
+     "has": "2-3 variants before building"
+    }
+   ]
+  },
+  {
+   "complaintChats": null,
+   "conflicts": [
+    "R012"
+   ],
+   "status": "active",
+   "id": "R159",
+   "rule": "A task item is done now if small, else handed to an agent or a session this chat starts; «recorded» is only for a defect outside the task, never a way to leave the task unfinished.",
+   "ru": "Пункт задачи делается сразу, если мелкий, иначе передаётся агенту или сессии, которую чат запускает сам; «записано» - только для дефекта вне задачи.",
+   "layer": "plugin",
+   "enforced": "text",
+   "enforcer": "tools/hooks/gates.ts (findings)",
+   "complaints": [
+    "T19"
+   ],
+   "sources": [
+    {
+     "file": "tools/hooks/gates.ts",
+     "anchor": "findings: Recorded is only for a defect outside the task",
+     "date": "2026-12-11"
+    },
+    {
+     "file": "docs/COMPLAINTS.md",
+     "anchor": "T19",
+     "date": "2026-12-11"
+    }
+   ],
+   "inForce": [
+    {
+     "text": "gates:findings",
+     "has": "a task item is done now if small"
+    }
+   ]
+  },
+  {
+   "complaintChats": null,
+   "conflicts": [
+    "R001"
+   ],
+   "status": "active",
+   "id": "R160",
+   "rule": "A claim in a README, rule or doc names its proof (test, measurement, benchmark, complaint) or says «не доказано».",
+   "ru": "Утверждение в README, правиле или документе называет своё доказательство (тест, замер, бенчмарк, жалобу) или говорит «не доказано».",
+   "layer": "plugin",
+   "enforced": "text",
+   "enforcer": "tools/hooks/gates.ts (habits)",
+   "complaints": [
+    "T20"
+   ],
+   "sources": [
+    {
+     "file": "tools/hooks/gates.ts",
+     "anchor": "habits: A claim in a README, rule or doc names its proof",
+     "date": "2026-12-11"
+    },
+    {
+     "file": "docs/COMPLAINTS.md",
+     "anchor": "T20",
+     "date": "2026-12-11"
+    }
+   ],
+   "inForce": [
+    {
+     "text": "gates:habits",
+     "has": "or says «не доказано»"
+    }
+   ],
+   "gap": "text only; the README of this repo built that way is its own task (COMPLAINTS T20)"
   }
  ],
  "industry": [

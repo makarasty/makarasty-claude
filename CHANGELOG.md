@@ -1,5 +1,33 @@
 # Changelog
 
+## makarasty-tools 1.20.143 — 2026-12-11
+
+The owner's complaints of 2026-12-11, each checked against 30 days of transcripts [M122], put to him as options, built
+as he picked (docs/COMPLAINTS.md C45-C50, T18-T20; registry R152-R160).
+
+- **Pushes to a known repository need no word.** 13 «нет» of ~205 push answers in 30 days, none about what a push
+  carried; 74 of 142 chats asked twice or more. A plain push to main/master of a repository already pushed to now
+  runs; a new repository asks once and his yes holds for every chat (one record file per repository, written only by
+  the hook, every push URL checked); «без спроса не пушь» forgets it. Seeded with 9 repositories from his yeses.
+- **Leftovers at the end of the work** (`leftovers.ts`): the end-of-turn box is sent back once with the background
+  shells, worktrees and temp files this chat left; worktrees go under the project's temp folder, not the drive root.
+- **Tests:** «тесты не запускал» no longer passes when an edited file has a test beside it and nothing ran it; the
+  session text says tests of the changed files, the whole suite only for a release, a large merge, his ask or CI.
+- **The final answer** (`answer-guard.ts`): sent back once when it carries an internal label he never saw and did not
+  get explained («M120», «прогон 4»), or hands the job back («нет доступа», «вручную») with nothing tried. The
+  session text gives the shape: verdict and what is needed from him first, then why and the open nuances.
+- **Asking:** words that read two ways are asked back with readings and examples; a look he will see is shown as
+  variants first; background work starts before a question that waits on him. His global rule on reversible choices
+  is narrowed to technical ones.
+- **Unfinished items:** «recorded» is only for a defect outside the task; a task item is done now or handed to an agent
+  or session the chat starts.
+- **Dead references** (`forge/links.mts`, `stale-links.ts`): paths named in the global CLAUDE.md, profile, answers,
+  memory and session texts are checked; a chat's first start of the day is told its project's dead ones; release.mts
+  prints them. Neighbour awareness and fact age are designed, not built (owner: «слишком сыро»).
+- **Report pages:** finished work joins one «✅ Сделано — <date>.html» a day, a section per chat; a page waiting on him
+  starts with «❓»; check.mts fails a Desktop page without the mark.
+- Session texts grew by 1,283 characters per chat (budgets in gates.test.ts raised to match).
+
 ## makarasty-tools 1.20.142 — 2026-12-11
 
 - **Title status: a chat that handed its item to another chat is done, not 🟠.** The owner: «У этого чата был

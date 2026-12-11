@@ -10,6 +10,7 @@ import { readFileSync, writeFileSync, mkdirSync, existsSync, renameSync, realpat
 import { dirname, resolve, extname, basename, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { decodeRaw, type Raw8 } from './crop.mts';
+import { ASK, mergeDay, onDesktop } from './day.mts';
 
 export interface BuildOptions {
   readonly chat?: string | undefined;
@@ -25,6 +26,7 @@ export interface BuildResult {
   readonly title: string;
   readonly questions: number;
   readonly chats: string[];
+  readonly kind: 'text' | 'report' | 'decide';
 }
 
 /** A picture, clip or scene named in an ask block: its caption, the file as written, and what follows its "#". */
@@ -385,7 +387,8 @@ export function build(md: string, baseDir = '.', options: BuildOptions = {}): Bu
       try {
         r = existsSync(file) ? decodeRaw(readFileSync(file)) : null;
       } catch {
-        r = null; // a broken PNG is reported by the shot check, not here
+        // a broken PNG is reported by the shot check, not here
+        r = null;
       }
       raws.set(file, r);
     }
@@ -899,7 +902,7 @@ ${askSrc}
 ${script(own('player.js'))}${script(own('page.js'))}</body></html>
 `;
   if (kinds.done.length > 0 && kinds.open.length > 0) errors.push(`questions ${kinds.done.join(', ')} report done work (keep or go back) and ${kinds.open.join(', ')} ask an open choice: two documents, a report «что сделано» and a decision page «что решить», each built on its own (FORMS.md)`);
-  return { html, errors, notes, words: total, title, questions: qn, chats: asks.map((a) => a.to) };
+  return { html, errors, notes, words: total, title, questions: qn, chats: asks.map((a) => a.to), kind };
 }
 
 // Windows refuses <>:"/\|?* in a file name, and a ":" silently makes an empty file with a hidden stream instead.
@@ -978,7 +981,15 @@ if (entry !== undefined && entry !== '' && import.meta.url === pathToFileURL(rea
   }
   const dir = dirname(resolve(out));
   const ext = extname(out) === '' ? '.html' : extname(out);
-  const file = join(dir, `${safeName(basename(out, extname(out)))}${ext}`);
+  // On the Desktop a page that waits on a choice is «❓ <topic>»; finished work joins the chat's section of the day page (day.mts).
+  const desk = onDesktop(out);
+  if (desk && r.kind !== 'decide') {
+    const day = await mergeDay(dir, chat, r.title, r.html);
+    console.log(`wrote ${day} (section of ${chat}; ${r.words} words, about ${Math.max(1, Math.round(r.words / 180))} min to read)`);
+    process.exit(0);
+  }
+  const topic = safeName(basename(out, extname(out)).replace(/^[✅❓]\s*/u, ''));
+  const file = join(dir, `${desk ? ASK : ''}${topic}${ext}`);
   mkdirSync(dir, { recursive: true });
   // Write beside and rename, so a reader never opens a half-written page.
   const tmp = `${file}.${process.pid}.tmp`;

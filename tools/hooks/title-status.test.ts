@@ -11,7 +11,9 @@ const BASH = 'Command running in background with ID: b7k2m9q1x. Output is being 
 const ENDED = '<task-notification>\n<task-id>a873b2eaf68736590</task-id>\n<tool-use-id>toolu_01T</tool-use-id>\n<output-file>C:\\x.output</output-file>\n<status>completed</status>\n<summary>Agent "Research" finished</summary>\n</task-notification>'
 
 // Let the title queue and the fake app's answers run.
-const settle = async (): Promise<void> => { for (let i = 0; i < 300; i++) await Promise.resolve() }
+// Microtask turns, not time: each hook between the call and the rename adds a few. 300 ran out on 2026-12-11 when
+// leftovers, answer-guard and stale-links joined the chain (removing any one alone did not help); the title was right, only later.
+const settle = async (): Promise<void> => { for (let i = 0; i < 3000; i++) await Promise.resolve() }
 
 // The desktop app beneath the hooks: one title, renamed as set_session_title asks; get_session answers like the app.
 // agents: what $.agent.list() answers (a function, so a test can change it between turns), or 'deny' when the list fails.

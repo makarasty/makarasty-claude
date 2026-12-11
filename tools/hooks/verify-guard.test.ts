@@ -1,10 +1,10 @@
 import { expect, mock, test } from 'claude-code/testing'
 import type { Engine } from 'claude-code/testing'
 import type { On } from 'claude-code'
-import { MESSAGE, RESEARCH, claimLines, freshResearch, noteTool, researchRefusal } from './verify-guard.ts'
+import { MESSAGE, RESEARCH, TESTS_MESSAGE, claimLines, freshResearch, noteTool, ranTest, researchRefusal, testCandidates } from './verify-guard.ts'
 import { mcpCall } from './test-events.ts'
 
-function world(on: On, env: Record<string, string> = {}) {
+function world(on: On, env: Record<string, string> = {}, present: readonly string[] = []) {
   const ran: string[] = []
   on('tool.call', (_$, e) => { ran.push(e.tool); return { result: 'ok' } })
   on('prompt.submit', (_$, e) => ({ text: e.text }))
@@ -12,7 +12,7 @@ function world(on: On, env: Record<string, string> = {}) {
   mock.clock(on, { now: 1_000_000 })
   on('session.id', () => ({ value: 's1' }))
   on('session.cwd', () => ({ value: '/work' }))
-  on('fs.exists', () => ({ value: false }))
+  on('fs.exists', (_$, e) => ({ value: present.includes(e.path.replaceAll('\\', '/').replace(/^[A-Za-z]:/u, '')) }))
   on('fs.read', () => ({ deny: 'ENOENT' }))
   return ran
 }
@@ -94,6 +94,100 @@ test('no edit, or a status recap with no claim, passes', async ($, on) => {
   await $.tool.call(edit('/work/a.ts'))
   await $.tool.call(wrap('Начал правку a.ts, осталось два места.'))
   expect(ran).toEqual(['mcp__ccd_turn__wrap_up', 'Edit', 'mcp__ccd_turn__wrap_up'])
+})
+
+// 12-11: "tests not run" is no longer a pass when the edited code has a test file and none ran after the edit.
+const ADMIT = 'Исправил баг в a.ts, тесты не запускал.'
+const denied = (r: unknown): boolean => JSON.stringify(r).includes('"deny"')
+
+test('tests: edited a.ts with a.test.ts beside it, "тесты не запускал": refused naming the test and the narrow command, then the second call passes', async ($, on) => {
+  const ran = world(on, {}, ['/work/a.test.ts'])
+  await $.tool.call(edit('/work/a.ts'))
+  const r = JSON.stringify(await $.tool.call(wrap(ADMIT)))
+  expect(r).toContain('/work/a.test.ts: npx vitest run /work/a.test.ts')
+  expect(r).toContain(TESTS_MESSAGE.slice(0, 40))
+  await $.tool.call(wrap(ADMIT))
+  expect(ran.filter((t) => t === 'mcp__ccd_turn__wrap_up').length).toBe(1)
+})
+
+test('tests: a run naming the test file, its stem or a related run after the edit passes; one before the edit, or another file, does not', async ($, on) => {
+  world(on, {}, ['/work/a.test.ts', '/work/tests/b.spec.ts'])
+  for (const c of ['npx vitest run /work/a.test.ts', 'node --test a.test.ts', 'npx vitest run --changed', 'npm test']) {
+    await $.tool.call(edit('/work/a.ts')); await $.tool.call(bash(c))
+    expect([c, denied(await $.tool.call(wrap(ADMIT)))]).toEqual([c, false])
+  }
+  await $.tool.call(bash('npx vitest run /work/a.test.ts')); await $.tool.call(edit('/work/a.ts'))
+  expect(denied(await $.tool.call(wrap(ADMIT)))).toBe(true)
+  await $.tool.call(wrap(ADMIT))
+  for (const c of ['npx vitest run other.test.ts', 'git commit -m "a.test.ts"', 'npx tsc --noEmit']) {
+    await $.tool.call(edit('/work/a.ts')); await $.tool.call(bash(c))
+    expect([c, denied(await $.tool.call(wrap(ADMIT)))]).toEqual([c, true])
+    await $.tool.call(wrap(ADMIT))
+  }
+  await $.tool.call(edit('/work/b.ts')); await $.tool.call(bash('npx vitest run b'))
+  expect(denied(await $.tool.call(wrap('Fixed b.ts, ничего больше не запускал.')))).toBe(false)
+})
+
+test('tests: no test file keeps the admission passing as before', async ($, on) => {
+  world(on)
+  await $.tool.call(edit('/work/a.ts'))
+  expect(denied(await $.tool.call(wrap(ADMIT)))).toBe(false)
+})
+
+test('tests: a reason the test cannot run here, or MAKARASTY_VERIFY_GUARD=off, keeps the admission passing', async ($, on) => {
+  const ran = world(on, {}, ['/work/a.test.ts'])
+  for (const why of ['нужен телефон', 'needs a device', 'Linux-only', 'нужен логин', 'платный API']) {
+    await $.tool.call(edit('/work/a.ts'))
+    expect([why, denied(await $.tool.call(wrap(`Исправил a.ts, тесты не запускал: ${why}.`)))]).toEqual([why, false])
+  }
+  expect(ran.filter((t) => t === 'mcp__ccd_turn__wrap_up').length).toBe(5)
+})
+
+test('tests: MAKARASTY_VERIFY_GUARD=off drops the test refusal', async ($, on) => {
+  world(on, { MAKARASTY_VERIFY_GUARD: 'off' }, ['/work/a.test.ts'])
+  await $.tool.call(edit('/work/a.ts'))
+  expect(denied(await $.tool.call(wrap(ADMIT)))).toBe(false)
+})
+
+test('tests: an edited test file is its own test; a subagent after the edit covers it; this plugin\'s hook tests run through claude plugin test', async ($, on) => {
+  world(on, {}, ['/r/tools/hooks/x.test.ts', '/r/.claude-plugin/plugin.json'])
+  const recap = 'Fixed x, тесты не прогонял.'
+  await $.tool.call(edit('/r/tools/hooks/x.ts'))
+  expect(JSON.stringify(await $.tool.call(wrap(recap)))).toContain('/r/tools/hooks/x.test.ts: claude plugin test tools')
+  await $.tool.call(wrap(recap))
+  await $.tool.call(edit('/r/tools/hooks/x.test.ts'))
+  expect(denied(await $.tool.call(wrap(recap)))).toBe(true)
+  await $.tool.call(wrap(recap))
+  await $.tool.call(edit('/r/tools/hooks/x.ts')); await $.tool.call(bash('claude plugin test tools'))
+  expect(denied(await $.tool.call(wrap(recap)))).toBe(false)
+  const coder = (prompt: string) => ({ tool: 'Agent' as const, description: '', subagent_type: 'makarasty:fleet-coder', prompt })
+  await $.tool.call(edit('/r/tools/hooks/x.ts')); await $.tool.call(coder('Search the repo for callers of the parser and report.'))
+  expect(denied(await $.tool.call(wrap(recap)))).toBe(true)
+  await $.tool.call(wrap(recap))
+  await $.tool.call(edit('/r/tools/hooks/x.ts')); await $.tool.call({ tool: 'Skill', skill: 'makarasty-tools:review' })
+  expect(denied(await $.tool.call(wrap(recap)))).toBe(true)
+  await $.tool.call(wrap(recap))
+  await $.tool.call(edit('/r/tools/hooks/x.ts')); await $.tool.call(coder('Fix x, then run node --test x.test.ts and report.'))
+  expect(denied(await $.tool.call(wrap(recap)))).toBe(false)
+})
+
+test('tests: a test run is not forgotten after many shell reads, before or after it', async ($, on) => {
+  world(on, {}, ['/work/foo.test.ts'])
+  const reads = async () => { for (let i = 0; i < 15; i++) await $.tool.call(bash(`cat f${i}.txt`)) }
+  await $.tool.call(edit('/work/foo.ts')); await reads(); await $.tool.call(bash('npx vitest run foo.test.ts'))
+  expect(denied(await $.tool.call(wrap('Готово; UI не проверено.')))).toBe(false)
+  await $.tool.call(edit('/work/foo.ts')); await $.tool.call(bash('npx vitest run foo.test.ts')); await reads()
+  expect(denied(await $.tool.call(wrap('Готово; UI не проверено.')))).toBe(false)
+})
+
+test('tests: candidates stay a short fixed list; a run is read per segment', () => {
+  expect(testCandidates('/w/a.ts')).toHaveLength(16)
+  expect(testCandidates(String.raw`C:\w\a.py`)).toContain(String.raw`C:\w\tests\test_a.py`)
+  expect(testCandidates('/w/a_test.go')).toEqual([])
+  expect(testCandidates('/w/a.md')).toEqual([])
+  expect(ranTest('cd /w && go test ./...', '/w/a_test.go')).toBe(true)
+  expect(ranTest('python -m pytest tests/test_a.py', '/w/tests/test_a.py')).toBe(true)
+  expect(ranTest('python -m pytest tests/test_z.py', '/w/tests/test_a.py')).toBe(false)
 })
 
 // 11-18: research replies. The must-catch case is c46c3894's first report (LifeLines, 11-17), trimmed: nine of its

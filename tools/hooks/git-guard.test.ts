@@ -354,8 +354,15 @@ test('git add -A / . and commit -a are refused in the shared tree and allowed in
   expect(check('git rm -r --cached .', 'Bash', { cwd: 'C:\\wtmerge' })).toBeFalsy()
   for (const cwd of PRIVATE) expect(SWEEP.filter((c) => !/ -C |cd |init|clone/u.test(c) && (check(c, 'Bash', { cwd }) ?? '') !== '')).toEqual([])
   expect(['cd C:/wtmerge && git add -A', 'cd /c/wtRM01 && git commit -am x', 'git -C C:\\wtmerge add .', 'cd /c/wtmerge/sub; git add .'].filter((c) => (check(c, 'Bash', MAIN) ?? '') !== '')).toEqual([])
+  // A tmp/wt-x folder is a worktree only when the hook found a .git FILE at its root; a plain folder there belongs to the shared tree.
+  const TW = ['C:\\work\\app\\tmp\\wt-feat', '/c/work/app/.tmp/wt1/sub']
+  const LINKED = ['C:/work/app/tmp/wt-feat', 'C:/work/app/.tmp/wt1']
+  expect(TW.filter((cwd) => (check('git add -A', 'Bash', { cwd }) ?? '') === '')).toEqual([])
+  expect(TW.filter((cwd) => (check('git add -A', 'Bash', { cwd, linked: LINKED }) ?? '') !== '')).toEqual([])
+  expect(check('git add -A', 'Bash', { cwd: 'C:\\work\\app\\tmp\\wt-notes', linked: LINKED })).toBeTruthy()
+  expect(check('git reset --hard', 'Bash', { cwd: TW[0] ?? '', linked: LINKED })).toBeTruthy()
   // Not a private tree: a folder that only starts like one, or a wt dir deeper in the tree.
-  expect(['C:\\Users\\mky\\wtmerge', 'C:\\work', '/c/swt'].filter((cwd) => (check('git add -A', 'Bash', { cwd }) ?? '') === '')).toEqual([])
+  expect(['C:\\Users\\mky\\wtmerge', 'C:\\work', '/c/swt', 'C:\\work\\app\\tmp', 'C:\\work\\app\\tmp\\scratch'].filter((cwd) => (check('git add -A', 'Bash', { cwd }) ?? '') === '')).toEqual([])
   // A wt* worktree frees only add -A and commit -a: every discard and every other rule still holds there.
   const WTM = { cwd: 'C:\\wtmerge' }
   expect(['git reset --hard', 'git clean -fdx', 'git checkout -- .', 'git stash drop', 'git stash', 'git restore .', 'git push --force', 'git rm -f a.ts', 'git commit --no-verify -m x',
@@ -401,9 +408,11 @@ test('a refused pipe says why and the one fix, names the refused part, and does 
   expect(m).toContain('The other parts of the line need no change')
   for (const w of ['cannot be undone', "other chats'", 'ask them to run it', 'MAKARASTY_GIT_GUARD']) expect(m.includes(w)).toEqual(false)
   expect(denial('git push | Select-Object -First 2', false, 'PowerShell', MAIN)).toContain('git push piped into Select-Object')
-  // a real discard keeps its reason, and its note says a discard in a C:\wt* worktree is still guarded
+  // a real discard keeps its reason, and its note names the project's tmp/wt-<name> worktree (not C:\wt*) and says a discard there is still guarded
   const d = must(denial('git stash', false, 'Bash', { cwd: 'C:\\wtpush' }))
   expect(d).toContain('cannot be undone')
+  expect(d).toContain('tmp/wt-<name>')
+  expect(d).not.toContain('C:\\wt*')
   expect(d).toContain('but a discard there still is')
 })
 

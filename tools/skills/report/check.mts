@@ -17,9 +17,10 @@
 // Chromium from REPORT_CHROMIUM, else a headless shell or Chromium in the ms-playwright cache (the headless shell first:
 // the full chromium-1255 chrome.exe does not start on the owner's machine). REPORT_CHECK_JOBS (default 3) is how many
 // page-and-width runs share the browser.
-import { existsSync, mkdirSync, readdirSync, realpathSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { homedir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
+import { dayPages, nameProblem, onDesktop } from './day.mts';
 import { join, resolve, basename } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
@@ -851,6 +852,33 @@ function collapse(fails: readonly string[]): string[] {
 }
 
 /** One page at one width: the page as it opens, every viewer, the page again with storage blocked. */
+// The shell of the day page: it loads, lists every chat, shows each chat's frame and does not stick out of the window.
+async function checkDay(br: Br, url: string, w: number, h: number): Promise<Res> {
+  const fails: string[] = [];
+  const ctx = await br.newContext({ viewport: { width: w, height: h }, hasTouch: w <= 600 });
+  try {
+    const page = await ctx.newPage();
+    const errs: string[] = [];
+    page.on('pageerror', (e) => { errs.push(`page error: ${e.message}`); });
+    await page.goto(url);
+    const f = parse(await page.evaluate('JSON.stringify({ secs: document.querySelectorAll("section iframe").length, links: document.querySelectorAll("nav a").length, wide: document.documentElement.scrollWidth - innerWidth, frame: Math.min(...[...document.querySelectorAll("section iframe")].map((x) => x.getBoundingClientRect().width)) })'));
+    if (isRec(f)) {
+      if (num(f['secs']) === 0) fails.push('the page of the day has no chat section');
+      if (num(f['links']) !== num(f['secs'])) fails.push(`the list of chats at the top has ${num(f['links'])} links for ${num(f['secs'])} sections`);
+      if (num(f['wide']) > 1) fails.push('the page of the day sticks out of the window sideways');
+      if (num(f['frame']) < Math.min(w, 320) * 0.8) fails.push('a chat section is narrower than the window');
+    } else {
+      fails.push('the page of the day did not report itself');
+    }
+    fails.push(...errs);
+  } catch (e) {
+    fails.push(`the check crashed: ${message(e)}`);
+  } finally {
+    await ctx.close();
+  }
+  return { fails, warns: [] };
+}
+
 async function checkWidth(br: Br, url: string, w: number, h: number, shots: string, base: string): Promise<Res> {
   const fails: string[] = [];
   const warns: string[] = [];
@@ -950,11 +978,33 @@ if (entry !== undefined && entry !== '' && import.meta.url === pathToFileURL(rea
   const browser = await pw.chromium.launch({ headless: true, ...(exe === '' ? {} : { executablePath: exe }) });
   // One fresh context per page and width, so a pick or a comment saved by one run never shows in the next.
   const jobs: { label: string; run: () => Promise<Res> }[] = [];
-  for (const file of args) {
-    const url = /^https?:/u.test(file) ? file : pathToFileURL(resolve(file)).href;
+  const scratch = mkdtempSync(join(tmpdir(), 'report-check-'));
+  const addPage = (file: string, url: string, name: string): void => {
     const base = basename(file, '.html');
-    for (const [w = 1920, h = 1000] of widths) jobs.push({ label: `${basename(file)} ${w}x${h}`, run: () => checkWidth(browser, url, w, h, shots, base) });
-    jobs.push({ label: `${basename(file)} answers`, run: async () => ({ fails: await checkAnswers(browser, url), warns: [] }) });
+    for (const [w = 1920, h = 1000] of widths) jobs.push({ label: `${name} ${w}x${h}`, run: () => checkWidth(browser, url, w, h, shots, base) });
+    jobs.push({ label: `${name} answers`, run: async () => ({ fails: await checkAnswers(browser, url), warns: [] }) });
+  };
+  for (const file of args) {
+    if (/^https?:/u.test(file)) {
+      addPage(file, file, basename(file));
+      continue;
+    }
+    const url = pathToFileURL(resolve(file)).href;
+    const html = readFileSync(file, 'utf8');
+    // Pages on the Desktop are named by what the owner has to do with them (day.mts): the mark, and finished work only in the day page.
+    const named = onDesktop(file) ? nameProblem(file, html) : '';
+    if (named !== '') jobs.push({ label: `${basename(file)} name`, run: () => Promise.resolve({ fails: [named], warns: [] }) });
+    if (!/<body data-day="/u.test(html)) {
+      addPage(file, url, basename(file));
+      continue;
+    }
+    // The page of the day: its own frame is checked at every width, and each chat's section is checked as the page it was built as.
+    for (const [w = 1920, h = 1000] of widths) jobs.push({ label: `${basename(file)} ${w}x${h}`, run: () => checkDay(browser, url, w, h) });
+    for (const [i, p] of dayPages(html).entries()) {
+      const part = join(scratch, `section-${i + 1}.html`);
+      writeFileSync(part, p.page);
+      addPage(part, pathToFileURL(part).href, `${basename(file)} > ${p.chat}`);
+    }
   }
   const limit = Math.max(1, Number(process.env['REPORT_CHECK_JOBS']) || 3);
   const done: Promise<Res>[] = [];
@@ -985,6 +1035,7 @@ if (entry !== undefined && entry !== '' && import.meta.url === pathToFileURL(rea
     }
   } finally {
     await browser.close();
+    rmSync(scratch, { recursive: true, force: true });
   }
   console.log(failed === 0 ? 'all checks passed' : `${failed} failures`);
   process.exit(failed === 0 ? 0 : 1);

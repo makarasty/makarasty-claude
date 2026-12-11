@@ -100,6 +100,94 @@ export async function researchStop($: { env: { get(k: string): Promise<string | 
   return bad.length ? RESEARCH + listed(bad) : undefined
 }
 
+// 2026-12-11, the person: «не запускает тесты … либо запускает слишком много»; 18 of 28 harsh "не доделал" complaints
+// followed a report saying «не проверено» about something the chat could have checked [M100]. So "tests not run" no
+// longer passes when a code file edited this turn has a test file beside it and no test command ran after that edit:
+// the refusal names the narrow command. The full suite stays for a release, a large merge, the person's ask or CI.
+// A reason the test cannot run here (a device, a login, a paid API, another OS) still passes.
+const SRC = /\.([cm]?[jt]sx?|go|py)$/iu
+const TEST_FILE = /\.(test|spec|selftest)\.[cm]?[jt]sx?$|_test\.(go|py)$|(^|[\\/])test_[^\\/]*\.py$/iu
+const CANNOT_RUN = /нужен\s+(телефон|устройств|девайс|аккаунт|логин|вход|ключ|gpu|доступ)|нужна\s+(видеокарт|оплат|авторизац)|нет\s+(устройств|телефона|доступа|ключа|аккаунта)|требует\s+(устройств|телефон|логин|вход|оплат|платн|авторизац)|платн[а-яё]*\s+api|только\s+(на\s+)?(linux|macos|mac)\b|(linux|macos|mac)[- ]only|needs?\s+(a\s+|an\s+|the\s+)?(phone|device|login|sign-?in|account|paid|api\s+key|credentials|hardware|gpu)|requires?\s+(a\s+|an\s+)?(phone|device|login|sign-?in|account|paid|api\s+key|credentials|hardware|gpu)|paid\s+api|only\s+(runs\s+)?on\s+(linux|mac)/iu
+// A segment that runs tests (a runner, `npm test`, a selftest script).
+const TEST_RUN = /\b(vitest|jest|mocha|pytest|phpunit|rspec|pester|node\s+--test|bun\s+test|deno\s+test|go\s+test|cargo\s+test|dotnet\s+test|(npm|pnpm|yarn)\s+(run\s+)?test\w*|claude\s+plugin\s+test|[\w-]*selftest\w*)\b/iu
+const NAMES_A_TEST = /[\w.-]+\.(test|spec|selftest)\.[cm]?[jt]sx?\b|_test\.(go|py)\b|\btest_\w+\.py\b/iu
+const NARROWS = /--(changed|onlyChanged|findRelatedTests|affected)\b|\brelated\b/u
+// A subagent counts as a test run only when its brief names one. 2026-12-11: chats spawn subagents for everything
+// (search, review), and 32 of 55 refusals were answered by a bare re-send.
+const AGENT_RAN = '\0agent '
+const TEST_WORDS = /\b(tests?|vitest|jest|pytest|go\s+test|node\s+--test|claude\s+plugin\s+test)\b/iu
+const escapeRe = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&')
+
+// Test files that may belong to a code file: the same folder or a __tests__, test, tests folder in it; 16 paths at most.
+export function testCandidates(file: string): string[] {
+  const i = Math.max(file.lastIndexOf('/'), file.lastIndexOf('\\'))
+  const base = file.slice(i + 1)
+  const dot = base.lastIndexOf('.')
+  if (i < 0 || dot < 1 || TEST_FILE.test(file) || !SRC.test(file)) return []
+  const dir = file.slice(0, i)
+  const sep = file[i] ?? '/'
+  const name = base.slice(0, dot)
+  const ext = base.slice(dot + 1)
+  const names = ext === 'go' ? [`${name}_test.go`] : ext === 'py' ? [`test_${name}.py`, `${name}_test.py`]
+    : [`${name}.test.${ext}`, `${name}.spec.${ext}`, `${name}.test.ts`, `${name}.test.mts`, `${name}.selftest.mts`]
+  const dirs = ext === 'go' ? [dir] : [dir, ...['__tests__', 'test', 'tests'].map((d) => `${dir}${sep}${d}`)]
+  return [...new Set(dirs.flatMap((d) => names.map((n) => `${d}${sep}${n}`)))]
+}
+
+// Did this command run that test file: it names the file, its stem or its folder, or it is a run with no path
+// argument at all (`npm test`, `vitest run`, `go test ./...`) or a changed/related run. Read per segment, so
+// `git commit -m "fix test"` is none.
+export function ranTest(cmd: string, testFile: string): boolean {
+  const t = testFile.replaceAll('\\', '/')
+  const slash = t.lastIndexOf('/')
+  const stem = t.slice(slash + 1).replace(/\.(test|spec|selftest)\.[cm]?[jt]sx?$|_test\.\w+$|\.\w+$/u, '').replace(/^test_/u, '')
+  const tail = t.slice(0, slash).split('/').slice(-2).join('/')
+  const named = new RegExp(`${escapeRe(t.slice(slash + 1))}|(?<![\\w-])${escapeRe(stem)}(?![\\w-])|${escapeRe(tail)}(?![\\w-])`, 'u')
+  if (cmd.startsWith(AGENT_RAN)) return named.test(cmd) || TEST_WORDS.test(cmd)
+  return cmd.replaceAll('\\', '/').split(/&&|\|\||[;|\n]/u).some((seg) => {
+    if (NOT_CHECK.test(seg) || !TEST_RUN.test(seg)) return false
+    if (/\bclaude\s+plugin\s+test\b/u.test(seg) && /\.test\.ts$/u.test(t)) return true
+    if (named.test(seg) || NARROWS.test(seg)) return true
+    return !NAMES_A_TEST.test(seg) && !seg.split(/\s+/u).some((w) => w !== './...' && !w.startsWith('-') && /\/|\.\w{1,4}$/u.test(w))
+  })
+}
+
+// The narrow command for a test file; this plugin's hook tests run through `claude plugin test`, not a file runner.
+async function narrowCommand($: { fs: { exists(p: string): Promise<boolean> } }, t: string): Promise<string> {
+  const plug = /^(.*?)[\\/](tools[\\/])?hooks[\\/][^\\/]+\.test\.ts$/u.exec(t)
+  if (plug && (await $.fs.exists(`${plug[1] ?? ''}/.claude-plugin/plugin.json`).catch(() => false))) return plug[2] === undefined ? 'claude plugin test .' : 'claude plugin test tools'
+  if (/\.test\.mts$/u.test(t)) return `node --test ${t}`
+  if (/\.selftest\.mts$/u.test(t)) return `node ${t}`
+  if (/_test\.go$/u.test(t)) return `go test ${t.replace(/[\\/][^\\/]*$/u, '')}`
+  if (/\.py$/u.test(t)) return `python -m pytest ${t}`
+  return `npx vitest run ${t}`
+}
+
+export const TESTS_MESSAGE =
+  'Not wrapped up: this turn edited code that has a test file beside it, and no test ran after the edit. "Tests not ' +
+  'run" is a reason only when they cannot run here (a device, a login, a paid API, another OS). Run the narrow ' +
+  'command below, not the whole suite: the full suite is for a release, a large merge, the person\'s ask or CI. ' +
+  'Then call wrap_up again.'
+
+type Work = Map<string, string[]> // edited code file -> shell commands since its last edit (AGENT_RAN + the brief: a subagent)
+let work: Work = new Map()
+const track = (file: string): void => { if (SRC.test(file) && (work.has(file) || work.size < 6)) work.set(file, []) }
+// Only test runs and subagent briefs are kept: reads and builds between an edit and its test run must not push the run out.
+const ranSince = (cmd: string): void => {
+  if (!cmd.startsWith(AGENT_RAN) && !TEST_RUN.test(cmd)) return
+  for (const l of work.values()) if (l.length < 200) l.push(cmd)
+}
+
+// `file -> command` for each edited file whose test files exist and have not run since the edit.
+export async function untestedLines($: { fs: { exists(p: string): Promise<boolean> } }, w: Work = work): Promise<string[]> {
+  const out: string[] = []
+  for (const [file, cmds] of w) {
+    const found = TEST_FILE.test(file) ? [file] : (await Promise.all(testCandidates(file).map((c) => $.fs.exists(c).catch(() => false).then((ok) => ok ? c : '')))).filter(Boolean)
+    for (const t of found) if (!cmds.some((c) => ranTest(c, t))) out.push(`${t}: ${await narrowCommand($, t)}`)
+  }
+  return out.slice(0, 4)
+}
+
 let state = { edited: false, checked: true, warned: false }
 
 export function shouldRefuse(recap: string, s = state): boolean {
@@ -109,6 +197,7 @@ const edited = () => { state.edited = true; state.checked = false; state.warned 
 
 export const register: Register = (on) => {
   state = { edited: false, checked: true, warned: false }
+  work = new Map()
   research = freshResearch()
 
   on('tool.call', { tool: /^(Agent|Task|Skill|Read|Grep|Glob|WebFetch|Bash|PowerShell|mcp__terminal__run_in_terminal)$/u }, async (_$, e, next) => {
@@ -120,14 +209,15 @@ export const register: Register = (on) => {
   on('tool.call', { tool: EDIT }, async (_$, e, next) => {
     const r = await next(e)
     const i = fieldsOf(e)
-    if (!('deny' in r) && !NO_RUN.test(asText(i['file_path'] ?? i['notebook_path']))) edited()
+    const file = asText(i['file_path'] ?? i['notebook_path'])
+    if (!('deny' in r) && !NO_RUN.test(file)) { edited(); track(file) }
     return r
   }).catch((_$, e, next) => next(e))
 
   on('tool.call', { tool: /^(Bash|PowerShell|Monitor|mcp__terminal__run_in_terminal)$/u }, async (_$, e, next) => {
     const r = await next(e)
     const command = asText(field(e, 'command'))
-    if (!('deny' in r)) { if (EDIT_CMD.test(command)) edited(); else if (isCheck(command)) state.checked = true }
+    if (!('deny' in r)) { if (EDIT_CMD.test(command)) edited(); else { ranSince(command); if (isCheck(command)) state.checked = true } }
     return r
   }).catch((_$, e, next) => next(e))
 
@@ -135,15 +225,25 @@ export const register: Register = (on) => {
   on('tool.call', { tool: /^(Agent|Task|SendMessage|Skill|mcp__Claude_Browser__.*)$/u }, async (_$, e, next) => {
     const r = await next(e)
     const kind = asText(field(e, 'subagent_type'))
-    if (!('deny' in r) && !/^(Explore|Plan|claude-code-guide)$/u.test(kind)) state.checked = true
+    if (!('deny' in r) && !/^(Explore|Plan|claude-code-guide)$/u.test(kind)) {
+      state.checked = true
+      // Skills never count for the test refusal: none is known to run tests.
+      if (/^(Agent|Task|SendMessage)$/u.test(e.tool)) ranSince(AGENT_RAN + asText(field(e, 'prompt')) + asText(field(e, 'message')))
+    }
     return r
   }).catch((_$, e, next) => next(e))
 
   on('tool.call', { tool: 'mcp__ccd_turn__wrap_up' }, async ($, e, next) => {
     const recap = asText(field(e, 'recap'))
-    if ((await $.env.get('MAKARASTY_VERIFY_GUARD')) !== 'off' && shouldRefuse(recap)) { state.warned = true; return { deny: MESSAGE } }
+    if ((await $.env.get('MAKARASTY_VERIFY_GUARD')) !== 'off') {
+      if (shouldRefuse(recap)) { state.warned = true; return { deny: MESSAGE } }
+      if (state.edited && !state.warned && DONE.test(recap) && ADMITS.test(recap) && !CANNOT_RUN.test(recap)) {
+        const lines = await untestedLines($)
+        if (lines.length) { state.warned = true; return { deny: [TESTS_MESSAGE, ...lines].join('\n') } }
+      }
+    }
     const r = await next(e)
-    if (!('deny' in r)) { state = { edited: false, checked: true, warned: false }; research.recap = recap }
+    if (!('deny' in r)) { state = { edited: false, checked: true, warned: false }; work = new Map(); research.recap = recap }
     return r
   }).catch((_$, e, next) => next(e))
 }

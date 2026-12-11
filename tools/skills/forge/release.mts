@@ -10,7 +10,7 @@
 // A plugin installed from this folder's marketplace loads in place from the repo (`claude plugin list --json` shows
 // readFromFolder), so `plugin update` would only add an unused cache copy: 94 piled up by 2026-11-18. Those are skipped.
 import type { ExecFileSyncOptionsWithStringEncoding } from 'node:child_process';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -117,5 +117,17 @@ function main(argv: readonly string[]): void {
     console.log(`released: ${list}. Check the change in the installed copy (node rules.mts); a chat runs the new copy once /reload-plugins is typed in it by hand, or after a restart.`);
 }
 
+// The owner, 2026-12-11: a release also checks that the texts every chat loads name no path that is gone (links.mts). It only
+// reports: a dead reference in his memory is no reason to leave the release half done.
+function staleLinks(): void {
+    const r = spawnSync(process.execPath, [join(REPO, 'tools', 'skills', 'forge', 'links.mts')], { encoding: 'utf8', timeout: 60000, windowsHide: true });
+    const out = `${r.stdout}${r.stderr}`.trim();
+    console.log(out === '' ? 'links.mts printed nothing (timed out or failed to start)' : `links.mts: ${out}`);
+}
+
 const entry = process.argv[1];
-if (filled(entry) && resolve(entry).toLowerCase() === fileURLToPath(import.meta.url).toLowerCase()) main(process.argv.slice(2));
+if (filled(entry) && resolve(entry).toLowerCase() === fileURLToPath(import.meta.url).toLowerCase()) {
+    const args = process.argv.slice(2);
+    main(args);
+    if (!args.includes('--selftest')) staleLinks();
+}

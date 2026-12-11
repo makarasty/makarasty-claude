@@ -2630,3 +2630,35 @@ back if corrections rise. `docs/CONTEXT.md`.
   her. Against the two readers on the same demand: both readers VALID, he said «по делу» 6
   of 12; a reader INVALID, he said «лишнее» or against in a comment 12 of 17. 9 comments say she or the chat should have
   done it instead of asking him; his «лишнее» mixes «wrong» with «not for me», so it is no clean check of the readers.
+
+## M122 — The owner's complaints of 2026-12-11 against 30 days of transcripts (2026-12-11)
+- **Source:** 2,598 top-level transcripts of the last 30 days (`~/.claude/projects/*/*.jsonl`), read by scripts of five
+  Sonnet agents of chat fa89a38f ("Rules: owner complaints 12-11"); classification by regex plus hand-read samples, so
+  counts are approximate; his picks are that chat's AskUserQuestion results of 2026-12-11.
+- **Pushes:** 368 push asks (241 dialogs, 127 end-of-turn asks); about 205 answered by him, 13 «нет» (6 %): let another
+  chat or the hub push 5, other chats' red tests 2, timing 2, an October commit of another chat in a private repo 1,
+  reason not found 3; none about the files a push carried. 74 of 142 chats asked twice or more; 21 asked twice for the
+  same commit. push-guard refused 181 times in 110 chats; 66 of those ended in his «Да, пушь».
+- **Questions:** 2,419 AskUserQuestion calls in 723 sessions; in a hand-read sample of ~24 nearly all ask him to
+  confirm a step (push, delete, restart), almost none ask his taste or what his words meant.
+- **Guards (did a block save him):** makarasty-tools guards blocked 937 times in 295 chats, 520 of them git, delete,
+  kill, push or budget. Sample verdicts: git-guard 1 save of 49 read (a `git stash` in the shared checkout), 41 noise
+  (173 of its 274 blocks are a pipe after git commit/push); push-guard 3 saves (pushes he then refused); budget-guard
+  52 of 54 named a live heavy run (likely saves, not proven); kill-guard 0 of 19, delete-guard 0 of 7. Claude Code's
+  own auto-mode classifier: 96 denials in 76 chats, 2 saves of 60 read, most noise on his own chat management
+  (archive, start, message).
+- **Leftovers:** worktrees left at the drive root (`C:\wt*`) in 8+ chats, one cleanup on 12-09 freed ~9 GB; stray
+  processes after reviewer and eval runs; patient-data scratch in Temp. He asked about 9 chats by hand to clean up.
+- **Tests:** too few: 18 of 28 harsh «не доделал» complaints followed a «не проверено» the chat could have checked
+  [M100]; too many: full-suite reports of 59,437 tests, and LifeLines' own pre-push hook runs the full suite once a day.
+- **Context loaded per chat:** ~42K characters in this repo, ~59K in LifeLines (global CLAUDE.md 18K, session texts
+  12.7K). Dead references found by hand: `compact-old.mjs` in answers.md (only `.mts` exists), the Kaguya memory still
+  describing the removed in-hook judge.
+- **Collisions between chats:** 11-27 e2027572 (a generator overwrote another chat's tab), 11-27 adc7d3ff (two chats
+  built the same stubs), 12-02 8edf5ce2 (a failed commit wiped another chat's edits), 12-11 cc256369 («подружись с
+  другими чатами»).
+- **His picks:** answer verdict-first with a hook on unexplained labels; meaning and looks asked before building;
+  background work before a question; «не могу» needs a tried other way, with a hook; task items finished or handed, not
+  recorded; a leftover check at the end of the work; tests of the changed files, with a hook; pushes to a known
+  repository with no question, a new repository asked once; a dead-reference check plus fact age (design first);
+  neighbour awareness («слишком сыро»: design first); one done page a day with ✅/❓ marks.

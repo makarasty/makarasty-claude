@@ -4,16 +4,17 @@
 // then page, #meta, ask-src verbatim, #rest with the proof last, media keyed by name), and in a browser the page renders,
 // numbers its questions through the page, copies grouped answers, keeps a clip pair on one clock and folds its proof last.
 // Usage: node selftest.mts   (exit 1 when any case behaves wrong)
-import { readFileSync, writeFileSync, mkdtempSync, rmSync, existsSync, readdirSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdtempSync, rmSync, existsSync, readdirSync, utimesSync, mkdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { crc32, deflateSync } from 'node:zlib';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import type { BuildOptions, BuildResult } from './report.mts';
 import { build as rawBuild, chartSvg } from './report.mts';
 import { plan, parseClip } from './clipfit.mts';
+import { dayName, isBusy, mergeDay, nameProblem, retryBusy } from './day.mts';
 import { findFfmpeg } from './record.mts';
 import { encodeRaw } from './crop.mts';
 
@@ -195,8 +196,10 @@ const grey = (name: string, spot: number): void => {
   writeFileSync(join(pngDir, name), encodeRaw({ w: 200, h: 100, colorType: 2, ch: 3, pix }));
 };
 grey('g0.png', 0);
-grey('g-tiny.png', 100); // 0.5 % of 20000
-grey('g-big.png', 400); // 2 %
+// 0.5 % of 20000
+grey('g-tiny.png', 100);
+// 2 %
+grey('g-big.png', 400);
 const pairErr = (a: string, b: string, opt = false): string => build(askMd(opt ? `? А?\n![Было](${a})\n* Оставить | x | высокая: y\n  ![Стало](${b})\n- Вернуть | z` : `? А?\n~ Визит\n![Было](${a}) ![Стало](${b})\n* Оставить | x | высокая: y\n- Вернуть | z`), pngDir).errors.join(' | ');
 check('ask error: a pair under 1 % apart on one ~ line, and a question shot with its option shot', /differ in 0\.50 % of their pixels/u.test(pairErr('g0.png', 'g-tiny.png')) && /read as two same pictures/u.test(pairErr('g0.png', 'g-tiny.png', true)), pairErr('g0.png', 'g-tiny.png'));
 check('ask: a pair 2 % apart is clean', pairErr('g0.png', 'g-big.png') === '', pairErr('g0.png', 'g-big.png'));
@@ -324,7 +327,65 @@ check('cli: a NOTE is printed to stderr and the page is still written', note.sta
 const lost = run(join(dir, 'a.md'), join(dir, 'e.html'), '--chat', 'Тест', '--chat-id', 'no-such-session');
 check('cli: a --chat-id with no Desktop record is a NOTE, the given --chat still builds', lost.status === 0 && lost.stderr.includes('no Desktop record for session no-such-session') && existsSync(join(dir, 'e.html')), lost.stderr);
 check('cli: no arguments is a usage message, exit 2', run().status === 2);
-rmSync(dir, { recursive: true, force: true });
+
+// The Desktop: a page that waits on a choice is «❓ <topic>», finished work is a section of «✅ Сделано — <date>» (day.mts).
+const desk = join(dir, 'Desktop');
+const deskEnv = { ...process.env, REPORT_DESKTOP: desk };
+const runOn = (...args: string[]): { status: number | null; stdout: string; stderr: string } => spawnSync(process.execPath, [script, ...args], { encoding: 'utf8', env: deskEnv });
+const today = new Date();
+const dayFile = join(desk, `✅ Сделано — ${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}.html`);
+const sectionsOf = (): string[] => [...readFileSync(dayFile, 'utf8').matchAll(/<section id="s-[0-9a-f]+" data-chat="([^"]*)"/gu)].map((m) => m[1] ?? '');
+const doneMd = askMd('? Шапка не прыгает\n* Оставить так | x | высокая: y\n- Вернуть как было | z');
+writeFileSync(join(dir, 'open.md'), askMd(good));
+writeFileSync(join(dir, 'done1.md'), doneMd);
+writeFileSync(join(dir, 'done1b.md'), doneMd.replace('Вся история для того, кто ничего не знает.', 'Добавлено потом'));
+writeFileSync(join(dir, 'done2.md'), doneMd.replace('Новость одной фразой', 'Второе дело'));
+const dec = runOn(join(dir, 'open.md'), join(desk, 'Выбор.html'), '--chat', 'Чат А');
+check('desktop: a page with an open choice is written as «❓ <topic>.html»', dec.status === 0 && existsSync(join(desk, '❓ Выбор.html')) && !existsSync(join(desk, 'Выбор.html')), dec.stdout + dec.stderr);
+const again = runOn(join(dir, 'open.md'), join(desk, '❓ Выбор.html'), '--chat', 'Чат А');
+check('desktop: a name that already has the mark does not get a second one', again.status === 0 && !existsSync(join(desk, '❓ ❓ Выбор.html')), again.stdout + again.stderr);
+const sub = runOn(join(dir, 'open.md'), join(desk, 'варианты', '1 Лента.html'), '--chat', 'Чат А');
+check('desktop: a file in a folder of the Desktop (the variants) keeps its name', sub.status === 0 && existsSync(join(desk, 'варианты', '1 Лента.html')), sub.stderr);
+check('desktop: nothing of the Desktop is touched by a page written elsewhere', !existsSync(join(dir, '❓ x.html')) && runOn(join(dir, 'open.md'), join(dir, 'x.html'), '--chat', 'Чат А').status === 0 && existsSync(join(dir, 'x.html')));
+check('day: no day page yet, so the finished page of a chat starts one with a single section', runOn(join(dir, 'done1.md'), join(desk, 'Любое имя.html'), '--chat', 'Чат А').status === 0 && existsSync(dayFile) && !existsSync(join(desk, 'Любое имя.html')) && sectionsOf().join() === 'Чат А');
+const before = readFileSync(dayFile, 'utf8');
+check('day: a second chat adds its section and the first stays as it was', runOn(join(dir, 'done2.md'), join(desk, 'Другое.html'), '--chat', 'Чат Б').status === 0 && sectionsOf().join() === 'Чат А,Чат Б' && readFileSync(dayFile, 'utf8').includes(/<!--sec [0-9a-f]+-->[\s\S]*?<!--\/sec-->/u.exec(before)?.[0] ?? '?'));
+const mid = readFileSync(dayFile, 'utf8');
+const blocks = (h: string): string[] => [...h.matchAll(/<!--sec [0-9a-f]+-->[\s\S]*?<!--\/sec-->/gu)].map((m) => m[0]);
+check('day: the same chat writing again replaces only its own section, in its place', runOn(join(dir, 'done1b.md'), join(desk, 'Другое.html'), '--chat', 'Чат А').status === 0 && sectionsOf().join() === 'Чат А,Чат Б' && blocks(readFileSync(dayFile, 'utf8'))[1] === blocks(mid)[1] && blocks(readFileSync(dayFile, 'utf8'))[0] !== blocks(mid)[0] && readFileSync(dayFile, 'utf8').includes('Добавлено потом'));
+check('day: the list of chats at the top links every section', count(readFileSync(dayFile, 'utf8'), /<nav><ul><li><a href="#s-[0-9a-f]+">Чат А.*<\/li><li><a href="#s-[0-9a-f]+">Чат Б/gu) === 1);
+// Windows: a lock pending delete or a page held by Defender answers EPERM, EACCES or EBUSY.
+const busy = (code: string): Error => Object.assign(new Error(code), { code });
+let tries = 0;
+// A call, so the compiler does not narrow tries to the 3 it just compared within the same check.
+const triesNow = (): number => tries;
+check('day: EPERM, EACCES and EBUSY count as busy like EEXIST, ENOENT does not', ['EEXIST', 'EPERM', 'EACCES', 'EBUSY'].every((c) => isBusy(busy(c))) && !isBusy(busy('ENOENT')) && !isBusy(new Error('x')));
+check('day: a busy rename is retried until it goes through', (await retryBusy(() => { if (++tries < 3) throw busy('EPERM'); return 'done'; })) === 'done' && tries === 3);
+tries = 0;
+check('day: a busy file that never frees gives up after the tries, any other error at once', (await retryBusy(() => { tries++; throw busy('EBUSY'); }, 3).catch((e: unknown) => (e instanceof Error ? e.message : ''))) === 'EBUSY' && tries === 3 && (await retryBusy(() => { tries++; throw busy('ENOENT'); }).catch((e: unknown) => (e instanceof Error ? e.message : ''))) === 'ENOENT' && triesNow() === 4);
+const lockDir = join(dir, 'lockdesk');
+const lockFile = join(lockDir, `${dayName()}.lock`);
+mkdirSync(lockDir, { recursive: true });
+writeFileSync(lockFile, '');
+setTimeout(() => { rmSync(lockFile, { force: true }); }, 300);
+const waited = await mergeDay(lockDir, 'Чат Л', 'Дело', '<p>x</p>');
+check('day: a lock held by another chat is waited for, then the section is written', existsSync(waited) && !existsSync(lockFile) && readFileSync(waited, 'utf8').includes('data-chat="Чат Л"'));
+writeFileSync(lockFile, '');
+utimesSync(lockFile, new Date(Date.now() - 40000), new Date(Date.now() - 40000));
+const taken = await mergeDay(lockDir, 'Чат М', 'Дело', '<p>y</p>');
+check('day: a lock 40 s old (its writer died) is taken over', readFileSync(taken, 'utf8').includes('data-chat="Чат М"') && readFileSync(taken, 'utf8').includes('data-chat="Чат Л"') && !existsSync(lockFile));
+const racers = ['Гонка 1', 'Гонка 2', 'Гонка 3', 'Гонка 4'].map((c) => spawn(process.execPath, [script, join(dir, 'done1.md'), join(desk, 'x.html'), '--chat', c], { env: deskEnv, stdio: 'ignore' }));
+const codes = await Promise.all(racers.map((p) => new Promise<number | null>((done) => { p.on('exit', done); })));
+check('day: several chats writing at the same moment all keep their section', codes.every((c) => c === 0) && ['Гонка 1', 'Гонка 2', 'Гонка 3', 'Гонка 4', 'Чат А', 'Чат Б'].every((c) => sectionsOf().includes(c)) && !existsSync(`${dayFile}.lock`), sectionsOf().join() + codes.join());
+// Same chat, a second finished report the same day: a new section; the same title again: replaces its own.
+check('day: the same chat with a new title adds a section, the same title again replaces it', runOn(join(dir, 'done2.md'), join(desk, 'x.html'), '--chat', 'Чат А').status === 0 && sectionsOf().filter((c) => c === 'Чат А').length === 2 && runOn(join(dir, 'done2.md'), join(desk, 'x.html'), '--chat', 'Чат А').status === 0 && sectionsOf().filter((c) => c === 'Чат А').length === 2);
+rmSync(dayFile);
+check('day: a deleted day page is not brought back: the next write has only its own section', runOn(join(dir, 'done1.md'), join(desk, 'x.html'), '--chat', 'Чат В').status === 0 && sectionsOf().join() === 'Чат В');
+const html = readFileSync(dayFile, 'utf8');
+check('naming: the day page and a ❓ page pass', nameProblem(dayFile, html) === '' && nameProblem(join(desk, '❓ Выбор.html'), readFileSync(join(desk, '❓ Выбор.html'), 'utf8')) === '');
+check('naming: a page of this skill without the mark is refused, with a plain message', /neither «✅ » nor «❓ »/u.test(nameProblem(join(desk, 'Выбор.html'), readFileSync(join(desk, '❓ Выбор.html'), 'utf8'))) && /neither/u.test(nameProblem(join(desk, 'День.html'), html)));
+check('naming: finished work as a file of its own is refused', /not a file of its own/u.test(nameProblem(join(desk, '✅ Дело.html'), doneMd.length > 0 ? build(doneMd).html : '')));
+check('naming: a decide page named «✅ » is refused, a page that is not this skill\'s is left alone', /must start with «❓ »/u.test(nameProblem(join(desk, '✅ Выбор.html'), readFileSync(join(desk, '❓ Выбор.html'), 'utf8'))) && nameProblem(join(desk, 'заметки.html'), '<html><body>x</body></html>') === '');
 
 // ---------- in a browser, when Playwright is at hand (where check.mts looks) ----------
 interface Msg { type(): string; text(): string }
@@ -516,6 +577,17 @@ else {
   const ck = spawnSync(process.execPath, [fileURLToPath(new URL('check.mts', import.meta.url)), videoPage], { encoding: 'utf8', timeout: 900000 });
   check('check.mts passes the video page at every default width', ck.status === 0 && ck.stdout.includes('all checks passed'), ck.stdout.slice(-1500) + ck.stderr.slice(-500));
 }
+if (chromiumOf() === null) console.log('skip check.mts on the Desktop pages: no Playwright');
+else {
+  const ckd = (...files: string[]): { status: number | null; stdout: string; stderr: string } => spawnSync(process.execPath, [fileURLToPath(new URL('check.mts', import.meta.url)), ...files, '--widths', '1440x900'], { encoding: 'utf8', timeout: 600000, env: deskEnv });
+  const good1 = ckd(dayFile);
+  check('check.mts: the page of the day passes (its frame and the chat page in it)', good1.status === 0 && good1.stdout.includes('all checks passed') && good1.stdout.includes('> Чат В'), good1.stdout.slice(-1200) + good1.stderr.slice(-300));
+  writeFileSync(join(desk, 'Выбор без метки.html'), readFileSync(join(desk, '❓ Выбор.html'), 'utf8'));
+  writeFileSync(join(desk, '✅ Дело само.html'), build(doneMd).html);
+  const badName = ckd(join(desk, 'Выбор без метки.html'), join(desk, '✅ Дело само.html'));
+  check('check.mts: a Desktop page without the mark, and finished work as its own file, fail with a plain message', badName.status === 1 && /neither «✅ » nor «❓ »/u.test(badName.stdout) && /not a file of its own/u.test(badName.stdout), badName.stdout.slice(-1200));
+}
+rmSync(dir, { recursive: true, force: true });
 for (const d of keep) rmSync(d, { recursive: true, force: true });
 rmSync(pngDir, { recursive: true, force: true });
 

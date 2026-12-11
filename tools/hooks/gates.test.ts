@@ -205,7 +205,8 @@ test("SessionStart resume hands notify.mts's note to the chat; other sources and
   expect(r.additionalContext).toEqual(['A phone notification is armed for this chat.', economy, habits, asking, plans, parallel, delivery, findings, claims, literal, comments])
   const n = w.runs.length
   expect((await $.classic.SessionStart({ source: 'startup', session_id: 's1' })).additionalContext).toEqual([economy, habits, asking, plans, parallel, delivery, findings, claims, literal, comments])
-  expect(w.runs.length).toBe(n)
+  // stale-links.ts may start its daily links.mts rebuild at a startup: not notify's run.
+  expect(w.runs.filter(run => !run.argv.join(' ').includes('links.mts')).length).toBe(n)
   w.say('')
   expect((await $.classic.SessionStart({ source: 'resume', session_id: 's1' })).additionalContext).toEqual([economy, habits, asking, plans, parallel, delivery, findings, claims, literal, comments])
 })
@@ -421,12 +422,13 @@ test('token economy: once on startup, clear, resume and compact; MAKARASTY_ECONO
   expect(habits).toMatch(/reminder gets one such line/u)
   expect(habits).toMatch(/Another chat's red test does not hold your push/u)
   // 2900 -> 3200 on 2026-12-09 for the background-run sentence (about 65 tokens a session) [M111].
-  expect(habits.length).toBeLessThan(3200)
+  // 2026-12-11: +1,283 characters over habits, asking, findings and delivery for the owner's picks on his complaints [M122].
+  expect(habits.length).toBeLessThan(3850)
   expect(habits).toMatch(/run_in_background and a kill-after limit/u)
 })
 
 test('habits: names each standing rule, under its budget', () => {
-  for (const w of [/what you did not check/u, /what happened, why, what you did, what the person must do/u, /urgent: the core change and one check/u, /never a second/u, /Commit your own files when done and push the work branch\. Ask first: a push to main or forced, merge, release, delete/u, /Never ask for secrets/u, /edit and commit only your own files/u, /never raise --max-old-space-size/u, /find the culprit before any rollback or pin/u, /fix it there once, and name the other places it changed/u, /English, purpose first, under 50 characters/u, /starts with "Hub:"/u, /git commit and git push bare, never piped into tail or head/u]) expect(habits).toMatch(w)
+  for (const w of [/what you did not check/u, /«Не могу» or no access is no end/u, /urgent: the core change and one check/u, /never a second/u, /needs no question\. Ask first: a first push to a new repository, a forced push, merge, release, delete/u, /Never ask for secrets/u, /edit and commit only your own files/u, /never raise --max-old-space-size/u, /find the culprit before any rollback or pin/u, /fix it there once, and name the other places it changed/u, /English, purpose first, under 50 characters/u, /starts with "Hub:"/u, /git commit and git push bare, never piped into tail or head/u]) expect(habits).toMatch(w)
 })
 
 test('MAKARASTY_ECONOMY=off and MAKARASTY_FINDINGS=off drop their texts and leave the compact note', async ($, on) => {
@@ -446,7 +448,7 @@ test('asking: one line names each rule the person asked for, under its budget', 
   expect(asking).toMatch(/investigation pass/u)
   expect(asking).toMatch(/"source": "investigated: /u)
   expect(asking).not.toMatch(/screened/u) // the screen refusal was dropped 11-26 [M85]
-  expect(asking.length).toBeLessThan(3600)
+  expect(asking.length).toBeLessThan(3850)
 })
 
 test('profile.md: added after the rules when present, BOM dropped, capped', async ($, on) => {
@@ -497,7 +499,7 @@ test('findings: every subagent gets the line', async ($, on) => {
   expect((await $.classic.SubagentStart({ agent_id: 'a1', agent_type: 'Explore' })).additionalContext).toEqual([findings, claims, plans, comments])
   // 11-17: a destination for each finding (+~150 chars) [M76].
   for (const w of [/fixed/u, /asked/u, /recorded/u, /handed/u]) expect(findings).toMatch(w)
-  expect(findings.length).toBeLessThan(450)
+  expect(findings.length).toBeLessThan(600)
   expect(claims).toMatch(/не подтверждено/u)
   expect(claims.length).toBeLessThan(400)
   // 2026-11-18: literal words, a question is no order, whose-work and recipients with a source: 0 vs 13 of 14 narrowed exports [M77].
@@ -533,9 +535,9 @@ test('parallel: size from the code, shape picked unasked, long parts keep one ag
 
 // 2026-11-23: answers in chat with links, a file only on ask or when it cannot fit, scope as named [M88].
 test('delivery: chat answer with links, a file only on ask, scope as named', () => {
-  for (const w of [/one-line verdict/u, /small table/u, /markdown link \[name\]\(path\)/u, /the one they named included/u, /transcript path/u, /only when the person asks for one/u, /cannot fit a chat answer/u,
+  for (const w of [/the first line is the verdict and what is needed from the person/u, /small table/u, /markdown link \[name\]\(path\)/u, /the one they named included/u, /transcript path/u, /only when the person asks for one/u, /cannot fit a chat answer/u,
     /says what a file looks like, not that one is made/u, /advice to publish a page/u, /one named file is that file/u, /not a search of every folder/u]) expect(delivery).toMatch(w)
-  expect(delivery.length).toBeLessThan(1100)
+  expect(delivery.length).toBeLessThan(1350)
 })
 
 test('MAKARASTY_FINDINGS=off: no line in subagents, economy alone in a main session', async ($, on) => {
@@ -556,5 +558,5 @@ test('SessionStart of any source removes the ended marker of a session that come
   await $.classic.SessionStart({ source: 'resume', session_id: 's1' })
   expect(w.runs.map(r => plain(String(r.argv.at(-1))))).toEqual(['/cfg/makarasty/ended/s1'])
   await $.classic.SessionStart({ source: 'startup', session_id: 's2' })
-  expect(w.runs).toHaveLength(1)
+  expect(w.runs.filter(run => !run.argv.join(' ').includes('links.mts'))).toHaveLength(1)
 })

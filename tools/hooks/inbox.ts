@@ -414,7 +414,8 @@ export const register: Register = (on) => {
 
   // The person answered here, or a card was started by a click: close those items so the inbox stops showing them.
   on('prompt.submit', async ($, e, next) => {
-    notePrompt(e) // push-guard's turn word: the engine takes one prompt.submit hook per module, and this is it
+    const pushNote = await notePrompt($, e) // push-guard's turn word: the engine takes one prompt.submit hook per module, and this is it
+    if (pushNote !== undefined) e = { ...e, context: [...(e.context ?? []), pushNote] } // his withdrawal for a repository: what was forgotten
     await noteSkillPrompt($, e).catch(() => undefined) // starts the skill router's small model; never waits for it
     if (!timer && ((await active($).catch(() => undefined)) || (await inboxSelf($).catch(() => undefined)))) startTimer($)
     if (!has(e.turnId)) turnOrigin = e.origin?.kind // a prompt that starts a turn (one delivered into a running turn does not)

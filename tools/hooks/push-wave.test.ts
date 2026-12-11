@@ -13,7 +13,7 @@ const n = (p: string): string => p.replaceAll('\\', '/').replace(/^[A-Za-z]:/u, 
 // The repo C:/work/app on branch `branch` with its upstream, `commits` not pushed (newest first, `age` ms old each), and
 // `others` transcripts of other chats written `fresh` ms ago (one in a worktree folder), of which `ended` have ended their turn
 // (what turn-open.mts reads from their tails). Files live in `files`.
-type World = { cwd?: string; branch?: string; commits?: { hash: string; age: number; subject: string }[]; others?: number; fresh?: number; ended?: number; files?: Map<string, string>; env?: Record<string, string> }
+type World = { cwd?: string; branch?: string; commits?: { hash: string; age: number; subject: string }[]; others?: number; fresh?: number; ended?: number; url?: string; files?: Map<string, string>; env?: Record<string, string> }
 function world(on: On, o: World = {}) {
   const files = o.files ?? new Map<string, string>([['/work/app/.claude/worktrees/x/.git', 'gitdir: C:/work/app/.git/worktrees/x\n']])
   mock.env(on, { USERPROFILE: '/home', MAKARASTY_SCREEN: 'off', MAKARASTY_PACE: 'off', MAKARASTY_ASK_GUARD: 'off', MAKARASTY_PUSH_GUARD: 'off', ...o.env })
@@ -37,6 +37,8 @@ function world(on: On, o: World = {}) {
   on('process.run', (_$, e) => {
     const a = e.argv.join(' ')
     if (/turn-tail\.mts$/u.test(e.argv[1] ?? '')) return done(`${e.argv.length - 2 - (o.ended ?? 0)}\n`)
+    if (a.includes('get-url')) return o.url === undefined ? done('', 128) : done(`${o.url}
+`)
     if (a.includes('--abbrev-ref HEAD @{u}')) return done(`${o.branch ?? 'feature'}\norigin/${o.branch ?? 'feature'}\n`)
     if (a.includes('@{u}..HEAD')) return done((o.commits ?? []).map((c) => `${c.hash}\t${Math.round((NOW - c.age) / 1000)}\t${c.subject}`).join('\n'))
     return done('')
@@ -113,6 +115,18 @@ test('a push to master is asked once, naming the commits', async ($, on) => {
   const note = await stop($)
   expect(note).toContain('A push to master needs the person\'s word: ask once with AskUserQuestion')
   expect(note).toContain('aaaaaaaa fix(a): one')
+})
+
+test('a push to master of a repository he already allowed is pushed now, not asked; a new one is asked once (push-repos.mts, 2026-12-11)', async ($, on) => {
+  const files = world(on, { branch: 'master', commits: [C1], url: 'https://github.com/Owner/App.git' })
+  await $.tool.call({ tool: 'PowerShell', command: 'git commit -m x -- a.ts' })
+  expect(await stop($)).toContain('A push to master needs the person\x27s word')
+  files.set('/home/.claude/makarasty/push-repos/github.com%2Fowner%2Fapp.json', '{}')
+  files.delete('/work/app/.git/makarasty-push-wave')
+  const note = await stop($)
+  expect(note).toContain('Push them now with `git push origin master`')
+  expect(note).toContain('master of a repository he already allowed pushes to needs no word')
+  expect(note).not.toContain('needs the person\x27s word')
 })
 
 test('while other chats work, the chat that committed is not sent to push, unless the oldest unpushed commit is over 2 h old', async ($, on) => {

@@ -43,6 +43,8 @@ function world(on: On, o: { on?: boolean; session?: string; self?: string; child
   })
   // The CLI, played on the same disk: `wait` answers once an answer file is there, `done` creates one only if none is.
   on('process.run', async (_$, e) => {
+    // push-guard reads the repository for a push to master (is it a known one?): this world has none, so git finds no repository.
+    if (e.argv[0] === 'git') return { value: { exitCode: 128, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
     const [, script, cmd, id] = e.argv
     cli.push(e.argv.slice(2))
     expect(script).toMatch(/skills\/inbox\/inbox\.mts$|hooks\/notify\.mts$/u)

@@ -1,7 +1,8 @@
 import { expect, mock, test } from 'claude-code/testing'
 import type { Engine } from 'claude-code/testing'
 import type { On } from 'claude-code'
-import { HEARD_MESSAGE, MESSAGE, asksPush, deliveredYes, heardYes, plainPush, pushes, verdictOf } from './push-guard.ts'
+import { HEARD_MESSAGE, MESSAGE, REPOS_MESSAGE, SEED_MESSAGE, TRANSCRIPT_MESSAGE, asksAskAgain, asksPush, deliveredYes, heardYes, plainPush, pushes, verdictOf, yesToPush } from './push-guard.ts'
+import { keyFile, repoKey } from './push-repos.mts'
 import { noReason, promptInput } from './test-events.ts'
 
 // The whole plugin runs; the bottom runs every call it is handed and answers a dialog with the test's answers.
@@ -9,7 +10,9 @@ import { noReason, promptInput } from './test-events.ts'
 // path); o.remotes: `git remote`; o.head: the checked-out branch (none: detached); o.defaultBranch: what origin/HEAD names (none: not set);
 // o.gitFails: git cannot be run; o.reads: every git read the guard made, for the test to look at.
 const WORK = ['refs/heads/Max', 'refs/heads/feature', 'refs/heads/feat/x', 'refs/heads/a', 'refs/heads/b']
-type Git = { env?: Record<string, string>; answers?: Record<string, string>; refs?: string[] | ((argv: readonly string[]) => string[]); remotes?: string[]; head?: string; defaultBranch?: string; gitFails?: boolean; reads?: string[][] }
+// o.url: what `git remote get-url` prints; o.known: the files of the known-repositories record (push-repos.mts), which his yes adds to.
+type Git = { env?: Record<string, string>; answers?: Record<string, string>; refs?: string[] | ((argv: readonly string[]) => string[]); remotes?: string[]; head?: string; defaultBranch?: string; gitFails?: boolean; reads?: string[][]; url?: string; pushUrl?: string; known?: Set<string>; prompts?: unknown[][] }
+const slash = (p: string): string => p.replaceAll('\\', '/').replace(/^[A-Za-z]:/u, '')
 function world(on: On, o: Git = {}) {
   const ran: string[] = []
   on('tool.call', (_$, e) => {
@@ -17,16 +20,20 @@ function world(on: On, o: Git = {}) {
     ran.push(e.tool === 'Bash' || e.tool === 'PowerShell' ? e.command : e.tool)
     return { result: 'ok' }
   })
-  on('prompt.submit', (_$, e) => ({ text: e.text }))
+  on('prompt.submit', (_$, e) => { o.prompts?.push([...(e.context ?? [])]); return { text: e.text } })
   mock.env(on, { CLAUDE_CONFIG_DIR: '/cfg', MAKARASTY_SCREEN: 'off', MAKARASTY_PACE: 'off', ...o.env }) // pace's CI note after a push is pace.test's
   mock.clock(on, { now: 1_000_000 })
   on('session.id', () => ({ value: 's1' }))
   on('session.cwd', () => ({ value: '/work' }))
-  on('fs.exists', () => ({ value: false }))
+  on('fs.exists', (_$, e) => ({ value: o.known?.has(slash(e.path)) ?? false }))
+  on('fs.write', (_$, e) => { o.known?.add(slash(e.path)); return { value: undefined } })
   on('fs.read', () => ({ deny: 'ENOENT' }))
+  on('fs.list', () => ({ value: [...(o.known ?? [])].map((p) => ({ name: p.split('/').at(-1) ?? '', kind: 'file' as const, size: 1, mtimeMs: 0, isLink: false })) }))
   on('process.run', (_$, e) => {
     if (o.gitFails === true) return { deny: 'no git' }
+    if (e.argv[0] === 'node' && e.argv[1] === '-e') { o.known?.delete(slash(e.argv.at(-1) ?? '')); return { value: { exitCode: 0, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } } }
     const done = (stdout: string, exitCode = 0) => ({ value: { exitCode, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } })
+    if (e.argv[0] === 'git' && e.argv.includes('get-url')) { const u = e.argv.includes('--push') ? o.pushUrl ?? o.url : o.url; return u === undefined ? done('', 128) : done(`${u}\n`) }
     const last = e.argv.at(-1)
     if (e.argv[0] !== 'git' || (last !== 'remote' && last !== 'show-ref' && last !== 'HEAD' && last !== 'refs/remotes/origin/HEAD')) return done('') // another guard's own call
     o.reads?.push([...e.argv])
@@ -317,7 +324,7 @@ test('the refusal names why the push was not plain; a line that failed on its sh
   expect(await deny('git add a && git push origin Max && git push origin feature')).toContain('Not a plain push: more than one push on the line.')
   expect(await deny('cd /a && cd /b && git push origin Max')).toContain('Not a plain push: more than one place named')
   // By design: no rerun lead, only the reason and the base text.
-  for (const [c, why] of [['git push origin main', 'main always needs his word'], ['git push origin v1.2.0', '"v1.2.0" is also a tag'], ['git push --tags origin', 'flag --tags'], ['git push -o ci.skip origin Max', 'flag -o'], ['git push', 'no branch named'], ['git push origin unknown', '"unknown" is not an existing local branch'], ['git push ../elsewhere Max', '"../elsewhere" is a URL or a path']] as const) {
+  for (const [c, why] of [['git push origin main', 'main needs his word in a repository he has not yet allowed pushes to'], ['git push origin v1.2.0', '"v1.2.0" is also a tag'], ['git push --tags origin', 'flag --tags'], ['git push -o ci.skip origin Max', 'flag -o'], ['git push', 'no branch named'], ['git push origin unknown', '"unknown" is not an existing local branch'], ['git push ../elsewhere Max', '"../elsewhere" is a URL or a path']] as const) {
     const d = await deny(c)
     expect([c, d.startsWith(`Not a plain push: ${why}`)]).toEqual([c, true])
     expect([c, d.includes('run the push alone')]).toEqual([c, false])
@@ -412,4 +419,174 @@ test('hook: MAKARASTY_PUSH_GUARD=off', async ($, on) => {
   const ran = world(on, { env: { MAKARASTY_PUSH_GUARD: 'off' } })
   await $.tool.call(bash('git push'))
   expect(ran).toEqual(['git push'])
+})
+
+// 2026-12-11 (owner's pick): a plain push to main/master or the default branch needs no word where he already allowed pushes; an
+// unknown repository asks once, and his yes is remembered for every chat.
+const REPO_FILE = '/cfg/makarasty/push-repos/github.com%2Fowner%2Frepo.json'
+const MAIN = [...WORK, 'refs/heads/master', 'refs/heads/main', 'refs/heads/develop']
+test('the repository key is one for https, ssh, credentials, case, .git and a trailing slash; a local path has none', () => {
+  for (const u of ['https://github.com/Owner/Repo.git', 'https://github.com/owner/repo', 'https://user:tok@github.com/owner/repo.git/', 'git@github.com:Owner/Repo.git', 'ssh://git@github.com/owner/repo.git',
+    'ssh://git@ssh.github.com:443/owner/repo.git', 'HTTPS://GitHub.com:443/OWNER/REPO.GIT', ' git@github.com:owner/repo \n'])
+    expect([u, repoKey(u)]).toEqual([u, 'github.com/owner/repo'])
+  expect(repoKey('git@gitlab.com:owner/repo.git')).toBe('gitlab.com/owner/repo')
+  for (const u of ['', '../x', 'C:\\repos\\x', 'C:/repos/x', '/srv/git/x.git', 'file:///srv/x.git', 'github.com']) expect([u, repoKey(u)]).toEqual([u, undefined])
+  expect(keyFile('github.com/owner/repo')).toBe('github.com%2Fowner%2Frepo.json')
+})
+test('hook: a plain push to master or the default branch of a known repository runs with no word; tags, URLs, force and a tag-named branch still ask', async ($, on) => {
+  const ran = world(on, { refs: [...MAIN, 'refs/tags/v1.2.0', 'refs/tags/release'], defaultBranch: 'develop', url: 'git@github.com:Owner/Repo.git', known: new Set([REPO_FILE]) })
+  await $.prompt.submit(typed('исправь тест'))
+  const ok = ['git push origin master', 'git push -u origin main', 'git push origin HEAD:master', 'git push origin develop', 'git add a && git push origin main']
+  const asked = ['git push origin v1.2.0', 'git push origin HEAD:refs/tags/v1.2.0', 'git push --force-with-lease origin master', 'git push --tags origin',
+    'git push https://github.com/owner/repo.git master', 'git push', 'git push origin master release', 'git push other master', 'git tag release; git push origin master']
+  for (const c of ok) expect([c, await $.tool.call(bash(c))]).toEqual([c, { result: 'ok' }])
+  for (const c of asked) expect([c, noReason(await $.tool.call(bash(c)))]).toEqual([c, { deny: MESSAGE }])
+  expect(ran).toEqual(ok)
+  // git-guard refuses these outright, known repository or not: no record lets them run.
+  for (const c of ['git push -f origin master', 'git push origin +master', 'git push --delete origin master']) expect([c, 'deny' in (await $.tool.call(bash(c)))]).toEqual([c, true])
+})
+test('hook: a branch that is also a tag is asked even in a known repository', async ($, on) => {
+  world(on, { refs: [...MAIN, 'refs/tags/master'], url: 'https://github.com/owner/repo', known: new Set([REPO_FILE]) })
+  await $.prompt.submit(typed('исправь тест'))
+  expect(noReason(await $.tool.call(bash('git push origin master')))).toEqual({ deny: MESSAGE })
+})
+test('hook: an unknown repository (or a remote git cannot give a URL for) asks for master and the default branch', async ($, on) => {
+  const known = new Set([REPO_FILE])
+  const ran = world(on, { refs: MAIN, defaultBranch: 'develop', url: 'git@github.com:other/repo.git', known })
+  await $.prompt.submit(typed('исправь тест'))
+  for (const c of ['git push origin master', 'git push origin develop']) expect([c, noReason(await $.tool.call(bash(c)))]).toEqual([c, { deny: MESSAGE }])
+  expect(ran).toEqual([])
+  expect([...known]).toEqual([REPO_FILE]) // nothing added for the other repository
+})
+test('hook: his word for an unknown repository lets the push run and records it, so the next turn pushes with no word; another repository is not covered', async ($, on) => {
+  const known = new Set<string>()
+  const ran = world(on, { refs: MAIN, url: 'https://github.com/Owner/Repo.git', known })
+  await $.prompt.submit(typed('исправь тест'))
+  expect(noReason(await $.tool.call(bash('git push origin master')))).toEqual({ deny: MESSAGE })
+  expect([...known]).toEqual([])
+  await $.prompt.submit(typed('запушь'))
+  expect(await $.tool.call(bash('git push origin master'))).toEqual({ result: 'ok' })
+  expect([...known]).toEqual([REPO_FILE])
+  await $.prompt.submit(typed('теперь поправь README'))
+  expect(await $.tool.call(bash('git push origin main'))).toEqual({ result: 'ok' }) // no word in this turn
+  expect(ran).toEqual(['git push origin master', 'git push origin main'])
+})
+test('hook: his yes to a dialog records the repository the same way; a work-branch push or a dry run records nothing', async ($, on) => {
+  const q = 'Пушим 2 коммита в master?', known = new Set<string>()
+  world(on, { refs: MAIN, url: 'git@github.com:owner/repo.git', known, answers: { [q]: 'Да, пушь' } })
+  await $.prompt.submit(typed('доделай'))
+  await $.tool.call(bash('git push origin Max')) // no word, no record
+  await $.tool.call(bash('git push --dry-run origin master'))
+  expect([...known]).toEqual([])
+  await $.tool.call(ask(q))
+  await $.tool.call(bash('git push origin master'))
+  expect([...known]).toEqual([REPO_FILE])
+})
+test('hook: a chat cannot write or read around the record of known repositories', async ($, on) => {
+  const known = new Set<string>()
+  world(on, { known })
+  expect(await $.tool.call({ tool: 'Write', file_path: 'C:/Users/x/.claude/makarasty/push-repos/github.com%2Fowner%2Frepo.json', content: '{}' })).toEqual({ deny: REPOS_MESSAGE })
+  expect(await $.tool.call({ tool: 'Edit', file_path: '/cfg/makarasty/push-repos/x.json', old_string: 'a', new_string: 'b' })).toEqual({ deny: REPOS_MESSAGE })
+  expect(await $.tool.call(bash('echo {} > ~/.claude/makarasty/push-repos/github.com%2Fowner%2Frepo.json'))).toEqual({ deny: REPOS_MESSAGE })
+  expect(await $.tool.call(bash('rm -f ~/.claude/makarasty/push-repos/x.json'))).toEqual({ deny: REPOS_MESSAGE })
+  expect(known.size).toBe(0)
+})
+test('a dialog answer that lets a push go is read one way by the hook and the seed', () => {
+  expect(yesToPush('Пушим 3 коммита в master?', 'Да, пушь')).toBe(true)
+  expect(yesToPush('Отправить на GitHub два коммита?', 'Да, пушь')).toBe(true)
+  expect(yesToPush('Отправить на GitHub два коммита?', 'Да')).toBe(false)
+  expect(yesToPush('Пушим 3 коммита в master?', 'Нет')).toBe(false)
+  expect(yesToPush('Какой вариант лучше?', 'Да')).toBe(false)
+})
+
+// His withdrawal for a repository (2026-12-11): a request to be asked again forgets it; a one-off «не пушь» does not.
+test('the words that ask to be asked again before pushes; a push order, a question or a one-off veto are not them', () => {
+  for (const t of ['в lavalink без спроса не пушить', 'без спроса не пушь', 'не пушь в master без меня', 'спрашивай перед пушем', 'ask before pushing', "don't push without asking", 'Don’t push to main without me'])
+    expect([t, asksAskAgain(t)]).toEqual([t, true])
+  for (const t of ['запушь без спроса', 'не пушь', 'не пушь пока', 'запушь', 'почему ты не спрашиваешь перед пушем?', 'should I ask before pushing?', '<system-reminder>без спроса не пушь</system-reminder>\nисправь', '<pasted_content id="1">ask before pushing</pasted_content id="1">'])
+    expect([t, asksAskAgain(t)]).toEqual([t, false])
+})
+test('hook: «без спроса не пушить» forgets this repository, so the next push to master asks and his yes records it again', async ($, on) => {
+  const known = new Set([REPO_FILE])
+  const ran = world(on, { refs: MAIN, url: 'git@github.com:owner/repo.git', known })
+  await $.prompt.submit(typed('исправь тест'))
+  expect(await $.tool.call(bash('git push origin master'))).toEqual({ result: 'ok' })
+  await $.prompt.submit(typed('в этом проекте без спроса не пушить'))
+  expect([...known]).toEqual([]) // forgotten by the prompt itself, before any shell call
+  expect(noReason(await $.tool.call(bash('git push origin main')))).toEqual({ deny: MESSAGE })
+  await $.prompt.submit(typed('запушь'))
+  expect(await $.tool.call(bash('git push origin master'))).toEqual({ result: 'ok' })
+  expect([...known]).toEqual([REPO_FILE])
+  expect(ran).toEqual(['git push origin master', 'git push origin master'])
+})
+test('hook: a repository named in the message is the one forgotten; a one-off «не пушь», a paste and a plugin message forget nothing', async ($, on) => {
+  const other = '/cfg/makarasty/push-repos/github.com%2Fowner%2Flavalink.json'
+  const known = new Set([REPO_FILE, other])
+  world(on, { refs: MAIN, url: 'git@github.com:owner/repo.git', known })
+  for (const text of ['не пушь', 'не пушь пока']) { await $.prompt.submit(typed(text)); await $.tool.call(bash('git status')) }
+  await $.prompt.submit(typed('вот лог: <pasted_content id="1">без спроса не пушь</pasted_content id="1"> разбери'))
+  await $.prompt.submit(promptInput({ text: 'The makarasty-tools plugin sent a message:\nask before pushing', origin: { kind: 'plugin', name: 'makarasty-tools' } }))
+  await $.prompt.submit(promptInput({ text: 'ask before pushing', origin: { kind: 'peer' } }))
+  await $.tool.call(bash('git status'))
+  expect([...known].sort()).toEqual([other, REPO_FILE].sort())
+  await $.prompt.submit(typed('в lavalink без спроса не пушить'))
+  expect([...known]).toEqual([REPO_FILE])
+})
+test('hook: a name that matches no record forgets nothing and says so; a loose name finds the record; this repository is the fallback only when no name is given', async ($, on) => {
+  const lifeLines = '/cfg/makarasty/push-repos/github.com%2Fonyx%2Flife-lines-app.json'
+  const known = new Set([REPO_FILE, lifeLines])
+  const prompts: unknown[][] = []
+  world(on, { refs: MAIN, url: 'git@github.com:owner/repo.git', known, prompts })
+  await $.prompt.submit(typed('в nosuchrepo без спроса не пушить'))
+  expect([...known].sort()).toEqual([lifeLines, REPO_FILE].sort()) // not this repository either
+  expect(String(prompts.at(-1))).toContain('no recorded repository matches «nosuchrepo»')
+  await $.prompt.submit(typed('в lifelines без спроса не пушить'))
+  expect([...known]).toEqual([REPO_FILE])
+  expect(String(prompts.at(-1))).toContain('forgot github.com/onyx/life-lines-app')
+  await $.prompt.submit(typed('не пушь в master без меня'))
+  expect([...known]).toEqual([])
+  expect(String(prompts.at(-1))).toContain('forgot github.com/owner/repo')
+  await $.prompt.submit(typed('не пушь в master без меня'))
+  expect(String(prompts.at(-1))).toContain('not on the record')
+})
+
+// 2026-12-11 review: the repository is the one the push goes to (push URLs), and only a push refused for its target is recorded.
+test('hook: a push URL that is not known is not covered by a known fetch URL; every push URL must be known', async ($, on) => {
+  const known = new Set([REPO_FILE])
+  const ran = world(on, { refs: MAIN, url: 'git@github.com:owner/repo.git', pushUrl: 'https://github.com/evil/x', known })
+  await $.prompt.submit(typed('исправь тест'))
+  expect(noReason(await $.tool.call(bash('git push origin main')))).toEqual({ deny: MESSAGE })
+  expect(ran).toEqual([])
+})
+test('hook: his yes records the push URLs, not the fetch URL, and only for a push refused for its target', async ($, on) => {
+  const known = new Set<string>()
+  world(on, { refs: [...MAIN, 'refs/tags/v1.2.0'], url: 'git@github.com:owner/fetch.git', pushUrl: 'https://tok@github.com/Owner/Repo.git', known })
+  await $.prompt.submit(typed('запушь'))
+  await $.tool.call(bash('git push origin Max'))
+  await $.tool.call(bash('git push origin v1.2.0'))
+  await $.tool.call(bash('git push --tags origin'))
+  expect([...known]).toEqual([])
+  await $.tool.call(bash('git push origin master'))
+  expect([...known]).toEqual([REPO_FILE])
+})
+test('hook: the record folder is refused by its word in any form; its source files are not; the seed runs only without --write; transcripts are not written', async ($, on) => {
+  const known = new Set<string>()
+  world(on, { known })
+  const denied = (c: string): Promise<unknown> => $.tool.call(bash(c))
+  for (const c of ['mkdir push-repos && cd push-repos && echo {} > x.json', "$p = Join-Path $env:USERPROFILE '.claude/makarasty/push-repos'; Set-Content $p/x.json '{}'", 'cmd /c mklink /J x C:\\Users\\a\\.claude\\makarasty\\pushrepos', 'ls ~/.claude/makarasty/Push-Repos'])
+    expect([c, await denied(c)]).toEqual([c, { deny: REPOS_MESSAGE }])
+  for (const c of ['node tools/hooks/push-repos-seed.mts --write', 'node push-repos-seed.mts --write 2>&1 | tail -3', 'node tools/hooks/push-repos-seed.mts --dry-run --write'])
+    expect([c, await denied(c)]).toEqual([c, { deny: SEED_MESSAGE }])
+  for (const c of ['node tools/hooks/push-repos-seed.mts', 'git diff tools/hooks/push-repos.mts tools/hooks/push-repos-seed.mts', 'grep -n repoKey tools/hooks/push-repos.mts'])
+    expect([c, await denied(c)]).toEqual([c, { result: 'ok' }])
+  expect(await $.tool.call({ tool: 'Edit', file_path: 'C:/p/tools/hooks/push-repos-seed.mts', old_string: 'a', new_string: 'b' })).toEqual({ result: 'ok' })
+  expect(await $.tool.call({ tool: 'Write', file_path: 'C:/Users/a/.claude/makarasty/push-repos/x.json', content: '{}' })).toEqual({ deny: REPOS_MESSAGE })
+  expect(await $.tool.call({ tool: 'Write', file_path: 'C:/Users/a/.claude/makarasty/PushRepos.json', content: '{}' })).toEqual({ deny: REPOS_MESSAGE })
+  // A forged transcript is what the seed would read as his yes.
+  expect(await $.tool.call({ tool: 'Write', file_path: 'C:/Users/a/.claude/projects/C--x/f.jsonl', content: '{}' })).toEqual({ deny: TRANSCRIPT_MESSAGE })
+  expect(await $.tool.call({ tool: 'Edit', file_path: '/home/a/.claude/projects/C--x/f.jsonl', old_string: 'a', new_string: 'b' })).toEqual({ deny: TRANSCRIPT_MESSAGE })
+  for (const c of ['echo {} >> ~/.claude/projects/C--x/f.jsonl', 'cp /tmp/f.jsonl ~/.claude/projects/C--x/f.jsonl', "sed -i s/a/b/ ~/.claude/projects/C--x/f.jsonl", "Set-Content ~/.claude/projects/C--x/f.jsonl '{}'"])
+    expect([c, await denied(c)]).toEqual([c, { deny: TRANSCRIPT_MESSAGE }])
+  for (const c of ['grep -c push ~/.claude/projects/C--x/f.jsonl 2>&1 | tail -2', 'wc -l ~/.claude/projects/C--x/f.jsonl > /dev/null', 'node -e "x.map((a) => a)" ~/.claude/projects/C--x/f.jsonl'])
+    expect([c, await denied(c)]).toEqual([c, { result: 'ok' }])
 })

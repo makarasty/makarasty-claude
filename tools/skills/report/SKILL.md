@@ -18,6 +18,7 @@ guessing. Long is fine when it explains; a short text that needs your hidden con
   becomes a file.
 - One topic is one file: the same subject the person asked about keeps its file name, and an update overwrites it.
   Never a new file per turn, never a file nobody asked for. The chat reply names the path and says why it is a page.
+- **On the Desktop the name says what waits on the owner** (2026-12-11: «объединять в один отчет с другими чатами»). A page with an open choice is `❓ <Topic>.html`. Finished work is never a file of its own: it is this chat's section of the day's page `✅ Сделано — <YYYY-MM-DD>.html`, shared by every chat. Pass `<Desktop>/<Topic>.html` as usual; report.mts renames or merges (day.mts), and check.mts fails a Desktop page without the mark and finished work as its own file.
 
 ## 2. How to write it
 
@@ -103,6 +104,7 @@ so the names alone tell them apart; the chat lists their full links and asks whi
 Write `<name>.md` in your scratchpad or the system temp dir (never on the Desktop) with the Write tool, which saves
 UTF-8 (PowerShell 5.1 `Set-Content` turns Cyrillic into `?`), then:
 `node "${CLAUDE_SKILL_DIR}/report.mts" <name>.md "<Desktop>/<Topic>.html" --chat-id ${CLAUDE_SESSION_ID}`
+(on the Desktop, see section 1: a decision page becomes `❓ <Topic>.html`, a done or text page replaces this chat's section of the day page; a write takes a lock file beside it, so chats writing together keep every section; a day page the owner deleted starts again with this chat's section only; `REPORT_DESKTOP` names the Desktop folder when it is not `~/Desktop`)
 (`--chat "<title as in the sidebar>"` when the id finds no title). The result is one self-contained HTML file (media
 inlined) with a fixed skeleton built by the script, so no chat can drift from it: a top bar (kind «Decide», «Done» or «Report», the chat and its account, the answered
 count, Copy answers), the title and opening paragraph, a summary strip (each question with its recommendation and the

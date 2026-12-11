@@ -64,8 +64,8 @@ so a description is also its index. Check new text with `node "${CLAUDE_SKILL_DI
 - A tool that waits waits for a background task's completion notification, never a `sleep` loop or the same
   check repeated (each poll is a model turn), and sizes a kill-after limit to about twice the command's
   measured time, not a blanket 600 s. A tool that asks the person asks only what is theirs to decide
-  (irreversible, production, money or data loss, a real fork); otherwise it takes the recommended option,
-  says so in one line and keeps working [M52].
+  (irreversible, production, money or data loss, a real fork, a look they will see, words of theirs that read two
+  ways); otherwise it takes the recommended option, says so in one line and keeps working [M52] [M122].
 
 ## 5. Keep the running cost near zero
 
