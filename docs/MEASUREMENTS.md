@@ -2662,3 +2662,23 @@ back if corrections rise. `docs/CONTEXT.md`.
   recorded; a leftover check at the end of the work; tests of the changed files, with a hook; pushes to a known
   repository with no question, a new repository asked once; a dead-reference check plus fact age (design first);
   neighbour awareness («слишком сыро»: design first); one done page a day with ✅/❓ marks.
+
+## M123 — How often each tool was used in 30 days, and what the hooks said (2026-12-07)
+- **Source:** `.cache/research-2026-12-07/G-tools.md` (git-ignored), a read-only review by a Sonnet agent: one script pass
+  over the main-session transcripts from 2026-11-07 (2,182 files, 408,130 rows, 542 sessions; subagent transcripts not
+  read). "S" = Skill tool calls, "T" = slash commands typed; agents = Agent calls by type; hooks = times the hook's own text
+  reached the model, messages / sessions. Not measured: hooks that say nothing to the model, skills called inside
+  subagents (fleet-run runs in workers), whether a refusal was a false alarm or a hint was right.
+- **Skills:** handoff S51 + T5, report S46, redteam S40, hold S25, prune S22, ship S19, unfinished S17 + T1, commit S11 + T2,
+  inbox S8, video S7, cleanup S6, history S5, blindtest S4, grill S3, notify S3, unslop S3, walk S3, antislop S2,
+  forge S2, review S2, say S2, scrub S2; docdrift, game, selfreview, tune, update 0 (docdrift then 7 days old).
+- **Fleet commands:** fleet-wait S33, fleet-plan S19, fleet-login S18, fleet-collect S13, fleet-pause S12, fleet-resume
+  S2, fleet-init S1; fleet-analyze, fleet-call, fleet 0; fleet-run is called in worker sessions, not counted.
+- **Agents:** fleet-coder 2,282 spawns, fleet-reviewer 1,393, fleet-scenario 48, fleet-design-eye 19, fleet-naive-user
+  11, fleet-triage 4, fleet-lead 4, blind-reader 1; fleet-profiler, blind-user, doc-reader 0.
+- **Hooks (messages / sessions):** git-guard 266 / 169, ask-guard 195 / 103, push-guard 127 / 74, verify-guard 71 / 53,
+  budget-guard 54 / 36, skill-router 53 / 40, detach 48 / 36, review-loop 42 / 20, read-before-edit 35 / 14, inbox
+  32 / 17, kill-guard 26 / 25, delete-guard 18 / 14, gates handoff reminder 12 / 12, search-guard 10 / 10, loop-guard 6 / 5,
+  secret-guard 3 / 1, generated-guard 3 / 1, comment-guard 3 / 3, pane-guard 1 / 1, system-guard 0, modes 0 (no flag
+  file); pace PLAN note 453 / 117 (about 475 KB of injected text), NEW_FILE 44 / 26, WAIT 6 / 4; snapshot 1,680 reflog
+  saves in this repo since 2026-11-27 (git log -g).

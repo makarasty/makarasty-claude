@@ -118,6 +118,9 @@ the repo folder: an edit is live in every chat started after it (uncommitted one
 `/reload-plugins` is typed in it, so release.mts copies nothing and only reports. A copied install (another machine,
 the GitHub marketplace) is updated by it, or by `claude plugin marketplace update <market>` and
 `claude plugin update <plugin>@<market>`.
+In the makarasty repo a new or changed tool also gets its row in `docs/LEDGER.json` (what, why with the complaint or
+measurement, proof, status, `checked` date), then `node "${CLAUDE_SKILL_DIR}/ledger.mts" --write`; release.mts fails on a
+tool with no row or a proof that names a missing entry, and lists rows whose tool changed after they were checked.
 
 ## When a new model ships
 

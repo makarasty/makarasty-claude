@@ -125,9 +125,21 @@ function staleLinks(): void {
     console.log(out === '' ? 'links.mts printed nothing (timed out or failed to start)' : `links.mts: ${out}`);
 }
 
+// The owner, 2026-12-11: the README row of every tool names its proof, and a release catches a stale row (ledger.mts). The
+// plugins are already released by then, so a failure only sets the exit code and says what to fix.
+function ledger(): void {
+    const r = spawnSync(process.execPath, [join(REPO, 'tools', 'skills', 'forge', 'ledger.mts')], { encoding: 'utf8', timeout: 60000, windowsHide: true });
+    const out = `${r.stdout}${r.stderr}`.trim();
+    console.log(out === '' ? 'ledger.mts printed nothing (timed out or failed to start)' : out);
+    if (r.status !== 0) process.exitCode = 1;
+}
+
 const entry = process.argv[1];
 if (filled(entry) && resolve(entry).toLowerCase() === fileURLToPath(import.meta.url).toLowerCase()) {
     const args = process.argv.slice(2);
     main(args);
-    if (!args.includes('--selftest')) staleLinks();
+    if (!args.includes('--selftest')) {
+        staleLinks();
+        ledger();
+    }
 }

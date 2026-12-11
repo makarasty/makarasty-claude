@@ -1,6 +1,17 @@
 # Changelog
 
-## makarasty-tools 1.20.144 — 2026-12-11
+## makarasty-tools 1.20.145 — 2026-12-11
+
+The owner, 12-11: every tool's value proven or marked «не доказано», and audits written down where they can be read (C53).
+
+- **README "Every tool: what, why, proof, status":** one row per skill, hook, command and agent (85): what it does, the
+  problem with its complaint or measurement, the proof, a status (✅ 19 useful, 🔇 7 noisy, 💤 12 unused, ❔ 47 не
+  доказано) and the last audit that judged it; 26 audits from 2026-11-02 to 12-11 listed under the tables. It replaces
+  the "All commands" tables. Rows live in `docs/LEDGER.json`.
+- **`tools/skills/forge/ledger.mts`:** renders the tables (`--write`) and checks them: every tool on disk has one row,
+  every proof names an Mnn, complaint, rule or file that exists, a useful, noisy or unused status rests on an Mnn, the
+  README matches; rows whose tool changed after they were judged are listed to re-judge. `release.mts` runs it.
+- **[M123]:** the 30-day use count of every tool and hook (2026-12-07 review) recorded as a measurement.
 
 The owner's later complaints of the same day, measured [M122] and picked by him (docs/COMPLAINTS.md C51, C52, T21, T22).
 
