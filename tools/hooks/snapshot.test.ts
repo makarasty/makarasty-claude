@@ -88,6 +88,31 @@ test('hook: a risky line is saved for before it runs, a safe one is not, and a f
   expect(order.at(-1)).toBe('ran')
 })
 
+test('hook: git commit is saved for when a pre-commit hook exists (8edf5ce2, 2026-12-02), and not when none does', async ($, on) => {
+  mock.env(on, { TEMP: '/tmp' })
+  on('session.id', () => ({ value: 's1' }))
+  on('session.cwd', () => ({ value: '/commitrepo' }))
+  mock.clock(on, { now: 1_000_000 })
+  let hook = true
+  on('fs.stat', (_$, e) => (e.path.replaceAll('\\', '/').endsWith('hooks/pre-commit') && !hook ? { deny: 'ENOENT' } : { value: { kind: 'file', size: 3, mtimeMs: 9, isLink: false } }))
+  on('fs.exists', () => ({ value: true }))
+  on('tool.call', () => ({ result: 'ok' }))
+  const order: string[] = []
+  on('process.run', (_$, e) => {
+    const argv = e.argv
+    order.push(argv.includes('--git-path') ? 'git-path' : must(argv[1]))
+    const out = argv.includes('--git-path') ? '/commitrepo/.git/hooks/pre-commit\n' : argv[1] === 'status' ? ' M a.ts\0' : argv[1] === 'rev-parse' ? '/commitrepo\n' : 'h\n'
+    return { value: { exitCode: 0, stdout: out, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
+  })
+  await $.tool.call({ tool: 'Bash', command: 'git commit -m "x" -- a.ts' })
+  expect(order.slice(0, 3)).toEqual(['git-path', 'rev-parse', 'status'])
+  expect(order).toContain('update-ref')
+  hook = false
+  order.length = 0
+  await $.tool.call({ tool: 'Bash', command: 'git -C /commitrepo commit -m y' })
+  expect(order).toEqual(['git-path'])
+})
+
 test('hook: each call has an index of its own, so one call never deletes the index another is building (2026-12-01)', async ($, on) => {
   mock.env(on, { TEMP: '/tmp' })
   on('session.id', () => ({ value: 's1' }))

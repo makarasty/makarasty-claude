@@ -2682,3 +2682,29 @@ back if corrections rise. `docs/CONTEXT.md`.
   secret-guard 3 / 1, generated-guard 3 / 1, comment-guard 3 / 3, pane-guard 1 / 1, system-guard 0, modes 0 (no flag
   file); pace PLAN note 453 / 117 (about 475 KB of injected text), NEW_FILE 44 / 26, WAIT 6 / 4; snapshot 1,680 reflog
   saves in this repo since 2026-11-27 (git log -g).
+
+## M124 — Chats editing one file unaware of each other: 30-day baseline, noise of the would-be notes, hook cost (2026-12-11)
+- **Source:** `node tools/hooks/neighbours-replay.mts --days 30` (2026-11-11..12-11, 10,908 transcripts incl. subagents,
+  65 s), output in `.cache/neighbours-baseline-2026-12-11.{json,txt}` and the episodes in `.cache/neighbours-episodes-2026-12-11.jsonl`
+  (git-ignored). An episode: chat B edits a file chat A edited in the 30 min before, one per (file, A, B) per 30 min; a
+  chat and its subagents are one chat. Two Sonnet agents of chat "Hooks: chats see each other's edits" wrote the replay
+  and judged the samples by hand from titles, prompts and time order.
+- **Copied history:** a fork, resume or handoff copies the parent's lines, tool_use ids included, into a new transcript,
+  so one edit shows in two chats: 311 of 520 raw episodes. Scratch paths (machine temp, session scratchpads): 112. Both
+  rules together leave **195 episodes in 30 days** (77 files, 124 chat pairs, 179 inside a git working tree; by week
+  35 / 50 / 41 / 13 / 56). The live index applies the same two rules.
+- **Noise of a would-be note:** 20 raw episodes judged by hand: 14 noise, 13 of them copies. 20 genuine episodes (copies
+  out): 5 noise (two workers of one fleet run, a relaunch of the same task, three scratch fixtures); with scratch paths
+  also out, 2 of 17 (12 %), under the 30 % target; small samples. 8 of the 15 real ones are release-ritual files
+  (CHANGELOG.md, MEASUREMENTS.md, plugin.json, MEMORY.md), low severity.
+- **Stale refusals:** 104 "modified since read" results, 75 of them answering an edit (the rest a shell or grep that
+  printed the text); 8 caused by another chat's edit since this chat's last read.
+- **His words:** 28 typed prompts in 25 chats match «перезаписал / затёр / другой чат»; none of 25 read was a complaint
+  about an overwrite (handing work to another chat, reading its history). The collisions he named are M122's four.
+- **Hook cost:** the index (`live-index.mts`, 33 chats, 1,067 transcripts in 3 h): first build 5.2-6.3 s, then 190-260 ms,
+  detached; index.json 56 KB. Lookup in node over it: 0.14 ms parse + lookup (p95 0.25), 0.05 ms from the cached parse;
+  the engine's own `$.fs` round trips not measured. `claude plugin test tools`: 898 pass.
+- **After:** not measured yet; re-run the replay with `--since 2026-12-11` on 2026-12-25 and compare per week: episodes,
+  share with an `Another chat, «` note after the edit, refusals caused by another chat. Talk about the markers in this
+  chat already counts 14 / 14 / 18 lines in the week of 12-07, so before the after-run the replay must count hook lines
+  only in tool results and hook attachments (not done yet).

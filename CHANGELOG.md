@@ -1,5 +1,29 @@
 # Changelog
 
+## makarasty-tools 1.20.146 — 2026-12-11
+
+The owner, 12-11: «Непонятно, как вообще не коллаборируется с другими чатами», and on fact age «правило 10 минутной
+давности тоже может оказаться фейком ибо другой чат что-то там делал» (C54). Stages 0-2 of the design he picked
+(«В своём чате, по этапам»); nothing for a chat to write down, everything read from the transcripts chats already write.
+
+- **Baseline [M124]:** `tools/hooks/neighbours-replay.mts` replays 30 days of transcripts: 195 times a chat edited a file
+  another chat had edited in the 30 min before (77 files, 124 chat pairs; forks' copied history and scratch files left out),
+  75 "modified since read" refusals of an edit, 8 of them caused by another chat. The same script measures the after (re-run with `--since`).
+- **The index:** `tools/hooks/live-index.mts`, started detached by a hook when `<config>/makarasty/live/index.json` is over
+  15 s old (one start per 10 s machine-wide), lists every chat active in 3 h with its title, turn state and the files it
+  and its subagents (workflow agents included) edited and read; a refused edit is not counted. Warm run ~200 ms, first
+  run ~5.6 s; reads only appended bytes. Hooks read it in under a millisecond.
+- **Edit/Write:** another chat edited the file in 30 min → the edit runs with one note naming that chat and the age;
+  a Write over such a file, or an edit within 2 min of a chat whose turn is running, is refused once.
+- **read-before-edit** names the chat that changed a file "modified since read".
+- **snapshot:** `git commit` in a repository with a pre-commit hook saves the tree first (8edf5ce2: a failed
+  lint-staged restore wiped another chat's edits).
+- **Session start:** chats that edited files in this folder in the last 30 min (at most 5, 600 characters).
+- **Each typed prompt:** what changed since this chat's last turn — files it worked on that another chat changed, HEAD
+  moves it did not make, memory and rule files changed (at most 800 characters); silent when nothing changed.
+- `MAKARASTY_NEIGHBOURS=off` drops all of it. Stages 3-4 (shell writes, refusing branch moves while others work, one
+  "live" for push-wave and the inbox) wait for the 14-day after-measurement.
+
 ## makarasty-tools 1.20.145 — 2026-12-11
 
 The owner, 12-11: every tool's value proven or marked «не доказано», and audits written down where they can be read (C53).

@@ -4616,6 +4616,71 @@
     }
    ],
    "measured": "2026-12-11 [M122]: Kaguya tuning spent 8 % of 14 days of the limit plus at least $640 headless; four rounds on the same 352 turns; false demands 5.6-14 % against a 2 % bar."
+  },
+  {
+   "complaintChats": null,
+   "conflicts": [],
+   "status": "active",
+   "id": "R165",
+   "rule": "Before acting on shared state a chat knows who else changed it and how long ago: an edit to a file another chat edited in 30 min gets a note naming that chat and the age; a Write over it, or an edit within 2 min of a chat whose turn runs, is refused once; a chat's start lists chats editing its folder; each typed prompt says what changed since the last turn (files it worked on, HEAD, memory and rules); silent when nothing did. Read from the transcripts, nothing written by the model.",
+   "ru": "Перед действием с общим состоянием чат знает, кто ещё его менял и как давно: правка файла, который другой чат правил за 30 мин, получает пометку с именем чата и возрастом; перезапись такого файла или правка в течение 2 мин после чата, у которого идёт ход, один раз отклоняется; при старте - список чатов, правящих эту папку; к каждому моему сообщению - что изменилось с прошлого хода (файлы, HEAD, память и правила); молчит, если ничего.",
+   "layer": "plugin",
+   "enforced": "hook",
+   "enforcer": "tools/hooks/neighbours.ts (registered by read-before-edit.ts), tools/hooks/live-index.mts, tools/hooks/snapshot.ts (git commit with a pre-commit hook)",
+   "complaints": [
+    "C54"
+   ],
+   "sources": [
+    {
+     "file": "tools/hooks/neighbours.ts",
+     "anchor": "header comment",
+     "date": "2026-12-11"
+    },
+    {
+     "file": "tools/hooks/neighbours.mts",
+     "anchor": "header comment",
+     "date": "2026-12-11"
+    },
+    {
+     "file": "docs/COMPLAINTS.md",
+     "anchor": "C54",
+     "date": "2026-12-11"
+    },
+    {
+     "file": "docs/MEASUREMENTS.md",
+     "anchor": "M124",
+     "date": "2026-12-11"
+    }
+   ],
+   "inForce": [
+    {
+     "hook": "neighbours",
+     "env": "MAKARASTY_NEIGHBOURS",
+     "canary": {
+      "fn": "editNote",
+      "args": [
+       {
+        "chat": {
+         "id": "b",
+         "title": "Pulse: tab icons",
+         "cwd": "",
+         "open": false,
+         "lastAt": 0,
+         "lastPrompt": "",
+         "edits": {},
+         "reads": {}
+        },
+        "at": 0,
+        "sub": false
+       },
+       360000
+      ],
+      "match": "«Pulse: tab icons» edited this file 6 min ago"
+     },
+     "via": "read-before-edit"
+    }
+   ],
+   "measured": "2026-12-11 [M124]: 195 edits in 30 days on a file another chat had edited in the 30 min before (77 files, 124 pairs); 8 of 75 \"modified since read\" refusals caused by another chat; hook lookup under 1 ms, index rebuild ~200 ms detached. After: re-run neighbours-replay.mts --since 2026-12-11 on 2026-12-25."
   }
  ],
  "industry": [

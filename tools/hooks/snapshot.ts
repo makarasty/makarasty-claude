@@ -32,6 +32,16 @@ const WRITES = new RegExp([
 
 export const risky = (command: string): boolean => REDIRECT.test(command) || WRITES.test(command)
 
+// `git commit` is saved for only when the repository has a pre-commit hook: lint-staged and its kin stash the unstaged
+// changes and put them back, and on 2026-12-02 a failed commit's restore wiped another chat's edits in a shared checkout
+// (8edf5ce2 [M122]). Without such a hook a commit writes no working-tree file.
+export const COMMIT = /(?:^|[;&|(]\s*|\s)git(?:\s+-C\s+\S+)?\s+commit\b/u
+async function hasPreCommit(run: Run, stat: Stat, cwd: string): Promise<boolean> {
+  const r = await run(['git', 'rev-parse', '--path-format=absolute', '--git-path', 'hooks/pre-commit'], { cwd, env: { GIT_OPTIONAL_LOCKS: '0' }, timeoutMs: 5000 })
+  const p = r.stdout.trim()
+  return r.exitCode === 0 && p !== '' && (await stat(p).then(() => true, () => false))
+}
+
 type Run = (argv: readonly string[], init?: { cwd?: string; env?: Record<string, string>; stdin?: string; timeoutMs?: number }) => Promise<{ exitCode: number; stdout: string }>
 type Stat = (path: string) => Promise<{ size: number; mtimeMs: number }>
 const MAX_FILE = 20 * 1024 * 1024
@@ -81,13 +91,16 @@ export async function snapshot(run: Run, stat: Stat, cwd: string, index: string,
 export const register: Register = on => {
   on('tool.call', { tool: /^(Bash|PowerShell|mcp__terminal__run_in_terminal)$/u }, async ($, e, next) => {
     const command = asText(field(e, 'command'))
-    if (!risky(command)) return next(e)
+    const commit = !risky(command) && COMMIT.test(command)
+    if (!risky(command) && !commit) return next(e)
     try {
-      if ((await $.env.get('MAKARASTY_SNAPSHOT')) !== 'off') {
+      const run: Run = (a, i) => $.process.run(a, i)
+      const stat: Stat = (p) => $.fs.stat(p)
+      if ((await $.env.get('MAKARASTY_SNAPSHOT')) !== 'off' && (!commit || (await hasPreCommit(run, stat, await $.session.cwd())))) {
         const tmp = filled(await $.env.get('TEMP')) ?? filled(await $.env.get('TMPDIR')) ?? filled(await $.env.get('TMP')) ?? '/tmp'
         // A name of its own per call: parallel subagents can share a session id, and one call's delete must not hit another's index between its read-tree and write-tree.
         const index = `${tmp.replace(/[\\/]$/u, '')}/makarasty-snapshot-${await $.session.id()}-${Math.random().toString(36).slice(2, 10)}.index`
-        try { await snapshot((a, i) => $.process.run(a, i), (p) => $.fs.stat(p), await $.session.cwd(), index, command) } finally {
+        try { await snapshot(run, stat, await $.session.cwd(), index, command) } finally {
           // Every save rebuilds the index from `git read-tree HEAD`, so it is only scratch: left behind it was 102 files and 140 MB in %TEMP% (2026-12-01).
           // The engine has no fs delete event, so node removes it, as gates.ts does for its marker.
           if (await $.fs.exists(index)) await $.process.run(['node', '-e', 'require("fs").rmSync(process.argv[1],{force:true})', index], { timeoutMs: 3000 })

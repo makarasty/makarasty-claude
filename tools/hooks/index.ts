@@ -66,6 +66,7 @@ export const register: Register = (on, options) => {
   modes(on, options)
   reviewLoop(on, options)
   pace(on, options)
+  // Also registers neighbours.ts first (after the write guards, so an edit they refuse gets no neighbour note).
   readBeforeEdit(on, options)
   paneGuard(on, options)
   // Before the inbox: a refused question never becomes an inbox item.
