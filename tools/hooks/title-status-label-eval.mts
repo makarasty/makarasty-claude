@@ -47,8 +47,10 @@ function label(c: Case): Promise<string> {
     p.on('close', () => {
       clearTimeout(kill)
       let text = ''
-      try { const j: unknown = JSON.parse(out); text = typeof j === 'object' && j !== null && 'result' in j ? String(j.result) : '' } catch { text = out }
-      done(/[A-Z]{4,}/u.exec(text.toUpperCase())?.[0] ?? `?${text.slice(0, 40)}`)
+      // An API error (2026-12-11: the weekly limit) comes back as a result text too; read as a label it gave "YOUR".
+      let error = false
+      try { const j: unknown = JSON.parse(out); text = typeof j === 'object' && j !== null && 'result' in j ? String(j.result) : ''; error = typeof j === 'object' && j !== null && 'is_error' in j && j.is_error === true } catch { text = out }
+      done(error ? `!${text.slice(0, 60)}` : /[A-Z]{4,}/u.exec(text.toUpperCase())?.[0] ?? `?${text.slice(0, 40)}`)
     })
     p.stdin.end(statusPrompt(c.asked, c.final))
   })

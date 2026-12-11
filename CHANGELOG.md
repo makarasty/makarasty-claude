@@ -1,5 +1,17 @@
 # Changelog
 
+## makarasty-tools 1.20.142 — 2026-12-11
+
+- **Title status: a chat that handed its item to another chat is done, not 🟠.** The owner: «У этого чата был
+  оранжевый кружочек в названии ... Мне кажется, что это баг». The hub chat's last turn said the Desktop-pages
+  complaint had moved to the complaints chat and nothing was fixed yet; its trace shows the label call answered STUCK
+  (13:09:48). The label text listed "another chat" as a STUCK obstacle while DONE excused "work it names as another
+  chat's". DONE now says work handed to another chat that owns it is done here; STUCK's "another chat" means one this
+  chat must wait for before its own task goes on. The case and two STUCK cases joined the label eval set. Not proven on
+  the hook's own call: `claude -p` is refused by the account's weekly limit until 2026-12-14, and Sonnet agents given
+  the same text labelled the case DONE under the old wording too, so they cannot tell the two apart (17 of 17 cases
+  right under the new one). The eval no longer reads an API error («You've hit your weekly limit») as the label "YOUR".
+
 ## makarasty-tools 1.20.141 — 2026-12-11
 
 - **Report pages: options that differ only by their names are refused, and texts to compare stand open side by side.**
