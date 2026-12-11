@@ -155,6 +155,7 @@ const askCases: [string, () => BuildResult, RegExp][] = [
   ['a fact without a colon', () => build(askMd('? А?\n- Да | x | высокая: y\n  = Цена\n- Нет | z')), /the fact "= Цена" needs "= name: value"/u],
   ['a chart in an ask block', () => build(askMd('? А?\n![Где](y.chart.json)\n- Да | x | высокая: y\n- Нет | z')), /is a chart: a chart goes in the text under the questions/u],
   ['a box on a missing shot', () => build(askMd('? А?\n![до](nope.png#box=1,1,2,2)\n- Да | x | высокая: y\n- Нет | z')), /not found/u],
+  ['options that differ only by their names, texts folded (the 2026-12-11 Kaguya cards)', () => build(askMd('? Какой совет лучше?\n- Первый | Засчитаю первый совет лучшим | вкус\n  > текст совета\n- Второй | Засчитаю второй совет лучшим | вкус\n  > другой текст')), /"Первый" and "Второй" differ only by their names \("засчитаю совет лучшим"\).*folded under Details/u],
 ];
 for (const [name, run, re] of askCases) {
   const e = run().errors.join(' | ');
@@ -165,6 +166,7 @@ const noteOf = (body: string): string => build(askMd(body), pngDir).notes.join('
 check('ask note: a * on a several-answers or an ordering question recommends nothing', /question 1: a \* on a several-answers or ordering question/u.test(noteOf('?+ А?\n* Да | x\n- Нет | z')) && /a \* on a several-answers or ordering question/u.test(noteOf('?= А?\n* Да | x\n- Нет | z')) && noteOf('?+ А?\n- Да | x\n- Нет | z') === '');
 check('ask note: a question over 22 words and a file path in a line', /is 23 words/u.test(noteOf(`? ${'слово '.repeat(23).trim()}\n- Да | x | высокая: y\n- Нет | z`)) && /names a file path/u.test(noteOf('? А?\nФайлы: `frontend/src/ui/DatePicker.vue`.\n- Да | x | высокая: y\n- Нет | z')));
 check('ask: the star on ?+ is dropped from the doc but the page still builds (a note, not an error)', build(askMd('?+ А?\n* Да | x\n- Нет | z')).errors.length === 0);
+check('ask: name-only options pass once each shows its own fact or screen', build(askMd('? Какой совет лучше?\n- Первый | Засчитаю первый совет лучшим | вкус\n  = Суть: свой NPI каждой практике\n- Второй | Засчитаю второй совет лучшим | вкус\n  = Суть: один общий NPI')).errors.length === 0);
 
 // Shots and their marks: the build reads the file, the page draws the marks.
 const shot = (frag: string, cap = 'до'): string => askMd(`? А?\n![${cap}](s.png${frag})\n- Да | x | высокая: y\n- Нет | z`);

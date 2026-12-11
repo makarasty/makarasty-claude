@@ -179,8 +179,15 @@ questions.
 `?` (put it in the text above the block); under a question a second plain line (one line, then `>` lines); an unindented
 line after an option; under an option anything but `= Fact: value`, `> detail` or a picture, all indented; a fact
 without a colon; a third option part that is not a level; a fourth part (a `|` inside text goes in `code`); a question
-with fewer than two options; more than one `*`; a chart; an unknown mark. Examples are English; write yours in the
-person's language.
+with fewer than two options; more than one `*`; a chart; an unknown mark; options whose words differ only by their names
+(«Первый | Засчитаю первый лучшим», «Второй | Засчитаю второй лучшим») with no fact or screen of their own. Examples are
+English; write yours in the person's language.
+
+**The thing to choose between is on the card, never only under Details** (owner, 2026-12-11, of a page whose two texts
+hid behind Details: «я там не вижу примеров ... Там просто вопросы, и я не вижу, с чего мне выбирать»). Texts to compare
+(two answers, a demand beside a report) are each option's own `.html` scene, shown open side by side; a scene gets
+`body{overflow:auto}` in its own style when its text is longer than the panel, since the shell starts every scene with
+`overflow:hidden` for a mockup screen.
 
 One answer, screens with marks:
 ````

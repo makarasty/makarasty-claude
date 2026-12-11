@@ -1,5 +1,21 @@
 # Changelog
 
+## makarasty-tools 1.20.141 — 2026-12-11
+
+- **Report pages: options that differ only by their names are refused, and texts to compare stand open side by side.**
+  The owner, of the Kaguya blind-label page: «я там не вижу примеров, по которым я могу что-то сделать. Там просто
+  вопросы, и я не вижу, с чего мне выбирать». Each card showed «Первый / Второй» with «Засчитаю первый (второй) совет
+  лучшим» and both advice texts folded under Details. `report.mts` now refuses a question whose options' visible words
+  differ only by their names and that carry no fact or screen of their own (a selftest case for each way); SKILL.md says
+  texts to compare are each option's own `.html` scene, with `body{overflow:auto}` since the shell starts scenes with
+  `overflow:hidden`. `check.mts` no longer clicks «Accept recommendations» when a page has none (blind labels draw it
+  disabled).
+- **Kaguya's facts re-measured [M120]:** the re-open rule did not lower her false-claim rate: 2.7 % after it (16 of 585,
+  each checker «false» re-read by Opus) against 2.4 % before (14 of 593); none changes a pick in either run, so M119's
+  one pick-changing claim (q21) was true on re-reading. The 1 % bar still fails. Held-out run 3 (her agent on report
+  checks) stands at 74 of 146 turns: the rest were refused by the CLI account's weekly limit and re-run after it resets
+  (docs/KAGUYA.md).
+
 ## makarasty-tools 1.20.140 — 2026-12-11
 
 - **Kaguya is an agent you can watch: advice in her own chat, checks as her agent in the worker chat.** The owner,

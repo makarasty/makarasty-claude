@@ -824,7 +824,8 @@ async function checkAnswers(br: Br, url: string): Promise<string[]> {
   if (C !== null) {
     await step(fails, 'accept', async () => {
       const { page } = C;
-      if (await has(page, '#accept')) {
+      // a page with no recommendation (blind labels) draws Accept disabled, page.ts recLeft() === 0; nothing to click there
+      if ((await has(page, '#accept')) && (await page.evaluate('document.getElementById("accept")?.disabled !== true')) === true) {
         await page.click('#accept', { timeout: 4000 });
         const miss = num(await page.evaluate('[...document.querySelectorAll(".cmp .opt .pick.rec")].filter((b) => b.getAttribute("aria-pressed") !== "true").length'));
         if (miss > 0) fails.push(`answers: Accept recommendations left ${miss} recommended picks unpressed`);

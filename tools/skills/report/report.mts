@@ -39,6 +39,10 @@ interface AskOpt {
   readonly label: string;
   readonly what: string;
   readonly sure: boolean;
+  /** Facts and own screens: what the card shows of this option without a click. */
+  shown: number;
+  /** "> " detail lines: folded under Details. */
+  folded: number;
 }
 
 /** One "? " question of an ask block, as far as the build checks it (page.ts reads the same text in the browser). */
@@ -455,7 +459,7 @@ export function build(md: string, baseDir = '.', options: BuildOptions = {}): Bu
     const third = f[2] ?? '';
     const sure = third !== '' && SURE.test(third);
     if (third !== '' && !sure) errors.push(`question ${n}, option "${f[0]}": the third part says how sure: высокая / средняя / низкая (вкус when it is a taste call; high / medium / low / taste), then ": why"`);
-    return { rec: grp(m, 1) === '*', label: at(f, 0), what: f[1] ?? '', sure };
+    return { rec: grp(m, 1) === '*', label: at(f, 0), what: f[1] ?? '', sure, shown: 0, folded: 0 };
   };
 
   const norm = (s: string): string => s.replace(/[`*«»"]/gu, '').replace(/\s+/gu, ' ').trim().toLowerCase();
@@ -488,12 +492,18 @@ export function build(md: string, baseDir = '.', options: BuildOptions = {}): Bu
         o = true;
         continue;
       }
+      const last = q.opts.at(-1);
       if (o && /^\s+=/u.test(raw)) {
         if (!/^\s+=\s*[^:]+:/u.test(raw)) errors.push(`question ${q.n}: the fact "${l}" needs "= name: value"`);
+        if (last !== undefined) last.shown++;
         continue;
       }
-      if (o && /^\s+>/u.test(raw)) continue;
+      if (o && /^\s+>/u.test(raw)) {
+        if (last !== undefined) last.folded++;
+        continue;
+      }
       if (/^\s*!\[/u.test(raw)) {
+        if (o && ind && last !== undefined) last.shown++;
         for (const x of raw.matchAll(IMG)) {
           const [file = '', ...frag] = grp(x, 2).split('#');
           q.refs.push({ cap: grp(x, 1), file, frag: frag.join('#') });
@@ -539,6 +549,23 @@ export function build(md: string, baseDir = '.', options: BuildOptions = {}): Bu
       if (x.type !== 'one' && x.opts.some((y) => y.rec)) notes.push(`question ${x.n}: a * on a several-answers or ordering question recommends nothing; the page ignores it`);
       if (x.type === 'one' && !x.opts.some((y) => y.sure)) errors.push(`question ${x.n}: say how sure you are on at least one option (| высокая: why), a taste call says so`);
       for (const y of x.opts) if (y.what === '') errors.push(`question ${x.n}, option "${y.label}": say what changes if it is picked ("label | what changes | level: why")`);
+      /* Options whose visible words differ only by their names show nothing to choose between: the 2026-12-11 Kaguya cards
+         had «Первый | Засчитаю первый совет лучшим» and «Второй | Засчитаю второй совет лучшим», both texts folded under
+         Details (owner: «я там не вижу примеров ... Там просто вопросы, и я не вижу, с чего мне выбирать»). */
+      if (!keepOrRevert) {
+        const toks = (s: string): string[] => norm(s).split(/[^\p{L}\p{N}]+/u).filter((t) => t !== '');
+        const bare = new Map<string, string[]>();
+        for (const y of x.opts) {
+          if (y.shown > 0 || x.refs.some((r) => r.cap.trim() === y.label)) continue;
+          const own = new Set(toks(y.label));
+          const k = toks(y.what).filter((t) => !own.has(t)).join(' ');
+          if (k !== '') bare.set(k, [...(bare.get(k) ?? []), y.label]);
+        }
+        for (const [k, labels] of bare) if (labels.length > 1) {
+          const hidden = x.opts.some((y) => labels.includes(y.label) && y.folded > 0);
+          errors.push(`question ${x.n}: options ${labels.map((s) => `"${s}"`).join(' and ')} differ only by their names ("${k}"), so the reader sees nothing to choose between${hidden ? ' (their text is folded under Details)' : ''}: show each option's example on the card, its own screen (an .html scene for a text) or a fact, not only "> " lines`);
+        }
+      }
       const qWords = x.text.split(/\s+/u).length;
       if (qWords > 22) notes.push(`question ${x.n} is ${qWords} words: keep the question short, the rest goes in the line under it`);
       if ([...x.ctx, ...x.opts.map((y) => y.what)].some((t) => PATH.test(t))) notes.push(`question ${x.n} names a file path: the owner reads what changed, not where; drop the path`);
