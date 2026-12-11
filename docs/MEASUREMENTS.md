@@ -2605,3 +2605,17 @@ back if corrections rise. `docs/CONTEXT.md`.
   Oracle page says is not in the free tier), P 4.4 % on a sample of 10. The bar (1 %, none that changes a pick) fails;
   the agent prompt now re-opens the source of every fact a pick rests on.
 - **Judge agreement:** kappa 0.19-0.51; rubric items move with the pair, read them as rough. One run per arm.
+
+## M120 — Kaguya's facts after the re-open rule: arm A re-run, every checker «false» re-read by Opus (2026-12-11)
+- **Source:** `.cache/kaguya-advice/run3` (agent before the rule) and `run4` (agent `tools/agents/kaguya.md` sha256
+  `b53d8123c918…`, whose step 7 re-opens the source of every fact a pick rests on), the same 36 questions, Opus high.
+  A Sonnet fact-checker lists and checks every claim (web, his vault); every claim it calls false is re-read by an Opus
+  adjudicator with the web and the vault copy dated as the question (`run4/scripts/adjudicate.mts`).
+- **Run 3 re-read:** of 24 checker «false» claims, 14 FALSE, 9 TRUE, 1 UNSUPPORTED: 14 of 593 claims, 2.4 %. None
+  changes a pick: q21 (counted in M119 as the one that did) is TRUE on re-reading.
+- **Run 4:** 24 checker «false» of 585 claims (4.1 %, run 3 4.0 %); re-read: 16 FALSE, 7 TRUE, 1 UNSUPPORTED: 2.7 %,
+  none changes a pick. The re-open rule did not lower the rate.
+- **Bar** (at most 1 %, none that changes a pick): the pick part holds in both runs, the rate fails in both.
+- **Deviation:** the headless CLI's account hit its weekly limit mid-run, so one fact-check (q29, 18 claims, 0 false) and
+  three adjudications (q22-10 TRUE, q40-5 FALSE, q43-0 FALSE) ran the same prompts as Agent-tool subagents of another
+  account (Sonnet and Opus high), in the repo folder instead of an empty one. One run per arm.

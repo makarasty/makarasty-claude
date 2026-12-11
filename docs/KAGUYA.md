@@ -173,3 +173,8 @@ The agent replaces the in-hook judge that failed run 1 (M118); this run measures
   and counted as false; send-back share 10-40 %; UNCLEAR plus failures at most 5 %; reader agreement reported (kappa).
   At these sizes 2 % allows 1 turn in A (65) and B (58), none in C (23). The label step (which turns reach her) is
   not part of this run.
+- **State 2026-12-11, before any verdict:** 74 of 146 turns answered (A 31, B 28, C 15). The other 72 never reached a
+  verdict: 68 were refused by the API before the model ran (429, the CLI account's weekly limit, cost 0), 4 stopped
+  mid-way with cost (cause not kept beyond the log's first 200 characters; most likely the same limit, not confirmed).
+  They are re-run with the same frozen prompt once the limit resets (`node run.mts 6` in `held3-agent`, which skips
+  answered turns), not counted as failures; readers start when all 146 are answered.
