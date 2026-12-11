@@ -27,6 +27,9 @@ as he picked (docs/COMPLAINTS.md C45-C50, T18-T20; registry R152-R160).
 - **Report pages:** finished work joins one «✅ Сделано — <date>.html» a day, a section per chat; a page waiting on him
   starts with «❓»; check.mts fails a Desktop page without the mark.
 - Session texts grew by 1,283 characters per chat (budgets in gates.test.ts raised to match).
+- **Push consent read a negation on any line of a send question:** «Отправить … на GitHub?» with a later «история не
+  переписывается» made his «Да, пушь» count for nothing (hit in this very task); the send question is now judged per
+  sentence, like the push question.
 
 ## makarasty-tools 1.20.142 — 2026-12-11
 

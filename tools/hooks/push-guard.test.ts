@@ -497,6 +497,10 @@ test('a dialog answer that lets a push go is read one way by the hook and the se
   expect(yesToPush('Отправить на GitHub два коммита?', 'Да')).toBe(false)
   expect(yesToPush('Пушим 3 коммита в master?', 'Нет')).toBe(false)
   expect(yesToPush('Какой вариант лучше?', 'Да')).toBe(false)
+  // 2026-12-11: a negation on a later line of the question («не переписывается») must not cancel the offer itself.
+  const real = 'Отправить коммит с новыми правилами в главную ветку makarasty-claude на GitHub?\nОдин коммит d9b3943d, чужих коммитов в нём нет. Новые чаты в этом репозитории спрашивать уже не будут.\nРиск: откат — коммит-отмена, история не переписывается.'
+  expect(yesToPush(real, 'Да, пушь (рекомендую)')).toBe(true)
+  expect(yesToPush('Не отправлять на GitHub, оставить локально?', 'Да, пушь')).toBe(false)
 })
 
 // His withdrawal for a repository (2026-12-11): a request to be asked again forgets it; a one-off «не пушь» does not.

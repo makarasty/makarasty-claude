@@ -43,7 +43,9 @@ export const yes = (answer: string): boolean => !asked(answer) && ((YES.test(ans
 export const pushQ = (q: string): boolean => sentences(q).some((s) => (PUSH.test(s) || /(?<![a-zа-яё])(за)?пушу(?![a-zа-яё])/iu.test(s)) && !NEG.test(s))
 // A question that sends something to a remote without the verb («Отправить на GitHub два коммита?»): an option that itself says
 // the push («Да, пушь») answers it, a bare «Да» does not.
-export const sendQ = (q: string): boolean => /(?:отправ|залей|залит|выложи|выкат|send|upload|publish)[^.?!]*(?:github|гитхаб|origin|remote)/iu.test(q) && !NEG.test(q)
+// Judged per sentence: a later line of the question («Риск: история не переписывается.») negated the whole offer, and his
+// «Да, пушь» to it was refused on 2026-12-11.
+export const sendQ = (q: string): boolean => q.split(/(?<=[.!?\n])\s*/u).some((s) => /(?:отправ|залей|залит|выложи|выкат|send|upload|publish)[^.?!]*(?:github|гитхаб|origin|remote)/iu.test(s) && !NEG.test(s))
 // A dialog's answer that lets a push go: a yes to a question that offers it, or an option that says the push itself («Да, пушь»)
 // under a question worded without the verb («Отправить на GitHub?»: refused twice that way on 2026-11-20). Also read by push-repos-seed.mts.
 export const yesToPush = (q: string, a: string): boolean => (pushQ(q) && yes(a)) || ((pushQ(q) || sendQ(q)) && tellsAll(a))
