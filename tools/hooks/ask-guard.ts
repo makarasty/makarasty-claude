@@ -1,4 +1,5 @@
 import type { Register } from 'claude-code'
+import { actorHint } from './actor.mts'
 import { must, field, fieldsOf, isList, isRecord } from './narrow.mts'
 
 // Refuses a question that only asks whether to go on with work the person already asked for ("Продолжать?",
@@ -555,7 +556,9 @@ export const register: Register = (on) => {
     const msgs = await $.session.messages().catch(() => [])
     const said = [...msgs.filter((m) => m.role === 'user').slice(-3), ...msgs.filter((m) => m.role === 'assistant').slice(-1)].map((m) => m.text).join('\n')
     const refs = refsOf(qsOf(e.questions).map((q) => `${str(q.question)}\n${optsOf(q).map((o) => `${str(o.label)} ${str(o.description)}`).join('\n')}`).join('\n'), said)
-    const hints = [...(wall.length ? [`${WALL_HINT} (question ${wall.join(', ')})`] : []), ...(refs.length ? [`${refs.slice(0, 5).map((t) => `«${t}»`).join(', ')}${REF_HINT}`] : [])]
+    // Owner, 2026-12-11: «Откуда я знаю, кто сам и кто ты?». At most two notes ride on one dialog; the actor note goes first.
+    const actor = actorHint(qsOf(e.questions).flatMap(optsOf))
+    const hints = [...(actor ? [actor] : []), ...(wall.length ? [`${WALL_HINT} (question ${wall.join(', ')})`] : []), ...(refs.length ? [`${refs.slice(0, 5).map((t) => `«${t}»`).join(', ')}${REF_HINT}`] : [])].slice(0, 2)
     if (!hints.length) return next(e)
     // Nothing below may throw: the catch below would run the dialog a second time.
     const r = await next(e)
@@ -568,7 +571,11 @@ export const register: Register = (on) => {
     const acts = actsOf(i['actions'])
     if (continueBox(str(i['ask']), acts, str(i['recap']))) return { deny: BOX }
     const ask = str(i['ask'])
-    if (!ask.trim() || !(await shapeOn($))) return next(e)
+    if (!(await shapeOn($))) return next(e)
+    // The buttons are options too: a bare «сам» or «я» on one leaves the person guessing who acts.
+    const actor = actorHint(acts)
+    const done = async () => { const r = await next(e); return actor && r.deny === undefined && r.isError !== true ? { ...r, context: [...(r.context ?? []), actor] } : r }
+    if (!ask.trim()) return done()
     const labels = acts.map((a) => str(a.label)).join('\n')
     if (noCost(`${ask}\n${labels}`, str(i['recap']))) return { deny: NO_COST }
     // What the person has seen: the recap, the buttons, his last messages (a failed read leaves the recap and buttons).
@@ -576,6 +583,6 @@ export const register: Register = (on) => {
     const unseen = unseenTerms(ask, `${str(i['recap'])}\n${labels}\n${said}`)
     if (unseen.length) return { deny: `${UNSEEN}${unseen.slice(0, 5).map((t) => `«${t}»`).join(', ')}${UNSEEN_TAIL}` }
     const refs = refsOf(`${ask}\n${labels}`, `${str(i['recap'])}\n${said}`)
-    return refs.length ? { deny: `${refs.slice(0, 5).map((t) => `«${t}»`).join(', ')}${REF_TAIL.replace('then ask again', 'then call wrap_up again')}` } : next(e)
+    return refs.length ? { deny: `${refs.slice(0, 5).map((t) => `«${t}»`).join(', ')}${REF_TAIL.replace('then ask again', 'then call wrap_up again')}` } : done()
   }).catch((_$, e, next) => next(e))
 }

@@ -147,7 +147,7 @@
     { "id": "hook:loop-guard", "what": "After the same failure three times, tells the chat to change approach", "why": "agents retry one failing command again and again", "whyRefs": ["R063"],
       "proof": [{ "ref": "M48", "says": "live: note on the third identical failure only" }, { "ref": "M123", "says": "6 notes in 30 days; loops broken not counted" }],
       "status": "unproven", "audit": { "id": "A-2026-12-07-tools", "result": "keep" }, "checked": "2026-12-11" },
-    { "id": "hook:ask-guard", "what": "Refuses questions that ask a secret, a go-on, or what the chat can settle", "why": "chats asked «continue?», passwords, commands in dialogs", "whyRefs": ["C06", "C07", "C08", "C09", "C22", "M72"],
+    { "id": "hook:ask-guard", "what": "Refuses questions that ask a secret, a go-on, or what the chat can settle; hints when an option leaves who acts bare", "why": "chats asked «continue?», passwords, commands in dialogs", "whyRefs": ["C06", "C07", "C08", "C09", "C22", "C55", "M72"],
       "proof": [{ "ref": "M85", "says": "74 of 95 refusals judged wrong; 3 questions lost" }, { "ref": "M122", "says": "22% of dialogs rewritten for style; style checks hint since 1.20.144" }],
       "status": "noisy", "audit": { "id": "A-2026-12-11-complaints", "result": "style refusals turned into hints; not re-measured" }, "checked": "2026-12-11" },
     { "id": "hook:push-guard", "what": "Refuses git push without your word; a known repo needs none", "why": "three pushes nobody asked for on 11-10", "whyRefs": ["C13", "C45", "R018"],

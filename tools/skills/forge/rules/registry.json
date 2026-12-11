@@ -4681,7 +4681,44 @@
     }
    ],
    "measured": "2026-12-11 [M124]: 195 edits in 30 days on a file another chat had edited in the 30 min before (77 files, 124 pairs); 8 of 75 \"modified since read\" refusals caused by another chat; hook lookup under 1 ms, index rebuild ~200 ms detached. After: re-run neighbours-replay.mts --since 2026-12-11 on 2026-12-25."
-  }
+  },
+ {
+  "complaintChats": null,
+  "conflicts": [],
+  "status": "active",
+  "id": "R166",
+  "rule": "An option the person picks says who acts: a bare «сам», «я», «ты», «мы», «I», «you», «selbst» or a first/second-person action verb with no Claude, agent, chat or place («у себя», «on your machine») in the same option lets the dialog through with a style note naming the option; at most two notes per dialog.",
+  "ru": "В варианте ответа сказано, кто действует: голое «сам», «я», «ты», «мы», «I», «you» или глагол 1-2 лица без Claude, агента, чата или места («у себя») в том же варианте получает подсказку с названием варианта; не больше двух подсказок на диалог.",
+  "layer": "plugin",
+  "enforced": "hook",
+  "enforcer": "tools/hooks/ask-guard.ts, tools/hooks/actor.mts",
+  "complaints": [
+   "C55"
+  ],
+  "sources": [
+   {
+    "file": "tools/hooks/actor.mts",
+    "anchor": "header comment",
+    "date": "2026-12-11"
+   },
+   {
+    "file": "docs/COMPLAINTS.md",
+    "anchor": "C55",
+    "date": "2026-12-11"
+   }
+  ],
+  "inForce": [
+   {
+    "hook": "ask-guard",
+    "env": "MAKARASTY_ASK_GUARD"
+   },
+   {
+    "text": "gates:asking",
+    "has": "Options name the actor"
+   }
+  ],
+  "measured": "2026-12-11: the owner's own words, three labels word for word in the tests; not measured on transcripts, so the false-positive rate of the hint is unknown."
+ }
  ],
  "industry": [
   {

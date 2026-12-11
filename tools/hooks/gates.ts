@@ -269,6 +269,7 @@ export const asking =
   'they answer it hours later among other chats. Number every list they answer point by point. ' +
   'It reaches their phone beside other chats\' questions and the Telegram assistant\'s replies, so a question never says I, me or my about the chat: ' +
   '"этот чат" or Claude ("коммиты этого чата лежат локально", not "мои коммиты"); "ты" is the person (owner, 2026-12-01). ' +
+  'Options name the actor: «Claude применяет», not «сам». ' +
   'A question is read at a glance. Its first line is the decision in plain words, answerable alone ("Выложить Max на тест, чтобы замерить ' +
   'скорость?"). Then at most four short lines: why, one number and what it compares ("открывается 6-10 с, цель 2"); ' +
   'what the chat has, if it changes the answer; for a stake (deploy, prod, merge to main, restart, delete, migration, money) the cost: downtime and how ' +

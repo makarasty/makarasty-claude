@@ -1,5 +1,23 @@
 # Changelog
 
+## makarasty-tools 1.20.147 — 2026-12-11
+
+The owner, 12-11, on the options «Применю сам» / «Примени ты» / «Рисуем на старых деталях»: «Откуда я знаю, кто сам и кто ты?
+Кто ты? Я, ты или кто?» (docs/COMPLAINTS.md C55, registry R166). He approved a check «на всех языках, ну или хотя бы на
+большинстве» and options that name who acts.
+
+- **Actor hint** (`actor.mts`, called by `ask-guard.ts`): an option label or description with a bare actor word (a pronoun,
+  «сам»/«selbst», or a first/second-person verb of a short action list) and no named actor (Claude, agent, chat, session)
+  or place («у себя», «on your machine») in the same option lets the dialog through with a style note that names the
+  option and suggests «Claude применяет» / «ты запускаешь у себя». Russian and Ukrainian (pronouns and verb forms), English,
+  German, Spanish, French, Polish, Portuguese, Italian (pronouns). wrap_up buttons are checked the same. No extra read per call.
+- At most two style notes ride on one dialog (was: wall and numbering); the actor note goes first.
+- Possessives («твой файл», «your file») never fire. Allowed misses: Polish «ja» (German «ja» is yes), Spanish «tu» (possessive),
+  French/Italian/Portuguese lowercase «tu»/«du». Allowed false positives: a French sentence opening on «Du», any «we»/«you» in a
+  description.
+- The `asking` text now says an option names who acts. `MAKARASTY_ASK_SHAPE=off` drops the hint.
+- Not measured on transcripts: the hint's false-positive rate is unknown.
+
 ## makarasty-tools 1.20.146 — 2026-12-11
 
 The owner, 12-11: «Непонятно, как вообще не коллаборируется с другими чатами», and on fact age «правило 10 минутной

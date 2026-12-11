@@ -1,6 +1,7 @@
 import { expect, mock, test } from 'claude-code/testing'
 import type { Engine } from 'claude-code/testing'
 import type { On } from 'claude-code'
+import { actorHint, bareActor } from './actor.mts'
 import { BEHAVIOUR, BOX, COMMAND, DEFERRED, ELSEWHERE, MESSAGE, NOT_DROPPED, NO_COST, OTHER_CHAT, SELF, TYPED_PICK, UNSEEN, WALL_HINT, REF_HINT, actedAtStop, answersAsk, elsewhereAtStop, elsewhereReminder, asksSelf, behaviour, continueBox, continueQuestions, costless, defers, freeAnswers, freshLedger, holdsCommand, investigated, leftAtStop, noCost, noteActed, noteFree, notePassed, noteRefusal, onlyContinue, openReminder, pointsAbove, refsOf, reminder, sendsToChat, stakedOne, typedPick, unseenTerms, walls } from './ask-guard.ts'
 import { asking } from './gates.ts'
 import { must } from './narrow.mts'
@@ -753,4 +754,54 @@ ${'Она старая. '.repeat(60)}`.trim(), 'Postgres', 'SQLite')
 
 test('asking text: the shape every stake question follows, the history line', () => {
   for (const w of [/for someone who opens this task for the first time/u, /Its first line is the decision in plain words/u, /at most four short lines/u, /what the chat has, if it changes the answer/u, /downtime and how\s+long/u, /Undo goes in the option/u, /Never internal numbering\s+they did not write/u,/a second copy, no downtime/u, /One decision per question, never a side task/u, /No label, file, branch, flag or name they have not seen/u, /free text and\s+none of the options/u, /no yes to a deploy, a merge to main, a restart or a delete/u, /history skill/u, /never ask the person which account/u]) expect(asking).toMatch(w)
+})
+
+// The owner, 2026-12-11: «Откуда я знаю, кто сам и кто ты? Кто ты? Я, ты или кто?». An option names who acts or the dialog carries a hint.
+const optionsOf = (...labels: string[]) => labels.map((label) => ({ label }))
+test('actor: the owner’s three labels and a bare pronoun or verb in each language are caught', () => {
+  for (const label of ['Применю сам', 'Примени ты', 'Рисуем на старых деталях']) expect([label, bareActor(label) !== '']).toEqual([label, true])
+  for (const label of [
+    'Я проверю', 'Сделаю сам', 'Покажи мне', 'Ты запустишь', 'Чиним сейчас', 'Откатываем', 'Мы применяем', 'Оставлю как есть',
+    'Зроблю сам', 'Ти запустиш', 'Я виправлю', 'Застосуємо зараз',
+    "I'll do it", 'You do it', 'Do it myself', 'Let’s merge', 'I', 'We apply it',
+    'Ich mache das', 'Das machst du selbst', 'Wenn du willst', 'Wir machen das',
+    'Yo lo hago', 'Hazlo tú', 'Je le fais', "J'applique", 'Fais-le toi-même', 'Ty to zrób', 'Zrób to sam, ty', 'Eu faço', 'Faça você', 'Io lo faccio',
+  ]) expect([label, bareActor(label) !== '']).toEqual([label, true])
+  // The description counts too.
+  expect(actorHint([{ label: 'Оставить', description: 'Так ты увидишь разницу' }])).toContain('«Оставить» («ты»)')
+})
+
+test('actor: a named actor or a place silences it; words that only contain the letters, possessives and plain options pass', () => {
+  for (const label of [
+    'Claude применяет', 'Агент этого чата чинит', 'Ты запускаешь у себя', 'Применю в этом чате', 'You run it on your machine', 'Claude applies it', 'The agent fixes it',
+    'Der Agent macht das', 'Zrobi to agent', 'Claude lo hace', 'Claude le fait', 'Claude створює',
+    'самый быстрый вариант', 'Применится сама собой', 'Сам по себе файл не меняется', 'Использовать твой файл', 'Показать моё имя', 'Use your file', 'Keep my version',
+    'Postgres', 'SQLite', 'Да', 'Нет, оставить как есть', 'Откатить к коммиту abc', 'Перейти к запуску сервера', 'Замену сделает Claude', 'socket.io и I/O', 'Phase I',
+    'Tu archivo', 'Рисунок на странице', 'Нагрузка выросла', 'Ответ на вопрос',
+  ]) expect([label, bareActor(label)]).toEqual([label, ''])
+  expect(actorHint(optionsOf('Postgres', 'Claude применяет'))).toBe('')
+})
+
+test('actor: the hint names the option and suggests who to write; at most three are named', () => {
+  const h = actorHint(optionsOf('Применю сам', 'Примени ты', 'Рисуем на старых деталях', 'Я сделаю'))
+  expect(h).toContain('«Применю сам» («сам»)')
+  expect(h).toContain('«Рисуем на старых деталях»')
+  expect(h).not.toContain('«Я сделаю»')
+  expect(h).toContain('Claude применяет')
+  expect(h).toContain('ты запускаешь у себя')
+  expect(h).not.toContain(NOT_DROPPED)
+})
+
+test('actor: the dialog is shown and the note rides on the answer; two notes at most, the actor one first; wrap_up buttons too', async ($, on) => {
+  const passed = world(on, SHAPE)
+  const wall = q(`Какую базу взять?\n${'Она старая. '.repeat(60)}`.trim(), 'Postgres', 'SQLite')
+  const bare = q('Как применить правку?', 'Применю сам', 'Примени ты', 'Рисуем на старых деталях')
+  expect(await ask($, [bare])).toEqual({ result: 'ok', context: [actorHint(optionsOf('Применю сам', 'Примени ты', 'Рисуем на старых деталях'))] })
+  // Wall, numbering and actor together: the cap of two keeps the actor note and the wall note.
+  const both = await ask($, [wall, q('Закрыть замечание 41? Это займёт пять минут, откатить можно.', 'Применю сам', 'Нет')])
+  expect(both).toEqual({ result: 'ok', context: [`${actorHint(optionsOf('Применю сам'))}\n${WALL_HINT} (question 1)`] })
+  expect(await ask($, [q('Как применить правку?', 'Claude применяет', 'Ты запускаешь у себя')])).toEqual({ result: 'ok' })
+  expect(await $.tool.call({ tool: 'mcp__ccd_turn__wrap_up', recap: 'r', ask: 'Как применить правку?', actions: [{ label: 'Применю сам' }, { label: 'Claude применяет' }] })).toEqual({ result: 'ok', context: [actorHint(optionsOf('Применю сам'))] })
+  expect(await $.tool.call({ tool: 'mcp__ccd_turn__wrap_up', recap: 'r', ask: 'Как применить правку?', actions: [{ label: 'Claude применяет' }, { label: 'Нет' }] })).toEqual({ result: 'ok' })
+  expect(passed).toHaveLength(5)
 })
