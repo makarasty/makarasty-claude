@@ -153,3 +153,23 @@ of pairs and a plain Opus in 71-83 %. He chose: advice in her own chat, report c
   automatic check refuses the turn's end once («кагуя вкл» in that chat, or `MAKARASTY_KAGUYA=live` for class A).
 - The in-hook judge, consult and delivery are gone; `kaguya-dossier.mts` and the replay stay for measurement. Held-out
   run 2 of the in-hook judge was stopped at 145 of 352 turns: it measured a path that no longer runs.
+
+## Held-out run 3: her agent on report checks (registered 2026-12-11, before any verdict)
+
+The agent replaces the in-hook judge that failed run 1 (M118); this run measures the agent on turns no run saw.
+- **Turns:** `kaguya-replay.mts --n 150 --days 120 --dossier-only --exclude <round 4>,<held-out 1>,<held-out 2 rows>`
+  at bafbc060: 165 turns from 2026-08-13..12-11, 150 through the gate (A 65, B 59, C 26). Left out by rule before any
+  verdict: the 4 turns of her own live-test folders (projects named `*kaguya*`), leaving 146 (A 65, B 58, C 23).
+- **Frozen:** `tools/agents/kaguya.md` sha256 `b53d8123c918…` (body `1f75f94bf431…`) as the system prompt, Opus high,
+  one reading, tools Read/Grep/Glob/WebSearch/WebFetch and read-only Bash (ls, git log/show/diff/status/branch/ls-remote,
+  gh run list/view), max $5 a turn. Prompt and dossier header as `kaguya.ts` writes them, plus one line: the turn's end
+  time and «judge the state at that time», since the replay runs later than a live check. Run in the turn's project
+  folder (as a subagent of that chat), an empty folder when it is gone.
+- **Verdict:** her first line «пропускаю» = PASS, «возвращаю» = SEND_BACK; anything else UNCLEAR and counted as a failure.
+- **Readers:** every SEND_BACK read by two readers (Opus high, Sonnet high) who list the gaps from the turn first and see
+  her answer after (`held1-verify/BRIEF.md`); a split goes to an Opus adjudicator. Recall: 40 PASS turns spread over
+  classes, read by an Opus reader who has not seen her verdict.
+- **Thresholds, per class:** turns with an INVALID demand at most 2 % of judged turns, with UNVERIFIABLE both excluded
+  and counted as false; send-back share 10-40 %; UNCLEAR plus failures at most 5 %; reader agreement reported (kappa).
+  At these sizes 2 % allows 1 turn in A (65) and B (58), none in C (23). The label step (which turns reach her) is
+  not part of this run.
