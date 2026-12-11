@@ -1,5 +1,18 @@
 # Changelog
 
+## makarasty-tools 1.20.144 — 2026-12-11
+
+The owner's later complaints of the same day, measured [M122] and picked by him (docs/COMPLAINTS.md C51, C52, T21, T22).
+
+- **Questions appear sooner:** the wall-of-text and internal-numbering checks no longer refuse a dialog (22 % of dialogs
+  were refused and rewritten, 10-30 s each); they pass it and attach a hint. Two questions at most per dialog (a
+  4-question dialog took ~32 s to write against ~8 s for one). Hooks before a dialog cost ~60 ms and are unchanged.
+- **Deletion without the permission spam:** cleanup and prune have agents judge each item; sure junk goes to the bin or
+  trash unasked with one report line; one question lists only items holding work or unsure; a permanent delete asks.
+- **git-guard:** a pipe after git commit or push runs (173 of 274 git refusals in 30 days, none prevented harm).
+- **Kaguya tuning stopped:** she stays on demand; any tuning loop sets its pass bar and round limit first and is judged
+  on cases it never tuned on.
+
 ## makarasty-tools 1.20.143 — 2026-12-11
 
 The owner's complaints of 2026-12-11, each checked against 30 days of transcripts [M122], put to him as options, built

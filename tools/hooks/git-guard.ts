@@ -437,51 +437,12 @@ function subcommands(cmd: string, ps: boolean, depth = 0, cwd = '', husky = fals
   return out
 }
 
-// The reason a refused pipe starts from; denial() tells it apart from a discard, which it is not.
-const PIPE = "a pipe hides git's exit code"
 // null = let it run, otherwise why it would destroy work. `tool` is the tool the command runs in.
 // With no tool the command is read as Bash, so a PowerShell backtick counts as a substitution
 // (over-blocks) and a backtick continuation is not joined; the hook always passes it, guess only for a new caller.
 export function check(cmd: string, tool = 'Bash', where: Where = {}): string | null {
   const made = new Set<string>()
   const subs = subcommands(cmd, tool === 'PowerShell', 0, where.cwd ?? '')
-  // A pipe hides git's exit code: a failed hook looks like success. Read from the raw text (the lexer splits pipes), quoted text blanked.
-  // Heredoc bodies are message text, not commands: dropped first, as subcommands() does.
-  const hd = heredocs(cmd, [])
-  const raw = (tool === 'PowerShell' ? hd.replace(/@'[\s\S]*?'@|@"[\s\S]*?"@/gu, ' ') : hd)
-    .replace(/'[^']*'|"(?:[^"\\]|\\.)*"/gu, '""').replace(REDIR, ' ')
-  // The git subcommand of one pipe stage: the first non-option word after git, skipping -C <dir> and -c k=v.
-  const stageSub = (p: string): string => {
-    const w = p.replace(/^[\s({]+/u, '').trim().split(/\s+/u), g = w.findIndex((x) => GIT.test(x)) // `(git push | tail)`: a group opener is no word
-    if (g < 0) return ''
-    let k = g + 1
-    while (k < w.length && must(w[k]).startsWith('-')) k += GLOBAL_WITH_VALUE.test(must(w[k])) ? 2 : 1
-    return w[k] ?? ''
-  }
-  // The exemption counts only live text, `# comments` blanked. $PIPESTATUS is read where the shell expands it, so double-quoted
-  // text is kept (single-quoted is blanked); pipefail counts only as a `set`/`shopt` command in an earlier segment than the pipe.
-  const nocomment = (t: string) => t.replace(/(^|\s)#.*/gmu, '$1')
-  const rawc = nocomment(raw)
-  // One left-to-right pass, so a `#` inside a double-quoted string is not a comment; only single-quoted text is blanked.
-  const expands = /\$\{?PIPESTATUS\b/u.test(hd.replace(/'[^']*'|("(?:[^"\\]|\\.)*")|((?:^|\s)#.*)/gmu, (_m, dq?: string, c?: string) => c === undefined ? dq ?? '""' : /^\s/u.test(c) ? must(c[0]) : ''))
-  const pipefail = (seg: string) => /^\s*(?:[({]\s*)*set\s+(?:\S+\s+)*?-[a-z]*o\s+pipefail\b/u.test(seg) || /^\s*(?:[({]\s*)*shopt\s+((?:-\w+\s+)+)pipefail\b/u.exec(seg)?.[1]?.match(/s.*o|o.*s/u) != null
-  const segs = rawc.split(/&&|\|\||[;&\n]/u)
-  // pipefail and $PIPESTATUS are Bash: in PowerShell `set` is Set-Variable, so nothing unlocks the pipe there but running git bare.
-  const ps = tool === 'PowerShell'
-  let pipe: { head: string; fix: string; part: string } | undefined
-  if (ps || !expands) for (const seg of segs) {
-    if (!ps && pipefail(seg)) break // a set/shopt segment before the pipe; one after it never gets here
-    const st = seg.split(/(?<!\|)\|(?!\|)/u)
-    const k = st.findIndex((p, n) => /^(commit|push)$/u.test(stageSub(p)) && st.slice(n + 1).some((q) => /^(tail|head|tee|select-object|select)\b/iu.test(q.trim())))
-    if (k >= 0) {
-      const sub = stageSub(must(st[k])), into = st.slice(k + 1).map((q) => must(q.trim().split(/\s+/u)[0])).find((w) => /^(tail|head|tee|select-object|select)$/iu.test(w))
-      pipe = { head: `git ${sub} piped into ${into}: ${PIPE}, so a failed hook looks like success`, part: `git ${sub} ... | ${into}`,
-        fix: ps ? 're-send it bare, then read $LASTEXITCODE (git push; if ($LASTEXITCODE) { ... })' : 're-send it bare, or with `set -o pipefail;` in front of it' }
-      break
-    }
-  }
-  // Every other part is checked too, so the pipe message never says the rest of the line is fine when it is not.
-  const other = ((): string | null => {
   for (const { sub, via, dir, idx } of subs) {
     const name = must(sub.split(' ')[0])
     // A folder this line creates: `init <path>`, or `clone <url> [dir]`. A bare `git init` in an existing tree makes nothing.
@@ -503,10 +464,6 @@ export function check(cmd: string, tool = 'Bash', where: Where = {}): string | n
     for (const [rule, why, discard] of RULES) if (!(discard === 'temp' ? temp : discard === 'sweep' ? own || isWt(dir, where.linked) || made.has(norm(dir)) || idx === true : discard === 'tree' ? own || isWt(dir, where.linked) || made.has(norm(dir)) : own && discard === true) && (typeof rule === 'function' ? rule(sub) : rule.test(sub))) return via != null && via !== '' ? `${via} ${name}: ${VARIABLE}` : `git ${name}: ${why}`
   }
   return null
-  })()
-  if (!pipe) return other
-  return other != null && other !== '' ? `${other}. Also refused: ${pipe.part}, because ${PIPE} and a failed hook looks like success: ${pipe.fix}`
-    : `${pipe.head}. Only that part (${pipe.part}) is refused: ${pipe.fix}. The other parts of the line need no change`
 }
 // The git subcommands a shell line runs (`push origin main`), with the same lexer the guard uses: quotes, chains,
 // nested shells and heredocs read alike. `via` marks a variable standing in for git.
@@ -522,7 +479,6 @@ const worth = (command: string): boolean => MAYBE.test(command) || MAYBE.test(fl
 export function denial(command: string, off: boolean, tool = 'Bash', where: Where = {}): string | null {
   if (off || !worth(command)) return null
   const why = check(command, tool, where)
-  if (why != null && why !== '' && /^git \S+ piped into /u.test(why)) return `Blocked by makarasty-tools git-guard: ${why}.`
   // A skipped hook or signature loses no work, so the work-loss reason below would name the wrong one.
   if (why === SKIP) return `Blocked by makarasty-tools git-guard: ${why}. MAKARASTY_GIT_GUARD=off turns this off.`
   // No command is named as a way round: a discard by another route (`git show HEAD:f > f`) loses the same work.

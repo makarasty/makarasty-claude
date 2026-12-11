@@ -1,7 +1,7 @@
 import { expect, mock, test } from 'claude-code/testing'
 import type { Engine } from 'claude-code/testing'
 import type { On } from 'claude-code'
-import { BEHAVIOUR, BOX, COMMAND, DEFERRED, ELSEWHERE, MESSAGE, NOT_DROPPED, NO_COST, OTHER_CHAT, SELF, TYPED_PICK, UNSEEN, WALL, actedAtStop, answersAsk, elsewhereAtStop, elsewhereReminder, asksSelf, behaviour, continueBox, continueQuestions, costless, defers, freeAnswers, freshLedger, holdsCommand, investigated, leftAtStop, noCost, noteActed, noteFree, notePassed, noteRefusal, onlyContinue, openReminder, pointsAbove, refsOf, reminder, sendsToChat, stakedOne, typedPick, unseenTerms, walls } from './ask-guard.ts'
+import { BEHAVIOUR, BOX, COMMAND, DEFERRED, ELSEWHERE, MESSAGE, NOT_DROPPED, NO_COST, OTHER_CHAT, SELF, TYPED_PICK, UNSEEN, WALL_HINT, REF_HINT, actedAtStop, answersAsk, elsewhereAtStop, elsewhereReminder, asksSelf, behaviour, continueBox, continueQuestions, costless, defers, freeAnswers, freshLedger, holdsCommand, investigated, leftAtStop, noCost, noteActed, noteFree, notePassed, noteRefusal, onlyContinue, openReminder, pointsAbove, refsOf, reminder, sendsToChat, stakedOne, typedPick, unseenTerms, walls } from './ask-guard.ts'
 import { asking } from './gates.ts'
 import { must } from './narrow.mts'
 import { promptInput } from './test-events.ts'
@@ -297,10 +297,10 @@ test('real questions: evidence words no longer wave them past; behaviour asks ne
   expect(await ask($, SM14)).toEqual({ deny: BEHAVIOUR })
   expect(await ask($, TWILIO, INVESTIGATED)).toEqual({ deny: DEFERRED })
   expect(await ask($, SCHEDULE, { investigated: 'looked at the code, it is a product decision for the owner to make really' })).toEqual({ deny: BEHAVIOUR })
-  // The investigated ask still reads as one paragraph opening on «Пункт 3» (2026-12-02): it passes once rewritten as short lines.
-  expect(await ask($, SCHEDULE, INVESTIGATED)).toEqual({ deny: `${WALL} (question 1)` })
-  await ask($, SCHEDULE_LINES, INVESTIGATED)
-  expect(passed).toEqual(['AskUserQuestion'])
+  // The investigated ask still reads as one paragraph opening on «Пункт 3» (2026-12-02): the dialog is shown and the answer carries the style hint; the short lines carry none.
+  expect(await ask($, SCHEDULE, INVESTIGATED)).toEqual({ result: 'ok', context: [`${WALL_HINT} (question 1)\n«Пункт 3»${REF_HINT}`] })
+  expect(await ask($, SCHEDULE_LINES, INVESTIGATED)).toEqual({ result: 'ok' })
+  expect(passed).toEqual(['AskUserQuestion', 'AskUserQuestion'])
 })
 
 test('a stake is the act the ask or a label proposes, at a word start', () => {
@@ -701,7 +701,7 @@ test('a wall of text is refused; the same question as short lines passes', () =>
   // Twelve branches to delete, each on a short line: a list the question needs, not a wall.
   const branches = Array.from({ length: 12 }, (_, n) => `${n + 1}. claude/fix-${n}-login-form: влита в Max 3 дня назад, 2 коммита`).join('\n')
   expect(walls([q(`Какие из 12 влитых веток убрать в корзину?\n${branches}`, 'Все', 'Ни одной')])).toEqual([])
-  expect(WALL).toContain(NOT_DROPPED)
+  expect(WALL_HINT).not.toContain(NOT_DROPPED)
 })
 
 // The LifeLines cleanup asks of 2026-12-09, word for word, and the shape that replaces them.
@@ -736,6 +736,19 @@ test('internal numbering the person did not write is refused; his own words and 
   expect(refsOf('Чинить пункт 3 сейчас?', 'Нашёл три места:\n1. ...\nПункт 3 — медленная страница шаблонов.')).toEqual([])
   expect(refsOf('Удалить 4 папки на 12 ГБ? Сборка 41 минута, версия 1.20.71, задача #, n8n', '')).toEqual([])
   expect(refsOf('Взять item 3 или task 12? Пункт 2 и #12', '')).toEqual(['item 3', 'task 12', 'Пункт 2', '#12'])
+})
+
+test('a wall or internal numbering lets the dialog through and rides on its answer as a hint; a real refusal still refuses', async ($, on) => {
+  const passed = world(on, SHAPE)
+  const wall = q(`Какую базу взять?
+${'Она старая. '.repeat(60)}`.trim(), 'Postgres', 'SQLite')
+  expect(await ask($, [q('Закрыть замечание 41? Это займёт пять минут, откатить можно.', 'Да', 'Нет')])).toEqual({ result: 'ok', context: [`«замечание 41»${REF_HINT}`] })
+  expect(await ask($, [wall, q('Закрыть замечание 41? Это займёт пять минут, откатить можно.', 'Да', 'Нет')])).toEqual({ result: 'ok', context: [`${WALL_HINT} (question 1)\n«замечание 41»${REF_HINT}`] })
+  expect(passed).toEqual(['AskUserQuestion', 'AskUserQuestion'])
+  // The refusals that matter stay: a stake with no cost, a typed-number pick.
+  expect(await ask($, [q('Слить ветку в main и выкатить на сервер?', 'Да', 'Нет')])).toEqual({ deny: `${NO_COST} (question 1)` })
+  expect(await ask($, [q(PICK2, 'Все', 'Ничего')])).toEqual({ deny: TYPED_PICK })
+  expect(passed).toHaveLength(2)
 })
 
 test('asking text: the shape every stake question follows, the history line', () => {

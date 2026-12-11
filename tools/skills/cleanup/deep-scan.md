@@ -24,16 +24,19 @@ Rules every scout gets:
   `Get-ChildItem Env:`, the user's and project's config files); whether it is the only copy (no remote, no other folder with the same
   names, nothing synced); uncommitted or unpushed work in a git checkout inside (`git status`, `git log @{u}..`); anything written in the last 7 days.
 - Return ONE line per id, nothing else:
-  `id | path | size (from the map) | newest | what it is and which program made it | why NOT delete (the evidence checked) | why it could go | keep / could-go / ask`.
-  `keep` when something above depends on it or it is the only copy; `could-go` when it refills or is a leftover and nothing points at it;
-  `ask` when only the operator knows (a game, a personal file, a model he may still use). When nothing was found either way, say so in the evidence
+  `id | path | size (from the map) | newest | what it is and which program made it | why NOT delete (the evidence checked) | why it could go | verdict | confidence 0-100`.
+  Verdict `junk` when it refills or is a leftover and nothing points at it; `work` when it holds the operator's own unfinished work (unpushed
+  commits, uncommitted edits, a project or document nobody else has); `keep` when something above depends on it or it is the only copy;
+  `unsure` when only the operator knows (a game, a personal file, a model he may still use). Confidence is how sure the verdict is: 90 or more
+  only when every check above was run and none found a dependent; a check that could not run (no access, no git) caps it at 70. A folder
+  holding a git worktree or branch also gives its unmerged commits, uncommitted changes, last touched date and whether its work landed elsewhere. When nothing was found either way, say so in the evidence
   column: "no live chat, no env var, no config names it, has remote" is an answer; an empty cell is not.
 
 ## 2. The report
 
 Per item, in the operator's language: size (the map's), what it is, why keep, why it could go, and how it comes back (local trash with
-`restore`, or the Recycle Bin). `keep` rows are listed too, last, with their reason, so he sees what stays and why. The operator picks by number
-through `confirm.mts select cleanup`. No judge by default: a second model re-deriving the same facts costs more than it adds; the operator is the judge.
+`restore`, or the Recycle Bin). `keep` rows are listed too, last, with their reason, so he sees what stays and why. The verdicts go to `confirm.mts verdicts cleanup -`: `junk` at 90 or more that goes to the trash or bin
+is moved without a question (one report line with the total size); `work`, `unsure` and the rest are one multiSelect question (SKILL.md section 4). No second judge by default: a second model re-deriving the same facts costs more than it adds.
 
 ## 3. Promote (only on `deep`, or when asked)
 

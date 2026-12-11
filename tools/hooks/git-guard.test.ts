@@ -389,60 +389,21 @@ test('git commit --amend needs --only or paths', () => {
   expect(check('git commit --amend --no-edit', 'Bash', { cwd: 'C:\\Users\\mky\\app\\.claude\\worktrees\\w1' })).toBeNull()
 })
 
-test('git commit or push piped into tail/head/tee/Select-Object is refused unless pipefail or PIPESTATUS', () => {
-  expect(['git push 2>&1 | tail -5', 'git commit -m x | Select-Object -Last 3', 'git commit -m x | select -Last 3', 'git push | tee out.log', 'git -C r push origin main | head',
-    'git add a && git commit -m x 2>&1 | tail -3', 'git.exe push | Select-Object -First 2'].filter((c) => (check(c, c.includes('Select') || c.includes('select') ? 'PowerShell' : 'Bash', MAIN) ?? '') === '')).toEqual([])
-  expect(check('git push 2>&1 | tail -5')).toContain('set -o pipefail;')
-  // inside a subshell or a group the pipe still hides the exit code
-  expect(['(git push | tail)', '{ git commit -m x | tail -3; }', '( git push 2>&1 | head )'].filter((c) => (check(c, 'Bash', MAIN) ?? '') === '')).toEqual([])
-  expect(['set -o pipefail; git push | tail -3', 'git push | tail -3; echo ${PIPESTATUS[0]}', 'git log | head', 'git log --grep=push | head', 'git commit -m "x | tail"', 'git push || tail x',
-    'git push && git log | head', 'git commit -m x | cat'].filter((c) => (check(c, 'Bash', MAIN) ?? '') !== '')).toEqual([])
-})
-
-test('a refused pipe says why and the one fix, names the refused part, and does not claim the command cannot be undone', () => {
-  const m = must(denial('git add a.ts && git commit -m x 2>&1 | tail -3 && git status', false, 'Bash', MAIN))
-  expect(m).toContain("a pipe hides git's exit code")
-  expect(m).toContain('git commit piped into tail')
-  expect(m).toContain('re-send it bare')
-  expect(m).toContain('set -o pipefail;')
-  expect(m).toContain('The other parts of the line need no change')
-  for (const w of ['cannot be undone', "other chats'", 'ask them to run it', 'MAKARASTY_GIT_GUARD']) expect(m.includes(w)).toEqual(false)
-  expect(denial('git push | Select-Object -First 2', false, 'PowerShell', MAIN)).toContain('git push piped into Select-Object')
-  // a real discard keeps its reason, and its note names the project's tmp/wt-<name> worktree (not C:\wt*) and says a discard there is still guarded
-  const d = must(denial('git stash', false, 'Bash', { cwd: 'C:\\wtpush' }))
-  expect(d).toContain('cannot be undone')
-  expect(d).toContain('tmp/wt-<name>')
-  expect(d).not.toContain('C:\\wt*')
-  expect(d).toContain('but a discard there still is')
-})
-
-test('in PowerShell neither pipefail nor PIPESTATUS unlocks a pipe, and its advice is not Bash advice', () => {
-  expect(['set -o pipefail; git push | Select-Object -Last 3', 'git push | select -Last 3; echo $PIPESTATUS', 'git push 2>&1 | tail -3; echo ${PIPESTATUS[0]}'].filter((c) => (check(c, 'PowerShell', MAIN) ?? '') === '')).toEqual([])
-  const m = must(check('git push 2>&1 | Select-Object -Last 3', 'PowerShell', MAIN))
-  expect(m).toContain('$LASTEXITCODE')
-  expect(m.includes('pipefail')).toEqual(false)
-  expect(check('set -o pipefail; git push | tail -3', 'Bash', MAIN)).toBeNull()
-})
-
-test('a pipe refusal never says the rest of the line is fine when another part is refused too', () => {
-  const c = 'git reset --hard HEAD~1 && git commit -m x | tail -1'
-  const m = must(check(c, 'Bash', MAIN))
-  expect(m).toContain('git reset')
-  expect(m).toContain('Also refused: git commit ... | tail')
-  expect(m.includes('need no change')).toEqual(false)
-  expect(denial(c, false, 'Bash', MAIN)).toContain('cannot be undone')
-  expect(check('git reset --hard HEAD~1 && git commit -m x | tail -1', 'Bash', WT)).toContain('piped into tail')
-  expect(check('git reset --hard HEAD~1 && git commit -m x | tail -1', 'Bash', WT)).toContain('need no change')
-})
-
-test('the pipefail/PIPESTATUS exemption counts only live text, not a comment, a quoted word or $?', () => {
-  expect(['git push | tail # PIPESTATUS', 'git commit -m "PIPESTATUS" | tail -3', 'git push | tail; echo exit=$?', 'git push | tail # set -o pipefail',
-    'git push | tail -3; set -o pipefail', 'echo set -o pipefail; git push | tail', 'echo "set -o pipefail"; git push | tail', "git commit -m '${PIPESTATUS[0]}' | tail", 'set +o pipefail; git push | tail', 'git commit -m "x" | tail # "${PIPESTATUS[0]}"']
-    .filter((c) => (check(c, 'Bash', MAIN) ?? '') === '')).toEqual([])
-  expect(['set -o pipefail; git push | tail -3', 'set -euo pipefail; git push | tail -3', 'git push | tail; echo ${PIPESTATUS[0]}', 'git push | tail; echo $PIPESTATUS',
-    'git push 2>&1 | tail -3; echo "rc=${PIPESTATUS[0]}"', 'git push | tail -3; [ "${PIPESTATUS[0]}" -eq 0 ]', 'shopt -so pipefail; git push | tail', 'set -o errexit -o pipefail; git push | tail',
-    'set -o pipefail && git push | tail', 'git commit -m "fix #12" 2>&1 | tail -3; echo "rc=${PIPESTATUS[0]}"', '(set -o pipefail; git push | tail -3)', '{ set -o pipefail; git push | tail -3; }']
+// 173 of 274 git-guard blocks in 30 days were this pipe and none stopped a harm (owner, 2026-12-11: «Разрешить»).
+test('git commit or push piped into tail/head/tee/Select-Object runs', () => {
+  expect(['git push 2>&1 | tail -5', 'git commit -m x | head', 'git push | tee out.log', 'git -C r push origin main | head', 'git add a && git commit -m x 2>&1 | tail -3', '(git push | tail)', 'git commit -m x && git push 2>&1 | tail -2']
     .filter((c) => (check(c, 'Bash', MAIN) ?? '') !== '')).toEqual([])
+  expect(['git commit -m x | Select-Object -Last 3', 'git push | select -Last 3', 'git.exe push | Select-Object -First 2', 'git push | tail'].filter((c) => (check(c, 'PowerShell', MAIN) ?? '') !== '')).toEqual([])
+  expect(denial('git push 2>&1 | tail -5', false, 'Bash', MAIN)).toBeNull()
+  expect(check("git commit -F - <<'MSG' | tail -3\nmsg\nMSG", 'Bash', MAIN)).toBeNull()
+})
+
+test('a pipe does not hide the refusal of another part of the line', () => {
+  const c = 'git reset --hard HEAD~1 && git commit -m x | tail -1'
+  expect(must(check(c, 'Bash', MAIN))).toContain('git reset')
+  expect(must(denial(c, false, 'Bash', MAIN))).toContain('cannot be undone')
+  expect(check('git push --force | tail -3', 'Bash', MAIN)).toContain('git push')
+  expect(check('git commit --no-verify -m x | tail -3', 'Bash', MAIN)).toContain('hook')
 })
 
 test('commit -a under a scratch index is still refused (it moves the real branch)', () => {
@@ -475,18 +436,6 @@ test('the amend refusal names the real reason, and an all-paths pathspec does no
   expect(['git commit --amend --no-edit -- src/a.ts', 'git commit --amend --only -F - -- src'].filter((c) => (check(c, 'Bash', MAIN) ?? '') !== '')).toEqual([])
 })
 
-test('the pipe check ignores heredoc bodies and reads only the git stage of each pipe', () => {
-  expect(check(`git commit -F - <<'MSG'
-guard: refuse git push | tail
-MSG`, 'Bash', MAIN)).toBeNull()
-  expect(check(`git commit -F - <<'MSG' | tail -3
-msg
-MSG`, 'Bash', MAIN)).toContain('git commit')
-  expect(['git commit -m x && git diff HEAD~1 -- tools/skills/commit/SKILL.md | head', 'git commit -m x && git log --grep=push | head', 'git push && git log origin/push-fix | head -1',
-    'git commit -m x; git status | tail -3', 'git push || git log | head'].filter((c) => (check(c, 'Bash', MAIN) ?? '') !== '')).toEqual([])
-  expect(['git -C r push | tail', 'git -c core.x=1 commit -m x | head', 'git commit -m x && git push 2>&1 | tail -2'].filter((c) => (check(c, 'Bash', MAIN) ?? '') === '')).toEqual([])
-})
-
 test('Windows trailing dots and spaces in GIT_INDEX_FILE still name the repo index', () => {
   expect(['GIT_INDEX_FILE=.git/index. git add -A', 'GIT_INDEX_FILE=".git/index " git add -A', 'GIT_INDEX_FILE=".git/index. ." git add -A', "GIT_INDEX_FILE='index.' git add -A",
     'GIT_INDEX_FILE=. git add -A'].filter((c) => (check(c, 'Bash', MAIN) ?? '') === '')).toEqual([])
@@ -508,11 +457,9 @@ test('Monitor is a shell: its command is read like Bash', () => {
 })
 
 // Review round 3.
-test('a PowerShell here-string commit message is text: an apostrophe in it does not un-pair the pipe scan', () => {
-  expect(check("git commit -m @'\nfix: it's why git push | tail hid errors\n'@", 'PowerShell')).toBeNull()
-  expect(check("git commit -m @\"\nfix: it's why git push | tail hid errors\n\"@", 'PowerShell')).toBeNull()
-  expect(check("git commit -m @'\nfix: it's why\n'@ | tail", 'PowerShell')).toContain('piped into tail')
-  expect(check("git push | tail", 'PowerShell')).toContain('piped into tail')
+test('a PowerShell here-string commit message is text: its words are not read as commands', () => {
+  expect(check("git commit -m @'\nfix: it's why git reset --hard hid errors\n'@", 'PowerShell')).toBeNull()
+  expect(check("git commit -m @\"\nfix: it's why git reset --hard hid errors\n\"@", 'PowerShell')).toBeNull()
 })
 
 test('cmd //c (Git Bash) and cmd /k run their text as a command line', () => {

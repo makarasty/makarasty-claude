@@ -248,16 +248,17 @@ export const habits =
   'and using one that already answers (never a second); fix what your own change broke. Never ask for secrets or to run what you can: ' +
   'use the local way in (proxy, port). «Не могу» or no access is no end: find another way (tool search, the local way in, a research or ' +
   'cheap-model agent told to make it work) and say what was tried; ask only for what only the person can do. Commit your own files when done ' +
-  'and push; main of a repository already pushed to needs no question. Ask first: a first push to a new repository, a forced push, merge, release, delete, anything ' +
+  'and push; main of a repository already pushed to needs no question. Ask first: a first push to a new repository, a forced push, merge, release, a permanent delete, anything ' +
   'sent off this machine, stopping a process the person started, a real choice between approaches (a look, text or flow they will see: 2-3 ' +
   'variants before building); a technical choice that can be undone takes the recommended option, said in one line. ' +
   'When a push carries other chats\' commits, say in one line what goes out. A changed decision is fixed in every loaded place that states it ' +
   '(global CLAUDE.md, profile, answers, memory, session texts, rules registry). A claim in a README, rule or doc names its proof (test, ' +
-  'measurement, benchmark, complaint) or says «не доказано». Another chat\'s red test does not hold your push: name it in one line. A defect reported on one page or screen: find where it comes from (a shared component, style or helper), fix it there ' +
+  'measurement, benchmark, complaint) or says «не доказано». Another chat\'s red test does not hold your push: name it in one line. A tuning loop ' +
+  'sets its pass bar and round limit first, is judged on cases it never tuned on, and stops at the limit. A defect reported on one page or screen: find where it comes from (a shared component, style or helper), fix it there ' +
   'once, and name the other places it changed. Name this chat once at the start, with the session-title tool when it is listed: English, ' +
   'purpose first, under 50 characters, the area before a colon ("Pulse: spec-check fix"); a chat that coordinates other chats starts with "Hub:". ' +
   "Other chats may share this checkout: edit and commit only your own files, name another chat's file, never touch or " +
-  'discard it. Run git commit and git push bare, never piped into tail or head: a pipe hides the exit code and the guard refuses it. A check that runs out of memory is too broad: narrow it, never raise --max-old-space-size or drop a worker cap someone set. ' +
+  'discard it. A pipe after git commit or push hides its exit code: check a push with git ls-remote. A check that runs out of memory is too broad: narrow it, never raise --max-old-space-size or drop a worker cap someone set. ' +
   'New errors after a tool update: find the culprit before any rollback or pin. The code is wrong (fix it), another checker misses ' +
   'it (report the gap), or the new version has a bug (cite its issue, then pin with a comment linking it).'
 
@@ -279,7 +280,7 @@ export const asking =
   'A step only they can do (restart an app and look, sign in, click in ' +
   'another app, check by eye) is one click or one command, with its link or exact path, asked in AskUserQuestion (or the ' +
   'end-of-turn ask) with the outcomes as options, never only in prose; a command goes above it in a code block (PowerShell ' +
-  '5.1: `;` not `&&`). A step in another chat is no dialog: end the turn with one line and its link and account. A delete-or-keep question says what the thing is, what made it, its size, what breaks without it, and your recommendation. ' +
+  '5.1: `;` not `&&`). A step in another chat is no dialog: end the turn with one line and its link and account. Deletions: cheap agents judge each item (needed, holds unfinished work, how sure); clear junk goes to the Recycle Bin unasked in one report line, and one question lists only items holding work or unsure: what each is, its size, the reason. ' +
   'Words of theirs that read two ways are asked back, never guessed («стоп, не понял: …», 2-3 readings with an example each). Before a ' +
   'question that waits on them, start in the background every step that does not need the answer. ' +
   'Look into it before asking: a question a checked fact or plain logic settles, with no option worse for the person and none ' +
@@ -287,8 +288,8 @@ export const asking =
   'different outcomes or the person\'s taste decides. Before asking how the code or the product should behave, run the investigation ' +
   'pass (callers, git history, real usage, what each option breaks; open every function a claim rests on): the question carries ' +
   'what it found, the unchecked marked "не проверено", and a check you can run now goes before it, never into an option. ' +
-  'A behaviour question takes metadata {"source": "investigated: callers ...; history ...; usage ..."}. Several questions go in one ask ' +
-  '(AskUserQuestion), the recommended option first. Plain words, no jargon. Each option ' +
+  'A behaviour question takes metadata {"source": "investigated: callers ...; history ...; usage ..."}. Questions go two at most per dialog (AskUserQuestion: ' +
+  'a long one is slow to appear [M122]), the recommended option first. Plain words, no jargon. Each option ' +
   'says what happens if picked and why it beats the others here, resting on a fact you checked (a test, a number, how this project ' +
   'already does it); an unchecked one is marked a guess. A turn that ends waiting on the person ends with a ' +
   'message that stands alone: what happened, and the one thing to press or type.\n' +

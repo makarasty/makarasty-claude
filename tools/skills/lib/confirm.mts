@@ -6,6 +6,9 @@
 //        byName = "все" / "все кроме" skip it, only its own number picks it (games, programs, personal files)
 //   node confirm.mts groups <tool> <groups.json | ->  fix the options of the multiSelect question: [{label, nums}], print each label with its items;
 //        select then reads the ticked labels (a typed "1 3" / "все" still works), so nobody types item numbers into "Other"
+//   node confirm.mts verdicts <tool> <verdicts.json | ->  record a judge's verdict per item: [{id, verdict: keep|junk|work|unsure, confidence 0-100, reason}];
+//        a junk verdict of AUTO_MIN or more on an undoable item is marked auto; prints AUTO / ASK / KEEP blocks
+//   node confirm.mts autogrant <tool>               grant the auto items with no question (2026-12-11, owner: clear junk is not asked about); print GRANTED: <ids>
 //   node confirm.mts select <tool>                  read the person's answer after the list: print what it chose and GRANTED: <ids>
 //   node confirm.mts grant <tool>                   the older second step: an answer equal to an ASK label after select; print GRANTED: <ids>
 //   node confirm.mts --selftest
@@ -31,9 +34,17 @@ import type { Rec } from './json.mts';
 
 const MIN = 60e3;
 const TTL = 30 * MIN;
+// A junk verdict at this confidence or above, on an item that goes to a bin or trash, is granted without a question.
+// A permanent delete (how 'forever') is never auto: it always asks.
+export const AUTO_MIN = 90;
 
 export type How = 'undo' | 'forever';
-/** One line of a plan as a script hands it in. held: why it cannot be chosen; byName: "все" skips it. */
+export type Verdict = 'keep' | 'junk' | 'work' | 'unsure';
+const VERDICTS: readonly string[] = ['keep', 'junk', 'work', 'unsure'];
+/**
+ * One line of a plan as a script hands it in. held: why it cannot be chosen; byName: "все" skips it;
+ * auto: judged junk with high confidence (only on how 'undo'), granted by `autogrant` with no question; why: the judge's reason.
+ */
 export interface PlanItemIn {
     id: string;
     what?: string;
@@ -42,6 +53,8 @@ export interface PlanItemIn {
     note?: string;
     held?: string;
     byName?: boolean;
+    auto?: boolean;
+    why?: string;
 }
 export interface PlanItem {
     id: string;
@@ -52,6 +65,10 @@ export interface PlanItem {
     byName?: true;
     held?: string;
     n?: number;
+    auto?: true;
+    verdict?: Verdict;
+    confidence?: number;
+    why?: string;
 }
 export interface Plan {
     tool: string;
@@ -64,6 +81,8 @@ export interface Plan {
     grantedAt: number | null;
     lang?: 'ru' | 'en';
     groups?: Group[];
+    // ids `autogrant` granted: select and groups keep them in `granted` instead of overwriting it with the ticked ones
+    autoGranted?: string[];
 }
 /** One option of the consent question: the ticked label stands for these item numbers (n). */
 export interface Group {
@@ -115,6 +134,19 @@ function toItem(raw: unknown): PlanItem {
     if (typeof r['n'] === 'number') {
         it.n = r['n'];
     }
+    if (r['auto'] === true) {
+        it.auto = true;
+    }
+    const v = r['verdict'];
+    if (v === 'keep' || v === 'junk' || v === 'work' || v === 'unsure') {
+        it.verdict = v;
+    }
+    if (typeof r['confidence'] === 'number') {
+        it.confidence = r['confidence'];
+    }
+    if (typeof r['why'] === 'string') {
+        it.why = r['why'];
+    }
     return it;
 }
 function load(tool: string, o: Opts): Plan | null {
@@ -139,6 +171,9 @@ function load(tool: string, o: Opts): Plan | null {
         granted: strList(j['granted']),
         grantedAt: typeof j['grantedAt'] === 'number' ? j['grantedAt'] : null
     };
+    if (Array.isArray(j['autoGranted'])) {
+        plan.autoGranted = strList(j['autoGranted']);
+    }
     if (j['lang'] === 'ru' || j['lang'] === 'en') {
         plan.lang = j['lang'];
     }
@@ -195,11 +230,17 @@ export function makePlan(tool: string, items: readonly PlanItemIn[] | readonly R
         if (x['byName'] === true) {
             it.byName = true;
         }
+        if (typeof x['why'] === 'string' && x['why'] !== '') {
+            it.why = x['why'];
+        }
         const held = dup ? (o.dup ?? 'the same id is listed twice') : x['held'];
         if (typeof held === 'string' && held !== '') {
             it.held = held;
         } else {
             it.n = ++n;
+            if (x['auto'] === true && how === 'undo') {
+                it.auto = true;
+            }
         }
         return it;
     });
@@ -212,7 +253,7 @@ export function makePlan(tool: string, items: readonly PlanItemIn[] | readonly R
         return i.note ?? 'можно вернуть/can be restored';
     };
     const lines = [
-        ...list.filter((i) => i.held === undefined).map((i) => `${i.n}. ${i.what} - ${size(i.bytes)} - ${how(i)} [${i.id}]`),
+        ...list.filter((i) => i.held === undefined).map((i) => `${i.n}. ${i.what} - ${size(i.bytes)} - ${how(i)}${i.why === undefined ? '' : ` - ${i.why}`}${i.auto === true ? ' - AUTO (judged junk, no question)' : ''} [${i.id}]`),
         ...list.filter((i) => i.held !== undefined).map((i) => `- ${i.what} - held: ${i.held}`)
     ];
     return { ...plan, lines };
@@ -448,6 +489,9 @@ export function setGroups(tool: string, raw: unknown, o: Opts = {}): Result {
                 return fail(`groups: ${x} is in two groups`);
             }
             used.add(x);
+            if (it.auto === true || it.verdict === 'keep') {
+                return fail(`groups: ${x} (${it.what}) is ${it.auto === true ? 'granted without a question (auto)' : 'judged keep'}: it is not offered`);
+            }
             if (it.byName === true && nums.length > 1) {
                 return fail(`groups: ${x} (${it.what}) is picked by name only: it sits alone in its group, not in «${name}»`);
             }
@@ -457,7 +501,9 @@ export function setGroups(tool: string, raw: unknown, o: Opts = {}): Result {
     if (groups.filter((g) => g.nums.length === 0).length > 1) {
         return fail('groups: at most one group with nums [] ("nothing")');
     }
-    Object.assign(p, { groups, at: nowOf(o), sel: null, selAt: null, granted: [], grantedAt: null });
+    // what `autogrant` granted stays granted: the question is only about the rest
+    const kept = p.autoGranted ?? [];
+    Object.assign(p, { groups, at: nowOf(o), sel: null, selAt: null, granted: kept, grantedAt: kept.length > 0 ? p.grantedAt : null });
     save(tool, o, p);
     const lines = groups.flatMap((g) => [g.label, `  ${g.nums.length === 0 ? '(nothing)' : g.nums.map((x) => `${x}. ${live.get(x)?.what ?? ''}`).join('; ')}`]);
     return { code: 0, out: lines.join('\n') };
@@ -496,19 +542,96 @@ export function select(tool: string, o: Opts = {}): Result {
     }
     const ru = /[а-яё]/iu.test(a);
     const live = p.items.filter((i) => i.held === undefined);
-    const r = (p.groups === undefined ? null : fromGroups(a, p.groups)) ?? parseAnswer(a, live.length, live.filter((i) => i.byName !== true).map((i) => i.n ?? 0));
+    // "все" covers neither a byName item nor one already granted by autogrant or judged keep
+    const r = (p.groups === undefined ? null : fromGroups(a, p.groups)) ?? parseAnswer(a, live.length, live.filter((i) => i.byName !== true && i.auto !== true && i.verdict !== 'keep').map((i) => i.n ?? 0));
     if ('err' in r) {
         return fail(r.err);
     }
     const chosen = 'none' in r ? [] : r.nums.map((x) => live[x - 1]).filter((i): i is PlanItem => i !== undefined);
     const ids = chosen.map((i) => i.id);
+    const auto = p.autoGranted ?? [];
+    const granted = [...new Set([...auto, ...ids])];
     const at = nowOf(o);
-    Object.assign(p, { sel: ids, selAt: at, lang: ru ? 'ru' : 'en', granted: ids, grantedAt: ids.length > 0 ? at : null });
+    Object.assign(p, { sel: ids, selAt: at, lang: ru ? 'ru' : 'en', granted, grantedAt: granted.length > 0 ? at : null });
     save(tool, o, p);
-    if (chosen.length === 0) {
+    if (granted.length === 0) {
         return { code: 0, out: ru ? 'ничего не выбрано, ничего не будет удалено' : 'nothing chosen, nothing will be deleted' };
     }
-    return { code: 0, out: `${restate(p, chosen, ru)}\nGRANTED: ${ids.join(' ')}` };
+    const shown = [...p.items.filter((i) => auto.includes(i.id) && !ids.includes(i.id)), ...chosen];
+    return { code: 0, out: `${restate(p, shown, ru)}\nGRANTED: ${granted.join(' ')}` };
+}
+
+// ---- verdicts and autogrant -----------------------------------------------------------------------------------
+
+// A judge (a cheap agent, or the script's own rules) gives each candidate junk / keep / work (holds unfinished work) / unsure and a confidence.
+// Only junk at AUTO_MIN or more on an undoable, unheld item is auto; everything else is asked about (work, unsure) or left alone (keep).
+export function setVerdicts(tool: string, raw: unknown, o: Opts = {}): Result {
+    const p = load(tool, o);
+    if (p === null) {
+        return fail(`no plan for ${tool}: run plan first`);
+    }
+    if (!Array.isArray(raw)) {
+        return fail('verdicts: a JSON array of {id, verdict, confidence, reason}');
+    }
+    const seen = new Set<string>();
+    for (const x of raw.map(asRec)) {
+        const id = str(x['id']);
+        const it = p.items.find((i) => i.id === id);
+        const v = str(x['verdict']);
+        const c = x['confidence'];
+        if (it === undefined || it.held !== undefined) {
+            return fail(`verdicts: ${id} is not a live item of this plan`);
+        }
+        if (seen.has(id)) {
+            return fail(`verdicts: ${id} is judged twice`);
+        }
+        seen.add(id);
+        if (!VERDICTS.includes(v) || typeof c !== 'number' || !(c >= 0 && c <= 100) || str(x['reason']).trim() === '') {
+            return fail(`verdicts: ${id} needs verdict keep|junk|work|unsure, a confidence 0-100 and a one-line reason`);
+        }
+        Object.assign(it, { verdict: v, confidence: c, why: str(x['reason']).trim() });
+        if (v === 'junk' && c >= AUTO_MIN && it.how === 'undo') {
+            it.auto = true;
+        } else {
+            delete it.auto;
+        }
+    }
+    // an item nobody judged is asked about, never auto: a verdict is what lets it skip the question
+    for (const it of p.items) {
+        if (!seen.has(it.id)) {
+            delete it.auto;
+        }
+    }
+    delete p.autoGranted;
+    Object.assign(p, { granted: [], grantedAt: null, sel: null, selAt: null });
+    save(tool, o, p);
+    const live = p.items.filter((i) => i.held === undefined);
+    const line = (i: PlanItem): string => `${i.n}. ${i.what} - ${size(i.bytes)} - ${i.verdict ?? 'not judged'}${i.confidence === undefined ? '' : ` ${i.confidence}%`}${i.why === undefined ? '' : `: ${i.why}`}${i.how === 'forever' ? ' (FOREVER)' : ''} [${i.id}]`;
+    const auto = live.filter((i) => i.auto === true);
+    const keep = live.filter((i) => i.auto !== true && i.verdict === 'keep');
+    const ask = live.filter((i) => i.auto !== true && i.verdict !== 'keep');
+    const sum = (l: readonly PlanItem[]): string => size(l.reduce((a, i) => a + (i.bytes ?? 0), 0));
+    return {
+        code: 0,
+        out: [`AUTO ${auto.length} (${sum(auto)}, no question): run autogrant`, ...auto.map(line), `ASK ${ask.length} (${sum(ask)}): one multiSelect question`, ...ask.map(line), `KEEP ${keep.length}`, ...keep.map(line)].join('\n')
+    };
+}
+
+// The owner's pick (2026-12-11): junk the judge is sure of goes to the bin without a question. A forever item is never auto (setVerdicts, makePlan).
+export function autogrant(tool: string, o: Opts = {}): Result {
+    const p = load(tool, o);
+    if (p === null) {
+        return fail(`no plan for ${tool}: run plan first`);
+    }
+    const items = p.items.filter((i) => i.held === undefined && i.auto === true && i.how === 'undo');
+    if (items.length === 0) {
+        return { code: 0, out: 'nothing is judged junk with high confidence: nothing granted without a question' };
+    }
+    const ids = items.map((i) => i.id);
+    Object.assign(p, { autoGranted: ids, granted: [...new Set([...p.granted, ...ids])], grantedAt: nowOf(o) });
+    save(tool, o, p);
+    const total = items.reduce((a, i) => a + (i.bytes ?? 0), 0);
+    return { code: 0, out: `Granted without a question: ${items.length} items, ${size(total)}, all undoable\n${items.map((i) => `  ${i.what} - ${size(i.bytes)}${i.why === undefined ? '' : ` - ${i.why}`}`).join('\n')}\nGRANTED: ${ids.join(' ')}` };
 }
 
 // ---- grant ----------------------------------------------------------------------------------------------------
@@ -609,6 +732,10 @@ export function check(tool: string, ids: readonly string[], o: Opts = {}): void 
     }
     if (p !== null) {
         p.granted = p.granted.filter((i) => !ids.includes(i));
+        // a used auto grant is spent: a later select must not hand it out again
+        if (p.autoGranted !== undefined) {
+            p.autoGranted = p.autoGranted.filter((i) => !ids.includes(i));
+        }
         save(tool, o, p);
     }
 }
@@ -1015,6 +1142,79 @@ function selftest(): void {
         assert.equal(loaded().groups, undefined);
         assert.match(tick('1,3').out, /GRANTED: a c$/u);
 
+        // verdicts and autogrant: sure junk is granted with no question, the rest is asked about, a forever item always asks
+        const vitems: PlanItemIn[] = [
+            { id: 'j1', what: 'J1', bytes: 2 * GB, how: 'undo', byName: true },
+            { id: 'j2', what: 'J2', bytes: 1 * GB, how: 'undo' },
+            { id: 'w1', what: 'W1', bytes: 3 * GB, how: 'undo' },
+            { id: 'u1', what: 'U1', bytes: 1, how: 'undo' },
+            { id: 'k1', what: 'K1', bytes: 5, how: 'undo' },
+            { id: 'f1', what: 'F1', bytes: 7, how: 'forever' },
+            { id: 'n1', what: 'N1', bytes: 9, how: 'undo' },
+            { id: 'h1', what: 'H1', bytes: 1, how: 'undo', held: 'in use' }
+        ];
+        const V = [
+            { id: 'j1', verdict: 'junk', confidence: 95, reason: 'build output, rebuilds' },
+            { id: 'j2', verdict: 'junk', confidence: 89, reason: 'old cache, not sure' },
+            { id: 'w1', verdict: 'work', confidence: 99, reason: '3 unpushed commits' },
+            { id: 'u1', verdict: 'unsure', confidence: 40, reason: 'no owner found' },
+            { id: 'k1', verdict: 'keep', confidence: 90, reason: 'a live chat uses it' },
+            { id: 'f1', verdict: 'junk', confidence: 100, reason: 'a cache, deleted for good' }
+        ];
+        const mkv = (vs: unknown): Result => {
+            t += 10e3;
+            makePlan('x', vitems, o());
+            t += 1e3;
+            return setVerdicts('x', vs, o());
+        };
+        r = mkv(V);
+        assert.equal(r.code, 0);
+        assert.match(r.out, /^AUTO 1 \(2\.0 GB, no question\)/u, 'only junk at 90 or more on an undoable item is auto');
+        assert.match(r.out, /ASK 5[\s\S]*KEEP 1/u);
+        assert.deepEqual(loaded().items.filter((i) => i.auto === true).map((i) => i.id), ['j1'], 'a byName item is auto when judged junk; 89, work, unsure, keep, forever and not-judged are not');
+        assert.deepEqual(loaded().granted, [], 'a verdict alone grants nothing');
+        r = autogrant('x', o());
+        assert.match(r.out, /Granted without a question: 1 items, 2\.0 GB[\s\S]*GRANTED: j1$/u);
+        withSid(() => {
+            check('x', ['j1'], { ...o(), scope: '' });
+            assert.throws(() => {
+                check('x', ['j2'], { ...o(), scope: '' });
+            }, /not confirmed by the person: j2/u, 'an asked item is not granted');
+        });
+        assert.deepEqual(loaded().autoGranted, [], 'a used auto grant is spent');
+        r = autogrant('x', o());
+        // the question is about the rest; the auto item is not offered, and "все" covers neither it, a keep item nor a byName one
+        r = setGroups('x', [{ label: 'Кэш', nums: [2] }], o());
+        assert.equal(r.code, 0);
+        assert.deepEqual(loaded().granted, ['j1'], 'groups keep the auto grant');
+        assert.match(setGroups('x', [{ label: 'A', nums: [1] }], o()).out, /granted without a question/u);
+        assert.match(setGroups('x', [{ label: 'K', nums: [5] }], o()).out, /judged keep/u);
+        setGroups('x', [{ label: 'Кэш', nums: [2] }, { label: 'Работа', nums: [3] }, { label: 'Ничего', nums: [] }], o());
+        r = tick('Работа');
+        assert.match(r.out, /GRANTED: j1 w1$/u, 'the auto grant stays beside the ticked group');
+        setGroups('x', [{ label: 'Кэш', nums: [2] }, { label: 'Ничего', nums: [] }], o());
+        r = tick('Ничего');
+        assert.match(r.out, /GRANTED: j1$/u, 'nothing ticked: the auto item is still granted');
+        setGroups('x', [{ label: 'Кэш', nums: [2] }], o());
+        r = tick('все');
+        assert.match(r.out, /GRANTED: j1 j2 w1 u1 f1 n1$/u, '"все" skips the auto item (already granted), the keep item and the byName item stay out');
+        // a new plan or new verdicts drop the old grant; autogrant needs a plan
+        r = mkv(V);
+        assert.deepEqual(loaded().granted, [], 'new verdicts reset the grant');
+        assert.equal(autogrant('nothing-here', o()).code, 2);
+        assert.match(mkv([{ id: 'zz', verdict: 'junk', confidence: 99, reason: 'x' }]).out, /not a live item/u);
+        assert.match(mkv([{ id: 'h1', verdict: 'junk', confidence: 99, reason: 'x' }]).out, /not a live item/u, 'a held item is not judged');
+        assert.match(mkv([{ id: 'j1', verdict: 'junk', confidence: 99, reason: '' }]).out, /needs verdict/u, 'a verdict needs a reason');
+        assert.match(mkv([{ id: 'j1', verdict: 'maybe', confidence: 99, reason: 'x' }]).out, /needs verdict/u);
+        assert.match(mkv([{ id: 'j1', verdict: 'junk', confidence: 120, reason: 'x' }]).out, /needs verdict/u);
+        assert.match(mkv([{ id: 'j1', verdict: 'junk', confidence: 99, reason: 'x' }, { id: 'j1', verdict: 'keep', confidence: 99, reason: 'x' }]).out, /judged twice/u);
+        assert.match(mkv('nope').out, /JSON array/u);
+        // a plan made with auto items by the script itself (prune): auto counts on undoable items only
+        t += 10e3;
+        const pa = makePlan('x', [{ id: 'p1', how: 'undo', auto: true }, { id: 'p2', how: 'forever', auto: true }, { id: 'p3', how: 'undo', auto: true, held: 'busy' }], o());
+        assert.deepEqual(pa.items.map((i) => i.auto === true), [true, false, false]);
+        assert.match(autogrant('x', o()).out, /GRANTED: p1$/u);
+
         // a repeated id is held, not an error
         const d = makePlan('x', [item(0), { ...item(1), id: 'a' }, item(2)], { ...o(), dup: 'same trash id in another repo' });
         assert.deepEqual(d.lines, ['1. C - 409.6 MB - можно вернуть/can be restored [c]', '- A - held: same trash id in another repo', '- B - held: same trash id in another repo']);
@@ -1038,8 +1238,8 @@ function main(argv: readonly string[]): void {
         selftest();
         return;
     }
-    if (cmd === undefined || !['plan', 'groups', 'select', 'grant'].includes(cmd) || !/^[\w-]+$/u.test(tool ?? '') || ((cmd === 'plan' || cmd === 'groups') && (src === undefined || src === ''))) {
-        console.error('usage: node confirm.mts plan <tool> <items.json | -> | groups <tool> <groups.json | -> | select <tool> | grant <tool> | --selftest');
+    if (cmd === undefined || !['plan', 'groups', 'verdicts', 'autogrant', 'select', 'grant'].includes(cmd) || !/^[\w-]+$/u.test(tool ?? '') || ((cmd === 'plan' || cmd === 'groups' || cmd === 'verdicts') && (src === undefined || src === ''))) {
+        console.error('usage: node confirm.mts plan <tool> <items.json | -> | groups <tool> <groups.json | -> | verdicts <tool> <verdicts.json | -> | autogrant <tool> | select <tool> | grant <tool> | --selftest');
         process.exitCode = 2;
         return;
     }
@@ -1051,21 +1251,21 @@ function main(argv: readonly string[]): void {
         console.log(makePlan(tool, asList(parsed).map(asRec)).lines.join('\n'));
         return;
     }
-    if (cmd === 'groups') {
+    if (cmd === 'groups' || cmd === 'verdicts') {
         let parsed: unknown = null;
         try {
             parsed = JSON.parse(readFileSync(src === '-' ? 0 : (src ?? ''), 'utf8'));
         } catch (e) {
-            console.error(`groups: cannot read the JSON: ${errMsg(e)}`);
+            console.error(`${cmd}: cannot read the JSON: ${errMsg(e)}`);
             process.exitCode = 2;
             return;
         }
-        const g = setGroups(tool, parsed);
+        const g = (cmd === 'groups' ? setGroups : setVerdicts)(tool, parsed);
         (g.code === 0 ? console.log : console.error)(g.out);
         process.exitCode = g.code;
         return;
     }
-    const r = (cmd === 'select' ? select : grant)(tool);
+    const r = (cmd === 'select' ? select : cmd === 'autogrant' ? autogrant : grant)(tool);
     (r.code === 0 ? console.log : console.error)(r.out);
     process.exitCode = r.code;
 }

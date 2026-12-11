@@ -265,10 +265,13 @@ export function costless(questions: unknown): number[] {
 }
 // A question read at a glance (owner, 2026-12-02: two dialogs of about 900 characters, one paragraph each, opening «N3 из
 // проверки безопасности (замечание 07)» and «Замечания 41 и 42», «вначале должно быть что-то ценное сразу»). Limits: [M99].
-export const WALL =
-  'Not asked: this question reads as a wall of text. Rewrite it as short lines: the first line is the decision in plain words, answerable from that line alone; ' +
-  'then at most four short lines, one thought each (why, with one number and what it compares; what the chat has, only if it changes the answer; what it costs or risks; ' +
-  'what is not checked). How to undo goes in the option that takes the step; details go in the text above the dialog.' + NOT_DROPPED
+// A wall of text or internal numbering no longer refuses the dialog: 22% of 7 days' AskUserQuestion calls were refused and
+// re-written (median 11.5 s each) while he waited for the dialog to become clickable (owner, 2026-12-11). The dialog is
+// shown and the hint rides on its answer as a tool-result context note: no refusal, no extra turn, no Stop block.
+export const WALL_HINT =
+  'Style note, the dialog was shown as written: this question reads as a wall of text. Next time make the first line the decision in plain words, answerable from that line alone, ' +
+  'then at most four short lines, one thought each (why, with one number and what it compares; what it costs or risks; what is not checked). Details go in the text above the dialog.'
+export const REF_HINT = ' is internal numbering the person did not write. Next time name the thing in plain words (not «замечание 41», but «медленная страница шаблонов»).'
 export const REF_TAIL = ' is internal numbering the person did not write: name the thing in plain words instead (not «замечание 41», but «медленная страница шаблонов»), then ask again.' + NOT_DROPPED
 // 99% of 750 questions (11-18..12-02) were one line: a short one may stay so, a long one needs a short head line.
 // Old-corpus refusal: total > 700 is 2.7% of shown questions and holds all five he called walls (866-1085 chars).
@@ -548,12 +551,15 @@ export const register: Register = (on) => {
     if (bare.length) return { deny: `${NO_COST} (question ${bare.join(', ')})` }
     if (!shape) return next(e)
     const wall = walls(e.questions)
-    if (wall.length) return { deny: `${WALL} (question ${wall.join(', ')})` }
     // His last three messages and the chat's own last one (a numbered list just above the dialog explains its numbers).
     const msgs = await $.session.messages().catch(() => [])
     const said = [...msgs.filter((m) => m.role === 'user').slice(-3), ...msgs.filter((m) => m.role === 'assistant').slice(-1)].map((m) => m.text).join('\n')
     const refs = refsOf(qsOf(e.questions).map((q) => `${str(q.question)}\n${optsOf(q).map((o) => `${str(o.label)} ${str(o.description)}`).join('\n')}`).join('\n'), said)
-    return refs.length ? { deny: `${refs.slice(0, 5).map((t) => `«${t}»`).join(', ')}${REF_TAIL}` } : next(e)
+    const hints = [...(wall.length ? [`${WALL_HINT} (question ${wall.join(', ')})`] : []), ...(refs.length ? [`${refs.slice(0, 5).map((t) => `«${t}»`).join(', ')}${REF_HINT}`] : [])]
+    if (!hints.length) return next(e)
+    // Nothing below may throw: the catch below would run the dialog a second time.
+    const r = await next(e)
+    return r.deny === undefined && r.isError !== true ? { ...r, context: [...(r.context ?? []), hints.join('\n')] } : r
   }).catch((_$, e, next) => next(e))
 
   on('tool.call', { tool: 'mcp__ccd_turn__wrap_up' }, async ($, e, next) => {

@@ -36,24 +36,29 @@ re-attaches it to git).
      submodule's `ignore` says; files marked assume-unchanged or skip-worktree (an edit there does not
      show in `git status`); a worktree that holds another worktree inside it; a locked worktree; a branch
      checked out in a live one.
-   Show the list in the person's language in plain words, grouped the way the options below will be, no numbers and no
-   `b:`/`w:` ids (the numbers are the script's: they go into `groups`); `keep` items cannot be chosen.
-2. Skip the rest when they only asked to look ("покажи", "что можно удалить"). Nothing moves without the
-   person's own answer, read by a script from this chat: not even `trash --safe`, and a bare "да" is no
-   selection (except on a list of one item). Ask once, and that answer is the whole consent. First fix the options:
-   `node "${CLAUDE_SKILL_DIR}/../lib/confirm.mts" groups prune-trash -` with at most 4 groups of the scan's numbers,
-   each labelled in plain words with how many (`[{"label":"2 старые ветки","nums":[1,12]},{"label":"4 временные папки от слияний","nums":[7,8,9,10]}]`);
-   an `ask` item sits alone in its group. Then one `AskUserQuestion`, `multiSelect: true`, the options exactly those
-   labels, the recommended ones first and marked (Recommended), each description saying what the group holds and
-   that it comes back (an `ask` item's reason goes there). The person may still type "все", "ничего" or numbers in Other.
-   Never ask them to type numbers: they cannot see a list from the dialog (owner, 2026-12-09), and ask-guard refuses it.
-   A list of one item: no groups, options "Да" and "Нет". Plain words in the options, no command or path.
-3. `node "${CLAUDE_SKILL_DIR}/../lib/confirm.mts" select prune-trash`. Exit 2: ask again with its reason.
+   The scan marks every `trash` item for the grant of step 2; `ask` and `keep` get none.
+2. Skip the rest when they only asked to look ("покажи", "что можно удалить"). The script is the judge here, so no agent is needed:
+   its `trash` verdict is the sure junk, with the reason it printed (merged, clean, folder gone). Those go to the trash with no question
+   (the owner's pick 2026-12-11: «не должно превращаться в спам разрешений»): `node "${CLAUDE_SKILL_DIR}/../lib/confirm.mts" autogrant prune-trash`,
+   then `node "${CLAUDE_SKILL_DIR}/prune.mts" trash --safe`. Everything it moves is undoable (`restore`), and a remote is never touched.
+   A `trash` worktree is moved only when the scan says clean; `trash --safe` re-checks changes and nested worktrees at move time.
+3. The `ask` items are the ones that may hold work or that the script could not settle: unmerged commits, a chat active in the last 2 h,
+   a branch younger than 24 h, git-ignored files. Ask once, one list, and that answer is the whole consent. Show them in plain words
+   (the language of the person), each with what it is, its last touch and the reason the scan printed; no numbers and no `b:`/`w:` ids
+   (the numbers are the script's: they go into `groups`); `keep` items cannot be chosen and are only named. First fix the options:
+   `node "${CLAUDE_SKILL_DIR}/../lib/confirm.mts" groups prune-trash -` with at most 4 groups of the `ask` numbers (`groups` refuses a
+   `trash` one: already granted), each labelled in plain words; an item with unmerged commits or uncommitted files sits alone in its group,
+   the rest of a kind go together, and past four options the smallest merge into «Остальное, N шт». Then one `AskUserQuestion`,
+   `multiSelect: true`, the options exactly those labels, each description saying what it holds, the reason, and that it comes back
+   (`restore`). None is marked (Recommended): an `ask` item is one the script would not settle. The person may still type "все",
+   "ничего" or numbers in Other. Never ask them to type numbers: they cannot see a list from the dialog (owner, 2026-12-09), and ask-guard
+   refuses it. A list of one item: no groups, options "Да" and "Нет". No `ask` items: no question.
+4. `node "${CLAUDE_SKILL_DIR}/../lib/confirm.mts" select prune-trash` (it keeps the `autogrant` grant). Exit 2: ask again with its reason.
    Show its block as printed; do not ask again for the same choice (no "подтверди", no second question).
-4. `node "${CLAUDE_SKILL_DIR}/prune.mts" trash <id> <id> ...` with only the ids after `GRANTED:`; it refuses
+5. `node "${CLAUDE_SKILL_DIR}/prune.mts" trash <id> <id> ...` with only the ids after `GRANTED:` that `--safe` did not move; it refuses
    any other. Nothing granted: nothing more.
-5. Report in a few lines: what went where (worktree path to the Recycle Bin or the trash folder, branch name;
-   each with its trash id), each
+6. Report in a few lines: the sure-junk ones in one line (how many, which names, no question was asked), then what the person chose and where
+   it went (worktree path to the Recycle Bin or the trash folder, branch name; each with its trash id), each
    `left in place` line with its reason, and the exact restore command with the real script path,
    `node "<path>/prune.mts" restore <id>`. Say that nothing on the remote was touched, that worktrees in the
    Recycle Bin are the person's to empty there, and that the trash folder stays until they empty it with `empty`.
@@ -81,7 +86,7 @@ directory is inside (`/proc`, else `lsof` when installed) and leaves the worktre
   and ref; the person empties the bin), only when the person asks, and only what they
   chose. A bare `empty` deletes nothing and names the three choices. A question like "а это почистить?" is
   not the choice. Run `list` (it prints the numbered list and writes the plan), then the same steps as in
-  Flow 2-3 with `prune-empty` (say "навсегда" in the one question); `empty` refuses ids that were not granted. A `list --all` plan is for `empty --all` only, and a grant is for
+  Flow 3-4 with `prune-empty` (say "навсегда" in the one question; a permanent delete is always asked, never granted by `autogrant`); `empty` refuses ids that were not granted. A `list --all` plan is for `empty --all` only, and a grant is for
   the repo it was made in (a trash id like `20261104-131209-1` can exist in two repos; `list --all` holds those).
 - `restore` and `empty` act only on an index line whose ref is its own `refs/makarasty-trash/<id>/...`
   and whose paths are its own trash folder (and, for `from`, a folder outside the git dir). Any other line
@@ -97,5 +102,5 @@ verified, and only at the tip the scan saw.
 
 ## Done when
 
-The `trash` items and the chosen `ask` items are in the trash or reported as left in place with a reason,
+The `trash` items (with no question) and the chosen `ask` items are in the trash or reported as left in place with a reason,
 the person has the restore command for each, and a second `scan` shows no `trash` item beyond those.

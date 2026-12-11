@@ -1145,8 +1145,8 @@
   },
   {
    "id": "R024",
-   "rule": "A delete-or-keep question says what the thing is, what made it, its size, what breaks without it, and the recommendation; one delete is not asked many times.",
-   "ru": "Вопрос «удалить или оставить»: что это, кто создал, размер, что сломается, твоя рекомендация. Не переспрашивай по 35 раз.",
+   "rule": "Deletions: cheap agents judge each item (needed, holds unfinished work, how sure); clear junk goes to the Recycle Bin unasked in one report line, and one question lists only items holding work or unsure, saying what each is, its size and the reason; one delete is not asked many times (superseded 2026-12-11: the old per-item \"what made it, what breaks without it, recommendation\" question, see R163).",
+   "ru": "Удаление: дешёвые агенты судят каждый пункт; явный мусор - в корзину без вопроса, одной строкой в отчёте; вопрос только про пункты с работой внутри или сомнительные: что это, размер, причина. Не переспрашивай по 35 раз.",
    "layer": "plugin",
    "enforced": "text",
    "enforcer": null,
@@ -1168,6 +1168,17 @@
     {
      "file": "docs/MEASUREMENTS.md",
      "anchor": "M75 (164 delete confirmations)"
+    },
+    {
+     "file": "docs/COMPLAINTS.md",
+     "anchor": "C52",
+     "date": "2026-12-11"
+    }
+   ],
+   "inForce": [
+    {
+     "text": "gates:asking",
+     "has": "Deletions: cheap agents judge each item"
     }
    ]
   },
@@ -1525,8 +1536,8 @@
   },
   {
    "id": "R034",
-   "rule": "Ask first: a first push to a new repository (the yes is kept for every chat), a forced push, merge, release/tag, delete, anything sent off this machine, stopping a process the owner started, a real choice between approaches; the owner decides these himself. Main of a repository already pushed to needs no question (since 2026-12-11).",
-   "ru": "Спрашивать до действия: первый пуш в новый репозиторий, force-пуш, мерж, релиз, удаление, всё, что уходит с машины, остановка моего процесса, реальный выбор из подходов. Пуш в main уже известного репозитория - без вопроса (с 11.12).",
+   "rule": "Ask first: a first push to a new repository (the yes is kept for every chat), a forced push, merge, release/tag, a permanent delete (junk judged by agents goes to the Recycle Bin unasked, R163), anything sent off this machine, stopping a process the owner started, a real choice between approaches; the owner decides these himself. Main of a repository already pushed to needs no question (since 2026-12-11).",
+   "ru": "Спрашивать до действия: первый пуш в новый репозиторий, force-пуш, мерж, релиз, окончательное удаление (явный мусор в корзину без вопроса), всё, что уходит с машины, остановка моего процесса, реальный выбор из подходов. Пуш в main уже известного репозитория - без вопроса (с 11.12).",
    "layer": "global",
    "enforced": "hook+text",
    "enforcer": "tools/hooks/push-guard.ts (new repository, force), delete-guard.ts, kill-guard.ts (partial: push, delete, kill only)",
@@ -1556,19 +1567,28 @@
      "file": "docs/COMPLAINTS.md",
      "anchor": "C45",
      "date": "2026-12-11"
+    },
+    {
+     "file": "docs/COMPLAINTS.md",
+     "anchor": "C52",
+     "date": "2026-12-11"
     }
    ],
    "inForce": [
     {
      "text": "gates:habits",
      "has": "Ask first: a first push to a new repository, a forced push"
+    },
+    {
+     "text": "gates:habits",
+     "has": "a permanent delete, anything"
     }
    ]
   },
   {
    "id": "R035",
-   "rule": "Ask at the end of the turn, after everything that does not depend on the answer: one yes/no in wrap_up's ask, several questions in one AskUserQuestion as the turn's last call.",
-   "ru": "Вопросы в конце хода, после всей работы, не зависящей от ответа: один да/нет в ask, несколько - одним AskUserQuestion последним вызовом.",
+   "rule": "Ask at the end of the turn, after everything that does not depend on the answer: one yes/no in wrap_up's ask, questions in one AskUserQuestion with two at most per dialog (a long one is slow to appear), as the turn's last call.",
+   "ru": "Вопросы в конце хода, после всей работы, не зависящей от ответа: один да/нет в ask, остальные - одним AskUserQuestion, не больше двух вопросов в диалоге, последним вызовом.",
    "layer": "global",
    "enforced": "text",
    "enforcer": null,
@@ -1583,7 +1603,19 @@
     },
     {
      "file": "tools/hooks/gates.ts",
-     "anchor": "asking: Several questions go in one ask"
+     "anchor": "asking: Questions go two at most per dialog",
+     "date": "2026-12-11"
+    },
+    {
+     "file": "docs/COMPLAINTS.md",
+     "anchor": "C51",
+     "date": "2026-12-11"
+    }
+   ],
+   "inForce": [
+    {
+     "text": "gates:asking",
+     "has": "two at most per dialog"
     }
    ]
   },
@@ -4321,7 +4353,8 @@
    "enforced": "text",
    "enforcer": "tools/hooks/gates.ts (habits)",
    "complaints": [
-    "T20"
+    "T20",
+    "T22"
    ],
    "sources": [
     {
@@ -4333,6 +4366,11 @@
      "file": "docs/COMPLAINTS.md",
      "anchor": "T20",
      "date": "2026-12-11"
+    },
+    {
+     "file": "docs/COMPLAINTS.md",
+     "anchor": "T22",
+     "date": "2026-12-11"
     }
    ],
    "inForce": [
@@ -4341,7 +4379,243 @@
      "has": "or says «не доказано»"
     }
    ],
-   "gap": "text only; the README of this repo built that way is its own task (COMPLAINTS T20)"
+   "gap": "text only; the README of this repo built that way is its own session (COMPLAINTS T22, card proposed 2026-12-11)"
+  },
+  {
+   "complaintChats": null,
+   "status": "active",
+   "conflicts": [
+    "R035",
+    "R056"
+   ],
+   "id": "R161",
+   "layer": "plugin",
+   "enforced": "hook+text",
+   "enforcer": "tools/hooks/ask-guard.ts (WALL_HINT, REF_HINT, walls, refsOf); gates.ts asking",
+   "rule": "A question dialog is not refused for its style: a wall of text or internal numbering passes and a hint rides on the answer for next time; two questions at most per dialog. Refusals stay for secrets, commands, other chats, stakes with no cost, continue-only and typed picks.",
+   "ru": "Диалог с вопросом не отклоняется за стиль: стена текста или внутренняя нумерация проходят, подсказка идёт вместе с ответом; не больше двух вопросов в диалоге. Отказы остаются для секретов, команд, других чатов, вопросов без цены, «продолжить?» и ответов набором.",
+   "complaints": [
+    "C51"
+   ],
+   "sources": [
+    {
+     "file": "tools/hooks/ask-guard.ts",
+     "anchor": "WALL_HINT, REF_HINT and the header comment of the hint",
+     "date": "2026-12-11"
+    },
+    {
+     "file": "tools/hooks/gates.ts",
+     "anchor": "asking: Questions go two at most per dialog",
+     "date": "2026-12-11"
+    },
+    {
+     "file": "docs/COMPLAINTS.md",
+     "anchor": "C51",
+     "date": "2026-12-11"
+    },
+    {
+     "file": "docs/MEASUREMENTS.md",
+     "anchor": "M122",
+     "date": "2026-12-11"
+    }
+   ],
+   "inForce": [
+    {
+     "text": "gates:asking",
+     "has": "two at most per dialog"
+    },
+    {
+     "text": "tools:hooks/ask-guard.ts",
+     "has": "export const WALL_HINT"
+    },
+    {
+     "hook": "ask-guard",
+     "env": "MAKARASTY_ASK_GUARD",
+     "canary": {
+      "fn": "walls",
+      "args": [
+       [
+        {
+         "question": "Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово Слово ",
+         "options": [
+          {
+           "label": "да"
+          }
+         ]
+        }
+       ]
+      ],
+      "match": "^1$"
+     }
+    }
+   ],
+   "measured": "2026-12-11 [M122]: 22 % of 7 days of AskUserQuestion calls were refused for style and rewritten (median 11.5 s); a 4-question dialog takes about 32 s to write against about 8 s for one."
+  },
+  {
+   "complaintChats": null,
+   "status": "active",
+   "conflicts": [
+    "R050"
+   ],
+   "id": "R162",
+   "layer": "plugin",
+   "enforced": "hook+text",
+   "enforcer": "tools/hooks/git-guard.ts (no pipe refusal); gates.ts habits",
+   "rule": "A pipe after git commit or push is not refused; it hides the exit code, so a push is checked with git ls-remote.",
+   "ru": "Пайп после git commit или push не блокируется; он прячет код выхода, поэтому пуш проверяй через git ls-remote.",
+   "complaints": [
+    "C52"
+   ],
+   "sources": [
+    {
+     "file": "tools/hooks/git-guard.ts",
+     "anchor": "pipe rule removed 2026-12-11",
+     "date": "2026-12-11"
+    },
+    {
+     "file": "tools/hooks/git-guard.test.ts",
+     "anchor": "git commit or push piped into tail/head/tee/Select-Object runs",
+     "date": "2026-12-11"
+    },
+    {
+     "file": "tools/hooks/gates.ts",
+     "anchor": "habits: A pipe after git commit or push hides its exit code",
+     "date": "2026-12-11"
+    },
+    {
+     "file": "docs/COMPLAINTS.md",
+     "anchor": "C52",
+     "date": "2026-12-11"
+    },
+    {
+     "file": "docs/MEASUREMENTS.md",
+     "anchor": "M122",
+     "date": "2026-12-11"
+    }
+   ],
+   "inForce": [
+    {
+     "text": "gates:habits",
+     "has": "check a push with git ls-remote"
+    },
+    {
+     "hook": "git-guard",
+     "env": "MAKARASTY_GIT_GUARD",
+     "canary": {
+      "fn": "check",
+      "args": [
+       "git push 2>&1 | tail -5"
+      ],
+      "is": null
+     }
+    }
+   ],
+   "measured": "2026-12-11 [M122]: 173 of 274 git-guard blocks in 30 days were this pipe, none stopped a harm; git-guard 1 save of 49 read."
+  },
+  {
+   "complaintChats": null,
+   "status": "active",
+   "conflicts": [
+    "R024",
+    "R034",
+    "R060"
+   ],
+   "id": "R163",
+   "layer": "global",
+   "enforced": "text",
+   "enforcer": "tools/skills/lib/confirm.mts (verdicts, autogrant), prune.mts, cleanup and prune SKILL.md; gates.ts asking",
+   "rule": "Deletions: cheap agents judge each item (needed, holds unfinished work, how sure); sure junk goes to the Recycle Bin unasked with one report line and the total size, one list holds only items with work in them or low confidence, and a permanent delete still asks.",
+   "ru": "Удаление: дешёвые агенты судят каждый пункт; явный мусор - в корзину без вопроса, одна строка в отчёте с общим размером; один список только для пунктов с работой или сомнительных; окончательное удаление всё ещё спрашивается.",
+   "complaints": [
+    "C52"
+   ],
+   "sources": [
+    {
+     "file": "~/.claude/CLAUDE.md",
+     "anchor": "Where files live, bullet 5 (line 59)",
+     "date": "2026-12-11"
+    },
+    {
+     "file": "tools/hooks/gates.ts",
+     "anchor": "asking: Deletions: cheap agents judge each item",
+     "date": "2026-12-11"
+    },
+    {
+     "file": "tools/skills/lib/confirm.mts",
+     "anchor": "verdicts (setVerdicts), autogrant",
+     "date": "2026-12-11"
+    },
+    {
+     "file": "docs/COMPLAINTS.md",
+     "anchor": "C52",
+     "date": "2026-12-11"
+    },
+    {
+     "file": "docs/MEASUREMENTS.md",
+     "anchor": "M122",
+     "date": "2026-12-11"
+    }
+   ],
+   "inForce": [
+    {
+     "text": "gates:asking",
+     "has": "Deletions: cheap agents judge each item"
+    },
+    {
+     "text": "global",
+     "has": "Cheap agents judge each item first"
+    },
+    {
+     "text": "tools:skills/lib/confirm.mts",
+     "has": "export function autogrant"
+    }
+   ],
+   "measured": "2026-12-11 [M122]: delete-guard 7 blocks in 30 days, 0 saves; he was asked \"50 times\" what to delete."
+  },
+  {
+   "complaintChats": null,
+   "status": "active",
+   "conflicts": [
+    "R150"
+   ],
+   "id": "R164",
+   "layer": "plugin",
+   "enforced": "text",
+   "enforcer": "tools/hooks/gates.ts (habits)",
+   "rule": "A tuning loop sets its pass bar and round limit first, is judged on cases it never tuned on, and stops at the limit.",
+   "ru": "Цикл подгонки сначала задаёт планку и лимит кругов, судится на примерах, на которых его не подгоняли, и останавливается на лимите.",
+   "complaints": [
+    "T21"
+   ],
+   "sources": [
+    {
+     "file": "tools/hooks/gates.ts",
+     "anchor": "habits: A tuning loop sets its pass bar and round limit first",
+     "date": "2026-12-11"
+    },
+    {
+     "file": "docs/COMPLAINTS.md",
+     "anchor": "T21",
+     "date": "2026-12-11"
+    },
+    {
+     "file": "docs/KAGUYA.md",
+     "anchor": "tuning stopped",
+     "date": "2026-12-11"
+    },
+    {
+     "file": "docs/MEASUREMENTS.md",
+     "anchor": "M122",
+     "date": "2026-12-11"
+    }
+   ],
+   "inForce": [
+    {
+     "text": "gates:habits",
+     "has": "sets its pass bar and round limit first"
+    }
+   ],
+   "measured": "2026-12-11 [M122]: Kaguya tuning spent 8 % of 14 days of the limit plus at least $640 headless; four rounds on the same 352 turns; false demands 5.6-14 % against a 2 % bar."
   }
  ],
  "industry": [

@@ -1956,7 +1956,7 @@ function main(argv: string[]): void {
         const s = cmdScan(repo, false, bases);
         const w = Math.max(4, ...s.items.map((i) => i.id.length));
         number('prune-trash', s.items, (i) => ({ id: i.id, what: `${i.kind} ${isWt(i) ? i.path : i.name}`, bytes: null, how: 'undo',
-            note: 'a worktree to your Recycle Bin (else the makarasty trash), a branch to a git ref; `restore <id>` brings it back', ...(i.verdict === 'keep' ? { held: i.reason } : {}) }), home(), (i, n) => {
+            note: 'a worktree to your Recycle Bin (else the makarasty trash), a branch to a git ref; `restore <id>` brings it back', why: i.reason, ...(i.verdict === 'trash' ? { auto: true } : {}), ...(i.verdict === 'keep' ? { held: i.reason } : {}) }), home(), (i, n) => {
             i.n = n;
         });
         const n = (v: Verdict): number => s.items.filter((i) => i.verdict === v).length;

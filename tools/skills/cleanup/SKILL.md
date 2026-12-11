@@ -125,8 +125,12 @@ acted on, loose files (files lying beside the repos, outside any of them) are li
 old) and package caches (each tool's own clean command) are found by hand.
 
 **Call 4, scouts** (disk questions; the map is the input): follow `deep-scan.md`: one cheap agent per big map row, each
-returning one line per item with why it should NOT be deleted, why it could go, and a verdict. The sizes in the
-report are the map's, never a scout's. No judge unless the operator asks.
+returning one line per item with why it should NOT be deleted, why it could go, and a verdict with a confidence
+(`junk`, `work`, `unsure` or `keep`, 0-100; `work` is a place that holds the operator's own unfinished work, a worktree with unpushed
+commits or edits, a project, a document). The sizes in the report are the map's, never a scout's. The scouts are the judge for map rows
+and hand-found paths (the operator's pick 2026-12-11: «были агенты Haiku, там была уверенность, с какой это удалять»; the liked run was
+chat d363121f of 2026-11-13, eight Haiku scouts and a judge, and 72401649 of 2026-12-09, a page with a confidence per item); catalog items
+carry the rule's own evidence. No second judge unless the operator asks.
 
 Done when each area has a list or says "nothing found".
 
@@ -150,7 +154,7 @@ Disk items from the scan are picks as they stand: the script already measured th
 use, so their command is their script id. Group them the way the operator thinks: one line per `safe` and
 `close-app` item, one per `owner` item, and `admin` items in a block of their own. Keep each number's id
 beside it on the line, since `apply` takes ids. "Всё безопасное" means every `safe` id; HELD ones are
-skipped by the script with their reason. An `owner` item is a pick only when the operator names it.
+skipped by the script with their reason. An `owner` item is a pick only when the operator names it, or a scout judged it `junk` at 90 or more and it goes to the trash or the bin (step 1-2 of section 4).
 
 ## 3. Challenge
 
@@ -179,6 +183,7 @@ Yours to decide: <n>. <game, program or file> - <GB> - <last used, or "unknown">
 Held now: <what> - <the chat or program holding it>
 Ask: <item> - <question>
 Kept until the fleet ends: <item> - <why>
+Cleaned without asking (sure junk, to the bin or trash): <n> items, <GB> - <what, in a few words>
 Undo: what went to the Recycle Bin comes back from it; what went to the local trash comes back with `node machine.mts restore <stamp|id>`; a cache that was deleted does not. Log: ~/.claude/makarasty/cleanup-log.jsonl
 ```
 
@@ -193,28 +198,44 @@ the census again with `--leftovers --kill --pid <the chosen pids, comma-separate
 trees, children first. Every other chosen process - a `CLOSED CHAT SERVING` line the operator named, a line
 the census left alone, a pid found by hand - is ended pid by pid with `taskkill /PID <n> /F` (`taskkill //PID <n> //F` from Git Bash), children first,
 never `/T`, which follows reused pids. Then list again.
-Files found by hand are the operator's to remove, and they stay recoverable. They need the same consent as a scan item: `node "${CLAUDE_SKILL_DIR}/machine.mts" offer <path ...>` prints the numbered list (its plan is `cleanup-hand`), the operator answers once the same way as below (`groups cleanup-hand`, then the ask), `node "${CLAUDE_SKILL_DIR}/../lib/confirm.mts" select cleanup-hand` reads it, and only then `node "${CLAUDE_SKILL_DIR}/machine.mts" trash <path ...>` runs for the granted paths (it refuses with exit 2 without that grant)
+Files found by hand are the operator's to remove, and they stay recoverable. They need the same consent as a scan item: `node "${CLAUDE_SKILL_DIR}/machine.mts" offer <path ...>` prints the numbered list (its plan is `cleanup-hand`); a Haiku scout judges each path first (rules of `deep-scan.md`), sure junk goes through `verdicts` and `autogrant cleanup-hand` with no question, and the rest the operator answers once the same way as below (`groups cleanup-hand`, then the ask); `node "${CLAUDE_SKILL_DIR}/../lib/confirm.mts" select cleanup-hand` reads it, and only then `node "${CLAUDE_SKILL_DIR}/machine.mts" trash <path ...>` runs for the granted paths (it refuses with exit 2 without that grant)
 (the local trash on the `~/.claude` drive, else the Recycle Bin when it surely fits, else kept; it refuses a top folder, a held path and a folder that holds a `.git`: that is `/makarasty-tools:prune`; a path is judged by its real long form, junctions and 8.3 names resolved), never `rm` for personal files. Only a regenerable cache found by hand
 may get a delete command. Map items go through `apply <map:id>` with the `cleanup` grant, like any scan item.
 
-Scan items are deleted only with the operator's own answer, read by a script from this chat, not reported by you.
-A bare "да" after a list of more than one item is never enough: the answer is ticked groups, or typed "все", "все кроме N",
-"ничего" or numbers. `apply` refuses an id the steps below did not grant. One question per batch: the list already says
-per item whether it comes back, so the answer to it is the whole consent.
+Nothing is deleted without the operator's consent, but the consent has two kinds (the operator's pick 2026-12-11: «некоторые файлы не такие
+критические, чтобы на них спрашивать… не должно превращаться в спам разрешений»):
 
-1. Show the list in plain words, grouped the way the options below will be, with sizes; no numbers, no raw ids (the
-   numbers `scan` printed are the script's: they go into `groups`).
-2. Fix the options: `node "${CLAUDE_SKILL_DIR}/../lib/confirm.mts" groups cleanup -` with at most 4 groups of the scan's
-   numbers, each labelled in plain words with how many and the size (`[{"label":"Кэши сборок, 6 шт, 14 ГБ","nums":[1,2,3,4,5,6]}]`);
-   an `owner` item (game, program, personal file) sits alone in its group. Then ask: one `AskUserQuestion`,
-   `multiSelect: true`, the options exactly those labels, the recommended first and marked (Recommended), each
-   description saying what it holds and whether it comes back; the question says how many are deleted for good.
-   Never ask the person to type numbers: they cannot see a list from the dialog (owner, 2026-12-09), and ask-guard
-   refuses it. It goes alone in its call: `select` reads every answer of that call as one. Typed "все" in Other covers
-   the `safe` and `close-app` items only.
-3. `node "${CLAUDE_SKILL_DIR}/../lib/confirm.mts" select cleanup`. Exit 2: ask again with its reason. Show its block as
-   printed and act only on the ids after `GRANTED:`; do not ask again for the same choice (no "последнее
-   подтверждение"). Nothing chosen, nothing deleted.
+- **Sure junk goes without a question.** An item that goes to the Recycle Bin or the local trash (the list says «can be restored», not
+  FOREVER) and that the scout judged `junk` with confidence 90 or more is moved on its own and reported in one line with the total size.
+  Nothing is permanent there, so the person loses nothing by not being asked, and a wrong guess is `restore`.
+- **Everything else is asked once, in one list:** items judged `work` or `unsure` (or junk under 90), items without a scout verdict (catalog
+  items have the rule's evidence instead, and their permanent deletes), and every delete for good. `keep` items are listed, never offered.
+
+Scan items are deleted only with consent read by a script from this chat, not reported by you: the operator's answer, or for sure junk the
+grant `autogrant` writes from the scouts' verdicts. A bare "да" after a list of more than one item is never enough: the answer is ticked
+options, or typed "все", "все кроме N", "ничего" or numbers. `apply` refuses an id none of the steps below granted. One question per batch.
+
+1. Turn each scout line into `{"id","verdict","confidence","reason"}` (the id is the one in brackets on the list; a one-line reason in the
+   operator's language: what it is, and for a worktree or branch the unmerged commits, the uncommitted changes, when it was last touched and
+   whether its work landed elsewhere) and run `node "${CLAUDE_SKILL_DIR}/../lib/confirm.mts" verdicts cleanup -` (the same for `cleanup-hand`).
+   It prints three blocks, AUTO, ASK and KEEP. An item no scout judged is in ASK, never AUTO; a scout that failed or gave no confidence
+   gives no verdict.
+2. `node "${CLAUDE_SKILL_DIR}/../lib/confirm.mts" autogrant cleanup`, then `apply` (or `trash` for hand-found paths) on the ids after
+   `GRANTED:`. Report them as one line: what, the total size, where they went, the restore command. No question for these.
+3. Show the ASK items in plain words, grouped the way the options will be, each with its size and the scout's reason and confidence; no
+   numbers, no raw ids (the numbers are the script's: they go into `groups`). The list names the `keep` items last with their reason.
+4. Fix the options: `node "${CLAUDE_SKILL_DIR}/../lib/confirm.mts" groups cleanup -` with at most 4 groups of the ASK numbers (`groups` refuses
+   an AUTO or `keep` number), each labelled in plain words with how many and the size (`[{"label":"Кэши сборок, 6 шт, 14 ГБ","nums":[1,2,3,4,5,6]}]`);
+   an `owner` item (game, program, personal file) and every `work` item sits alone in its group, its label saying what holds the work. With
+   more than four such items, the biggest get a group each and the rest go to one group named «Остальное, N шт». Then ask: one `AskUserQuestion`,
+   `multiSelect: true`, the options exactly those labels, the recommended first and marked (Recommended), each description saying what it holds,
+   the verdict reason and whether it comes back; the question says how many are deleted for good. `work` and `unsure` items are never marked
+   Recommended. Never ask the person to type numbers: they cannot see a list from the dialog (owner, 2026-12-09), and ask-guard refuses it. It
+   goes alone in its call: `select` reads every answer of that call as one. Typed "все" in Other covers the `safe` and `close-app` items only.
+   Nothing to ask (every item was AUTO or `keep`): no question.
+5. `node "${CLAUDE_SKILL_DIR}/../lib/confirm.mts" select cleanup`. Exit 2: ask again with its reason. Show its block as printed and act only
+   on the ids after `GRANTED:` (they include the AUTO ones); do not ask again for the same choice (no "последнее подтверждение"). Nothing
+   chosen, nothing more is deleted.
 
 A git checkout (a `.git` file or folder at the top or within three levels) in temp or Downloads is never offered: it is kept with a hint to use `/makarasty-tools:prune`. A one-path item's id ends in a hash of its path, so consent never moves to another file of the same name.
 
@@ -251,7 +272,7 @@ show what changed before acting.
 - Every outcome is in `~/.claude/makarasty/cleanup-log.jsonl`: what went, how big, and how: `recycled` comes
   back from the Recycle Bin, `trashed` with `restore`, `deleted` (a cache) does not.
 
-Done when the chosen processes are gone, confirmed by a second listing, every chosen scan id has its
+Done when the chosen processes are gone, confirmed by a second listing, every sure-junk id and every chosen scan id has its
 outcome from `apply` or a written `.bat`, and the operator has the commands for the rest.
 
 ## 5. New places (`deep`)

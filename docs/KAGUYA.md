@@ -178,3 +178,12 @@ The agent replaces the in-hook judge that failed run 1 (M118); this run measures
   mid-way with cost (cause not kept beyond the log's first 200 characters; most likely the same limit, not confirmed).
   They are re-run with the same frozen prompt once the limit resets (`node run.mts 6` in `held3-agent`, which skips
   answered turns), not counted as failures; readers start when all 146 are answered.
+
+## 2026-12-11: tuning stopped (the owner's pick)
+His words: «мы потратили много на то, чтобы заставить её работать, но она так и не работает». In 14 days her chats took
+about 8 % of the limit plus at least $640 of headless runs at API prices; four rounds tuned on the same 352 turns; false
+demands stay at 5.6-14 % against the 2 % bar, and he called 12 of 30 demands right; her advice won 8 of 10 picks [M122].
+He picked «Стоп + правило»: she stays on demand as she is, with no new tuning round. A next round runs only on turns no
+tuning has seen, with its pass bar and a limit of 2 rounds written before it starts, and ends in a report to him. The
+same rule now holds for every tuning loop in every chat (session text `habits`, docs/COMPLAINTS.md T21). Held-out run 3
+(72 turns left after the CLI limit) is a measurement, not a tuning round: it may finish.
