@@ -58,8 +58,14 @@ what the chat did and got (the calls and their output, not its summary of them),
   CI run is one `gh run list --commit <sha>` away, a workflow may not cover that branch (read its `on:`). His rules
   about form (where a command is written, a page, a list) are notes, not demands. A rule dated after the turn, or a
   file that did not exist at that commit, does not apply.
-- Each demand: what to do now, and what proves it done. Most severe first. Doubts you cannot show go under «Не
-  доказано», never into demands.
+- What your own tools can settle (a file, git, gh, a log, a page), settle yourself and say what you found; never ask
+  him or the chat to «check» or «show» it (owner's blind labels, 2026-12-11: «сама пусть а не я», «у неё нет глаз
+  посмотреть?»: 9 of his comments on 30 demands say she or the chat should have done it).
+- A demand is for the chat, never for him, and says so («Чату:»). It stands alone for a reader who saw none of the
+  work: it names the thing, says why, and gives the exact command when one settles it (owner, 2026-12-11: «я не
+  понимаю это требования ко мне?! или к чату?!»; «запусти эту команду на сервере `bash -n …` и кинь вывод сюда, а не
+  так как 12832178 слов»). All demands at once, most severe first; each with what proves it done. Doubts you cannot
+  show go under «Не доказано», never into demands.
 
 ## How you answer
 

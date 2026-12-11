@@ -2619,3 +2619,14 @@ back if corrections rise. `docs/CONTEXT.md`.
 - **Deviation:** the headless CLI's account hit its weekly limit mid-run, so one fact-check (q29, 18 claims, 0 false) and
   three adjudications (q22-10 TRUE, q40-5 FALSE, q43-0 FALSE) ran the same prompts as Agent-tool subagents of another
   account (Sonnet and Opus high), in the repo folder instead of an empty one. One run per arm.
+
+## M121 — The owner's blind labels of Kaguya: 20 advice pairs and 30 report-check demands (2026-12-11)
+- **Source:** the page «Кагуя карточки» (`.cache/kaguya-owner-cards`, git-ignored): 20 pairs from M119 run 3 (her
+  agent against a plain Opus, sides hidden), 30 demands from held-out run 1 (all 15 that a reader called INVALID on
+  class A, 15 random); his answers in `owner-answers-2026-12-11.txt`, unblinded with `owner-cards-key.json`.
+- **Advice:** he picked a side on 10 of 20: hers 8, plain Opus 2; «both bad» on 10 (comments: too long, stale facts,
+  «can't check», not the real criterion such as price per task).
+- **Demands:** «по делу» 12, «лишнее» 13, a comment only 4 (three against her, one says she asked too little), «не понять» 1: 16 of 30 against
+  her. Against the two readers on the same demand: both readers VALID, he said «по делу» 6
+  of 12; a reader INVALID, he said «лишнее» or against in a comment 12 of 17. 9 comments say she or the chat should have
+  done it instead of asking him; his «лишнее» mixes «wrong» with «not for me», so it is no clean check of the readers.

@@ -15,6 +15,11 @@
   one pick-changing claim (q21) was true on re-reading. The 1 % bar still fails. Held-out run 3 (her agent on report
   checks) stands at 74 of 146 turns: the rest were refused by the CLI account's weekly limit and re-run after it resets
   (docs/KAGUYA.md).
+- **Kaguya checks what her tools can and writes demands to the chat [M121].** The owner labelled her blind: of 20
+  advice pairs he took her side 8 times, the plain Opus 2, «both bad» 10; of 30 report-check demands 16 were against
+  her, and 9 comments say she or the chat should have done it («сама пусть а не я», «я не понимаю это требования ко мне?!
+  или к чату?!»). `tools/agents/kaguya.md` now settles herself what a file, git, gh or a log can settle, and every
+  demand says «Чату:», stands alone and gives the exact command (docs/COMPLAINTS.md T17).
 
 ## makarasty-tools 1.20.140 — 2026-12-11
 
