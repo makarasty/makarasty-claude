@@ -215,7 +215,7 @@ both the per-invocation parameter and the frontmatter; with `FORCE` set and no `
 alongside it, every subagent runs on the main conversation's model. That ordering holds from Claude Code
 v2.1.251. Before it the environment variable came first on its own.
 
-What the ordering means for this plugin: `fleet-run` spawns its pane agents with the brief's `model:` as a
+What the ordering means for this plugin: `fleet-run` spawns its browser agents with the brief's `model:` as a
 per-invocation parameter, which is the top of the order, so the `model:` line in `fleet-scenario`,
 `fleet-profiler` and `fleet-design-eye` is the fallback for a brief that omits one, not the tier those
 agents actually run at. `fleet-triage` is spawned by `fleet-collect` with no model, so its frontmatter is

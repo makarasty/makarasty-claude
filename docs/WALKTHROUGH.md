@@ -66,13 +66,13 @@ You will see a run id like `2026-08-31-logging-sweep`. Everything below uses it.
 
 By default the run stays in this chat. The coordinator works the queue itself and spawns one fresh
 background subagent per task, each of which writes its findings to disk. You do not need to click or type
-anything ([`ONECHAT.md`](ONECHAT.md) has the loop). A task that needs the browser pane runs on its own, one at
-a time, because one chat has one live tab.
+anything ([`ONECHAT.md`](ONECHAT.md) has the loop). A task that needs a browser runs in its own headless `agent-browser` session, so several run at
+once when memory allows; only a `fleet-naive-user` task takes the one desktop pane, one at a time.
 
 **Opt-in: separate chats.** If you picked separate chats in the last question, the planner instead starts
 **one chip per worker** (each a start_session card you click if the app asks you to): a new chat appears, titled `fleet <run-id> NN`, claims tasks and writes
-findings to disk. A worker that needs a browser pane asks you inside its first minute, in its own chat, and
-that is the only question a worker is ever allowed to ask you. The rest of this page says "worker" for
+findings to disk. A worker that drives the desktop Browser pane (`fleet-naive-user`) asks you inside its first minute, in its own chat, and
+that is the only question a worker is ever allowed to ask you; one on an `agent-browser` session asks nothing. The rest of this page says "worker" for
 either; the sidebar and background-panel glances in step 5 apply to separate chats only.
 
 ## 5. Watch from one chat — however long the work takes
@@ -124,7 +124,7 @@ the loop of `docs/ONECHAT.md`, and only on opt-in a second fleet of chats claims
 
 | What you see | What it means | What to do |
 |---|---|---|
-| A worker asks you to display its Browser pane | It measured the pane and got no frames, so anything it reports would be fiction | Display that chat's pane. It re-measures rather than trusting your answer |
+| A worker (a `fleet-naive-user` one) asks you to display its Browser pane | It measured the pane and got no frames, so anything it reports would be fiction | Display that chat's pane. It re-measures rather than trusting your answer |
 | The planner says a claim has been quiet for longer than its budget | A worker may have died holding a task | `sh "$f" sweep .fleet/<run-id>` lists them; `--release` hands them back |
 | A worker chat looks busy long after it finished | It should not: clocks stop themselves | Check its background task panel; report it, that is a defect in this plugin |
 | Nothing has changed on disk for an hour and no stall line appeared | The watch is not running | Re-arm it: `/makarasty:fleet-wait <run-id> <worker count>` |

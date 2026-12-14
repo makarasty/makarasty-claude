@@ -48,10 +48,10 @@ you act: at `DRAINED` one notification, no question; when agents are stopped, on
 
 ## Never hold a check you cannot run
 **Never hold a check you cannot run.** A screen check belongs to a `needs: pane` task. In one chat it
-runs against the main checkout's own dev server, after the build task it is `after:`, one browser
-subagent at a time on this chat's tab. **Opt-in worktrees:** it is served from the
-integration checkout, never to the build worker, whose pane shows the main checkout and not its
-worktree. The **integration checkout** is the worktree where you merge finished branches, with its own
+runs against the main checkout's own dev server, after the build task it is `after:`, in agent-browser
+sessions of its own (several may run at once, each its own `Session:`; a `fleet-naive-user` check is one at a
+time on this chat's tab) [M129]. **Opt-in worktrees:** it is served from the integration checkout, never to the
+build worker, whose dev server (and desktop pane) shows the main checkout and not its worktree. The **integration checkout** is the worktree where you merge finished branches, with its own
 dev server on its own port, started once by you (`FLEET.md`'s services line may name how). Make it with
 `sh "${CLAUDE_PLUGIN_ROOT}/scripts/fleet.sh" worktree <absolute run dir> integration --create <integration
 branch>`, then `git -C <its path> switch <integration branch>` - a branch the main checkout does not have
@@ -59,21 +59,21 @@ checked out - and record its path, branch, URL and start command in `STATE.md`. 
 is not merged yet comes back to you as an `ask/` and an unreached line; merge, then re-file it under a new
 id. Give every
 such task `origin: <that url>`, which the pane worker opens instead of `FLEET.md`'s origin, and add the
-url to the watch's `svc` as well. When you must look yourself and your pane reads
-blind, ask the operator in that turn (`docs/BROWSER.md`). On `SERVICE DOWN` from the watch, restart the
+url to the watch's `svc` as well. When you must look yourself, run your own agent-browser session; only if
+you drive the desktop pane and it reads blind, ask the operator in that turn (`docs/BROWSER.md`). On `SERVICE DOWN` from the watch, restart the
 service or tell the operator in that turn.
 
 ## With separate chats: what to say at hand over
 With separate chats, three sentences:
 
-- Every pane worker asks for its pane within a minute of its chip being clicked, so open the chips in a
-  wave and walk the row once rather than answering them one at a time over half an hour.
+- Every worker that runs a `fleet-naive-user` check asks for its desktop pane within a minute of its chip being
+  clicked (agent-browser workers ask nothing), so open the chips in a wave and walk the row once rather than answering them one at a time over half an hour.
 - A finished chat renames itself in the sidebar (`... - done 23f`) and its background task panel goes
   empty. That is the glance test, and it works from whatever chat they happen to be sitting in.
 - The run ends exactly once, here, with one notification and one summary table in this chat. No
   notification means it has not finished.
 
-With separate chats, say the pane arithmetic out loud, because the operator is about to discover it the hard way. Two numbers,
+With separate chats, say the desktop-pane arithmetic out loud (only where `fleet-naive-user` checks are planned; agent-browser work is sized by `fleet.sh width`), because the operator is about to discover it the hard way. Two numbers,
 and do not blur them: **the default of two is what the work has needed** in both measured runs, and the
 display ceiling above it is what tiles at a readable width before panes stack below at half height. The
 second is a ceiling for a mission that genuinely queues, not a target, and both are in `calibration.json`.

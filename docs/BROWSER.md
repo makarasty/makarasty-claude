@@ -1,5 +1,25 @@
 # Driving a browser from an agent session
 
+## Which browser
+
+The fleet's browser agents (fleet-scenario, fleet-design-eye, fleet-profiler) drive a headless browser of their
+own through the `agent-browser` CLI: `agent-browser-local --session <name>` on a machine whose default
+`agent-browser` attaches to a shared headed browser, plain `agent-browser` elsewhere (it launches its own headless
+browser per session). Measured on one local app [M129]: 292-302 frames a second in every reading, three sessions at
+once included, with nothing on screen; the geometry probes count the same defects as in the pane at the same size,
+apart from the pane's 15 px scrollbar; about 1.3 GB a session on a heavy page. So for them the gate, the operator's
+question, tab ids and the display numbers below do not apply. Their commands are in their own files ("The
+browser"), their login is a state file that `/makarasty:fleet-login` saves, and the lane they fill is sized by
+memory (`LANES.md`). A brief to one of them carries `Session: <name>` (unique per spawn, short, no spaces, such as
+`<run-id>-<chip>-<task-id>`), the URL, the viewport, and `State: <file>` when the app needs a login; it closes its
+session when it is done.
+
+**Everything below is about Claude Code's desktop Browser pane**, which only fleet-naive-user (and the tools
+plugin's blind-user) still drives: agent-browser runs through a shell, which reaches the code and the page source,
+and a first-time user may see only the screen. "Evidence a browser tool cannot give you", "Reading state cheaply",
+"Instruments that return a confident zero", "Screenshots are the expensive read" and "Spend round trips" hold for
+both browsers, with the pane's tool names.
+
 Measured against Claude Code's in-app Browser pane on Windows, across three sessions and one spawned
 worker [M01].
 
@@ -9,6 +29,9 @@ A pane stops compositing when its tab is not the selected tab of its window, or 
 minimised. It still navigates, still loads pages, still returns plausible DOM, and it still returns
 screenshots. A session working through it cannot tell, so it reports fiction with full confidence, and
 that output is indistinguishable from real findings.
+
+One reading on 2026-12-14 saw a pane the app reported hidden draw 300 frames a second [M129]: one app version, two
+readings, so the gate stays.
 
 **Being on screen has nothing to do with it** [M33]. A pane fully covered by another window composites at
 300 frames a second. So does one on a second monitor with a corner showing, and so does one pushed
@@ -116,8 +139,9 @@ output.
 
 ## Wave sizing
 
-**Everything in this section sizes the pane lane and nothing else.** A worker that never opens a pane is
-not competing for a display, and capping the file half of a fleet at the width of a monitor is how a run
+**Everything in this section sizes desktop panes, which today means fleet-naive-user checks; the agent-browser
+lane is sized from memory in `LANES.md` [M129].** Its first point still holds for every lane: a worker that never opens a
+browser is not competing for a display, and capping the file half of a fleet at the width of a monitor is how a run
 ends up with eight browser workers queued behind each other and nobody reading the source tree. The repo
 lane's width comes from the machine, in `LANES.md`.
 

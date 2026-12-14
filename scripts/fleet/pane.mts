@@ -131,10 +131,13 @@ function paneServe(c: Ctx, host: string, id: string, release: boolean): number {
     return 1;
   }
   const p: string[] = [];
-  // The requester never saw the pane, so the result has to carry the proof the pane was real. This is
+  // The requester never saw the browser, so the result has to carry the proof it was drawing. This is
   // the one thing a session driving its own pane could never check about itself.
   const floor = Number(gateMin);
-  if (typeof o.gate !== 'number') p.push('gate: the frame count this walk was measured under, as a number');
+  // A walk run in an agent-browser session was headless, which draws whatever is on screen [M129], so it
+  // carries the word in place of a frame count.
+  if (o.gate === 'headless') { /* nothing to read */ }
+  else if (typeof o.gate !== 'number') p.push('gate: the frame count this walk was measured under, as a number, or "headless" for an agent-browser session');
   else if (o.gate < floor) p.push(`gate reads ${o.gate}, which is blind below ${floor}: do not serve a blind walk`);
   if (!truthy(o.conditions) || !/\d/u.test(asText(o.conditions))) p.push('conditions naming viewport and zoom');
   if (!Array.isArray(o.observations)) p.push('observations: an array, empty is a real answer');

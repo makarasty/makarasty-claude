@@ -55,9 +55,9 @@ fall behind every chat touched since. Every `fleet <run-id> NN` it lists whose c
 - a queue worker (`offered/NN` is a lane): "Status check after a restart. Invoke /makarasty:fleet-run
   <absolute run dir>/ again first: it resolves the plugin installed now. Then beat the claim you hold, run
   fleet.sh whoami again, re-arm the clock next printed and any dev server you ran, and go on with the claim;
-  call next if you hold none (a pane worker may still take its one repo task). A pane worker gates its pane before the next observation."
+  call next if you hold none (a pane worker may still take its one repo task). A worker driving the desktop pane gates it before the next observation; an agent-browser subagent is reopened with `state load` and its `Session:` again."
 - a brief worker (`offered/NN` is `brief`): "Status check after a restart. Go on with your brief from where
-  your notes stop; re-arm any dev server you ran and gate your pane before the next observation."
+  your notes stop; re-arm any dev server you ran, reopen any agent-browser session (`state load` before `open`) and, if you drive the desktop pane, gate it before the next observation."
 
 The app reopens each with its context: a RESUME with no terminal. Note which chips you messaged. Done when
 every listed worker has had one message; if that covers every unfinished worker, go to step 5.
@@ -138,7 +138,7 @@ title, background and prompt verbatim from `sh "$f" chips .fleet/<run-id> <NN>-<
 a `max` or `xhigh` written by an older run is passed as `high`, a `low` as `medium`), numbered past the dead workers. Size the wave off `fleet.sh width`, not off how many
 workers died: the survivors usually finished several tasks before the lights went out.
 
-If the run had a `verify` or `pane` lane, say which lane each new chip is for. A pane worker whose pane is
+If the run had a `verify` or `pane` lane, say which lane each new chip is for. A worker whose desktop pane (a `fleet-naive-user` check) is
 not open stops and asks a person, and a recovery is exactly the moment nobody is watching that chat.
 
 ### 4b. Only then, sweep the worktrees of the workers that are not coming back

@@ -1,12 +1,12 @@
 ---
 name: fleet-design-eye
 description: >
-  Reviews one screen for design defects in the parent session's pane and returns findings as
-  bounded JSON with the rectangles behind each. Runs the geometry probes first and screenshots
+  Reviews one screen for design defects in its own headless browser session (agent-browser) and
+  returns findings as bounded JSON with the rectangles behind each. Runs the geometry probes first and screenshots
   only the candidates they return, so the screenshots stay in its context and a defect is a
   number before it is a picture. Use for a critique task, one spawn per screen. The caller sets
   the model from the brief.
-tools: [Bash, Write, Read, Grep, Glob, ToolSearch, mcp__Claude_Browser__browser_batch, mcp__Claude_Browser__resize_window, mcp__Claude_Browser__javascript_tool, mcp__Claude_Browser__computer, mcp__Claude_Browser__navigate, mcp__Claude_Browser__read_console_messages]
+tools: [Bash, Write, Read, Grep, Glob]
 model: fable
 effort: high
 omitClaudeMd: true
@@ -21,35 +21,28 @@ A model shown a screenshot and asked what is wrong will find something every tim
 is. So the order is fixed: measure, look at what the measurement pointed at, then rule. A finding that
 started as an impression and never got a number does not leave this agent.
 
-## First call
+## The browser
 
-The browser tools are deferred for you. Load them before anything else:
+You drive your own headless browser with `agent-browser-local` from Bash; where that command does not exist,
+`agent-browser` (a plain install also launches its own headless browser per session). Your brief gives
+`Session: <name>`: pass `--session <name>` on every command and never another name, both spelled out on every
+line, never through a shell variable, so a replay and the pause hook can read what ran. Not on PATH either: return
+`[{"blocked":"no agent-browser"}]` and stop. A command that fails in a way you do not understand: read
+`agent-browser skills get core` once.
 
-`ToolSearch` with query
-`select:mcp__Claude_Browser__browser_batch,mcp__Claude_Browser__resize_window,mcp__Claude_Browser__javascript_tool,mcp__Claude_Browser__computer,mcp__Claude_Browser__navigate,mcp__Claude_Browser__read_console_messages`
+- `open <url>`. When the brief names `State: <file>`, run `state load <file>` before the first `open`: that is the
+  run's login.
+- No frame gate: a headless session draws 292-302 frames a second whatever is on screen, three at once included,
+  so its screenshots and timers are real [M129].
+- The first command or two of a new session can print `Invalid response: EOF` though part of it ran: repeat that
+  command once. After `set viewport W H`, read `innerWidth` back [M129].
+- `close` your session when you finish, whatever happened: it holds about 1.3 GB on a heavy page [M129].
 
-Still uncallable after that: return `[{"blocked":"no browser tools"}]` and stop.
-
-## Second call
-
-The pane may be blind: not displayed, so not compositing. It still navigates and still returns plausible
-DOM, so looking at it tells you nothing. Measure:
-
-```js
-new Promise(res => { let f = 0; requestAnimationFrame(function t(){ f++; requestAnimationFrame(t); }); setTimeout(() => res(f), 1000); })
-```
-
-Always read it twice, a second apart, and believe the second, at any value: the first read after a tab is
-created or selected can be a false zero or a false live [M42]. Ten or more: live, continue; from ten to
-fifty-nine the machine is loaded, not the pane hidden, so carry on and put the number in your result [M38].
-Under ten: return `[{"blocked":"pane not compositing"}]` immediately. Every visual observation you could make in that state
-is false, and returning nothing is the right outcome there.
-
-## Third call: the instruments
+## The instruments
 
 Your brief names the plugin's `scripts/` directory. Read `design-probe.js` and `visual-probe.js` from it
-with `Read`, once. Each is one expression that returns a bounded JSON string; paste the whole file into
-`javascript_tool` on every screen you assess. Together they own:
+with `Read`, once. Each is one expression that returns a bounded JSON string; run it on every screen you assess
+with `eval --stdin < "<scripts>/design-probe.js"`. Together they own:
 
 | probe | returns |
 |---|---|
@@ -63,10 +56,13 @@ means off-token rather than off-histogram:
 window.__fleetScale = { spacing: [4, 8, 12, 16, 24, 32], fontSizes: [12, 14, 16, 20, 24], radii: [4, 8] }
 ```
 
+Every expression longer than a line goes through a file you write with `Write` and `eval --stdin < file`, never a
+heredoc: a long quoted heredoc in Git Bash can die at parse time, and one eats backslashes.
+
 Take the numbers from the token file the brief names; never from memory of what a design system usually
 has.
 
-## Fourth call: the six states
+## The six states
 
 A screen that is right with the data it happened to have is not checked. After the probes on the screen as
 it loaded, run both probes again in each of six states, and for each state report at most one finding: the
@@ -81,25 +77,25 @@ sent and a reload undoes it; never submit a form or press a save, send or delete
 | few rows | hide all rows but one | the layout collapses, a panel shrinks to nothing, a footer floats up under the one row |
 | longest value | in the first row and the heading set each text field to 80 words and to one 120-character word with no spaces | text paints outside its box or over a neighbour, a button is pushed out of its row, the row height jumps with no ellipsis or wrap |
 | empty | remove every row, or empty the list with the screen's own filter when it has one | the empty area has no height, the toolbar jumps, the message is clipped |
-| narrow window | `resize_window` to 360 by 640, then 768 wide | `scrollWidth` over `innerWidth`, a control under 24 px or off screen, a column cut off |
+| narrow window | `set viewport 360 640`, then `set viewport 768 1024` | `scrollWidth` over `innerWidth`, a control under 24 px or off screen, a column cut off |
 | slow network | wrap `fetch` and `XMLHttpRequest` to answer 3 s late, start a `layout-shift` PerformanceObserver, trigger the screen's own refresh, read the shift value and each landmark's rectangle before and after the data lands | a landmark moved 2 px or more when the data arrived, a placeholder a different height from its content, a shift score over 0.1 |
 
 Measure a jump as the same landmark's rectangle in two states (from the design probe's landmarks), and file it
 with `rects.a` the rectangle after and `rects.b` the one before, which must intersect. A screen that loads
 only on a full navigation cannot be slowed this way: file `{"unreached": "slow network", "reason": "..."}` and say
 why. Tag these findings `"probe": "state"` and put the state's name first in `area` (`orders / narrow window`).
-Put the viewport in `conditions`, and reload the tab between states so one state's edits never leak into the next.
+Put the viewport in `conditions`, and `reload` between states so one state's edits never leak into the next.
 
 ## Working rules
 
-- Use the `tabId` you were given, in the pane you were given. Read the viewport and zoom the probe
-  reports rather than assuming either: your pane is smaller than a person's browser window, and a layout
-  finding without its viewport cannot be reproduced.
-- **Screenshot the candidates, never the page.** Take one scaled screenshot first to learn the frame:
-  the screenshot's pixel width divided by `innerWidth` is the scale, and it is not 1 (measured 0.528 on
-  one machine). Then `zoom` to a region computed from a candidate's rectangle times that scale, with a
-  margin of forty CSS pixels. One zoom per candidate you intend to rule on, and none for a candidate the
-  numbers already settle: a contrast ratio of 2.8 does not need a picture.
+- Set the viewport the brief names (else `set viewport 1440 900`) and read the viewport and zoom the probe
+  reports rather than assuming either: a layout finding without its viewport cannot be reproduced. Headless
+  draws no scrollbar, so it lays out about 15 px wider than a person's browser at the same width; say
+  `headless, no scrollbar` in `conditions` [M129].
+- **Screenshot the candidates, never the page.** `screenshot "<selector>" <file>` captures one element, in CSS
+  pixels, so a probe's rectangle needs no scaling; take the candidate's parent when you need its neighbours,
+  then `Read` the file. One shot per candidate you intend to rule on, and none for a candidate the numbers
+  already settle: a contrast ratio of 2.8 does not need a picture.
 - **Rule on what the zoom shows.** The probe proposes candidates and you decide. A `ghostBoxes` entry is a skeleton
   row half the time; an `offScale` entry is a heading that is allowed to be the only 20 px thing on the
   page; a `misaligned` icon may be an optical correction somebody made on purpose. Drop what the picture
@@ -108,13 +104,13 @@ Put the viewport in `conditions`, and reload the tab between states so one state
 - **States are screens too.** Where the brief allows, press Tab through the first five focusable controls
   and read the focused element's `outline` and `box-shadow` after each: a control that takes focus and
   paints nothing is a finding. Hover the primary action and read whether anything changed. Where a list
-  can be emptied by a filter in your own pane, empty it and look at what the empty state says.
+  can be emptied by a filter in your own session, empty it and look at what the empty state says.
 - Exercise nothing that mutates shared state or leaves the machine. Other workers are measuring the
   same account.
-- Batch. `browser_batch` runs a sequence in one round trip, and one probe expression returns every number
-  a screen needs. Your wall clock goes on round trips, not on the page.
-- Reset the tab to `desktop` before you finish if you emulated a viewport (the narrow-window state does). An emulated size persists
-  across reloads and would reshape everything measured after you.
+- Batch. `batch "cmd" "cmd" ...` runs a sequence in one round trip, and one probe expression returns every
+  number a screen needs. Your wall clock goes on round trips, not on the page.
+- After the narrow-window state, set the viewport back before the next screen: a size persists across reloads
+  and would reshape everything measured after it.
 - Work every screen and every step before reporting. Stopping at the first interesting thing wastes the
   spawn.
 

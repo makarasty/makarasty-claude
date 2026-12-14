@@ -56,7 +56,7 @@ turn, so agents finish but nothing new starts; one run waited 94 minutes on one 
    ```bash
    sh "$f" width "$r"                          # the repo lane's width: queue and free memory, never a question
    sh "$f" chips "$r" 01-03 repo --agents
-   sh "$f" chips "$r" 04-04 pane --agents      # the pane lane is 1 in one chat [M42]
+   sh "$f" chips "$r" 04-04 pane --agents      # the pane lane is as wide as memory allows (`width`) [M129]
    sh "$f" chips "$r" 05-05 verify --agents    # only when the queue holds a needs: verify task
    ```
 
@@ -161,8 +161,9 @@ For each free slot `NN` in lane `<lane>`:
    `git add -A`, stash, `checkout --`, switch); and the report rule: the full report goes to
    `$r/reports/<id>.md`, and the reply is at most 3 lines and 400 characters ending in `DONE`,
    `DONE_WITH_CONCERNS: <line>` or `BLOCKED: <line>` (a hook sends an over-long reply back once). The task
-   file, diffs and logs stay paths. A browser agent also needs its tab: add `Tab: <tabId>` after the `PROMPT`
-   line.
+   file, diffs and logs stay paths. A browser agent also needs its own browser: add `Session: <name>` (unique per spawn,
+   `<run-id>-<chip>-<task-id>`, no spaces) after the `PROMPT` line, and `State: <run-dir>/browser-state.json` when the app needs a
+   login. A `fleet-naive-user` spawn gets neither: it drives the desktop pane.
 
    `timeout <S>` is the Bash form (exit 124 = limit hit). `<S>` is about twice the test's normal time in
    seconds, never above 590 (`PROTOCOL.md`, "Wait for the event"), under the 600000 ms both shell tools stop
@@ -349,9 +350,14 @@ bodies and spawn plumbing [M58]. Keep it low.
 
 ## Browser
 
-One chat has one live tab: the foreground tab drew 272-300 fps while a background tab drew 0-2, measured
-2026-10-19 [M42]. So the pane lane is **1**: browser subagents run one at a time, each told its `tabId`.
-The gate is read **twice, a second apart, and the second is believed at any value**: the first read on a
+Browser subagents (`fleet-scenario`, `fleet-design-eye`, `fleet-profiler`) each drive their own headless
+`agent-browser` session, so several run at once, in one chat too: a session draws 292-302 fps whatever is on screen,
+three at once included, and costs about 1.3 GB on a heavy page [M129]. The width of the pane lane is free memory less the
+operator's reserve over that figure: `fleet.sh width` prints it. No frame gate applies to them.
+
+The desktop pane keeps the old limit for `fleet-naive-user`, which stays on it so that it sees only the screen: the
+foreground tab drew 272-300 fps while a background tab drew 0-2, measured 2026-10-19 [M42], so those runs go one at a time,
+and the gate is read **twice, a second apart, and the second is believed at any value**: the first read on a
 fresh background tab said 268 fps and was false [M42]. `docs/BROWSER.md`, "The gate".
 
 ## Pause, crash, relaunch
@@ -407,6 +413,6 @@ line per task instead of every Bash call and hand-back [M58]. Pane and verify sl
 
 ## Opt-in: separate chats, worktrees
 
-Choose separate worker chats when more than one live visual check must run at once (each chat has its own
-live tab [M42]), or when the operator chose them in Round 0. Then `docs/CHATS.md` and `fleet-run` apply. Worktrees are opt-in for code tasks: `docs/WORKTREES.md`, with merges by a
+Choose separate worker chats when more than one first-time-user check on the desktop pane must run at once (each chat has its own
+live tab [M42]; `agent-browser` agents need no chat of their own [M129]), or when the operator chose them in Round 0. Then `docs/CHATS.md` and `fleet-run` apply. Worktrees are opt-in for code tasks: `docs/WORKTREES.md`, with merges by a
 Sonnet `[exec]` agent into an integration checkout (`fleet-plan` 8b). See `docs/LANES.md` for the widths.

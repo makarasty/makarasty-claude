@@ -10,13 +10,15 @@ are the one part of this plugin that generalises past browser testing.
 
 | Lane | The scarce thing | How many at once | Task declares |
 |---|---|---|---|
-| **pane** | one Browser pane per session | one per worker, strictly serial; in one chat the lane is 1, with separate chats it starts at `pane_workers_default` (2) and is bound by memory, not by the display [M33] | `needs: pane` |
+| **pane** (the name stayed; it means "needs a browser") | memory: one headless agent-browser session per browser subagent, about 1.3 GB on a heavy page [M129]; the one desktop pane for fleet-naive-user | `fleet.sh width` prints it: free memory less the reserve over `browser_session_gb`, in one chat too; naive-user checks one at a time [M42] | `needs: pane` |
 | **verify** | the machine's RAM and cores | one across the whole fleet | `needs: verify` |
 | **repo** | nothing scarce, files are read only | as many as the machine holds, sized from the queue | `needs: repo` |
 
 **In one chat, the default, the lanes are widths the coordinator holds** (the loop is in
-[`ONECHAT.md`](ONECHAT.md)). The pane lane is **1**: one chat has one live tab, and a background tab is blind
-[M42], so browser subagents run one at a time, each told its tab. The repo lane is whatever `fleet.sh width`
+[`ONECHAT.md`](ONECHAT.md)). The pane lane is as wide as memory: each browser subagent opens its own headless
+agent-browser session, which draws with nothing on screen [M129], so several run at once, each told its own
+`Session:`. Only fleet-naive-user still drives the one desktop pane, where a background tab is blind [M42], so
+those run one at a time. The repo lane is whatever `fleet.sh width`
 answers from the queue and free memory, never an answer to a question. A `verify` task and a `needs: pane` task
 are filed `after:` the code tasks of their wave, so `next` holds them while a coder of that wave runs: a
 coder's half-saved file trips the dev server's hot reload and the walker files a false finding. Separate worker chats are opt-in, and everything below that speaks of a worker's pane, its idle
@@ -25,8 +27,8 @@ window or a chip describes them.
 **The pane lane has a second shape**, new in 1.0.0 and described in [`BROKER.md`](BROKER.md): one or two
 sessions own the panes and everyone else files a browser walk as a file. Seven open panes carried 104
 minutes of driving, under one pane's worth, and one of them was driven for zero minutes over 61 [M15] - the
-pane is bound to a session when the scarce thing is the walk. With separate chats start the pane lane at **two**;
-in one chat it is **1** (one live tab [M42], `docs/ONECHAT.md`).
+pane is bound to a session when the scarce thing is the walk. Since the browser agents moved to agent-browser
+[M129], every worker has a browser of its own and the broker matters only for walks the desktop pane must serve.
 
 **The lane is also what a worker claims by**, not only what a task declares:
 `sh fleet.sh next <run-dir> <chip> repo` refuses to hand a paneless worker a browser task. Before it did,
@@ -34,7 +36,7 @@ the rule lived in prose pasted across nine chip prompts and produced **73 hand-r
 113 helper ones** [M06]. A gate is a package deal: when the helper lacks something workers need, they
 abandon the helper and every gate inside it.
 
-Measured 2026-08-27: the median task took 23 minutes and roughly 20 of those were one delegated browser
+Measured 2026-08-27, on the desktop pane: the median task took 23 minutes and roughly 20 of those were one delegated browser
 scenario. Browser subagents drive the **parent session's** pane, so two of them in one worker run strictly
 one after the other while the worker sits idle. That puts a pane-lane worker's ceiling at about 2.6 tasks
 an hour no matter how the queue is written.
@@ -84,8 +86,9 @@ not.
 
 ## Sizing the repo lane: from supply, and early
 
-The pane lane is the bottleneck by construction. At 2.6 tasks an hour per worker it decides the run's wall
-clock whatever the repo lane does, so **repo width can never make a run slower, only wider.** The two
+On the desktop pane the pane lane was the bottleneck by construction; with agent-browser sessions running side
+by side it is wider [M129], but a browser walk is still the longest task. At 2.6 tasks an hour per pane worker it
+decided the run's wall clock whatever the repo lane did, so **repo width can never make a run slower, only wider.** The two
 errors are not symmetric. Too many repo workers wastes something cheap, a few quiet chats. Too few wastes
 something expensive: pane hours spent walking a plan that a repo finding would have rewritten.
 
@@ -148,19 +151,20 @@ It costs a handful of poll turns per worker per hour, which is the price of keep
 
 **A pane worker whose lane drains demotes itself rather than stopping.** It already claims repo tasks in
 its idle window, so at end of lane it simply keeps doing that, with `next <run> <chip> repo`. The reverse
-is impossible - a repo session has no pane and cannot grow one - which is why pane width stays the
-operator's display decision and repo width stays the machine's.
+is cheap now too: any worker can open an agent-browser session [M129], so both widths are the machine's, and
+only a desktop pane for fleet-naive-user is the operator's display decision.
 
-## Fan out in the repo lane, never in the pane lane
+## Fan out in the repo lane, and in the pane lane one session each
 
 A worker on a `repo` task may run several subagents at once, in one message, and read their bounded
-returns together. A worker on a `pane` task may not: they would fight over the pane and interleave clicks
-into each other's scenario.
+returns together. A worker on a `pane` task may too when each browser subagent gets its own `Session:`: separate
+agent-browser sessions share nothing [M129]. Two subagents on one desktop pane (fleet-naive-user) may not: they
+would fight over the pane and interleave clicks into each other's scenario.
 
 The gate for fanning out, all three terms:
 
 1. The task declares `needs: repo`.
-2. No browser subagent of yours is running.
+2. No subagent of yours is driving the desktop pane.
 3. The work splits into parts that do not read each other's output.
 
 **Three is the default width (`fanout_default` in `calibration.json`), and the reason is the fixed cost of
@@ -191,11 +195,11 @@ holds the verify lane, the rest verify scoped, and the full sweep runs once at t
 ## Merging a poke with a measurement
 
 The obvious way to make a performance pass fast is to have one agent click while another measures. It does
-not work, and the idea keeps coming back: both agents want the same pane, so they serialise, and if they
+not work, and the idea keeps coming back: both agents want the same page, so they serialise, and if they
 did overlap they would corrupt each other's timing.
 
 **The measurer is an instrument, not a session.** Install a sampler into the page, drive the interface,
-read the sampler back. One agent, one pane, both jobs, and the timing is cleaner than two agents could have
+read the sampler back. One agent, one browser, both jobs, and the timing is cleaner than two agents could have
 produced because nothing else is touching the renderer.
 
 ```js
@@ -241,9 +245,9 @@ of a frozen pane.** `1105 passed (1106)` is a failure line.
 commit and the state of the tree, because six workers are changing it while the finding is being written,
 and a finding without that is unreproducible an hour later.
 
-**Changes:** the fleet's width. Pane-bound runs start at the default of two and are capped by how many
-panes fit on a display: the display ceiling in `calibration.json` before they stop being usable, ten before
-they stop being panes. A repo-only run is capped by the machine and by how many claims the queue can keep
+**Changes:** the fleet's width. Browser-bound runs are capped by memory, one agent-browser session per browser
+subagent [M129]; desktop panes (fleet-naive-user only) by how many fit on a display: the display ceiling in
+`calibration.json` before they stop being usable, ten before they stop being panes. A repo-only run is capped by the machine and by how many claims the queue can keep
 fed, which is a much larger number.
 
 **Appears:** the verify lane. A run that writes code needs a rule for who may run the suite, and the

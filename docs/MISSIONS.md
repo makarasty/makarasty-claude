@@ -127,11 +127,11 @@ primitives, and two workers restyling one primitive produce a merge nobody can a
 tasks that reach one primitive are ordered with `after:`. A worktree is opt-in.
 
 A design task is `needs: pane`: its gate is a screenshot of what it just built, so it is claimed from the
-pane lane. In the main checkout the shared Browser pane already serves its code. Only in an
-opt-in worktree does it have to see its own screens, and the pane serves the main checkout, not the
+pane lane. In the main checkout the project's dev server already serves its code. Only in an
+opt-in worktree does it have to see its own screens, and that server serves the main checkout, not the
 worktree. So there it starts the project's dev server from its worktree, in the background (Bash with
-`run_in_background`), on a free port, and then calls `preview_start` with that `url` - not by launch-entry
-name, which would run the main checkout's entry and show somebody else's code - and the gate runs there; a
+`run_in_background`), on a free port, and then runs `open <url>` with that address in its `agent-browser` session - not
+the main checkout's address, which would show somebody else's code - and the gate runs there; a
 task may name that address in `origin:`. That server is the worker's own and is not one of the run's shared
 services, which a worker never starts. The worker stops it before it finishes.
 
@@ -229,7 +229,7 @@ the page, the register, the gate and the live contract in [`CALL.md`](CALL.md).
 ## Choosing the number of workers
 
 Count the independent slices the split axis produces, then cap it by what the machine and the operator can
-actually run. Workers that need a visible browser pane are capped hardest: see the wave sizing in
+actually run. Workers that need a browser are capped hardest, by memory (about 1.3 GB a session [M129]): see the wave sizing in
 [`BROWSER.md`](BROWSER.md). Workers that only read files scale until memory runs out.
 
 Splitting past the axis is worse than under splitting. Two workers on one slice cost twice and agree with

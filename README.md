@@ -54,8 +54,10 @@ a project without it, a request for a fleet skill gets one line from makarasty-t
 
 - Claude Code with function hooks. This release ran on 2.1.322 [M65]. The hooks run inside the engine, so a
   chat outside a fleet starts no process for them [M40].
-- Browser checks use the desktop app's built-in browser pane. A run with no browser tasks works anywhere
-  Claude Code does.
+- Browser checks run in each subagent's own headless browser through the `agent-browser` CLI (0.45 or newer) on PATH
+  [M129]; where the machine's default `agent-browser` attaches to a shared browser, an `agent-browser-local` command
+  that launches its own is used instead. Only the first-time-user checks (`fleet-naive-user`, `blindtest`) use the
+  desktop app's built-in browser pane. A run with no browser tasks works anywhere Claude Code does.
 - A POSIX shell. On Windows that is Git Bash, which Claude Code already needs. The self-test passes under
   `bash` and `dash`.
 - Node.js 22.18 or newer. `scripts/fleet.sh` is a short shim; its commands are TypeScript (`.mts`) that node runs
@@ -169,9 +171,12 @@ The result is [`examples/backlog.md`](examples/backlog.md); the run directory it
 [`examples/run-directory.txt`](examples/run-directory.txt). `sh scripts/fleet.sh fixqueue <run-dir>` turns
 the blockers and majors into a fix queue for a second run.
 
-**`/makarasty:fleet-login [origin]`** opens the project's app in this chat's browser pane and signs in with
-the login runbook named in `FLEET.md`, never with credentials from the chat. Say "залогинься" or "log in
-as AI". **Shape:** the reply names the origin, the frame count it read, and either the signed-in screen or
+**`/makarasty:fleet-login [origin]`** opens the project's app in an `agent-browser` session and signs in with
+the login runbook named in `FLEET.md`, never with credentials from the chat, then saves the session's state to
+`browser-state.json` so every browser brief passes it as `State:` (cookies, localStorage and sessionStorage; not
+IndexedDB [M129]). `/makarasty:fleet-login pane [origin]` signs in this chat's desktop pane instead, for
+`fleet-naive-user`. Say "залогинься" or "log in
+as AI". **Shape:** the reply names the origin, the state file (or, for the pane, the frame count it read), and either the signed-in screen or
 the step that failed.
 
 **`/makarasty:fleet-pause <run-id> [off] [reason]`** really stops every worker: after a 30 s grace the hooks
@@ -463,7 +468,7 @@ Mnn is an entry in [`docs/MEASUREMENTS.md`](docs/MEASUREMENTS.md); Cnn (held by 
 | 💤 | `fleet-call` | Facts for a vendor call and a bilingual script to read | an unmeasured number said to a vendor is a blind claim | M123: 0 uses in 30 days; no real call written up | 2026-12-07 use count of every tool: merge into say or remove |
 | ✅ | `fleet-collect` | Merges a run's findings into one ranked backlog | findings sit in one file per worker; fixes may be unmerged · M09, M17 | M23: 35 of 35 cited commits found on the branch; M123: used S13 in 30 days | 2026-12-07 use count of every tool: keep |
 | ❔ | `fleet-init` | Prepares a project for fleet runs | without origin, login and worker count, workers stall asking · M68 | M123: used S1 in 30 days | 2026-12-07 use count of every tool: keep |
-| ❔ | `fleet-login` | Opens and signs in to the app in this chat's pane | pane workers find the app logged out | M123: used S18 in 30 days; success rate not measured | 2026-12-07 use count of every tool: keep |
+| ❔ | `fleet-login` | Signs in to the app once in an `agent-browser` session and saves the state (`pane` argument: this chat's pane) | browser workers find the app logged out | M123: used S18 in 30 days; success rate not measured | 2026-12-07 use count of every tool: keep |
 | ✅ | `fleet-pause` | Stops every worker for real, or lifts the pause | on 10-05 workers kept going long after 'pause' | M41: real night pause: all tasks dead in 3 min, resumed in 40 s; M61: held a depth-2 subagent | 2026-12-07 use count of every tool: keep |
 | ✅ | `fleet-plan` | Plans a run, queues tasks, one subagent per task, watches | workers spent 38% of shell calls on paperwork and sat dead · M03, M05, M54 | M65: 6/6 tasks done with proof and review, n=1; M66: survived compaction with two coders in flight, n=1; M123: used S19 in 30 days | 2026-12-10 prompt audit: names one machine's path in shipped text (open) |
 | ❔ | `fleet-resume` | Brings a run back after a crash or restart | after a restart 26 workers had no receiver; a dead run read as running · M27, M35 | [`a-queue.test.mts`](scripts/selftest/a-queue.test.mts): unit: the recover script, not the command; M123: used S2 in 30 days | 2026-12-07 use count of every tool: keep |
@@ -475,12 +480,12 @@ Mnn is an entry in [`docs/MEASUREMENTS.md`](docs/MEASUREMENTS.md); Cnn (held by 
 | | Tool | What it does | Why it exists | Proof | Last audit |
 |---|---|---|---|---|---|
 | ✅ | `fleet-coder` | Does one code task: read, edit, scoped tests | a general-purpose subagent starts at ~79K tokens · M41, M51 | M51: starts at 46K vs 79K; Sonnet high $1.66 vs Opus $7.04 a task; M123: 2,282 spawns in 30 days | 2026-12-10 harness audit: told to use sed -i when Edit refuses; fixed |
-| ❔ | `fleet-design-eye` | Design defects of one screen, by geometry first | UI shipped without edge states; asked for in 22 messages · T13 | M29: its probe: 9 of 9 planted defects, 0 of 10 look-alikes (fixture); M123: 19 spawns in 30 days | 2026-11-03 prompt audit, handoff replay: broken example fixed |
+| ❔ | `fleet-design-eye` | Design defects of one screen, by geometry first, in its own headless browser | UI shipped without edge states; asked for in 22 messages · T13 | M29: its probe: 9 of 9 planted defects, 0 of 10 look-alikes (fixture); M123: 19 spawns in 30 days | 2026-11-03 prompt audit, handoff replay: broken example fixed |
 | ❔ | `fleet-lead` | Runs one fleet slot end to end (leads: on) | a one-chat coordinator grew 9K per spawn to 555-736K · M54, M58 · caused by `fleet-plan` | M65: growth 2.6K vs 8.2K per task, but 1.71x wall clock (bar 1.25x: fail), n=1 | 2026-12-07 use count of every tool: keep, watch |
 | ❔ | `fleet-naive-user` | A first-time user on the live pane, no code access | 'check with a dumb agent' typed in 9+ chats · T03 | M123: 11 spawns in 30 days; nothing shows its findings are right | 2026-12-10 prompt audit: duplicate of blind-user with no caller (open) |
-| 💤 | `fleet-profiler` | Load and jank timings with spread and machine load | timings on a loaded box or hidden pane mislead · M38, M14 | M123: 0 spawns in 30 days | 2026-12-07 use count of every tool: park, remove on owner's yes |
+| 💤 | `fleet-profiler` | Load and jank timings with spread and machine load, in its own headless browser | timings on a loaded box mislead, and arms from two browsers differ (compare in one) · M38, M14, M129 | M123: 0 spawns in 30 days | 2026-12-07 use count of every tool: park, remove on owner's yes |
 | ✅ | `fleet-reviewer` | Reviews one diff read-only, defects with an input | per-task reviews as general-purpose agents started at 77-78K · M41, M51 | M51: 10 real diffs: Opus medium = high, 23 vs 23 findings; M123: 1,393 spawns in 30 days | 2026-12-09 rules A/B on Opus 5.5: checks are 22.7% of subagent output; kept |
-| ❔ | `fleet-scenario` | Walks a browser scenario, returns bounded JSON | a browser walk floods its parent's context · M14, M41 | M41: starts at 40K vs 77-78K; M123: 48 spawns in 30 days; finding quality not measured | 2026-11-03 prompt audit, handoff replay: broken example fixed |
+| ❔ | `fleet-scenario` | Walks a browser scenario in its own headless browser, returns bounded JSON | a browser walk floods its parent's context · M14, M41 | M41: starts at 40K vs 77-78K; M123: 48 spawns in 30 days; finding quality not measured | 2026-11-03 prompt audit, handoff replay: broken example fixed |
 | ❔ | `fleet-triage` | Mechanical merge and rank of a run's findings | hundreds of raw findings with duplicates and torn lines · M09 | M123: 4 spawns in 30 days; its prompt records two miscounts | 2026-12-07 use count of every tool: keep |
 | ❔ | `tools-blind-reader` | A first-time user on mockup images only | mockups need a newcomer's read too · T03 | M123: 1 use in 30 days | 2026-12-07 use count of every tool: keep |
 | 💤 | `tools-blind-user` | A first-time user on the live pane (tools copy) | blindtest must work without the fleet plugin · T03 · caused by `fleet-naive-user` | M123: 0 spawns in 30 days | 2026-12-10 harness audit: body identical to fleet-naive-user (open) |
@@ -527,8 +532,9 @@ current branch, and one commit lands at the end. Separate worker chats and workt
 ([`docs/ONECHAT.md`](docs/ONECHAT.md), [`docs/CHATS.md`](docs/CHATS.md)).
 
 **Lanes.** Each task declares `needs: pane` (the browser), `verify` (the test suite and typechecker) or
-`repo` (files only), and each lane has its own cap. The pane lane is 1 in one chat, because only the
-foreground tab draws [M42]. A run with no pane tasks still has a gate; the evidence changes to a failing
+`repo` (files only), and each lane has its own cap. The pane lane is as wide as free memory allows, about 1.3 GB a
+browser session [M129] (`fleet.sh width`); only `fleet-naive-user`, on the one desktop pane, runs one at a time,
+because only the foreground tab draws [M42]. A run with no pane tasks still has a gate; the evidence changes to a failing
 reproduction, a quoted source or a test count ([`docs/LANES.md`](docs/LANES.md)).
 
 **Mission kinds.** Each task has a `kind` that sets how the job splits: `verify` by screen, `fix` by file
@@ -536,7 +542,9 @@ cluster, `investigate` by hypothesis, `implement` by seam, `research` by source,
 `call` by screen or source ([`docs/MISSIONS.md`](docs/MISSIONS.md)). Two workers on one
 slice cost twice and then agree with each other, which looks like corroboration and is not.
 
-**The pane gate.** A browser pane that is not displayed stops drawing and says nothing: screenshots time
+**The pane gate.** For a worker on the desktop pane (`fleet-naive-user`) only: the headless `agent-browser`
+sessions of the other browser agents draw 292-302 frames a second whatever is on screen [M129] and need no gate.
+A browser pane that is not displayed stops drawing and says nothing: screenshots time
 out, `requestAnimationFrame` never fires, virtual lists read empty, yet navigation still reports the right
 title. So a worker counts frames for one second before it looks:
 
@@ -677,7 +685,7 @@ are the contract in executable form.
 - **The design probe was checked in one browser on one fixture** [M29]. It cannot see an overlapping
   sibling when it reads contrast; its `offScale` and `ghostBoxes` results are candidates, not findings.
 - **`recover` cannot confirm a resume.** It prints the command and you run it. A resumed session has no
-  browser pane, so repo-lane workers come back and pane-lane workers do not.
+  browser pane, so repo-lane workers come back and a pane-lane worker that drives the desktop pane does not.
 - **The evals in [`evals/`](evals/) have not been run against this release.** They need Linux or macOS:
   `claude plugin eval` cannot sandbox a shell tool on Windows.
 - **The largest cost measured is not this plugin's to fix.** A permission mode that adds 1.5-2 s to every
@@ -751,7 +759,7 @@ A change reaches users only with a version bump in the plugin's `plugin.json` an
 | [`LANES`](docs/LANES.md) | What a fleet queues for; a run with no browser |
 | [`MISSIONS`](docs/MISSIONS.md) | The eight kinds and the axis each splits along |
 | [`GATE`](docs/GATE.md) | The stage between a finding and a change |
-| [`BROWSER`](docs/BROWSER.md) | Blind panes, the frame gate, viewports |
+| [`BROWSER`](docs/BROWSER.md) | `agent-browser` for agents; the pane and its frame gate for first-time-user checks; viewports |
 | [`DESIGN`](docs/DESIGN.md) | Critique by geometry, implementing a design |
 | [`CALL`](docs/CALL.md) | Vendor-call facts, the page read aloud, the live chat |
 | [`SWEEPS`](docs/SWEEPS.md) | Checks that catch a class of defect |

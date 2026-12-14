@@ -119,17 +119,20 @@ command for this operating system from `docs/PORTING.md`.
 
 Then say **two** numbers, one per lane, and write both on `FLEET.md`'s concurrency line:
 
-- **The pane lane**, whose ceiling is memory, not monitors [M33] (`docs/BROWSER.md`): free memory divided by
-  the weight of this project's page. One chat (the default) has one live tab, so its pane lane is 1
-  [M42]. With separate chats start at two, and ask how many Browser panes the operator's screen shows at a
-  readable size (five, or ten) as the comfort number: you cannot measure a monitor, and it is no ceiling.
-- **The repo lane**, which is a machine question: workers that never open a pane, sized from free physical
+- **The pane lane** (browser work), whose ceiling is memory, not monitors [M33] (`docs/BROWSER.md`): free memory
+  less the operator's reserve, divided by the weight of this project's page; each browser subagent is its own
+  headless agent-browser session, about 1.3 GB on a heavy page [M129], and `fleet.sh width` prints it. No
+  display width is asked for it. Only `fleet-naive-user`, on the one desktop pane, is one at a time [M42]; with
+  separate chats start those at two.
+- **The repo lane**, which is a machine question: workers that never open a browser, sized from free physical
   memory and cores by `docs/LANES.md`. This number is usually larger than the pane number, and nothing
   makes them equal.
 
-Ask once, here, and record the answers so no planner has to ask again: the display width, and whether the
-operator's subscription tier makes rate limits a binding constraint. Both change what a plan may spend and
-neither is discoverable from the repository.
+Ask once, here, and record the answers so no planner has to ask again: whether first-time-user
+(`fleet-naive-user`) checks are wanted, which need the operator's desktop Browser pane and, with separate chats,
+how many panes the screen shows at a readable size (five, or ten) as the comfort number: you cannot measure a
+monitor, and it is no ceiling; and whether the operator's subscription tier makes rate limits a binding
+constraint. Both change what a plan may spend and neither is discoverable from the repository.
 
 Then say the third number: how many the operator should actually run.
 
@@ -138,10 +141,10 @@ enabled will carry ten workers without complaint while leaving nothing for the p
 On one machine with compression, ten workers ran and its owner chose five so they could keep using the
 computer [M68]. Recommend the number that leaves them their machine.
 
-Also report the ceiling that is not about memory at all: five browser panes tile side by side at a
-readable width, further ones stack below at half height, and ten is where panes stop being usable. Say it
-as a ceiling, and say the default beside it: two panes carried every measured run's browser work, so a
-project that has never run a fleet starts at two, not at five.
+For desktop panes (`fleet-naive-user`) also report the ceiling that is not about memory at all: five browser
+panes tile side by side at a readable width, further ones stack below at half height, and ten is where panes
+stop being usable. Say it as a ceiling, and say the default beside it: two panes carried every measured run's
+browser work, so a project that has never run a fleet starts at two, not at five.
 
 ## 5b. Inventory the accelerators
 

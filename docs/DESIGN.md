@@ -28,7 +28,7 @@ puts in the task and what the worker does with what comes back.
 
 ### The instruments
 
-Two probes, both in this plugin's `scripts/`, both pasted whole into `javascript_tool`, both returning
+Two probes, both in this plugin's `scripts/`, both run whole in the agent's own `agent-browser` session (`eval --stdin < <probe>.js`), both returning
 bounded JSON with a selector and a rectangle on every entry:
 
 - `visual-probe.js` - text painted over text, clipped without an ellipsis, escaping its parent, off the
@@ -44,8 +44,9 @@ bounded JSON with a selector and a rectangle on every entry:
 Checked on a fixture carrying nine planted defects beside ten controls built to look like defects and
 not be: nine found, none of the ten reported, and one candidate beyond the nine (a heading that is the
 page's only 20 px text, which `offScale` is right to list and a reader is right to drop) [M29]. The fixture is
-`scripts/fixtures/design-probe.html`; serve the repository over http and paste the probe to re-verify it
-on a different browser.
+`scripts/fixtures/design-probe.html`; serve the repository over http and run the probe to re-verify it
+on a different browser. Headless and the desktop pane agreed on every geometric count of one page and differed on
+off-scale and low contrast, because headless draws no scrollbar and lays out wider [M129].
 
 **When the project publishes tokens, the probe compares against them.** The task names the token file
 (`FLEET.md` carries it as `Design tokens: src/styles/tokens.css`), the worker reads the values into
@@ -87,7 +88,7 @@ Every control on the toolbar shares one height and one baseline. Body text meets
 control paints a focus state. No value on a visible element sits outside the token scale.
 ```
 
-The worker spawns `fleet-design-eye` with the plugin's `scripts/` directory, the `tabId`, the route, the
+The worker spawns `fleet-design-eye` with the plugin's `scripts/` directory, its `Session:` name (and `State:` file when the app needs a login), the route, the
 token file and the "correct looks like" lines, rules on what comes back, and files each finding through
 `fleet.sh find`. Geometric findings carry `rects`; the gate refuses a pair that does not intersect, so the
 convention is `a` = the subject and `b` = the box it is measured against: the item and its row, the text

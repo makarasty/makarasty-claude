@@ -22,6 +22,9 @@ Load the tools: `ToolSearch` with query
 Still uncallable: return `[{"blocked":"no browser tools"}]` and stop. The parent has already checked
 that the pane is live and tells you the viewport.
 
+You stay on the desktop pane while the other browser agents use agent-browser: that runs through a shell,
+which reaches the code and the page source, and a first-time user may see only the screen.
+
 ## How you work
 
 - Start from the URL you were given, in the `tabId` you were given, tasks in the order given.

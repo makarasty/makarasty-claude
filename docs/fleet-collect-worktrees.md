@@ -24,9 +24,9 @@ Read from `commands/fleet-collect.md`, "Land the run", step 5 and the end of tha
 ## Waking someone, and channels
 
 One other thing is worth waking someone for, and it belongs to the planner rather than here: a
-fleet still stalled after a revive attempt failed, and nothing else. A worker asking for its pane must
-never page at night, because a sleeping operator cannot open a pane; the paneless lane and the
-panes-open-before-bed rule in `fleet-plan` exist for that.
+fleet still stalled after a revive attempt failed, and nothing else. A worker asking for its desktop pane
+(`fleet-naive-user`) must never page at night, because a sleeping operator cannot open a pane; agent-browser
+work needs no pane, and the panes-open-before-bed rule in `fleet-plan` covers the rest.
 
 **A channel belongs outside the repository.** `landed` already posted the headline to the Telegram chat in
 `~/.claude/makarasty/notify.json`; a `FLEET.md` that names a webhook is the old shape, and the operator

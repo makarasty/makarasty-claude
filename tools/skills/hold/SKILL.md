@@ -99,14 +99,15 @@ worktree", "без вопросов") decide the route and are not asked again.
 7. **Review each item against its own record**: a reviewer (`model: "sonnet"`, `effort: "high"`) gets the
    same verbatim text and screenshot, checks that the named cause, files and tests exist, and for a visual
    item also tries empty, long and error data. The look goes to a `makarasty:fleet-scenario` agent
-   (`model: "sonnet"`, `effort: "high"`) after `/makarasty:fleet-login`, in every theme; without a pane a
-   visual fix is reported as not checked. To show the person, `/makarasty-tools:report`.
+   (`model: "sonnet"`, `effort: "high"`) after `/makarasty:fleet-login`, in every theme, in its own agent-browser
+   session (its brief carries `Session:` and the `State:` file fleet-login printed); without agent-browser a visual
+   fix is reported as not checked. To show the person, `/makarasty-tools:report`.
 8. Write each verdict: `hold.mts status NN done|partial|not-done|unseen|merged→NN '<evidence>'`. Evidence goes in single quotes (a `;` inside splits the command) and is an
    existing path (`file:line`) or three words or more; `partial` reads `<done part>; left: <rest>`.
    A screen item (it has `img:` or `--visual`) is `done` only with an "after" screenshot saved as
    `<dir>/img/NN-after.<ext>` and judged by a separate agent (`makarasty:fleet-design-eye` or
    `fleet-scenario`, never the worker that fixed it) given his quote, his `img/` shot and the after-shot; the
-   evidence names both: `'<what changed>; img/NN-after.png judge: <agent> seen-fixed'` (one format: `judge: <agent> seen-fixed|not-fixed`; `not-fixed` is refused as `done`). No look, or no pane: `unseen`.
+   evidence names both: `'<what changed>; img/NN-after.png judge: <agent> seen-fixed'` (one format: `judge: <agent> seen-fixed|not-fixed`; `not-fixed` is refused as `done`). No look, or no browser: `unseen`.
    A breadth item is `done` only when `scope` reads N of N. A "later", a compromise or a decision the
    coordinator made for the person is `partial ... left:` or `not-done`, never prose.
 

@@ -338,22 +338,15 @@ check('and it is the task that was waiting', 'CLAIMED task-02-screen', r.out);
   check('and is handed out once both are done', 'CLAIMED t03', fleet(['next', lr, '43', 'repo'], { stdoutOnly: true }).out);
 }
 
-// One chat registers slots/: its pane lane is one subagent wide, not the chat default.
+// Every browser subagent opens its own headless agent-browser session [M129], so the pane lane is sized from
+// free memory in one chat and with separate chats alike; only fleet-naive-user stays on the one desktop pane.
 {
   const wr = t.tmp('fleet-width-onechat');
   mk(`${wr}/tasks/ready`, `${wr}/slots`);
   r = fleet(['width', wr]);
-  check('width in one chat says the pane lane is 1', 'the pane lane is 1 in one chat', r.out);
-  absent('and not that it starts at 2', 'it starts at', r.out);
-}
-
-// ONECHAT runs `width` before `chips --agents` creates slots/, so the first call names both cases.
-{
-  const wf = t.tmp('fleet-width-first');
-  mk(`${wf}/tasks/ready`);
-  r = fleet(['width', wf]);
-  check('width before slots/ names the one-chat lane', 'pane lane: 1 in one chat', r.out);
-  check('and the separate-chats start', 'with separate chats it starts at', r.out);
+  truthy('width sizes the pane lane from memory, one agent-browser session each', /pane lane: (\d+|free memory less the reserve, over) browser subagents at once/u.test(r.out), r.out);
+  check('and keeps the desktop pane for the naive user alone', 'fleet-naive-user takes the one desktop pane', r.out);
+  absent('and no longer says the lane is 1', 'the pane lane is 1', r.out);
 }
 
 // A released task is work nobody finished, so the tasks whose `after:` named it are waiting on a done

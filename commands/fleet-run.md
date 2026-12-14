@@ -73,15 +73,23 @@ project rule, including one that names fleets, forbids a tree-side step of this 
 file the step in `ask/` naming both rules, say so in your notes, and take the next task. Never skip either
 silently (2026-10-05: a coordinator followed a chip-hygiene memory rule, offered no chips, and the operator found it).
 
-## The pane comes first, before anything else here
+## The browser: the desktop pane comes first only for a first-time-user check
 
 One exception: woken while the run is paused, go straight to section 1c, item 6.
 
-Your brief's frontmatter, or your chip's prompt, names your lane; that is all you need to start. If it
-is `pane`, everything below this section waits: each turn spent reading `FLEET.md`, the documentation or
-the steps is a minute more of the operator standing in front of your chat. Over six pane workers the
-question landed **1 to 34 minutes** after the chip, so the operator answered them one at a time across half
-an hour instead of in one pass [M20].
+Your brief's frontmatter, or your chip's prompt, names your lane; that is all you need to start. The `pane`
+lane now means "needs a browser", and the browser is each subagent's own headless `agent-browser` session
+[M129]: a pane-lane task that does not spawn `fleet-naive-user` needs no pane on screen, no gate and no
+question to the operator. Spawn its `fleet-scenario`, `fleet-design-eye` and `fleet-profiler` agents with a
+`Session: <name>` line (unique per spawn, short, no spaces, e.g. `<run-id>-<chip>-<task-id>`), the URL, the
+viewport, and `State: <run-dir>/browser-state.json` when the app needs a login (`/makarasty:fleet-login`
+writes it); then read `FLEET.md` and go. Only a task that spawns `fleet-naive-user` (a first-time user who
+may see the screen alone) drives the operator's desktop pane, and for it everything below this section waits:
+each turn spent reading `FLEET.md`, the documentation or the steps is a minute more of the operator standing
+in front of your chat. Over six pane workers the question landed **1 to 34 minutes** after the chip, so the
+operator answered them one at a time across half an hour instead of in one pass [M20].
+
+For that desktop-pane case:
 
 1. `preview_start` at the task's `origin:` when it carries one, otherwise at the origin on `FLEET.md`'s
    first lines, honouring its literal host. One `sed -n` for the origin is enough. Keep the `tabId`. A
@@ -101,17 +109,19 @@ an hour instead of in one pass [M20].
 3. Blind: ask **in that same turn**, by the procedure in section 2, so the question is on screen inside a
    minute of the chip being clicked.
 
-Then read `FLEET.md` properly and confirm the services it names are listening, while you wait for the pane,
-not before asking for it. Those shared services belong to the operator and the coordinator: a worker never
+Then (for a pane task of either kind) read `FLEET.md` properly and confirm the services it names are listening,
+while you wait for the pane, not before asking for it. Those shared services belong to the operator and the coordinator: a worker never
 starts one, so report a missing one. A dev server for your own worktree, on its own port, is yours
-(section 1). Once the gate reads live, run `/makarasty:fleet-login <origin>` with the origin the pane is
-on (the task's `origin:`, or your own served URL), `/makarasty:fleet-login` alone for `FLEET.md`'s, or the
-project's runbook directly. Your own origin is a session of its own, and the app's auth or CORS allow-list
-may not include a new port. A refusal is an `ask/`, not a stop.
+(section 1). For an agent-browser task, run `/makarasty:fleet-login <origin>` (or the project's runbook) once
+before the spawn, with the task's `origin:`, your own served URL, or `FLEET.md`'s when you give no origin;
+for the desktop pane, once the gate reads live, run `/makarasty:fleet-login pane <origin>` with the origin the
+pane is on. Your own origin is a session of its own, and the app's auth or CORS allow-list may not include a
+new port. A refusal is an `ask/`, not a stop.
 
-Spend no turn on `docs/BROWSER.md` before the question is on screen; once the gate reads live, read its
-"Blind", "Delegating browser work", "Instruments that return a confident zero" and "The viewport is not the
-operator's browser". The rest of it sizes panes for the planner.
+For the desktop pane, spend no turn on `docs/BROWSER.md` before the question is on screen; once the gate
+reads live, read its "Blind", "Delegating browser work", "Instruments that return a confident zero" and "The
+viewport is not the operator's browser". For agent-browser agents the subagent's required brief lines are in
+the same file. The rest of it sizes panes for the planner.
 
 **Kinds that only read or write files** (investigate without instrumentation, research, and the file half
 of implement and fix) skip this section entirely.
@@ -140,8 +150,9 @@ step 1. Any other wake, a restart message included, runs `whoami` without it.
 
 1. `sh "$f" next "$r" <chip> <lane>` claims the first free task **in your lane**, writes
    `owner` and the first heartbeat atomically, and prints the task with its budget and abort deadline.
-   **Pass the lane** - `repo` if this session has no Browser pane, `pane` if it does - or you will claim
-   work you cannot do. **Exit 3 means drained**: nothing left in your lane and nothing waiting. **Exit 8
+   **Pass the lane** - `repo` if your chip prompt names no `pane` lane, `pane` if it does (a browser is
+   `agent-browser`, so no pane has to be open for it; a task that spawns `fleet-naive-user` is the one that needs the
+   desktop Browser pane) - or you will claim work you cannot do. **Exit 3 means drained**: nothing left in your lane and nothing waiting. **Exit 8
    means the run is paused** and **exit 9 that you were retired** (both from `drained` too), or from
    `next`, that the run landed: section 1c. **Exit 10 means a model switch is pending**: run `whoami`.
    **Exit 13 means DRAINING** (the coordinator is past its context mark and the run drains before a relaunch):
@@ -245,8 +256,9 @@ that never returns, an answer that never comes, a pane nobody displays. When you
 `for i in $(seq 24); do [ -e <file> ] && break; sleep 5; done; echo wake`. The rule and its measurements:
 `docs/PROTOCOL.md`, "A session with nothing pending is dead".
 
-Ask the operator exactly one thing, ever: to display your Browser pane (through `.waiting` and
-`AskUserQuestion`, because the planner cannot open a pane). Their eyes are on the planner's chat, not
+Ask the operator exactly one thing, ever, and only when you drive the desktop pane for `fleet-naive-user`: to
+display your Browser pane (through `.waiting` and `AskUserQuestion`, because the planner cannot open a pane);
+an agent-browser worker asks nothing. Their eyes are on the planner's chat, not
 yours, so any other interactive question waits unanswered while you hold a claim. Every other question goes
 in `ask/<chip>-<n>.md`; keep working and read `answers/<chip>-<n>.md` at your next task boundary.
 Blocking on an answer turns a question into a stall.
@@ -280,9 +292,13 @@ The brief's `kind` decides what happens next: read that kind's section of `docs/
 the two sections of `docs/LANES.md` that are yours are "The pane worker's idle window" and "Fan out in the
 repo lane, never in the pane lane". The rest of that file sizes lanes, which is the planner's job:
 
-- `needs: pane` - one browser subagent at a time, because they all drive this session's single pane.
-  **While that subagent runs, claim one `repo` task and work it.** That wait is most of the task's length
-  [M16], and filling it roughly doubles what this session produces without a second pane.
+- `needs: pane` - the lane of browser work. Each browser subagent has its own `agent-browser` session, so
+  several run at once, in this chat too, bound by `sh "$f" width` (free memory less the operator's reserve, over
+  `browser_session_gb` a session [M129]); `next` still refuses claims below the memory floor. Only
+  `fleet-naive-user` is one at a time, because it drives the one desktop pane [M42]. A fan-out inside a pane
+  task gives every spawn its own `Session:`; keep `after:` ordering behind code tasks (hot reload).
+  **While those subagents run, claim one `repo` task and work it.** That wait is most of the task's length
+  [M16], and filling it roughly doubles what this session produces.
 - `needs: repo` - fan out. `fanout_default` in the plugin's `calibration.json` (three subagents in one
   message) is the default width, and a task's `fanout:`
   line raises or lowers it. No script reads that field: it is a planner's instruction to you, so follow it.
@@ -300,22 +316,24 @@ repo lane, never in the pane lane". The rest of that file sizes lanes, which is 
 
 **Kinds that review design** (`critique`): read the kind's section of
 `docs/DESIGN.md` before the first step, and nothing else from it. A `critique` task is a pane task that
-spawns `fleet-design-eye` instead of `fleet-scenario`, with the plugin's `scripts/` directory, the `tabId`,
-the route, the token file and the task's "correct looks like" lines in its prompt; what comes back goes
+spawns `fleet-design-eye` instead of `fleet-scenario`, with the plugin's `scripts/` directory, its `Session:`
+(and `State:`), the URL, the route, the token file and the task's "correct looks like" lines in its prompt; what comes back goes
 through `fleet.sh find`, `rects` included.
 
-**Kinds that need the running application** (verify, any kind whose steps name a screen) started their pane
-at the top of this file; section 2 is the rest of that gate.
+**Kinds that need the running application** (verify, any kind whose steps name a screen) use an
+agent-browser session per subagent; one that spawns `fleet-naive-user` started its pane at the top of this
+file, and section 2 is the rest of that gate.
 
-**When you need browser evidence and have no pane**, and the run has a `pane/` directory, file the walk
-instead of asking for a pane: `sh "$f" pane-ask "$r" <chip>` with the whole walk on stdin, then
+**When you need browser evidence and your chip's lane is not `pane`**, and the run has a `pane/` directory, file the walk
+instead of running a browser yourself: `sh "$f" pane-ask "$r" <chip>` with the whole walk on stdin, then
 claim a repo task and read `pane/results/<id>.json` at your next boundary. One request is one whole walk,
 never a single click. `docs/BROKER.md` has the contract.
 
 **If your chip made you a pane host**, your loop is `pane-next` / run the walk / `pane-serve`; every
-answer carries its frame count, and `pane-serve` refuses a walk served from a blind pane, the only thing
-between a requester and confident fiction it cannot check. A walk you cannot serve (the pane stays blind,
-your subagent is gone) goes back with `pane-serve "$r" <chip> <walk> --release`; `next` will not retire you,
+answer carries its frame count (or `"gate":"headless"` for a walk run in agent-browser, which draws 292-302
+frames a second whatever is on screen [M129]), and `pane-serve` refuses a walk served from a blind pane, the only
+thing between a requester and confident fiction it cannot check. A walk you cannot serve (the pane stays
+blind, your subagent is gone) goes back with `pane-serve "$r" <chip> <walk> --release`; `next` will not retire you,
 nor `drained` finish you, while you hold one.
 
 **Kinds that write code** - `kind: implement`, `fix`, `root` or `design`, or a brief with an `isolation:
@@ -349,12 +367,13 @@ from any tree. When it is not, file `ask/<chip>-<n>.md` naming the branch, recor
 ("build not merged yet"), `finish` it as a hand-back, and take another; a claim is never released, so the
 coordinator re-files the check under a new id after merging.
 
-**You cannot see your own screens through the shared pane.** The Browser pane serves the main checkout's
-dev server, not your worktree, so a screenshot from it shows somebody else's code. Two ways out. A worker
-that must see its own screens (a `design` task: `needs: pane`, gated on a screenshot of what it just built)
-starts the project's dev server from its worktree in the background (`run_in_background`) on a free port,
-then calls `preview_start` with that `url` and gates the pane there, as at a task's `origin:`
-(`preview_start` by launch-entry name would run the main checkout's entry). That server is yours, not one of
+**You cannot see your own screens at the main checkout's origin.** The shared dev server (and the desktop Browser
+pane, which serves it) shows the main checkout's code, not your worktree, so a screenshot of it shows somebody
+else's code. Two ways out. A worker that must see its own screens (a `design` task: `needs: pane`, gated on a
+screenshot of what it just built) starts the project's dev server from its worktree in the background
+(`run_in_background`) on a free port, then gives its browser subagent that URL (a `Session:` line and the URL;
+for `fleet-naive-user` on the desktop pane, `preview_start` with that `url` and gate the pane there, as at a
+task's `origin:`; `preview_start` by launch-entry name would run the main checkout's entry). That server is yours, not one of
 the run's shared services, and you stop it before you finish. Every other worker files the look as
 `ask/<chip>-<n>.md` naming the screen, the route and what to look at, which the watch surfaces; the
 coordinator files it as a `needs: pane` task against the integration checkout once your branch is merged. A
@@ -417,9 +436,10 @@ removing it is `fleet.sh clean`'s job.
 hold the verify lane, and a browser call when the box is full. Each prints what to do next, and **a refusal
 is a wait, not an ending**: background the loop it gives you and end the turn with that pending, because a
 session that finishes because it was refused is a dead chat that nothing can restart [M03]. While held,
-give memory back by swapping the heavy tab for an empty one, as `next` prints it. **Keep the pane open for
-the whole run**: closing its last tab closes it, and putting it back on screen takes the operator
-(`docs/BROWSER.md`, "Order of operations").
+give memory back by closing your agent-browser sessions (`agent-browser-local --session <name> close`; about
+1.3 GB each on a heavy page [M129]), and for a pane you opened for `fleet-naive-user` by swapping the heavy
+tab for an empty one, as `next` prints it. **Keep that desktop pane open for the whole run**: closing its last
+tab closes it, and putting it back on screen takes the operator (`docs/BROWSER.md`, "Order of operations").
 
 ## 1c. When the run is paused, and when you are retired
 
@@ -438,14 +458,15 @@ ends. Then, in this order:
    hold, which is your ack, and prints a wake loop: background exactly that (`run_in_background`) and end the
    turn. It wakes on `PAUSED` going ("resumed"), on `$r/<chip>.retired` ("retired") or on `FINISHED`.
 4. Until resume the hook lets through only `fleet.sh`, `git` and a `sleep`/`until` loop, after the ack too:
-   edits, browser actions, `Skill`, `$(...)`, backticks, a lone `&` and redirects stay refused. Do not
+   edits, browser actions (pane tools, and `agent-browser` through Bash, except `agent-browser-local --session <name> close`), `Skill`, `$(...)`, backticks, a lone `&` and redirects stay refused. Do not
    release a claim, write `.done` or message anyone.
 5. **"resumed"**: carry on with the claim you hold, from where you stopped, re-arming what you stopped; call
    `next` only if you hold none (it refuses a second claim, except the one repo task a pane worker may hold beside its pane task). Paused time does not count against the budget.
    **"retired"**, **exit 9**, or a call refused with "you were retired: end this turn with one line, commit
    nothing, start nothing": a relaunch gave your open tasks to a fresh worker, or `retire` replaced you at a task boundary. That holds after the run
    resumes (a retired chat is not reused; the hold ends when the run lands). First stop what you started -
-   `TaskStop` your shells and servers, `preview_stop`, and `tabs_close` every tab, the last one too, since
+   `TaskStop` your shells and servers, `agent-browser-local --session <name> close` for each session you
+   opened, and for a desktop pane you opened `preview_stop` and `tabs_close` every tab, the last one too, since
    this chat is not reused - then end the turn with one line: no commit, `.done`, banner or rename.
 6. **Woken by the app's "The app was quit while you were working. Please continue from where you left
    off."**, by `chat-gone` from your wake loop, or by any message once your wake loop is gone from your task
@@ -456,7 +477,9 @@ ends. Then, in this order:
 
 ## 2. Gate the pane before trusting it
 
-The expression and its threshold are at the top of this file. This section covers what to do with the reading.
+The expression and its threshold are at the top of this file. This section covers what to do with the reading,
+and applies only to a worker that drives the desktop pane for `fleet-naive-user`: an agent-browser session
+draws 292-302 frames a second whatever is on screen [M129], so it is never gated.
 
 Blind: in **one turn**, write `$r/<chip-id>.waiting` holding one line saying the pane is not
 displayed and naming the viewport you measured, **ask the operator right there with `AskUserQuestion`**,
@@ -469,7 +492,8 @@ the operator reads. Write both, every time: a worker stopped on a question looks
 working, and the marker is the only thing that says otherwise.
 
 Hold login and navigation until the gate reads live (both hang for minutes through a blind pane and the
-hang reads as a broken backend), and gate again before each later batch of visual work.
+hang reads as a broken backend), and gate again before each later batch of visual work. A subagent that
+returns `[{"blocked": ...}]` (below) is a failed gate of the same kind.
 
 ## 3. Do the whole brief
 
@@ -481,21 +505,23 @@ holding them in context until the last minute makes a crashed worker read as a c
 marker says you finished, never the existence of the file.
 
 Delegate the scenario to one subagent, using the brief's `model:`. One spawn per brief, and if the brief
-needs a second the brief was too big: browser subagents share this session's single pane, so a second
-runs strictly after the first (one worker spent **74 percent** of its life queued behind three [M14]). One
-spawn for the whole scenario, not one per step: the fixed overhead makes small delegations cost more than
-the work inline. Economics: `docs/MODELS.md`; the subagent's required brief lines: `BROWSER.md`.
+needs a second the brief was too big. Browser subagents no longer share a pane: each has its own
+`Session:`, so a second may run beside the first (the old pane queue cost one worker **74 percent** of its
+life behind three [M14]); only `fleet-naive-user`, on the one desktop pane, still runs alone. One spawn for the whole
+scenario, not one per step: the fixed overhead makes small delegations cost more than the work inline.
+Economics: `docs/MODELS.md`; the subagent's required brief lines: `BROWSER.md`.
 
-A `fleet-scenario` or `fleet-profiler` agent returning `[{"blocked": ...}]` means the pane stopped
-compositing after your own gate passed, usually because the operator collapsed it. Treat that as failing
-the gate yourself: write `.waiting`, ask the operator to display it, re-measure, re-run the agent. Do not
-accept the empty result as a finding. Use the `fleet-scenario` agent for browser work; strip any code fence
-from its final message before parsing. It already carries the gate, the output contract and the rule that
-keeps bulk out of your context. Read state through expressions that return small JSON; screenshots are for
-questions about pixels.
+A `fleet-scenario`, `fleet-design-eye` or `fleet-profiler` agent returning `[{"blocked": "no agent-browser"}]`
+cannot start a browser: record the walk as unreached with that reason, or file it with `pane-ask` if a pane host
+exists; do not accept the empty result as a finding. One returning `[{"blocked": ...}]` from a desktop pane
+means the pane stopped compositing after your own gate passed, usually because the operator collapsed it:
+that is the gate failing, so write `.waiting`, ask the operator to display it, re-measure, re-run the agent.
+Use the `fleet-scenario` agent for browser work; strip any code fence from its final message before parsing.
+It already carries its browser commands, the output contract and the rule that keeps bulk out of your
+context. Read state through expressions that return small JSON; screenshots are for questions about pixels.
 
 **The account is shared, so a persisted setting is a fleet-wide write** [M10]. Prefer a setting your own
-pane holds over one the server keeps; when you must change a persisted one, write the `state_changed` line
+browser session holds over one the server keeps; when you must change a persisted one, write the `state_changed` line
 and an `ask/` note as you do it, never afterwards; and read a surprising reading twice before filing it,
 because "this list is empty" is as likely to be another worker's write as a defect.
 
@@ -510,7 +536,7 @@ do not adopt the executor's severities: observing and judging are different jobs
 `sh "$f" find "$r" <chip>`, one JSON object on stdin per finding, never a hand written append (what it
 refuses is listed above). Read `docs/PROTOCOL.md`'s "Finding schema" and "Completion markers" here for the
 meaning of the fields and the `unreached`, `created` and `state_changed` line shapes. Every finding
-carries evidence; an empty findings file is a real result. A worker that stayed blind writes
+carries evidence; an empty findings file is a real result. A worker driving the desktop pane that stayed blind writes
 `$r/<chip-id>.blocked` holding one line naming what it could not see, and no findings.
 
 ## 5. End so that a person can see you ended

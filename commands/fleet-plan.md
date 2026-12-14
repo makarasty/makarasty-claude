@@ -88,16 +88,19 @@ why, which `fleet-design-eye` re-grades against the screenshots (the worker does
 the table (`docs/DESIGN.md`, "Mockup rounds" [M59]).
 
 Count the independent slices the axis produces. **In one chat, the default, the lanes are slot widths**:
-the pane lane is 1, because one chat has one live tab [M42]; the repo lane is `fleet.sh width`; the verify
-lane is one task. File every verify task and every `needs: pane` task `after:` the code tasks of its wave,
+the pane lane (a browser lane: each browser subagent has its own headless agent-browser session) and the
+repo lane are both `fleet.sh width`, the pane lane bound by memory at `browser_session_gb` a session
+[M129]; only a `fleet-naive-user` check is 1, because one chat has one desktop pane and one live tab
+[M42]; the verify lane is one task. File every verify task and every `needs: pane` task `after:` the code tasks of its wave,
 so none runs beside a coder: a coder's half-saved file trips the dev server's hot reload and a walker files
-a false finding (`docs/ONECHAT.md`, "One checkout"). The pane numbers in the rest of
-this section size opt-in separate chats.
+a false finding (`docs/ONECHAT.md`, "One checkout"). The display numbers in the rest of
+this section apply only to desktop panes (`fleet-naive-user`) in opt-in separate chats.
 
 With separate chats, that count is your worker count, and **it is capped per lane,
 never once for the whole fleet.** The repo lane is capped by the machine and sized from the queue, by the
-rule in `docs/LANES.md`; the verify lane is one; and the pane lane has three numbers that are not
-interchangeable. **The default is two**, and you start there: `pane_workers_default` in the plugin's
+rule in `docs/LANES.md`; the verify lane is one; and the pane lane is sized from `fleet.sh width` (memory, not
+a display) for agent-browser work. The three numbers below are not interchangeable and size only desktop
+panes, the `fleet-naive-user` checks. **The default is two**, and you start there: `pane_workers_default` in the plugin's
 `calibration.json`. `pane_workers_display_ceiling` in the same file is the **usable** ceiling, what tiles
 side by side at a readable width with nothing stacked below; plan against it, do not start from it. **Ten
 is the physical ceiling**, where panes stop being panes; between the usable ceiling and ten they stack in a
@@ -109,11 +112,12 @@ A single cap across both lanes is how a run ends up eight browser workers wide a
 Measured 2026-08-31: fourteen workers ran on a box sized for it, six on panes and eight on files, and the
 plan that produced them had to argue its way past this paragraph to do it.
 
-**Then size the pane lane down, hard.** Seven open panes once carried under one pane's worth of actual
-browser driving, one of them driven for zero minutes over sixty-one [M15]. Each pane you open past what the
-work needs costs the operator a question, a piece of their screen, and the standing obligation to keep it
-displayed, and buys nothing while nobody is driving it. If the mission is large enough that two panes will
-queue, read `docs/BROKER.md` and file browser walks against one or two hosts instead of opening more.
+**Then size the desktop panes down, hard.** Seven open panes once carried under one pane's worth of actual
+browser driving, one of them driven for zero minutes over sixty-one [M15]. Each desktop pane you open past what
+the work needs costs the operator a question, a piece of their screen, and the standing obligation to keep it
+displayed, and buys nothing while nobody is driving it; that is why only `fleet-naive-user` uses one now. If the
+mission is large enough that two panes will queue, read `docs/BROKER.md` and file browser walks against one or
+two hosts instead of opening more. An agent-browser session costs no screen, only memory [M129].
 
 Two workers on one slice cost twice and then agree with each other, which reads as corroboration but is
 not.
@@ -125,13 +129,14 @@ evidence is a file reference. Measured 2026-08-27: 33 of 34 tasks were written a
 several never needed a pane, including an audit that read source files for eight minutes while holding a
 pane slot a browser task was waiting for.
 
-The pane lane's width is how many panes fit a display. The repo lane's is the machine. A mission with no
-pane slices at all is a normal mission, not a special case.
+The pane lane's width is the machine's free memory over `browser_session_gb` (`fleet.sh width`), and for a
+`fleet-naive-user` check how many desktop panes fit a display. The repo lane's is the machine. A mission with
+no pane slices at all is a normal mission, not a special case.
 
 **The opposite error is the one that hides.** A build whose done-when includes how a screen looks needs
 pane work, filed as `needs: pane` tasks behind the tasks that build those screens. Do not keep the visual
-checks for yourself: a pane worker asks for its pane within a minute of starting, while a coordinator
-checks screens between reviews, finds its pane blind, and the checks pile up. Measured 2026-10-05: a build
+checks for yourself: a pane worker starts a browser within a minute of starting, while a coordinator
+checks screens between reviews and the checks pile up (and, through a desktop pane, finds it blind). Measured 2026-10-05: a build
 run filed every task `repo`, the coordinator did the screen checks, and its pane read 0 fps an hour in.
 
 ## 2b. Interview the operator until the plan stops changing
@@ -246,8 +251,9 @@ question: production writes, vendor calls that cost money, messages to real peop
 anyone says.
 
 Budgets and worker counts, Round 0 included. You have the measurements: budgets written at 40 and 45
-minutes were met by three tasks out of 36, the repo lane is `fleet.sh width`, and the pane lane is 1 in one
-chat [M42] and as many workers as the display holds panes with separate chats. For the first
+minutes were met by three tasks out of 36, and the repo and pane lanes are `fleet.sh width` (a
+`fleet-naive-user` check is 1 in one chat [M42], and as many workers as the display holds panes with separate
+chats). For the first
 wave state a default budget and say it is replaced by the run's own measured median (`fleet.sh status`,
 section 3b) once three tasks are done. State those and move on.
 
@@ -342,8 +348,10 @@ Each task header carries `hold: 03, 07` (the item numbers it serves, as the pers
 carries the paths of those `NN.md` files and their `img/NN-*` screenshots: the verbatim quote and the picture,
 never your retelling, since workers that got a retelling fixed another object or a narrower scope. Add the
 `means:` lines of those items as the task's assertions. A screen item (`img:` or `visual: yes`) lists
-`<hold dir>/img/NN-after.png` in its `owns:` and ends with a step: the worker saves the after-shot there with the
-report skill (section 6), which is the only way a pane picture reaches a file (the pane's own screenshot cannot be saved):
+`<hold dir>/img/NN-after.png` in its `owns:` and ends with a step: the worker saves the after-shot there with its
+agent-browser session, `agent-browser-local --session <name> screenshot ['selector'] "<hold dir>/img/NN-after.png"`,
+which writes the file directly, in CSS pixels, headless with no scrollbar [M129]. Only a picture of the desktop
+pane (a `fleet-naive-user` task) needs the report skill (section 6), because the pane's own screenshot cannot be saved:
 its own receiver dir per task, since tasks in parallel would share one `.port` and a `stop` would kill another's receiver:
 `node "<tools plugin>/skills/report/shots.mts" serve "<hold dir>/img/.shots-NN"` in the background, then run the output of
 `shots.mts snippet "<hold dir>/img/.shots-NN" NN-after ['selector']` in the pane's `javascript_tool`, move
@@ -368,9 +376,9 @@ runs momentarily dry. **Delete it the moment you will file nothing more** - that
 repo lane, and forgetting it leaves workers polling all night. `fleet.sh landed` refuses a run whose queue
 is still open, so this cannot be quietly skipped.
 
-In one chat the pane lane is 1 slot [M42]. With separate chats the **pane** fleet size stops being yours
-to choose: it is however many panes the operator has open. The repo lane is still yours, sized from the
-ready queue by `docs/LANES.md`.
+In one chat a `fleet-naive-user` check is 1 slot [M42]; the other pane work is `fleet.sh width`. With separate
+chats the **desktop pane** fleet size stops being yours to choose: it is however many panes the operator has
+open, for `fleet-naive-user` only. The repo lane is still yours, sized from the ready queue by `docs/LANES.md`.
 
 ## 4. Guard the actions that leave the machine
 
@@ -466,19 +474,19 @@ from a finished run into planning its successor, and the first run's six finishe
 two hours forty nine minutes.
 
 **If the operator is arming a run and going to bed, say the one thing that decides whether it survives the
-night.** A pane worker whose pane goes dark stops and asks a person, and at three in the morning there is
-no person. So an overnight run is either paneless, which the lane split now makes possible, or every pane
-it needs is open and stays open before the operator leaves. Say which one this run is, out loud, while
-they can still act on it.
+night.** A worker driving the desktop pane (`fleet-naive-user`) whose pane goes dark stops and asks a person,
+and at three in the morning there is no person. Agent-browser work has no pane to go dark. So an overnight
+run is either free of `fleet-naive-user` checks, or every pane they need is open and stays open before the
+operator leaves. Say which one this run is, out loud, while they can still act on it.
 
 Then tell the operator in two plain sentences: what starts now (in this chat, one subagent per task) and how many
-workers, and when he hears back; when there is a pane lane, add that this chat's Browser pane must stay on screen.
+workers, and when he hears back; when a `fleet-naive-user` check is planned, add that this chat's Browser pane must stay on screen.
 No run id, no lane or wave names, nothing to click. The `pace:` line and the wave order stay in the run files.
 
 With separate chats, instead: how many chips are waiting **split by lane**, the model and effort each lane
 runs on (you switch any chip that starts on another, and say whether approval cards are coming:
-`docs/MODELS.md`, "Switching a worker", step 1), the wave order you recommend and why, and that each pane
-worker wants its pane opened and kept on screen.
+`docs/MODELS.md`, "Switching a worker", step 1), the wave order you recommend and why, and, only where a
+`fleet-naive-user` check is planned, that its worker wants its pane opened and kept on screen.
 
 ## 8b. Coordinate without becoming the bottleneck
 
@@ -557,7 +565,7 @@ You are the one session the whole run depends on, and the one nothing restarts. 
   the answer and handle the events, then ask. The tasks that do depend on it go in with an `operator:`
   line. On 2026-10-13 one coordinator ask stood 110 minutes with 8 events unhandled behind it, and 7
   workers ran dry for about 50 minutes each.
-- **So is every action only the operator can take** (open the Browser pane, sign in, run a command in
+- **So is every action only the operator can take** (open the Browser pane, only when a `fleet-naive-user` check is planned; sign in, run a command in
   their terminal), and every "your call" you notice in a status list. A bold line between status reports
   is missed by someone who comes back hours later (2026-11-11: "open the Browser pane" stood three times
   in bold among task-id lists, with no push and no button, and the pane task never started). Ask it the

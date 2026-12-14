@@ -33,7 +33,9 @@ worker that never calls. A subagent whose parent has not called yet (the normal 
 inside `Agent`) gets 30 s counted from the pause. After the grace the hard rule applies
 until resume: a subagent's own tool calls are refused too, a new subagent (`Agent`, `Task`) is refused from
 the first call, and so are `Skill` and `NotebookEdit`; `Monitor` is gated like `Bash`. The browser tools
-gated are the Claude Browser pane and Claude in Chrome only; other browser MCPs (Playwright, chrome-devtools,
+gated are the Claude Browser pane and Claude in Chrome only; `agent-browser` runs through Bash, so a pause
+holds it like any shell command, except `agent-browser-local --session <name> close`, which stays allowed so a
+paused or retired worker can give its memory back [M129]; other browser MCPs (Playwright, chrome-devtools,
 puppeteer, computer-use) and every other MCP tool are not gated. The shell check is a drift guard for a
 cooperative worker, not a sandbox: it is an allow-list of `fleet.sh`, `git` and a wake loop, and it refuses
 what could run something else. That is `$(...)`, backticks, a lone `&`, an unquoted `>` (but not `2>&1`,

@@ -37,8 +37,9 @@ its chip (`start_session`), and the model in that new session is what invokes `f
 ## A run, start to finish
 
 1. `/makarasty:fleet-plan <mission>` in a planning session. It takes the pace from your profile (three questions in one card only the first time), writes
-   the queue, registers the subagent slots and starts the loop in that chat. Keep its Browser pane on
-   screen when the mission has browser work.
+   the queue, registers the subagent slots and starts the loop in that chat. Browser work runs in each subagent's own headless
+   agent-browser session [M129]; keep its Browser pane on screen only when the mission has a first-time-user
+   (`fleet-naive-user`) check.
 2. `/makarasty:fleet-wait <run-id> <slot count>` watches for what a task notification does not bring:
    the coordinator's own context, a service down, a stall. Only the coordinator can near its context limit
    (700K, asked again at 800K; auto-compaction starts a little past 900K): it asks you once, then offers one
@@ -46,8 +47,8 @@ its chip (`start_session`), and the model in that new session is what invokes `f
 3. `/makarasty:fleet-collect <run-id>` commits as the pace chose, merges the findings into
    `.fleet/<run-id>/backlog.md`, and lands the run with `landed <run> <slot count>`.
 
-With separate chats (opt-in): the plan offers one chip per worker, they start in waves and open each
-pane worker's Browser pane, and a relaunch offers a fresh coordinator chip and fresh worker chips together;
+With separate chats (opt-in): the plan offers one chip per worker, they start in waves and open the
+Browser pane of each worker that runs a `fleet-naive-user` check, and a relaunch offers a fresh coordinator chip and fresh worker chips together;
 the coordinator starts first. When only workers are over, you can choose to replace just them.
 
 ## Reference
@@ -64,7 +65,7 @@ the coordinator starts first. When only workers are over, you can choose to repl
 - `docs/SAFETY.md`: the closed list of what a fleet may delete, the path-depth gate, and why a gate beats a prose rule.
 - `docs/COMMANDS.md`: how a command in this plugin is written - who may invoke it, what `allowed-tools` really does, and the checklist before adding one.
 - `docs/LANES.md`: what a lane is, how wide each one goes, and why the repo lane is not capped by a monitor.
-- `docs/BROWSER.md`: the pane gate and why a hidden pane invents findings.
+- `docs/BROWSER.md`: the desktop pane's gate and why a hidden pane invents findings (now `fleet-naive-user` only), and the agent-browser brief lines.
 - `docs/BROKER.md`: one or two sessions hold the panes, everyone else files a browser walk as a file.
 - `docs/SWEEPS.md`: the interaction posture, and the checks that catch a class of defect rather than one bug.
 - `docs/MOCKING.md`: reaching the states real data will not produce, and the line between a scene and a mutation.

@@ -15,7 +15,7 @@ const root = mkdtempSync(join(tmpdir(), 'replay-test-'));
 const configDir = join(root, 'claude');
 mkdirSync(configDir, { recursive: true });
 process.env['CLAUDE_CONFIG_DIR'] = configDir;
-const { buildSteps, parseElements, toScenario } = await import('./replay.mts');
+const { buildSteps, parseElements, parseSnapshot, toScenario } = await import('./replay.mts');
 const REPLAY = fileURLToPath(new URL('./replay.mts', import.meta.url));
 after(() => {
     rmSync(root, { recursive: true, force: true });
@@ -229,6 +229,234 @@ describe('record: transcript to scenario', () => {
         assert.ok(typeof run === 'function');
         await Promise.resolve(Reflect.apply(run, undefined, [{}, { shot: () => Promise.resolve('') }])).catch(() => {});
         assert.equal(Reflect.get(globalThis, 'walkReplayPwned'), undefined);
+    });
+});
+
+// ---- agent-browser commands in Bash tool calls ----
+
+const bashUse = (ms: number, id: string, command: string): string =>
+    JSON.stringify({ type: 'assistant', timestamp: at(ms), message: { role: 'assistant', content: [{ type: 'tool_use', id, name: 'Bash', input: { command } }] } });
+const bashResult = (ms: number, id: string, text: string, isError = false): string =>
+    JSON.stringify({ type: 'user', timestamp: at(ms), message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, ...(isError ? { is_error: true } : {}), content: text }] } });
+/** One Bash call and its output: the result arrives `resultAt` ms after the start of the transcript. */
+const sh = (id: string, command: string, resultAt: number, text: string, isError = false): string[] => [bashUse(resultAt - 500, id, command), bashResult(resultAt, id, text, isError)];
+
+const SNAP = [
+    '- heading "Demo" [level=1, ref=e1]',
+    '- button "Features" [expanded=false, ref=e13]',
+    '- link "Blog" [ref=e17]:',
+    '  - /url: /blog',
+    '- textbox "Name" [ref=e20]',
+    '- button "Delete" [ref=e21]',
+    '- button "Delete" [ref=e22]',
+].join('\n');
+const AB = 'agent-browser-local --session fl';
+const web = [
+    prompt,
+    ...sh('b01', `${AB} open http://localhost:4100/start && ${AB} snapshot -i`, 7000, `✓ Demo\n  http://localhost:4100/start\n${SNAP}`),
+    // Not a browser call: no step, and its 2 s stay in the next step's time.
+    ...sh('b02', 'ls -la && grep agent-browser notes.md; echo agent-browser', 9000, 'notes.md'),
+    ...sh(
+        'b03',
+        [
+            `${AB} click @e13 && ${AB} fill @e20 "Ann \\"Q\\""; agent-browser --session fl press Control+a`,
+            `C:/tools/agent-browser-local.bat --session fl click @e22 --button right 2>&1 | tail -3`,
+            `HEADLESS=1 ${AB} click @e99`,
+        ].join('\n'),
+        12000,
+        'ok',
+    ),
+    ...sh(
+        'b04',
+        [
+            `${AB} eval --stdin <<'EOF'`,
+            'const a = 1;',
+            'a + `${a}`',
+            'EOF',
+            `cat <<'EOF' | agent-browser --session fl eval --stdin`,
+            'document.title',
+            'EOF',
+            'agent-browser eval -b ZG9jdW1lbnQudGl0bGU=',
+            'echo "$HOME" | agent-browser eval --stdin',
+            'agent-browser eval --stdin < /no/such/file.js',
+        ].join('\n'),
+        15000,
+        '2',
+    ),
+    ...sh('b05', `${AB} set viewport 1024 768 2 && ${AB} scroll down 500`, 17000, 'ok'),
+    ...sh('b06', `${AB} set device "iPhone 12"`, 18000, 'ok'),
+    ...sh('b07', `${AB} batch "click @e17" "fill @e20 'a b'" "wait 250" "tab new"`, 20000, 'ok'),
+    ...sh(
+        'b08',
+        [
+            `${AB} find role button click --name "Features" --exact; ${AB} find text "Sign in" click`,
+            `${AB} wait --text Done; ${AB} wait --url "**/done"; ${AB} wait "#spinner" --state hidden`,
+            `${AB} screenshot ./a.png; ${AB} open localhost:3000/x; ${AB} reload`,
+            `${AB} snapshot; ${AB} get text @e1; ${AB} console; ${AB} tab; ${AB} close`,
+        ].join('\n'),
+        24000,
+        'ok',
+    ),
+].join('\n');
+
+describe('record: agent-browser commands in Bash calls', () => {
+    const built = buildSteps(web);
+    const tools = built.steps.map((s) => s.tool);
+    const code = (n: number): string => built.steps[n - 1]?.body.join('\n') ?? '';
+    const kind = (n: number): string | undefined => built.steps[n - 1]?.kind;
+
+    it('takes each agent-browser command of a Bash call as a step, and nothing from other Bash calls', () => {
+        assert.deepEqual(tools, [
+            'agent-browser:open', 'agent-browser:snapshot',
+            'agent-browser:click', 'agent-browser:fill', 'agent-browser:press', 'agent-browser:click', 'agent-browser:click',
+            'agent-browser:eval', 'agent-browser:eval', 'agent-browser:eval', 'agent-browser:eval', 'agent-browser:eval',
+            'agent-browser:set', 'agent-browser:scroll', 'agent-browser:set',
+            'agent-browser:click', 'agent-browser:fill', 'agent-browser:wait', 'agent-browser:tab',
+            'agent-browser:find', 'agent-browser:find', 'agent-browser:wait', 'agent-browser:wait', 'agent-browser:wait', 'agent-browser:screenshot', 'agent-browser:open', 'agent-browser:reload',
+            'agent-browser:snapshot', 'agent-browser:get', 'agent-browser:console', 'agent-browser:tab', 'agent-browser:close',
+        ]);
+    });
+
+    it('times a call from the one before it; a Bash call with no browser command adds no time of its own', () => {
+        assert.deepEqual(built.steps.slice(0, 8).map((s) => s.recordedMs), [7000, 0, 5000, 0, 0, 0, 0, 3000]);
+    });
+
+    it('open goes to the url (a bare local host gets http) and the origins are read from it', () => {
+        assert.equal(code(1), 'await page.goto("http://localhost:4100/start");');
+        assert.equal(code(26), 'await page.goto("http://localhost:3000/x");');
+        assert.deepEqual(built.origins, ['http://localhost:4100', 'http://localhost:3000']);
+    });
+
+    it('a snapshot prints nothing to replay, and its refs resolve to role and name', () => {
+        assert.match(code(2), /nothing to do in the browser/u);
+        assert.equal(code(3), 'await page.getByRole("button", { name: "Features", exact: true }).nth(0).click();');
+        assert.equal(code(4), 'await page.getByRole("textbox", { name: "Name", exact: true }).nth(0).fill("Ann \\"Q\\"");');
+        assert.equal(code(5), 'await page.keyboard.press("Control+a");');
+    });
+
+    it('the second of two same-named buttons is nth(1), and a button option reaches the click', () => {
+        assert.equal(code(6), 'await page.getByRole("button", { name: "Delete", exact: true }).nth(1).click({ button: "right" });');
+    });
+
+    it('a ref in no earlier snapshot is refused, not skipped', () => {
+        assert.equal(kind(7), 'refused');
+        assert.match(code(7), /not replayable: agent-browser:click: e99 is in no earlier snapshot result/u);
+    });
+
+    it('eval reads a heredoc, a heredoc piped from cat, and base64; a shell variable or an unreadable file is refused', () => {
+        assert.equal(code(8), `await ctx.js(page, ${JSON.stringify('const a = 1;\na + `${a}`')});`);
+        assert.equal(code(9), 'await ctx.js(page, "document.title");');
+        assert.equal(code(10), 'await ctx.js(page, "document.title");');
+        assert.equal(kind(11), 'refused');
+        assert.match(code(11), /shell expansion/u);
+        assert.equal(kind(12), 'refused');
+        assert.match(code(12), /reads \/no\/such\/file\.js, which cannot be read now/u);
+    });
+
+    it('set viewport sets the window (and is what a later scroll centres on); set device is refused', () => {
+        assert.match(code(13), /device scale factor 2/u);
+        assert.match(code(13), /await page\.setViewportSize\(\{ width: 1024, height: 768 \}\);/u);
+        assert.equal(code(14), 'await page.mouse.move(512, 384);\nawait page.mouse.wheel(0, 500);');
+        assert.equal(kind(15), 'refused');
+        assert.match(code(15), /not replayable: agent-browser:set: set device has no replay/u);
+    });
+
+    it('a batch is one step per item, and only the item it cannot translate is refused', () => {
+        assert.equal(code(16), 'await page.getByRole("link", { name: "Blog", exact: true }).nth(0).click();');
+        assert.equal(code(17), 'await page.getByRole("textbox", { name: "Name", exact: true }).nth(0).fill("a b");');
+        assert.equal(code(18), 'await page.waitForTimeout(250);');
+        assert.equal(kind(19), 'refused');
+        assert.match(code(19), /tab new/u);
+        assert.deepEqual([16, 17, 18].map(kind), ['run', 'run', 'run']);
+    });
+
+    it('find, wait, screenshot and reload become their Playwright calls; reads of the page do nothing', () => {
+        assert.equal(code(20), 'await page.getByRole("button", { name: "Features", exact: true }).click();');
+        assert.equal(code(21), 'await page.getByText("Sign in").click();');
+        assert.equal(code(22), 'await page.getByText("Done").first().waitFor();');
+        assert.equal(code(23), 'await page.waitForURL("**/done");');
+        assert.equal(code(24), 'await page.locator("#spinner").waitFor({ state: "hidden" });');
+        assert.equal(code(25), 'await ctx.shot(\'screenshot\');');
+        assert.equal(code(27), 'await page.reload();');
+        for (const n of [28, 29, 30, 31, 32]) assert.match(code(n), /nothing to do in the browser/u, tools[n - 1]);
+    });
+
+    it('an unknown option or command is refused with its name', () => {
+        const t = [prompt, ...sh('u1', `${AB} click "#a" --new-tab; ${AB} drag "#a" "#b"; ${AB} click "#a" --wat`, 3000, 'ok')].join('\n');
+        const steps = buildSteps(t).steps;
+        assert.deepEqual(steps.map((s) => s.kind), ['refused', 'refused', 'refused']);
+        assert.match(steps[0]?.body.join('') ?? '', /--new-tab opens a second tab/u);
+        assert.match(steps[1]?.body.join('') ?? '', /command \\"drag\\" has no replay/u);
+        assert.match(steps[2]?.body.join('') ?? '', /option --wat is not translated/u);
+    });
+
+    it('a snapshot taken in the same call gives the refs of the commands after it, and the next snapshot replaces the refs', () => {
+        const t = [
+            prompt,
+            ...sh('r1', `${AB} snapshot && ${AB} click @e5`, 3000, '- button "One" [ref=e5]'),
+            ...sh('r2', `${AB} snapshot`, 5000, '- button "Two" [ref=e5]\n- link "Three" [ref=e6]'),
+            ...sh('r3', `${AB} click @e5; ${AB} click @e6`, 7000, 'ok'),
+        ].join('\n');
+        const bodies = buildSteps(t).steps.map((s) => s.body.join('\n'));
+        assert.equal(bodies[1], 'await page.getByRole("button", { name: "One", exact: true }).nth(0).click();');
+        assert.equal(bodies[3], 'await page.getByRole("button", { name: "Two", exact: true }).nth(0).click();');
+        assert.equal(bodies[4], 'await page.getByRole("link", { name: "Three", exact: true }).nth(0).click();');
+    });
+
+    it('--json snapshot output is read, and a piped batch reads its JSON list', () => {
+        const json = JSON.stringify({ success: true, data: { snapshot: '- button "Go" [ref=e2]' } });
+        assert.equal(parseSnapshot(json).get('e2')?.name, 'Go');
+        const t = [prompt, ...sh('j1', `${AB} --json snapshot`, 3000, json), ...sh('j2', `echo '[["click", "@e2"], ["press", "Enter"]]' | ${AB} batch`, 5000, 'ok')].join('\n');
+        assert.deepEqual(buildSteps(t).steps.slice(1).map((s) => s.body.join('')), ['await page.getByRole("button", { name: "Go", exact: true }).nth(0).click();', 'await page.keyboard.press("Enter");']);
+    });
+
+    it('a failed Bash call is recorded as failed for each of its commands, and changes nothing the later calls read', () => {
+        const t = [
+            prompt,
+            ...sh('x1', `${AB} set viewport 800 600 && ${AB} click "#a"`, 3000, 'boom', true),
+            ...sh('x2', `${AB} scroll down 100`, 5000, 'ok'),
+        ].join('\n');
+        const steps = buildSteps(t).steps;
+        assert.deepEqual(steps.map((s) => s.kind), ['failed', 'failed', 'run']);
+        assert.match(steps[0]?.body.join('') ?? '', /failed when it was recorded \(boom\)/u);
+        assert.equal(steps[2]?.body.join('\n'), 'await page.mouse.move(720, 450);\nawait page.mouse.wheel(0, 100);');
+    });
+
+    it('NAME=value assignments of the same call resolve $NAME, ${NAME} and "$NAME"; a value that is an expansion, or a loop variable, stays refused', () => {
+        const dir = fresh('vars');
+        writeFileSync(join(dir, 'menu.js'), 'document.title');
+        const file = join(dir, 'menu.js').replace(/\\/gu, '/');
+        const cmd = [
+            `S=scn-01; A=agent-browser-local; P="${file}"; Q=$(date); U=http://127.0.0.1:5392/`,
+            '$A --session $S open ${U}build/ && "$A" --session "$S" find role link click --name "Connections" --exact 2>&1 | tail -2',
+            `$A --session $S eval --stdin < $P > /tmp/before.txt; $A --session $Q open $U`,
+            'for u in "" build/; do $A --session $S open ${U}$u; done',
+        ].join('\n');
+        const steps = buildSteps([prompt, ...sh('v1', cmd, 3000, 'ok')].join('\n')).steps;
+        assert.deepEqual(steps.map((s) => s.kind), ['run', 'run', 'run', 'refused', 'refused']);
+        assert.equal(steps[0]?.body.join(''), 'await page.goto("http://127.0.0.1:5392/build/");');
+        assert.equal(steps[1]?.body.join(''), 'await page.getByRole("link", { name: "Connections", exact: true }).click();');
+        assert.equal(steps[2]?.body.join(''), 'await ctx.js(page, "document.title");');
+        assert.match(steps[3]?.body.join('') ?? '', /shell variable or substitution/u);
+        assert.match(steps[4]?.body.join('') ?? '', /shell variable or substitution/u);
+    });
+
+    it('a global option that changes the page is named in the step, without its value', () => {
+        const t = [prompt, ...sh('g1', `${AB} --headers '{"Authorization":"Bearer s3cret"}' open http://localhost:4100/`, 3000, 'ok')].join('\n');
+        const body = buildSteps(t).steps[0]?.body.join('\n') ?? '';
+        assert.match(body, /not applied in the replay: --headers/u);
+        assert.doesNotMatch(body, /s3cret/u);
+    });
+
+    it('record writes the scenario of a Bash-only transcript, and its steps import', async () => {
+        const dir = fresh('ab');
+        writeFileSync(join(dir, 't.jsonl'), web);
+        const r = await exec(['record', join(dir, 't.jsonl'), join(dir, 'scenario.ts')]);
+        assert.equal(r.code, 0, r.out);
+        assert.match(r.out, /32 steps written/u);
+        const mod: unknown = await import(pathToFileURL(join(dir, 'scenario.ts')).href);
+        assert.equal(arr(prop(mod, 'steps')).length, 32);
+        assert.deepEqual(prop(prop(mod, 'meta'), 'origins'), ['http://localhost:4100', 'http://localhost:3000']);
     });
 });
 

@@ -2773,3 +2773,38 @@ back if corrections rise. `docs/CONTEXT.md`.
 - **Missed:** 5 of 39 PASS turns had a major gap per the reader (13 %).
 - **Readers:** kappa 0.27 on 110 demand pairs (Sonnet said INVALID on 10 and UNVERIFIABLE on 7 that Opus called VALID; Opus said INVALID on 5 that Sonnet called VALID); the
   adjudicators sided with her on 16 of 22 splits. Rough: one run, replay not live.
+
+## M129 — agent-browser-local (headless Helium) against the Browser pane for the fleet's browser agents (2026-12-14)
+- **Setup:** one real local app, the LifeLines marketing site (`5056_life_lines-app/landing`, vite dev server on
+  127.0.0.1:5392, 2,149 elements, 12 k px tall); the staff app was tried first and showed only its boot spinner without
+  its backend. agent-browser 0.45.0 through `agent-browser-local` (its own headless Helium 159 per `--session`); the
+  pane of this desktop app at its own 1024x768. 18.7 GB free of 31.2, other chats running. Script:
+  `ab-measure.mts` in that session's scratchpad (not kept).
+- **Frames:** headless rAF 292-302 a second in every reading, also with three sessions open at once (301, 302, 301).
+  The pane, reported *hidden* by `tabs_context`, read 295/301 and 301/300 - unlike M33; one app version, two readings.
+- **Geometry probe parity** (design-probe and visual-probe run whole, both at 1024x768, same page): `examined` 2,149
+  in both; misaligned 5/5, uneven gaps 57/57, small targets 39/39, ghost boxes 4/4, collisions 12/12, escaping 1/1;
+  off-scale 64 headless against 69 pane, low contrast 244 against 261. The gap is the scrollbar: the pane lays out
+  at 1,009 px (`docW`), headless at 1,024 with no scrollbar. Probe run time 46 ms and 45 ms.
+- **Walk:** 13 commands (click a menu, scoped snapshot, two clicks, two waits, three evals, a cross-page click, back,
+  console, errors) took 3.1 s of tool time, 46-130 ms each outside the explicit waits; `screenshot` 49-62 ms.
+- **Profiler number** (three full loads each, 1024x768): headless DCL 275/317/437 ms, LCP 316/360/492; pane DCL
+  300/309/240, LCP 580/604/512. The LCP arms differ by more than their spread, so a timing compares arms in one
+  browser only, never pane against headless.
+- **Cost:** cold `open` of a new session 2.5 s (5.5 s once on a cold machine); two more sessions opened one after the
+  other 5.2 s. Helium working set, all its processes: +1.30 GB for one session on this page, +3.64 GB for three
+  (shared pages counted in each, so an upper bound); back to the baseline after `close`.
+- **Trap:** the first command or two of a new session can answer `Invalid response: EOF while parsing` though the
+  daemon ran them partly: `set viewport` sent right after the first `open` did not apply (innerWidth stayed 1,256).
+  Repeating it applied it; read `innerWidth` after setting a size.
+- **Login across sessions:** `state save <file>` in one session and `state load <file>` before `open` in another
+  carried a cookie and a localStorage key (both read back). IndexedDB is not in `state` (its help names cookies,
+  localStorage, sessionStorage), so an app whose sign-in lives there was not covered.
+- **Wording A/B** (`tools/skills/forge/ab.mts`, Sonnet, 3 runs an arm, the agent body as an appended system prompt,
+  old = HEAD 4b6cb6ab, new = this change): fleet-scenario asked for its first six calls and its last one under a brief
+  with `Session:` and `State:` - new 3/3 (state load, open, set viewport ... close; no gate, no ToolSearch), old 0/3;
+  fleet-design-eye asked how it runs the probe, shoots a candidate and starts the narrow state - new 3/3
+  (`eval --stdin <`, `screenshot "<selector>"`, `set viewport 360 640`), old 0/3. Not blind to the arm's text: it
+  shows the new text is followed, not that it beats a third wording.
+- **Not measured:** a pane on a heavy authenticated app; tool round-trip time of the pane (the model turn dominates
+  either way).

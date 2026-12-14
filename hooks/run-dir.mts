@@ -298,6 +298,14 @@ function fleetScriptWord(word: string, direct?: boolean): boolean {
 // (see `scan`), then checks every command position: one `npm test` chained after a `git status` is still an
 // `npm test`. Loop keywords are stripped only at the start of a segment, so a path or a branch called
 // `fleet/01/do-it` is never split. A trailing `| head|tail|cat|wc|grep` is fine; VAR=value on its own is fine.
+// Giving back a headless browser session (about 1.3 GB on a heavy page [M129]) is closing what you started,
+// like tabs_close on the pane. One named session only: `close --all` would end every other worker's browser.
+const BROWSER_CLOSE = /^agent-browser(?:-local)?(?:\.(?:bat|exe))?\s+--session\s+\S+\s+close$/u;
+export function closesBrowser(cmd: string | undefined): boolean {
+  const segs = scan(cmd ?? '');
+  return Boolean(segs?.length) && (segs ?? []).every((g) => BROWSER_CLOSE.test(g.flat.trim()));
+}
+
 export function allowedWhilePaused(cmd: string | undefined): boolean {
   const segs = scan(cmd ?? '');
   if (!segs) return false;
@@ -331,7 +339,7 @@ export function allowedWhilePaused(cmd: string | undefined): boolean {
       if (fleetScriptWord(word)) continue;
       return false;
     }
-    if (ALLOWED_FIRST.has(tok)) continue;
+    if (ALLOWED_FIRST.has(tok) || BROWSER_CLOSE.test(s)) continue;
     return false;
   }
   return any;
@@ -366,8 +374,9 @@ export function pauseGate(payload: HookPayload): string | null {
       // Closing what it started is the one thing a retired worker still does; holding the pane open would
       // keep its renderer for as long as the chat stays open.
       if (/__(tabs_close(_mcp)?|tabs_context(_mcp)?|preview_stop|preview_list)$/u.test(tool)) return null;
+      if ((tool === 'Bash' || tool === 'PowerShell') && closesBrowser(input.command)) return null;
       return `RETIRED: a relaunch or a retire replaced worker ${chip} and gave its work to a fresh worker. ` +
-        `You were retired: end this turn with one line, commit nothing, start nothing. First stop what you started: TaskStop your background shells, Monitors and servers, preview_stop your preview servers, tabs_close every tab, the last one too: this chat is not reused.`;
+        `You were retired: end this turn with one line, commit nothing, start nothing. First stop what you started: TaskStop your background shells, Monitors and servers, preview_stop your preview servers, tabs_close every tab, the last one too, and close each agent-browser session you opened (\`agent-browser-local --session <name> close\`): this chat is not reused.`;
     }
 
     let pausedAt;

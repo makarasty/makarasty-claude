@@ -15,7 +15,7 @@ that can be opened and then cancelled.
 Open a dialog, read it, cancel it. The cancel path is a control too, and a dialog that leaves state behind
 after cancel is a finding.
 
-Setting up a scene in your own pane is not mutating shared state: a store write or an intercepted response
+Setting up a scene in your own browser session is not mutating shared state: a store write or an intercepted response
 lives in one tab, vanishes on reload, and no other worker can see it. See `MOCKING.md`. Anything that
 reaches the server is a different thing entirely.
 
@@ -67,7 +67,7 @@ and a major when it does. Report the claimed total, the reachable count, and the
 have open. Applications with a global CSS zoom hit this constantly, because imperative measurement and
 observers do not all agree about the coordinate space.
 
-**Read both numbers rather than assuming either.** A worker's pane is smaller than the browser window a
+**Read both numbers rather than assuming either.** A worker's browser (the desktop pane, or a headless session at the size it set) is not the browser window a
 person would open by hand, so the default it sees is already not the default a developer sees:
 
 ```js
@@ -81,15 +81,15 @@ build time constant applied to `html`, with nothing to click. Then set it yourse
 operated, because a simulated zoom exercises the layout without exercising whatever the real control also
 does. Repeat the key assertions at the default, one step down and one step up.
 
-**Viewport.** `resize_window` emulates a size on the tab: presets `mobile` (375x812), `tablet` (768x1024),
-`desktop` (clears emulation), or a custom width and height together. Check the default, one width narrow
+**Viewport.** `set viewport W H` sets the size in an `agent-browser` session (`set device "iPhone 14"` for a phone); it
+persists across reloads, and the first command of a new session can fail to apply it, so read `innerWidth` back [M129]. Check the default, one width narrow
 enough to cross the application's own breakpoints, and one wide enough to prove nothing depends on a
 narrow container.
 
-Two traps. The emulated size persists on that tab across reloads and navigation until `desktop` clears it,
-so a worker that forgets to reset hands every later observation a phone layout. And a width below 768 also
+Two traps. The emulated size persists on that tab across reloads and navigation until it is set again,
+so a worker that forgets to reset hands every later observation a phone layout. And in the desktop pane a width below 768 also
 emulates a mobile device, with a touch stack and no hover states, which is right for a phone check and
-wrong for "narrow desktop window". Reload after switching so load-time device decisions run again.
+wrong for "narrow desktop window" (not measured for `set viewport`). Reload after switching so load-time device decisions run again.
 
 At each combination check: rows not overlapping, sticky headers above the content they cover, action cells
 keeping their buttons inside, scrollers still reaching their end, tooltips still openable, and any count
@@ -120,7 +120,7 @@ dragging a horizontal scrollbar onto every page.
 and asked whether anything overlaps will find something, every time, whether or not anything does. The
 browser already knows every box's exact rectangle, and a rectangle cannot be talked into a defect.
 
-`scripts/visual-probe.js` in this plugin is that sweep. Paste it into `javascript_tool` and it returns a
+`scripts/visual-probe.js` in this plugin is that sweep. Run it in your session with `eval --stdin < scripts/visual-probe.js` and it returns a
 bounded JSON object: collisions, clipped, escaping, offscreen, invisibleText, each entry carrying a
 selector and the rectangles. It ends with a hit test at the centre of every overlap, which separates
 a real collision from a dialog doing its job; without it the sweep returns a page of false positives. Verified on a fixture carrying five planted defects: five
@@ -216,9 +216,9 @@ are on screen at once.
 Users describe this as "it flickers" or "the old page hangs around", and it never reproduces from a
 description because it is gone by the time anyone looks.
 
-**This sweep needs a live pane.** In a blind one transitions freeze at their start value and
+**This sweep needs a page that is drawing.** A headless `agent-browser` session always is [M129]. In a blind desktop pane transitions freeze at their start value and
 `transitionend` never fires, so the artifact either never appears or never clears, and both readings are
-fiction. Gate immediately before it.
+fiction, so gate immediately before it there.
 
 **Probe.** Sample across the transition rather than around it, with `setInterval` rather than
 `requestAnimationFrame`:

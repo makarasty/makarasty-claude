@@ -144,6 +144,10 @@ const wl = fleet(['paused', `${wg}/run`, '01', 'x'], { env: { CLAUDE_CONFIG_DIR:
 check("the wake loop ends when its chat's session record is gone", 'sessions/1.json', wl);
 const okHook = node(['--input-type=module', '-e', "import {allowedWhilePaused} from './hooks/run-dir.mts'; console.log(allowedWhilePaused(process.argv[1]))", wl], { cwd: ROOT });
 check('and the pause hook lets that loop run', 'true', okHook.out);
+// A paused or retired worker may still give its headless browser back, one named session, nothing else.
+const closes = node(['--input-type=module', '-e', "import {allowedWhilePaused, closesBrowser} from './hooks/run-dir.mts'; const a = process.argv.slice(1); console.log(a.map((c) => `${allowedWhilePaused(c)}/${closesBrowser(c)}`).join(' '))",
+  'agent-browser-local --session r1-01-t3 close', 'agent-browser --session x close --all', 'agent-browser-local --session x open http://localhost:5173', 'agent-browser-local --session a close; rm -rf .'], { cwd: ROOT });
+check('a paused or retired worker may close its own agent-browser session and nothing more', 'true/true false/false false/false false/false', closes.out);
 fleet(['resume', `${wg}/run`], { env: { CLAUDE_CONFIG_DIR: `${wg}/cfg` } });
 rm(wg);
 

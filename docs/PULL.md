@@ -9,8 +9,8 @@ where the defects are, and a fixed set of briefs freezes that guess for the whol
 guess be wrong.
 
 The fleet size stops being a number the planner chooses. In one chat it is the slots registered from the
-queue and free memory; with opt-in separate chats it is however many panes the operator has open, and any
-worker with a live pane can take the next task.
+queue and free memory; with opt-in separate chats it is however many chats the operator opens (a worker driving the desktop pane needs it
+on screen), and any worker can take the next task.
 
 ## Layout
 
@@ -211,11 +211,11 @@ worker can see it.
 
 ## One browser spawn per task
 
-A task is sized so it takes **one** scenario or profiler spawn. Browser subagents share the parent's single
-pane, so two spawns in one task run strictly one after the other, and the worker sits idle for the first
-one's entire duration.
+A task is sized so it takes **one** scenario or profiler spawn. Spawns run one after the other unless the worker
+starts them together, each with its own `Session:` (they no longer fight over one pane), and a worker that
+waits on them in turn sits idle for the first one's entire duration.
 
-Measured 2026-08-26: the worker holding a task that needed three sequential spawns spent **4,306 of its
+Measured 2026-08-26, when the spawns shared the parent's single desktop pane and could only run in turn: the worker holding a task that needed three sequential spawns spent **4,306 of its
 5,784 seconds queued**, seventy four percent, and finished sixty four minutes after the first worker rather
 than the fourteen the plan assumed. Splitting that one task into three would have collapsed the run's
 spread to roughly twenty seven minutes on its own, which was the largest single saving available anywhere
@@ -267,7 +267,7 @@ that run filed the same broken tool between 16:55 and 17:04, two of them after i
 because the fix was recorded where only one of them would look.
 
 Blocking on an answer turns a question into a stall, and in a fleet the operator is reading one chat out
-of five. So a worker may ask the operator exactly one thing, which is to display its pane, and that one is
+of five. So a worker may ask the operator exactly one thing, which is to display its pane (only a worker driving the desktop pane, `fleet-naive-user`, has one), and that one is
 the exception only because the planner cannot open a pane and a blind worker produces fiction. It goes
 through `.waiting` and `AskUserQuestion`, which puts it on disk where it is visible without anyone reading
 that chat.

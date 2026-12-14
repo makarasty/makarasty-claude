@@ -201,7 +201,8 @@ if (has('git')) {
   check('whose loader path is absolute, since a worktree worker has another working directory', '/scripts/fleet-load.mts', r.out);
   check('and which ends itself when the run lands', 'FINISHED', r.out);
   check('and it is told the one thing it can do while waiting', 'give back what your browser holds', r.out);
-  check('and to keep one tab, so the pane stays open', 'Keep one tab open', r.out);
+  check('first by closing its agent-browser sessions', 'close every agent-browser session', r.out);
+  check('and on the pane to keep one tab, so the pane stays open', 'keeping one tab open', r.out);
   truthy('the held worker is on disk where status can find it', exists(`${mt}/r/tight/07`), 'no marker');
   check('and the marker says why, memory', 'memory', read(`${mt}/r/tight/07`));
   check('so status shows it as held on memory', '== held on memory: 07', tight(['status', 'r']).out);
@@ -416,6 +417,11 @@ if (has('git')) {
     let r = browse();
     code('driving a browser on a full machine is refused too', 2, r.code);
     check('and the worker is told a reload will not help', 'reload returns none of it', r.out);
+    rm(`${r1}/chips/sess-a.browser-warned`);
+    starts('opening a headless agent-browser session on a full machine is refused once', '2 ', bashcall('sess-a', 'agent-browser-local --session r1-01-t3 open http://localhost:5173'));
+    starts('and not a second time in that session', '0 ', bashcall('sess-a', 'agent-browser-local --session r1-01-t3 open http://localhost:5173'));
+    rm(`${r1}/chips/sess-a.browser-warned`);
+    starts('closing one is never refused', '0 ', bashcall('sess-a', 'agent-browser-local --session r1-01-t3 close'));
     process.env['FLEET_LOAD'] = t.loadstub; // back to the roomy census the rest of this file runs on
 
     // A census that cannot answer must never block work: this hook sits on the Bash path of every worker, so

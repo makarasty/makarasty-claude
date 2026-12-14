@@ -198,8 +198,8 @@ Flag, without setting aside, any layout or timing finding whose `conditions` is 
 until someone supplies the viewport and zoom it was seen at, so it goes in the backlog marked as such, not
 ranked beside findings that carry theirs.
 
-Set aside every finding from a worker that also wrote `.blocked`. That worker observed through a pane that
-never composited, so frozen transitions, empty rows and hung requests are artifacts of the blind pane.
+Set aside every finding from a worker that also wrote `.blocked` (only a worker that drove the desktop pane
+writes it). That worker observed through a pane that never composited, so frozen transitions, empty rows and hung requests are artifacts of the blind pane.
 
 Both categories go in the report with their counts and reasons. A finding that vanishes without a count
 reads as an area that came back clean.

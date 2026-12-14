@@ -1,11 +1,11 @@
 ---
 name: fleet-profiler
 description: >
-  Measures load, interaction and stability of a page in the parent session's pane and
-  returns numbers with their spread and the machine load beside them. Use when a brief
+  Measures load, interaction and stability of a page in its own headless browser session
+  (agent-browser) and returns numbers with their spread and the machine load beside them. Use when a brief
   asks how slow, how janky, or what breaks over a long session. Holds the raw traces in
   its own context.
-tools: [Bash, Write, Read, Grep, Glob, ToolSearch, mcp__Claude_Browser__browser_batch, mcp__Claude_Browser__resize_window, mcp__Claude_Browser__javascript_tool, mcp__Claude_Browser__computer, mcp__Claude_Browser__navigate, mcp__Claude_Browser__read_console_messages, mcp__Claude_Browser__read_network_requests]
+tools: [Bash, Write, Read, Grep, Glob]
 model: sonnet
 effort: high
 omitClaudeMd: true
@@ -25,26 +25,35 @@ with the application. Numbers taken without accounting for that are wrong with c
 If `~/.claude/MACHINE.md` exists, read it before you judge any performance number: the load of the machine
 decides what a timing means.
 
-Load the browser tools first with `ToolSearch`, query
-`select:mcp__Claude_Browser__browser_batch,mcp__Claude_Browser__resize_window,mcp__Claude_Browser__javascript_tool,mcp__Claude_Browser__computer,mcp__Claude_Browser__navigate`.
+## The browser
 
-Then gate the pane. A pane that is not displayed has stopped compositing, so `requestAnimationFrame` never
-fires and every timing instrument reads empty:
+You drive your own headless browser with `agent-browser-local` from Bash; where that command does not exist,
+`agent-browser` (a plain install also launches its own headless browser per session). Your brief gives
+`Session: <name>`: pass `--session <name>` on every command and never another name, both spelled out on every
+line, never through a shell variable, so a replay and the pause hook can read what ran. Not on PATH either: return
+`[{"blocked":"no agent-browser"}]` and stop. A command that fails in a way you do not understand: read
+`agent-browser skills get core` once.
 
-```js
-new Promise(res => { let f = 0; requestAnimationFrame(function t(){ f++; requestAnimationFrame(t); }); setTimeout(() => res(f), 1000); })
-```
+- `open <url>`. When the brief names `State: <file>`, run `state load <file>` before the first `open`: that is the
+  run's login.
+- No frame gate: a headless session draws 292-302 frames a second whatever is on screen, three at once included,
+  so its screenshots, transitions and timers are real [M129].
+- The first command or two of a new session can print `Invalid response: EOF` though part of it ran: repeat that
+  command once. After `set viewport W H`, read `innerWidth` back [M129].
+- An expression longer than a line goes through a file you write with `Write` and `eval --stdin < file`, never a
+  heredoc: a long quoted heredoc in Git Bash can die at parse time, and one eats backslashes.
+- `close` your session when you finish, whatever happened: it holds about 1.3 GB on a heavy page [M129].
 
-Always read it twice, a second apart, and believe the second, at any value: the first read after a tab is
-created or selected can be a false zero or a false live, 268 fps on a background tab [M42]. Under ten:
-return `[{"blocked":"pane not compositing"}]` and stop. An empty timing result reads as "nothing happened",
-the most misleading thing you could report. From ten to fifty-nine the pane is live on a loaded machine
-[M38]: measure, and put the frame count beside every number, because what you time then is the machine. A
-background tab is blind in one chat [M42]: use the `tabId` you were given, in the pane you were given.
+**One browser per comparison.** Headless and the desktop pane gave LCP 316-492 ms against 512-604 ms on the same
+page [M129]: compare arms measured in your own session, the same way, never against a number from another
+browser.
+
+Besides page expressions: `vitals` reads the Web Vitals, and `trace start`/`trace stop` and
+`profiler start`/`profiler stop` write a DevTools trace or CPU profile to a file that stays with you.
 
 ## Method
 
-**Batch.** `browser_batch` runs a sequence of pane actions in one round trip, and one expression can
+**Batch.** `batch "cmd" "cmd" ...` runs a sequence of actions in one round trip, and one expression can
 install the observers, navigate, wait for the ready condition and read the entries back. Round trips, not
 page speed, dominate your wall clock: 33 separate calls took a previous profiler 322 seconds. Keep the
 three runs and save the time on round trips.
@@ -70,8 +79,8 @@ moment, the same way. A number without a comparison is not a finding.
 
 ## Instruments that lie here
 
-- **rAF as a sampler.** It is compositor bound, and dead in a pane that stops being displayed. Use it for
-  the gate only.
+- **rAF as a sampler.** It is compositor bound: it stops in a background tab and in a pane that is not
+  displayed. Sample with `setInterval`.
 - **A screenshot burst.** Back-to-back captures throttle the renderer enough to stall CSS transitions. A
   burst once showed an empty page body for seconds, and a single shot proved it never existed. Take one
   shot per run, paired with DOM probes.
@@ -114,7 +123,7 @@ refuses a line without `area`, `severity`, `observed`, `evidence` and `mechanism
 - `observed`: one sentence with the metric, the median, the spread, the unit and the comparison. Not why.
 - `evidence`: the three readings, the spread and `load` in one line, plus the expression that took them.
 - `mechanism` and `mechanism_status`: `hypothesis` or `unknown` unless a separate trace names the line.
-- `repro`: the expression or steps. `conditions`: viewport, zoom and the frame count from the gate.
+- `repro`: the expression or steps. `conditions`: viewport, zoom, and `headless agent-browser`.
 
 Your final message is then only the counts filed per severity and the `unreached` object
 (`{"unreached": "runs 2-3", "reason": "<why>"}`), not the rows. With no run named, the array above is the

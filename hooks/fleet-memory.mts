@@ -100,7 +100,11 @@ const scopeOf = runner && /tsc|typecheck|type-check/u.test(runnerName)
   ? fromRunner.replace(/(?:^|\s)(?:-p|--project)(?:\s+|=)(?:\.\/)?[^\s/\\]+(?=\s|$)/gu, ' ') : fromRunner;
 // A workspace is a scope to the package manager, before any `--`; to jest after it, `-w 2` is --maxWorkers.
 const workspace = !!runner && /^(npm|pnpm|yarn|bun)\b/u.test(runnerName) && /(?:^|\s)(?:-w|-F|--workspace)[\s=]/u.test(cmd.split(/\s--(?:\s|$)/u)[0] ?? '');
-if (SHELL && (!runner || workspace || SCOPED.test(scopeOf))) bail();
+// An agent-browser `open` starts a headless browser of its own, about 1.3 GB on a heavy page [M129]: the same
+// spend as a pane tab, so the same once-per-session refusal on a full machine.
+const abOpen = SHELL && /(?:^|[;&|(\s])agent-browser(?:-local)?(?:\.(?:bat|exe))?(?:\s+--?[\w-]+(?:\s+[^\s-]\S*)?)*\s+open\s/u.test(cmd);
+const browserCall = BROWSER.test(tool) || abOpen;
+if (SHELL && !abOpen && (!runner || workspace || SCOPED.test(scopeOf))) bail();
 
 const { fleetDir, runs } = findRuns(filled(payload.cwd) ?? process.cwd());
 if (!nonEmpty(fleetDir)) bail();
@@ -116,12 +120,12 @@ if (!nonEmpty(run) || !nonEmpty(chip)) bail();
 // The census's release line: below 4 GB it calls the box tight when much is paged out, so this cannot be
 // lower (2.25 let browser calls through on a box the census called tight).
 const CLEAR_GB = 4;
-if (BROWSER.test(tool) && !nonEmpty(process.env['FLEET_LOAD']) && os.freemem() / 2 ** 30 >= CLEAR_GB) bail();
+if (browserCall && !nonEmpty(process.env['FLEET_LOAD']) && os.freemem() / 2 ** 30 >= CLEAR_GB) bail();
 
 // A browser refusal is said once per session, like the one for a suite below: a worker refused on every
 // click stops reading the reason and starts working around it.
 const browserOnce = path.join(run, 'chips', `${who}.browser-warned`);
-if (BROWSER.test(tool) && fs.existsSync(browserOnce)) bail();
+if (browserCall && fs.existsSync(browserOnce)) bail();
 
 // Only now, with a fleet worker about to do something expensive, is the census worth its spawn.
 //
@@ -144,6 +148,16 @@ if (nonEmpty(loader)) {
 }
 
 const say = (msg: string) => { process.stderr.write(msg + '\n'); process.exit(2); };
+
+if (abOpen) {
+  if (!census || census.tight !== true) bail();
+  try { fs.mkdirSync(path.dirname(browserOnce), { recursive: true }); fs.writeFileSync(browserOnce, new Date().toISOString()); } catch { bail(); }
+  say(
+    `The machine is down to ${census.freeGB} GB free and this call opens a headless browser, about 1.3 GB on a ` +
+    `heavy page [M129].\n\nClose the agent-browser sessions you are done with (\`agent-browser-local --session ` +
+    `<name> close\`) and open this one once the machine has room. This will not be raised again in this session.`
+  );
+}
 
 if (BROWSER.test(tool)) {
   if (!census || census.tight !== true) bail();

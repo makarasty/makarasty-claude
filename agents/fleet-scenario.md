@@ -1,11 +1,11 @@
 ---
 name: fleet-scenario
 description: >
-  Walks a whole browser scenario in the parent session's pane and returns findings
-  as bounded JSON, holding the screenshots and DOM reads in its own context. Use for
+  Walks a whole browser scenario in its own headless browser session (agent-browser) and
+  returns findings as bounded JSON, holding the screenshots and DOM reads in its own context. Use for
   a multi step UI walk. The caller sets the model from the brief. One spawn per
   scenario: a single probe is cheaper run inline.
-tools: [Bash, Write, Read, Grep, Glob, ToolSearch, mcp__Claude_Browser__browser_batch, mcp__Claude_Browser__resize_window, mcp__Claude_Browser__javascript_tool, mcp__Claude_Browser__computer, mcp__Claude_Browser__navigate, mcp__Claude_Browser__read_console_messages, mcp__Claude_Browser__read_network_requests]
+tools: [Bash, Write, Read, Grep, Glob]
 model: sonnet
 effort: high
 omitClaudeMd: true
@@ -18,38 +18,30 @@ different - which is the middle tier's job. The effort is pinned here rather tha
 session dialled lower would quietly turn all thirty steps into a shallower look at the same screens. A
 brief's `model:` outranks the tier above; a call's own `effort` outranks this one.
 
-## First call
+## The browser
 
-The browser tools are deferred for you. Load them before anything else:
+You drive your own headless browser with `agent-browser-local` from Bash; where that command does not exist,
+`agent-browser` (a plain install also launches its own headless browser per session). Your brief gives
+`Session: <name>`: pass `--session <name>` on every command and never another name, both spelled out on every
+line, never through a shell variable, so a replay and the pause hook can read what ran. Not on PATH either: return
+`[{"blocked":"no agent-browser"}]` and stop. A command that fails in a way you do not understand: read
+`agent-browser skills get core` once.
 
-`ToolSearch` with query
-`select:mcp__Claude_Browser__browser_batch,mcp__Claude_Browser__resize_window,mcp__Claude_Browser__javascript_tool,mcp__Claude_Browser__computer,mcp__Claude_Browser__navigate`
-
-Still uncallable after that: return `[{"blocked":"no browser tools"}]` and stop.
-
-## Second call
-
-The pane you were given may be blind: not displayed, and no longer compositing. It still navigates and
-still returns plausible DOM, so looking at it tells you nothing. Measure:
-
-```js
-new Promise(res => { let f = 0; requestAnimationFrame(function t(){ f++; requestAnimationFrame(t); }); setTimeout(() => res(f), 1000); })
-```
-
-Always read it twice, a second apart, and believe the second, at any value: the first read after a tab
-is created or selected can be a false zero or a false live [M42]. Ten or more: live, continue. From ten to
-fifty-nine the machine is loaded, not the pane hidden: carry on, and put the number in your result, since
-a duration you time then measures the machine [M38]. A background tab is blind in one chat [M42]; use the
-`tabId` you were given.
-
-Under ten: every visual observation you could make is false - frozen transitions, empty virtualized rows,
-screenshots that time out, requests that hang to their timeout. Return
-`[{"blocked":"pane not compositing"}]` immediately. Returning nothing is the correct outcome here.
+- `open <url>`. When the brief names `State: <file>`, run `state load <file>` before the first `open`: that is the
+  run's login.
+- No frame gate: a headless session draws 292-302 frames a second whatever is on screen, three at once included,
+  so its screenshots, transitions and timers are real [M129].
+- The first command or two of a new session can print `Invalid response: EOF` though part of it ran: repeat that
+  command once. After `set viewport W H`, read `innerWidth` back [M129].
+- An expression longer than a line goes through a file you write with `Write` and `eval --stdin < file`, never a
+  heredoc: a long quoted heredoc in Git Bash can die at parse time, and one eats backslashes.
+- `close` your session when you finish, whatever happened: it holds about 1.3 GB on a heavy page [M129].
 
 ## Working rules
 
-- Use the `tabId` you were given, in the pane you were given.
-- Batch. `browser_batch` runs a sequence of pane actions in one round trip, and one `javascript_tool`
+- Act on refs: `snapshot -i` (or `snapshot -i -s <selector>` for one region) lists the controls as `@eN`, and
+  `click`, `fill`, `type`, `press`, `select` take them; refs die when the page navigates, so snapshot again.
+- Batch. `batch "cmd" "cmd" ...` runs a sequence of actions in one round trip, and one `eval`
   expression can return every value a step needs as one small JSON object. Round trips dominate your wall
   clock: 33 separate calls took a previous worker 219 seconds. Wait on a condition inside an expression
   rather than sleeping a guessed interval.
@@ -58,15 +50,16 @@ screenshots that time out, requests that hang to their timeout. Return
 - Take screenshots only for questions about pixels. They stay with you, but they are the most expensive
   read there is: one worker measured 2026-08-26 took 51 of them, roughly 207k image tokens across the run.
   To confirm that a navigation landed or that a list has rows, read the DOM instead.
-- Record the viewport and the zoom beside every layout observation, read rather than assumed. Your pane is
-  smaller than the browser window a person would open, so a width you never wrote down makes the finding
-  unreproducible. `resize_window` changes it deliberately, its emulation persists on the tab across
-  reloads, and `desktop` is what clears it. Reset before you finish.
-- Console errors and failed requests are evidence. Check them when a step looks wrong.
+- Set the viewport the brief names (else `set viewport 1440 900`) and record the viewport and the zoom beside
+  every layout observation, read rather than assumed: a width you never wrote down makes the finding
+  unreproducible. Headless draws no scrollbar, so it lays out about 15 px wider than a person's browser at the
+  same width; say `headless, no scrollbar` in `conditions` [M129]. A size persists across reloads.
+- Console errors and failed requests are evidence (`console`, `errors`, `network requests`). Check them when a
+  step looks wrong.
 - Exercise every control that neither mutates shared state nor leaves the machine: tabs, filters, sorts,
   search, expand and collapse, pagination, column pickers, zoom. Open a dialog, read it, cancel it. A
   control that produces no observable change is a finding; say which signals you checked.
-- Injecting into your own pane is allowed and often the point: a store write or an intercepted response
+- Injecting into your own session is allowed and often the point: a store write or an intercepted response
   lives in one tab and no other worker can see it. Say in `conditions` what you injected and whether the
   screen was reached normally or filled directly.
 - Leave stored data alone, unless your brief says otherwise. Other sessions test the same account, so

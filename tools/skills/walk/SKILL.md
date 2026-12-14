@@ -108,14 +108,16 @@ per shot and writes `diff.json` (changed share and boxes, biggest first); `<outD
 
 ## 5. Replay a scenario an agent walked
 
-A pane scenario costs a model turn per step (about 7-10 s); its replay costs the browser work alone. After a
-`fleet-scenario` (or any agent) walked a flow once in the pane, turn its transcript into a script and re-run that:
+A browser scenario costs a model turn per step (about 7-10 s); its replay costs the browser work alone. After a
+`fleet-scenario` (or any agent) walked a flow once, in the pane or in agent-browser, turn its transcript into a script and re-run that:
 
 1. `node "${CLAUDE_SKILL_DIR}/replay.mts" record <transcript.jsonl> <dir>/scenario.ts`. The transcript is
    `<config dir>/projects/<project>/<session>/subagents/agent-<id>.jsonl` (a task's output file can be empty). Every
    browser call becomes a step of plain Playwright code: a ref click is found by its role and name from the agent's
    last `find`/`read_page`, a coordinate click is scaled to the replay window, a call it cannot translate (tabs, an
    unknown ref) becomes a step that fails loudly. Read the file before running it: it holds what the agent typed.
+   `record` reads both the pane's tool calls and `agent-browser` commands in Bash calls (`@eN` refs come from the last
+   `snapshot` output, and `NAME=value` set earlier in the same call is filled in; an `eval --stdin` file it cannot read now, a loop variable, `drag`, `--new-tab` are refused).
 2. `node "${CLAUDE_SKILL_DIR}/replay.mts" run <dir>/scenario.ts <newDir> [--project <dir>] [--state <file>]`: one
    headless window, the project's `signIn.visit` first, then the steps; `result.json` gives each step's time against
    the agent's, shots, saved page text, console errors and failed calls. It stops at the first failed step. Writes are
@@ -139,8 +141,8 @@ loading, a running demo) is read at another moment: add a `page.waitForTimeout` 
   script. A state shot in a slow environment (an empty list beside a count) may be mid-load: re-shoot first. A blocked
   write (`blocked` on a click) can leave its shot showing an error the app would not show.
 - The walk uses one account: it never switches roles. Another role is a separate run, one at a time.
-- A walk cannot reach forms after input, popups behind an unsafe label, row menus, live calls or sends: those stay a pane
-  scenario (`makarasty:fleet-scenario`), one at a time, after the walk.
+- A walk cannot reach forms after input, popups behind an unsafe label, row menus, live calls or sends: those stay a
+  scenario (`makarasty:fleet-scenario`, its own agent-browser session each), after the walk.
 - While it runs, the run folder holds the signed-in session (`login.json`); the run deletes it when it ends. A run killed from outside can leave it: delete it, and keep it out of reports and repositories.
 - Playwright comes from the project (root or one folder down), `WALK_PLAYWRIGHT`, or `<config dir>/makarasty/walk-deps`;
   the browser is `WALK_CHROMIUM`, else `AGENT_BROWSER_EXECUTABLE_PATH` (the agents' Helium), else Playwright's own build,

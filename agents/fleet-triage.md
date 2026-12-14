@@ -31,7 +31,7 @@ with unreached entries is never reported clean, whatever its finding count.
 
 1. Findings whose `evidence` is empty, or is prose rather than a `file:line`, a reproducing expression, or
    three readings with spread and machine load.
-2. Every finding from a worker that also has a `.blocked` file. That worker's pane never composited, so
+2. Every finding from a worker that also has a `.blocked` file. That worker's desktop pane never composited (only a pane driver, `fleet-naive-user`, writes `.blocked` for it), so
    its observations are artifacts.
 
 Both categories reach the report with their counts and reasons. A finding that disappears without a count

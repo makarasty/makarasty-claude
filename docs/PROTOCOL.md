@@ -7,7 +7,7 @@ than restating it, so changing the shape is a one file edit.
 
 **Mission** is the whole job the operator wants done. **Brief** is one worker's slice of it, written as a
 file. **Worker** is a session that runs one brief (opt-in separate chats; in one chat it is a background subagent on a slot running one task, `ONECHAT.md`). **Wave** is a batch of workers started together.
-**Blind** describes a worker whose browser pane is not compositing, so everything it observes is false.
+**Blind** describes a worker whose desktop Browser pane is not compositing, so everything it observes is false. Only a worker that drives the pane (`fleet-naive-user`) can be blind; the browser agents run headless `agent-browser` sessions that draw whatever is on screen [M129].
 
 Workers are fire and forget. They read a brief, write findings, and exit. **Nothing a run produces travels
 by message**, because a file has an address and a session handle does not: a worker that dies leaves its
@@ -33,7 +33,7 @@ stopped; recover is for one that no longer exists.**
 
 ## A worker gets exactly one interactive question
 
-**The only thing a worker may ask the operator directly is to display its Browser pane.** Nothing else.
+**The only thing a worker may ask the operator directly is to display its Browser pane, and only a worker that drives the desktop pane (`fleet-naive-user`) ever does.** Nothing else. A worker on an `agent-browser` session has no pane to display and asks nothing.
 
 In a fleet the operator is looking at one chat out of five or ten, usually the planner's. A worker that
 opens a second interactive question sits there unanswered, holding a claimed task, while its chat is not
@@ -119,7 +119,7 @@ directly 2026-08-28, and in the same run the workers that stayed alive were the 
 after turn, by their own backgrounded subagents finishing.
 
 That wake is also the only timeout a fleet has. A subagent that never returns, an answer that never
-arrives, a pane nobody displays: in every one of those the session is waiting on an event that may not
+arrives, a desktop pane nobody displays: in every one of those the session is waiting on an event that may not
 come, and the armed wake is what turns a permanent stall into a decision made two minutes later.
 
 **Wait for the event, not for a clock [M52].** A background command or an `Agent` with `run_in_background`
@@ -156,7 +156,7 @@ So a clock **reads the disk that closes its obligation, and exits when it sees i
 | Clock | Guards | Exits when |
 |---|---|---|
 | `fleet.sh clock <run> <chip> <task> <budget>` | one claimed task | `tasks/done/<task>`, `<chip>.done`, `<chip>.blocked`, `<chip>.retired` or `FINISHED` appears, checked every `clock_poll_seconds` (30 in `calibration.json`); the budget does not run down while `PAUSED` stands |
-| `sleep 90; echo regate` | a pane that is not displayed | the gate reads live and the `.waiting` marker goes |
+| `sleep 90; echo regate` | a desktop pane that is not displayed (`fleet-naive-user`) | the gate reads live and the `.waiting` marker goes |
 | the `until` wake in `fleet-run` | a queue that is not finished: `drained` exit 5, `next` exit 7 | the ready, done or cleared set changes, `queue-open` goes, or `FINISHED` appears |
 
 One clock per obligation, and never a second for an obligation that already has one.
@@ -373,6 +373,8 @@ that does not start a segment (PowerShell `(npm t)`), a quote or backslash insid
 `difftool`, `--upload-pack`, `grep -O`) and the variables `PAGER`, `EDITOR`, `VISUAL`, `GIT_EDITOR`, `HOME`, any `GIT_*`, `XDG_*` or `LD_*`, `PATH`, `BASH_ENV`, `ENV`, `IFS` and `SHELLOPTS`
 set in front of a command; it allows other plain `VAR=value` words and a trailing
 `| head|tail|cat|wc|grep`. The browser tools gated are the Claude Browser pane and Claude in Chrome only;
+`agent-browser` runs through Bash, which a pause holds like any shell command, except
+`agent-browser-local --session <name> close`, which stays allowed so a paused worker can give its memory back;
 Playwright, chrome-devtools, puppeteer, computer-use and every other MCP tool are not gated. A subagent's tool calls carry its parent's session, so they stop the same way (the
 subagent field read is `agent_id`, unverified against a live payload), and `Agent`/`Task` are refused from
 the start. The worker stops its subagents and background shells with `TaskStop`, commits work in progress,
@@ -405,7 +407,7 @@ the same coordinator carries on. `landed`, `drained`, `next`, the watch and the 
 chip as finished, and a retired chip is held by the hooks before any PAUSED check, resume or not, with "you
 were retired: end this turn with one line, commit nothing, start nothing" (`next`, `drained` and `paused`
 exit 9 or say the same); only closing what it started passes (`tabs_close`, `tabs_context`, `preview_stop`,
-`preview_list`; `TaskStop` is never held). A retired chat is not reused: its hold ends only when the run lands (`FINISHED`, or
+`preview_list`, `agent-browser-local --session <name> close`; `TaskStop` is never held). A retired chat is not reused: its hold ends only when the run lands (`FINISHED`, or
 the run directory is gone). A resumed worker carries on with the claim it holds and calls `next` only if it
 holds none; `next` refuses a second claim (exit 2, naming the held one), except one repo task beside a pane worker's pane task. Without `--take-over` the run stays
 paused until someone resumes it.
@@ -684,7 +686,7 @@ A worker writes `<chip-id>.done` as its final act, after the findings file is cl
 separate because the existence of a findings file says nothing about whether the worker was still writing
 to it, and the planner treats the marker as permission to read.
 
-A worker that stayed blind writes `<chip-id>.blocked` instead, holding one line naming what it could not
+A worker that stayed blind (a desktop-pane driver, see "Blind" above) writes `<chip-id>.blocked` instead, holding one line naming what it could not
 see, and writes no findings at all. Collection reports blocked workers separately. A run that reads
 "clean" while a third of it saw nothing is worse than no run.
 
@@ -694,8 +696,8 @@ A worker that stops to ask the operator something writes `<chip-id>.waiting` fir
 naming what it needs, and deletes it once the answer arrives.
 
 Without it a worker blocked on a question is indistinguishable from a worker doing its job: no new files
-either way, and the run simply takes longer for no visible reason. The most common case is a pane that was
-never displayed, where the worker is correctly refusing to guess and is waiting for a person who does not
+either way, and the run simply takes longer for no visible reason. The most common case is a desktop pane that was
+never displayed (a `fleet-naive-user` worker), where the worker is correctly refusing to guess and is waiting for a person who does not
 know they are being waited on.
 
 The marker turns a silent stall into a named one, and it is the only thing on disk that can.
@@ -724,7 +726,7 @@ yours from your own machine):
 - Actions reserved for the operator: anything that dials, charges, ships, or messages a real person
 - Verification cost: full test suite 63s, full typecheck 30s, both memory heavy
 - Accelerators present: rg, sg, bun. Absent: fd, jq.
-- Concurrency: pane lane max 10 (display), repo lane max 10 (16 GB / 16 cores), verify lane 1
+- Concurrency: pane lane by memory (`fleet.sh width`, about 1.3 GB a browser session [M129]), repo lane max 10 (16 GB / 16 cores), verify lane 1
 - Subscription: max tier, rate limits are not the binding constraint on this machine
 - Design tokens: src/styles/tokens.css (optional; read into the design probe's scale by critique)
 ```
@@ -740,9 +742,10 @@ services, whatever `start:` says. A project with no services leaves the line out
 is why `fleet-init` converts one.
 
 **The concurrency line is per lane, and the two numbers come from different places.** The pane number is
-how many Browser panes the operator's display holds; the repo number is what the machine holds. Writing
-one number for both is how a run caps its file work at the width of a monitor. `fleet-init` measures the
-machine and asks the operator for the display and the subscription tier once, so no planner has to guess
+how many headless browser sessions the free memory holds (`fleet.sh width` prints it from `browser_session_gb`);
+`fleet-naive-user` alone is held to the one desktop pane, one at a time. The repo number is what the machine holds. Writing
+one number for both is how a run caps its file work at the width of a browser. `fleet-init` measures the
+machine and asks the operator for the subscription tier once, so no planner has to guess
 and no worker has to ask.
 
 Absent that file, each command discovers what it can and says plainly what it could not find. Guessing at

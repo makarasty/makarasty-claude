@@ -512,9 +512,9 @@ function width(c: Ctx): number {
   const ceil = calint(c, 'repo_worker_ceiling', 12);
   let why = `free memory less the ${reserve} GB the operator keeps, ceiling ${ceil}`;
   const loader = loadScript();
+  let free = NaN;
   if (loader) {
     const j = spawnSync(process.execPath, [loader, '--json'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).stdout || '';
-    let free = NaN;
     try { const census = parseJson(j); free = Number(isObj(census) ? census['freeGB'] : undefined); } catch { /* no reading */ }
     if (Number.isFinite(free)) cap = Math.max(1, Math.min(Math.floor(free - reserve), ceil));
     else why = 'the memory census gave no free-memory figure, so the default';
@@ -525,9 +525,11 @@ function width(c: Ctx): number {
   out(`REPO_WORKERS ${n}\n`);
   out(`  ready repo tasks ${ready}, one worker per ${per} -> ${want}\n`);
   out(`  machine cap ${cap} (${why})\n`);
-  // One chat (slots/) has one browser pane, the coordinator's, so its pane lane is one subagent wide.
-  out(isDir(`${c.run}/slots`) ? '  the pane lane is 1 in one chat: browser subagents share its one pane, one at a time [M42]; the verify lane is 1\n'
-    : `  pane lane: 1 in one chat (browser subagents share its one pane [M42]); with separate chats it starts at ${cal(c, 'pane_workers_default', '2')} and is bound by memory, not by the display [M33]; the verify lane is 1\n`);
+  // Each browser subagent opens its own headless agent-browser session, which draws with nothing on screen
+  // [M129], so the lane is bound by memory alone. fleet-naive-user still needs the desktop pane: one at a time.
+  const gb = Number(cal(c, 'browser_session_gb', '1.3'));
+  const panes = Number.isFinite(free) ? String(Math.max(1, Math.floor((free - reserve) / gb))) : 'free memory less the reserve, over';
+  out(`  pane lane: ${panes} browser subagents at once, each in its own agent-browser session at about ${gb} GB [M129]; fleet-naive-user takes the one desktop pane, one at a time; the verify lane is 1\n`);
   out('  every constant above comes from calibration.json\n');
   return 0;
 }

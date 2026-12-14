@@ -220,7 +220,7 @@ entirely in forgetting.
 
 ## Read `.blocked` as an absence, not a pass
 
-It means that worker's pane never composited, so it wrote no findings. Say so in the summary, by name. A
+It means that worker's desktop pane (a `fleet-naive-user` check) never composited, so it wrote no findings; an agent-browser subagent has no such marker. Say so in the summary, by name. A
 run reporting clean while a third of it saw nothing is worse than no run, and the marker is the only place
 that shows it.
 

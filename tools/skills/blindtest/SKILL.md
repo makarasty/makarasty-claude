@@ -20,7 +20,7 @@ Live mode (the default) needs a browser pane (its users are the `makarasty-tools
   that would change data ends before the final confirm, on a seed account or data the person says is
   disposable.
 - **Role**: the job the real users have ("clinic receptionist"). Users know the job, not the app.
-- **Screen**: the route, reached logged in (`/makarasty:fleet-login` first when the pane is not), with the
+- **Screen**: the route, reached logged in (`/makarasty:fleet-login pane` first when the pane is not), with the
   data a user would see, in this chat's foreground tab.
 - **Users**: three fresh `makarasty-tools:blind-user` agents, one `sonnet` and two `haiku`, each call with
   its `model`, `effort: high` for the sonnet and `effort: medium` for the haiku ones and `run_in_background: false`, one after another, since one chat has one

@@ -63,7 +63,7 @@ between a free wait and a wait that costs a model turn every few seconds.
 
 **8. A session can ask the operator a question.**
 
-Needed exactly once per worker, for a pane that was never displayed. Everything else routes through the
+Needed exactly once per worker, for a desktop pane that was never displayed (only `fleet-naive-user` drives it now). Everything else routes through the
 planner by file. A harness without an interactive question needs the operator watching for `.waiting`
 markers instead.
 
@@ -135,7 +135,7 @@ them elsewhere.
    claimers, exactly one winner, later attempts refused.
 4. Re-measure the delegation ratio in `MODELS.md`. It is a number from one host, not a law.
 5. Re-measure the concurrency ceiling **per lane**. On this one the pane lane's ceiling was the operator's
-   screen and the repo lane's was the machine, and the two numbers differ enormously in size.
+   screen (now memory, about 1.3 GB a browser session [M129]) and the repo lane's was the machine, and the two numbers differ enormously in size.
 6. Keep the finding schema and the evidence contract unchanged. They are the part with no host dependency
    at all, and they are why a run from a year ago can still be read.
 

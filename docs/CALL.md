@@ -38,7 +38,7 @@ is why the script carries a numbers table and the gate refuses a digit in a spok
 Split by **source**, the `research` axis: this subsystem's code, the vendor's documents held in the
 repository, the stored responses or the database for measurements, the previous call's notes, the letters
 exchanged. Splitting by question makes every worker read everything. A source that lives behind the
-running application is a pane task only when the operator says a pane is worth it; a query tool named in
+running application is a pane-lane task (a browser) only when the operator says a browser is worth it; a query tool named in
 `FLEET.md` is the repo lane.
 
 Isolation: none. A facts task writes one new file and edits nothing; the script task writes two. There is

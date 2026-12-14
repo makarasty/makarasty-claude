@@ -1,10 +1,12 @@
 #!/usr/bin/env node
-// Turns a browser scenario an agent walked once in the Claude desktop browser pane into a script a headless Chromium
-// replays: a model turn per step costs 7-10 s, the same step in Playwright about half a second.
+// Turns a browser scenario an agent walked once (in the Claude desktop browser pane, or with the agent-browser CLI from
+// the Bash tool) into a script a headless Chromium replays: a model turn per step costs 7-10 s, the same step in
+// Playwright about half a second.
 //   node replay.mts record <transcript.jsonl> <scenario.ts>
 //   node replay.mts run <scenario.ts> <outDir> [--project <dir>] [--state <storageState.json>] [--allow-writes] [--allow-remote] [--headed]
 // `record` reads the Claude Code transcript and writes one step per browser tool call (each action of a browser_batch
-// too); a call that cannot be translated becomes a step that throws "not replayable: <why>", never a silent skip.
+// and each agent-browser command of a Bash call too); a call that cannot be translated becomes a step that throws
+// "not replayable: <why>", never a silent skip.
 // `run` imports that module, replays the steps in a fresh context and writes <outDir>/result.json.
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
@@ -56,7 +58,7 @@ function textOf(content: unknown): string {
         .join('\n');
 }
 
-/** The browser tool calls of a transcript in order, each with the result that came back for it, and the first line's time. */
+/** The browser tool calls of a transcript in order (pane tools, and Bash calls that mention agent-browser), each with the result that came back for it, and the first line's time. */
 export function readCalls(jsonl: string): { calls: Call[]; firstMs: number | null } {
     const calls = new Map<string, Call>();
     const results = new Map<string, { ms: number | null; text: string; failed: boolean }>();
@@ -80,7 +82,9 @@ export function readCalls(jsonl: string): { calls: Call[]; firstMs: number | nul
             const id = str(get(item, 'id')) ?? '';
             const name = str(get(item, 'name')) ?? '';
             const input = get(item, 'input');
-            if (type === 'tool_use' && name.startsWith(TOOL_PREFIX) && isRec(input) && !calls.has(id)) calls.set(id, { id, name: name.slice(TOOL_PREFIX.length), input, resultMs: null, result: '', failed: false });
+            const pane = name.startsWith(TOOL_PREFIX);
+            const bash = name === 'Bash' && str(get(input, 'command'))?.includes('agent-browser') === true;
+            if (type === 'tool_use' && (pane || bash) && isRec(input) && !calls.has(id)) calls.set(id, { id, name: pane ? name.slice(TOOL_PREFIX.length) : name, input, resultMs: null, result: '', failed: false });
             const useId = str(get(item, 'tool_use_id'));
             // A line can be written twice (a sidechain wrapper): the first copy that carries a time is the one kept.
             if (type === 'tool_result' && useId !== undefined && results.get(useId)?.ms == null)
@@ -113,23 +117,52 @@ const unquote = (q: string): string => {
     }
 };
 
-/** Every element line of a read_page or find result, by ref. */
-export function parseElements(text: string): Map<string, El> {
+/** The elements of one listing by ref; `nth` counts the earlier ones with the same role, name and placeholder. */
+function indexElements(items: Iterable<{ ref: string; role: string; name: string; placeholder: string }>): Map<string, El> {
     const out = new Map<string, El>();
     const seen = new Map<string, number>();
+    for (const { ref, role, name, placeholder } of items) {
+        const key = JSON.stringify([role, name, placeholder]);
+        const nth = seen.get(key) ?? 0;
+        seen.set(key, nth + 1);
+        out.set(ref, { role, name, placeholder, nth });
+    }
+    return out;
+}
+
+/** Every element line of a read_page or find result, by ref. */
+export function parseElements(text: string): Map<string, El> {
+    const items: { ref: string; role: string; name: string; placeholder: string }[] = [];
     for (const line of text.split('\n')) {
         const m = EL_LINE.exec(line);
         if (!m) continue;
         const ph = /placeholder=("(?:[^"\\]|\\.)*")/u.exec(m[4] ?? '');
-        const role = m[1] ?? '';
-        const name = m[2] === undefined ? '' : unquote(m[2]);
-        const placeholder = ph?.[1] === undefined ? '' : unquote(ph[1]);
-        const key = JSON.stringify([role, name, placeholder]);
-        const nth = seen.get(key) ?? 0;
-        seen.set(key, nth + 1);
-        out.set(m[3] ?? '', { role, name, placeholder, nth });
+        items.push({ ref: m[3] ?? '', role: m[1] ?? '', name: m[2] === undefined ? '' : unquote(m[2]), placeholder: ph?.[1] === undefined ? '' : unquote(ph[1]) });
     }
-    return out;
+    return indexElements(items);
+}
+
+// agent-browser's snapshot: `- button "Features" [expanded=false, ref=e13]`, `- link "Blog" [ref=e17]:`.
+const SNAP_LINE = /^\s*- ([A-Za-z][\w-]*)(?: ("(?:[^"\\]|\\.)*"))?((?: \[[^\]]*\])*)/u;
+
+/** Every element line of an agent-browser snapshot, by ref (`e13`); `snapshot --json` prints the tree inside data.snapshot. */
+export function parseSnapshot(text: string): Map<string, El> {
+    let tree = text;
+    try {
+        const whole: unknown = JSON.parse(text.trim());
+        const inner = get(get(whole, 'data'), 'snapshot');
+        if (typeof inner === 'string') tree = inner;
+    } catch {
+        /* plain text, the usual case */
+    }
+    const items: { ref: string; role: string; name: string; placeholder: string }[] = [];
+    for (const line of tree.split('\n')) {
+        const m = SNAP_LINE.exec(line);
+        const ref = /ref=(e\d+)/u.exec(m?.[3] ?? '')?.[1];
+        if (!m || ref === undefined) continue;
+        items.push({ ref, role: m[1] ?? '', name: m[2] === undefined ? '' : unquote(m[2]), placeholder: '' });
+    }
+    return indexElements(items);
 }
 
 // The ARIA roles read_page prints that Playwright's getByRole knows; `image` is its `img`. Anything else (generic, label)
@@ -147,6 +180,10 @@ const refuse = (why: string): never => {
 
 interface State {
     els: Map<string, El>;
+    /** The latest agent-browser snapshot: its refs (`e13`) are renumbered by every snapshot, so it replaces the one before. */
+    snap: Map<string, El>;
+    /** The output of the Bash call being translated, where a `snapshot` command in it printed its tree. */
+    callResult: string;
     viewport: Size;
     defaultViewport: Size;
     frame: Size | null;
@@ -155,10 +192,10 @@ interface State {
 // U+2028 and U+2029 pass JSON.stringify as they are and end a line inside a comment: escaped, so no transcript text runs as code.
 const lit = (v: unknown): string => JSON.stringify(v).replace(/\u2028/gu, '\\u2028').replace(/\u2029/gu, '\\u2029');
 
-/** The Playwright expression for an element the agent named by ref; the ref means the latest read_page or find that listed it. */
-function locatorOf(ref: string, st: State): { code: string; role: string } {
-    const el = st.els.get(ref);
-    if (!el) return refuse(`${ref} is in no earlier read_page or find result, so its role and name are unknown`);
+/** The Playwright expression for an element the agent named by ref; the ref means the latest listing that held it (`from` names the tool for the error). */
+function locatorOf(ref: string, els: Map<string, El>, from: string): { code: string; role: string } {
+    const el = els.get(ref);
+    if (!el) return refuse(`${ref} is in no earlier ${from} result, so its role and name are unknown`);
     const role = el.role === 'image' ? 'img' : el.role;
     const cut = el.name.length >= NAME_CUT;
     const exact = cut ? '' : ', exact: true';
@@ -202,15 +239,18 @@ function heldKeys(input: Rec): string[] {
     return keys;
 }
 
+// A held key reaches the mouse events of the click: Playwright's mouse has no modifiers option, its keyboard state is what the click reads.
+const holding = (held: string[], lines: string[]): string[] =>
+    held.length === 0 ? lines : [...held.map((k) => `await page.keyboard.down(${lit(k)});`), ...lines, ...[...held].reverse().map((k) => `await page.keyboard.up(${lit(k)});`)];
+
 function click(action: string, input: Rec, st: State): string[] {
     const held = heldKeys(input);
-    // A held key reaches the mouse events of the click: Playwright's mouse has no modifiers option, its keyboard state is what the click reads.
-    const around = (lines: string[]): string[] => (held.length === 0 ? lines : [...held.map((k) => `await page.keyboard.down(${lit(k)});`), ...lines, ...[...held].reverse().map((k) => `await page.keyboard.up(${lit(k)});`)]);
+    const around = (lines: string[]): string[] => holding(held, lines);
     const ref = str(input['ref']);
     const kind = action.replace('left_click', 'click');
     const opts = kind === 'right_click' ? '{ button: \'right\' }' : kind === 'triple_click' ? '{ clickCount: 3 }' : '';
     if (ref !== undefined) {
-        const { code } = locatorOf(ref, st);
+        const { code } = locatorOf(ref, st.els, 'read_page or find');
         if (kind === 'hover') return around([`await ${code}.hover();`]);
         if (kind === 'double_click') return around([`await ${code}.dblclick();`]);
         return around([`await ${code}.click(${opts});`]);
@@ -273,7 +313,7 @@ function computer(input: Rec, st: State): string[] {
 function formInput(input: Rec, st: State): string[] {
     const ref = str(input['ref']);
     if (ref === undefined) return refuse('form_input without a ref');
-    const { code, role } = locatorOf(ref, st);
+    const { code, role } = locatorOf(ref, st.els, 'read_page or find');
     const value = input['value'];
     if (role === 'checkbox' || role === 'switch' || role === 'radio') {
         const on = value === true || (typeof value === 'string' && /^(true|1|yes|on|checked)$/iu.test(value));
@@ -333,6 +373,620 @@ function translate(name: string, input: Rec, result: string, st: State): string[
     }
 }
 
+// ---- record: agent-browser commands in a Bash call ----
+
+interface Word {
+    v: string;
+    /** Made by a variable, `$(...)` or a backtick: the value is not in the transcript. */
+    dyn: boolean;
+    quoted: boolean;
+    /** A redirection operator (`<`, `<<`, `<<-`, `<<<`, `>`): the next word is its target. */
+    op?: string;
+}
+interface Stdin {
+    text: string;
+    dyn: boolean;
+}
+interface Stmt {
+    args: Word[];
+    /** The previous statement's output is this one's input. */
+    fromPipe: boolean;
+    stdin: Stdin | null;
+    stdinFile: Word | null;
+}
+
+const isFlag = (v: string): boolean => /^-[A-Za-z-]/u.test(v);
+const EXPANDS = /[A-Za-z_{(0-9@*#?!$]/u;
+
+/** The end of the `$( ... )` that opens at `from`; nesting is counted, quotes inside are not read. */
+function groupEnd(src: string, from: number): number {
+    let depth = 0;
+    for (let i = from; i < src.length; i++) {
+        const c = src.charAt(i);
+        if (c === '(') depth++;
+        else if (c === ')' && --depth === 0) return i;
+    }
+    return src.length - 1;
+}
+
+/** `$NAME` or `${NAME}` at `at` when NAME was assigned a literal earlier in the same command line: its value, and where the reference ends. */
+function variable(src: string, at: number, vars: Map<string, string>): { value: string; end: number } | undefined {
+    const m = /^\$(?:([A-Za-z_]\w*)|\{([A-Za-z_]\w*)\})/u.exec(src.slice(at, at + 80));
+    const value = vars.get(m?.[1] ?? m?.[2] ?? '');
+    return m === null || value === undefined ? undefined : { value, end: at + m[0].length - 1 };
+}
+
+/** The inside of the double quotes that open before `from`: the text, whether a shell expansion is in it, and where the closing quote is. */
+function doubleQuoted(src: string, from: number, vars: Map<string, string>): { text: string; dyn: boolean; end: number } {
+    let text = '';
+    let dyn = false;
+    let i = from;
+    for (; i < src.length && src.charAt(i) !== '"'; i++) {
+        const d = src.charAt(i);
+        const e = src.charAt(i + 1);
+        if (d === '\\' && e !== '' && '"\\$`\n'.includes(e)) {
+            if (e !== '\n') text += e;
+            i++;
+        } else if (d === '$' && e === '(') {
+            const end = groupEnd(src, i + 1);
+            text += src.slice(i, end + 1);
+            dyn = true;
+            i = end;
+        } else if (d === '$' && variable(src, i, vars) !== undefined) {
+            const v = variable(src, i, vars);
+            text += v?.value ?? '';
+            i = v?.end ?? i;
+        } else {
+            dyn ||= d === '`' || (d === '$' && EXPANDS.test(e));
+            text += d;
+        }
+    }
+    return { text, dyn, end: i };
+}
+
+/** The lines of a heredoc that starts at `from`, up to its delimiter line (tabs before it are ignored with `<<-`), and where the next line starts. */
+function heredocBody(src: string, from: number, delim: string, strip: boolean): { text: string; next: number } {
+    const lines: string[] = [];
+    let p = from;
+    while (p < src.length) {
+        let e = src.indexOf('\n', p);
+        if (e < 0) e = src.length;
+        const raw = src.slice(p, e).replace(/\r$/u, '');
+        const line = strip ? raw.replace(/^\t+/u, '') : raw;
+        p = e + 1;
+        if (line === delim) break;
+        lines.push(line);
+    }
+    return { text: lines.join('\n'), next: p };
+}
+
+/** A Bash command line as statements: words with quotes resolved, redirections apart, heredoc bodies read. Not a full shell; a word it cannot know is marked `dyn`. */
+function shellStatements(src: string): Stmt[] {
+    const out: Stmt[] = [];
+    const heredocs: { stmt: Stmt; delim: Word; strip: boolean }[] = [];
+    // `NAME=value` statements of this command line: a later `$NAME` is the value. A value that is itself an expansion is not stored, so its uses stay dyn.
+    const vars = new Map<string, string>();
+    let words: Word[] = [];
+    let cur = '';
+    let has = false;
+    let dyn = false;
+    let quoted = false;
+    let pipe = false;
+    const reset = (): void => {
+        cur = '';
+        has = false;
+        dyn = false;
+        quoted = false;
+    };
+    const endWord = (): void => {
+        if (has) words.push({ v: cur, dyn, quoted });
+        reset();
+    };
+    // `2>&1` and `2>file`: the number before the operator is a file descriptor, not an argument.
+    const op = (v: string): void => {
+        if (has && !quoted && /^\d+$/u.test(cur)) reset();
+        endWord();
+        words.push({ v, dyn: false, quoted: false, op: v });
+    };
+    const endStmt = (toPipe: boolean): void => {
+        endWord();
+        if (words.length > 0 && words.every((w) => w.op === undefined && !w.dyn && /^[A-Za-z_]\w*=/u.test(w.v))) {
+            for (const w of words) vars.set(w.v.slice(0, w.v.indexOf('=')), w.v.slice(w.v.indexOf('=') + 1));
+        }
+        if (words.length > 0) {
+            const stmt: Stmt = { args: [], fromPipe: pipe, stdin: null, stdinFile: null };
+            let redirect: string | undefined;
+            for (const w of words) {
+                if (w.op !== undefined) redirect = w.op;
+                else if (redirect === undefined) stmt.args.push(w);
+                else {
+                    if (redirect === '<') stmt.stdinFile = w;
+                    else if (redirect === '<<<') stmt.stdin = { text: `${w.v}\n`, dyn: w.dyn };
+                    else if (redirect === '<<' || redirect === '<<-') heredocs.push({ stmt, delim: w, strip: redirect === '<<-' });
+                    redirect = undefined;
+                }
+            }
+            out.push(stmt);
+        }
+        words = [];
+        pipe = toPipe;
+    };
+    for (let i = 0; i < src.length; i++) {
+        const c = src.charAt(i);
+        const next = src.charAt(i + 1);
+        if (c === '\\') {
+            i++;
+            if (next !== '\n' && next !== '') {
+                cur += next;
+                has = true;
+            }
+        } else if (c === "'") {
+            const end = src.indexOf("'", i + 1);
+            const stop = end < 0 ? src.length : end;
+            cur += src.slice(i + 1, stop);
+            has = quoted = true;
+            i = stop;
+        } else if (c === '"') {
+            has = quoted = true;
+            const inner = doubleQuoted(src, i + 1, vars);
+            cur += inner.text;
+            dyn ||= inner.dyn;
+            i = inner.end;
+        } else if (c === '$' && next === '(') {
+            const end = groupEnd(src, i + 1);
+            cur += src.slice(i, end + 1);
+            has = dyn = true;
+            i = end;
+        } else if (c === '$' && variable(src, i, vars) !== undefined) {
+            const v = variable(src, i, vars);
+            cur += v?.value ?? '';
+            has = true;
+            i = v?.end ?? i;
+        } else if (c === '$' || c === '`') {
+            if (c === '`' || EXPANDS.test(next) || next === "'" || next === '"') dyn = true;
+            cur += c;
+            has = true;
+        } else if (c === '\n') {
+            endStmt(false);
+            // A heredoc's body starts on the line after the one that names it, and ends at its delimiter line.
+            let p = i + 1;
+            for (const h of heredocs) {
+                const body = heredocBody(src, p, h.delim.v, h.strip);
+                p = body.next;
+                h.stmt.stdin = { text: body.text, dyn: !h.delim.quoted && /[$`]/u.test(body.text) };
+            }
+            if (heredocs.length > 0) i = p - 1;
+            heredocs.length = 0;
+        } else if (c === ';' || c === '(' || c === ')') endStmt(false);
+        else if (c === '&' && next === '>') {
+            i += src.charAt(i + 2) === '>' ? 2 : 1;
+            op('>');
+        } else if (c === '&') {
+            if (next === '&') i++;
+            endStmt(false);
+        } else if (c === '|') {
+            const or = next === '|';
+            if (or || next === '&') i++;
+            endStmt(!or);
+        } else if (c === '>') {
+            if (next === '&') {
+                // 2>&1: the descriptor before it and the one after it are not arguments.
+                if (has && !quoted && /^\d+$/u.test(cur)) reset();
+                endWord();
+                i++;
+                while (/[\d-]/u.test(src.charAt(i + 1))) i++;
+            } else {
+                if (next === '>') i++;
+                op('>');
+            }
+        } else if (c === '<') {
+            if (src.startsWith('<<<', i)) {
+                i += 2;
+                op('<<<');
+            } else if (next === '<') {
+                const strip = src.charAt(i + 2) === '-';
+                i += strip ? 2 : 1;
+                op(strip ? '<<-' : '<<');
+            } else op('<');
+        } else if (c === '#' && !has) {
+            while (i + 1 < src.length && src.charAt(i + 1) !== '\n') i++;
+        } else if (c === ' ' || c === '\t' || c === '\r') endWord();
+        else {
+            cur += c;
+            has = true;
+        }
+    }
+    endStmt(false);
+    return out;
+}
+
+// agent-browser, agent-browser-local, with a path, .bat/.cmd/.exe, behind a `cmd //c` or `NAME=value` prefix.
+const AB_PROGRAM = /(?:^|[\\/])agent-browser(?:-local)?(?:\.(?:bat|cmd|exe))?$/iu;
+
+interface AbRun {
+    words: Word[];
+    stdin: Stdin | null;
+    stdinFile: Word | null;
+}
+
+/** The agent-browser invocations of one Bash command line, each with the input the shell gave it. */
+function abRuns(command: string): AbRun[] {
+    const stmts = shellStatements(command);
+    const runs: AbRun[] = [];
+    stmts.forEach((s, i) => {
+        let w = s.args;
+        // A loop or condition keyword before the command (`do $A open ...`): the loop's own variable stays unresolved, so the command is refused, not missed.
+        while (w[0] !== undefined && /^(?:do|then|else|elif|if|while|until|!|time)$/u.test(w[0].v)) w = w.slice(1);
+        while (w[0] !== undefined && !w[0].quoted && /^[A-Za-z_]\w*=/u.test(w[0].v)) w = w.slice(1);
+        if (/^cmd(?:\.exe)?$/iu.test(w[0]?.v ?? '') && /^\/{1,2}c$/iu.test(w[1]?.v ?? '')) w = w.slice(2);
+        const prog = w[0];
+        if (prog === undefined || !AB_PROGRAM.test(prog.v)) return;
+        // `cat <<'EOF' | agent-browser eval --stdin` and `echo '[...]' | agent-browser batch`: the input is the earlier statement's.
+        const prev = s.fromPipe ? stmts[i - 1] : undefined;
+        const piped: Stdin | null = prev === undefined ? null : (prev.stdin ?? (prev.args[0]?.v === 'echo' ? { text: prev.args.slice(1).map((a) => a.v).join(' '), dyn: prev.args.some((a) => a.dyn) } : null));
+        runs.push({ words: w.slice(1), stdin: s.stdin ?? piped, stdinFile: s.stdinFile });
+    });
+    return runs;
+}
+
+// Options that go before or after any command. Ignored ones do not change what the page does; noted ones do, and the step says they were dropped.
+const GLOBAL_BOOL = new Set([
+    '--json', '--headed', '--annotate', '--ignore-https-errors', '--allow-file-access', '--webgpu', '--no-webmcp', '--auto-connect', '--no-auto-connect', '--pin-tab', '--no-pin-tab', '--content-boundaries',
+    '--confirm-interactive', '--relaunch', '--no-ca-cert', '--use-system-ca', '--restore',
+]);
+const GLOBAL_VALUE = new Set([
+    '--session', '--namespace', '--executable-path', '--args', '--screenshot-dir', '--screenshot-quality', '--screenshot-format', '--hide-scrollbars', '--input-mode', '--max-output', '--timeout', '--idle-timeout',
+    '--cdp', '--cdp-headers', '--allowed-domains', '--capture', '--action-policy', '--confirm-actions', '--download-path', '--engine', '-p', '--provider', '--device', '--restore-save', '--restore-check-url',
+    '--restore-check-text', '--restore-check-fn', '--session-name', '--ca-cert',
+]);
+const GLOBAL_NOTED = new Set(['--headers', '--user-agent', '--init-script', '--enable', '--color-scheme', '--profile', '--state', '--proxy', '--proxy-bypass', '--extension']);
+
+interface Spec {
+    bool?: string[];
+    val?: string[];
+}
+interface Parsed {
+    pos: string[];
+    flag: Map<string, string>;
+}
+
+const splitFlag = (v: string): [string, string | undefined] => {
+    const eq = v.indexOf('=');
+    return eq > 0 ? [v.slice(0, eq), v.slice(eq + 1)] : [v, undefined];
+};
+
+/** True when `name` is a global option; `skipValue` says its value is the next word. */
+function globalFlag(name: string, noted: string[]): { skipValue: boolean } | undefined {
+    if (GLOBAL_BOOL.has(name)) return { skipValue: false };
+    if (GLOBAL_VALUE.has(name)) return { skipValue: true };
+    if (GLOBAL_NOTED.has(name)) {
+        noted.push(name);
+        return { skipValue: true };
+    }
+    return undefined;
+}
+
+/** The command and the words after it, once the leading global options are dropped. */
+function splitCommand(words: Word[], noted: string[]): { cmd: string; rest: Word[] } {
+    for (let i = 0; i < words.length; i++) {
+        const v = words[i]?.v ?? '';
+        if (!isFlag(v)) return { cmd: v.toLowerCase(), rest: words.slice(i + 1) };
+        const [name, inline] = splitFlag(v);
+        const g = globalFlag(name, noted);
+        if (g === undefined) return refuse(`the option ${name} before the command is not known`);
+        if (g.skipValue && inline === undefined) i++;
+    }
+    return { cmd: '', rest: [] };
+}
+
+/** Positional words and the command's own options; a global option is dropped, any other option is refused. */
+function parseArgs(words: Word[], spec: Spec, noted: string[]): Parsed {
+    const pos: string[] = [];
+    const flag = new Map<string, string>();
+    for (let i = 0; i < words.length; i++) {
+        const v = words[i]?.v ?? '';
+        if (v === '--') {
+            pos.push(...words.slice(i + 1).map((w) => w.v));
+            break;
+        }
+        if (!isFlag(v)) {
+            pos.push(v);
+            continue;
+        }
+        const [name, inline] = splitFlag(v);
+        if (spec.val?.includes(name) === true) {
+            flag.set(name, inline ?? words[i + 1]?.v ?? '');
+            if (inline === undefined) i++;
+        } else if (spec.bool?.includes(name) === true) flag.set(name, '');
+        else {
+            const g = globalFlag(name, noted);
+            if (g === undefined) return refuse(`the option ${name} is not translated`);
+            if (g.skipValue && inline === undefined) i++;
+        }
+    }
+    return { pos, flag };
+}
+
+const need = (pos: string[], n: number, what: string): void => {
+    if (pos.length !== n) refuse(`${what} takes ${n} argument${n === 1 ? '' : 's'} here, not ${pos.length}`);
+};
+
+/** agent-browser prepends https:// to a bare host; a local one is http (Playwright's goto takes no bare host). */
+function openUrl(raw: string): string {
+    if (/^[a-z][a-z0-9+.-]*:\/\//iu.test(raw) || /^(?:about|data|blob|file|javascript|chrome):/iu.test(raw)) return raw;
+    return `${/^(?:localhost|127\.0\.0\.1|\[::1\])(?::|\/|$)/iu.test(raw) ? 'http' : 'https'}://${raw}`;
+}
+
+/** The Playwright expression for a command's target: an `@e13` snapshot ref, or a selector. */
+function locate(raw: string, st: State): string {
+    if (raw === '') return refuse('a command without a target');
+    if (/^@e\d+$/u.test(raw)) return locatorOf(raw.slice(1), st.snap, 'snapshot').code;
+    if (raw.startsWith('@')) return refuse(`${raw} is not a snapshot ref`);
+    return `page.locator(${lit(raw)})`;
+}
+
+// The `find <locator> <value> [action] [text]` locators, as Playwright's.
+function findLocator(pos: string[], name: string | undefined, exact: boolean): { code: string; after: string[] } {
+    const [kind = '', first, ...more] = pos;
+    const opts = (extra: string[]): string => (extra.length === 0 ? '' : `, { ${extra.join(', ')} }`);
+    const exactOpt = exact ? ['exact: true'] : [];
+    if (first === undefined) return refuse(`find ${kind} needs a value`);
+    switch (kind) {
+        case 'role':
+            return { code: `page.getByRole(${lit(first)}${opts(name === undefined ? [] : [`name: ${lit(name)}`, ...exactOpt])})`, after: more };
+        case 'text':
+            return { code: `page.getByText(${lit(first)}${opts(exactOpt)})`, after: more };
+        case 'label':
+            return { code: `page.getByLabel(${lit(first)}${opts(exactOpt)})`, after: more };
+        case 'placeholder':
+            return { code: `page.getByPlaceholder(${lit(first)}${opts(exactOpt)})`, after: more };
+        case 'alt':
+            return { code: `page.getByAltText(${lit(first)}${opts(exactOpt)})`, after: more };
+        case 'title':
+            return { code: `page.getByTitle(${lit(first)}${opts(exactOpt)})`, after: more };
+        case 'testid':
+            return { code: `page.getByTestId(${lit(first)})`, after: more };
+        case 'first':
+        case 'last':
+            return { code: `page.locator(${lit(first)}).${kind}()`, after: more };
+        case 'nth': {
+            const [sel, ...rest] = more;
+            return /^\d+$/u.test(first) && sel !== undefined ? { code: `page.locator(${lit(sel)}).nth(${first})`, after: rest } : refuse('find nth needs an index and a selector');
+        }
+        default:
+            return refuse(`find ${kind} is not a locator replay knows`);
+    }
+}
+
+// Commands that only read the page, the session or the agent-browser setup: no step does anything, like read_page.
+const READ_ONLY = new Set([
+    'get', 'is', 'console', 'errors', 'vitals', 'skills', 'session', 'read', 'highlight', 'inspect', 'close', 'quit', 'exit', 'connect', 'a11y', 'trace', 'profiler', 'record', 'stream', 'help',
+]);
+
+interface AbStep {
+    tool: string;
+    body: string[];
+    url?: string | undefined;
+    /** Set when the command has no faithful translation. */
+    why?: string;
+}
+const nothing = (cmd: string): string[] => [`// ${cmd} reads the page or the session for the agent; there is nothing to do in the browser`];
+
+const windowsPath = (p: string): string => (process.platform === 'win32' ? p.replace(/^\/([a-z])\//iu, '$1:/') : p);
+
+/** The text a command reads from stdin: its heredoc, a file named at record time, or the piped line. */
+function stdinText(io: AbRun, what: string): string {
+    if (io.stdinFile !== null) {
+        if (io.stdinFile.dyn) return refuse(`${what} reads a file named by a shell expansion`);
+        try {
+            return readFileSync(windowsPath(io.stdinFile.v), 'utf8');
+        } catch {
+            return refuse(`${what} reads ${io.stdinFile.v}, which cannot be read now`);
+        }
+    }
+    if (io.stdin === null) return refuse(`${what} reads stdin and its command has no heredoc, file or pipe for it`);
+    if (io.stdin.dyn) return refuse(`the input of ${what} holds a shell expansion`);
+    return io.stdin.text;
+}
+
+/** One agent-browser command as steps; a refusal is a step of its own, so a batch loses only the item it cannot translate. */
+function abSteps(words: Word[], io: AbRun, st: State): AbStep[] {
+    const noted: string[] = [];
+    let cmd = '';
+    try {
+        const head = splitCommand(words, noted);
+        cmd = head.cmd;
+        if (words.some((w) => w.dyn)) return refuse('an argument holds a shell variable or substitution, whose value is not in the transcript');
+        const steps = abCommand(head.cmd, head.rest, io, st, noted);
+        const [first, ...more] = steps;
+        const dropped = [...new Set(noted)];
+        return first === undefined || dropped.length === 0 ? steps : [{ ...first, body: [`// not applied in the replay: ${dropped.join(', ')}`, ...first.body] }, ...more];
+    } catch (e) {
+        if (!(e instanceof NotReplayable)) throw e;
+        return [{ tool: cmd === '' ? 'agent-browser' : `agent-browser:${cmd}`, body: [], why: e.message }];
+    }
+}
+
+function abCommand(cmd: string, rest: Word[], io: AbRun, st: State, noted: string[]): AbStep[] {
+    const tool = cmd === '' ? 'agent-browser' : `agent-browser:${cmd}`;
+    const one = (body: string[], url?: string): AbStep[] => [{ tool, body, url }];
+    const args = (spec: Spec = {}): Parsed => parseArgs(rest, spec, noted);
+    const sub = rest.find((w) => !isFlag(w.v))?.v;
+    switch (cmd) {
+        case 'open':
+        case 'goto':
+        case 'navigate': {
+            const { pos } = args();
+            const raw = pos[0];
+            if (raw === undefined) return one(['// open without a url only starts the browser; there is nothing to do in the page']);
+            need(pos, 1, cmd);
+            const url = openUrl(raw);
+            return one([`await page.goto(${lit(url)});`], url);
+        }
+        case 'reload':
+        case 'back':
+        case 'forward': {
+            need(args().pos, 0, cmd);
+            return one([`await page.${cmd === 'reload' ? 'reload' : cmd === 'back' ? 'goBack' : 'goForward'}();`]);
+        }
+        case 'click':
+        case 'dblclick':
+        case 'hover':
+        case 'focus':
+        case 'check':
+        case 'uncheck': {
+            const { pos, flag } = args({ val: ['--button', '--modifiers'], bool: ['--new-tab', '--human'] });
+            need(pos, 1, cmd);
+            if (flag.has('--new-tab')) return refuse(`${cmd} --new-tab opens a second tab`);
+            const button = flag.get('--button') ?? 'left';
+            if (!['left', 'right', 'middle'].includes(button)) return refuse(`${cmd} --button ${button} has no Playwright equivalent`);
+            const held = heldKeys({ modifiers: (flag.get('--modifiers') ?? '').replace(/,/gu, '+') });
+            const opts = button !== 'left' && (cmd === 'click' || cmd === 'dblclick') ? `{ button: ${lit(button)} }` : '';
+            return one(holding(held, [`await ${locate(pos[0] ?? '', st)}.${cmd}(${opts});`]));
+        }
+        case 'fill': {
+            const { pos } = args();
+            need(pos, 2, cmd);
+            return one([`await ${locate(pos[0] ?? '', st)}.fill(${lit(pos[1] ?? '')});`]);
+        }
+        case 'type': {
+            const { pos, flag } = args({ bool: ['--clear'], val: ['--delay'] });
+            need(pos, 2, cmd);
+            const delay = flag.get('--delay');
+            if (delay !== undefined && !/^\d+$/u.test(delay)) return refuse(`type --delay ${delay} is not a number of ms`);
+            const target = locate(pos[0] ?? '', st);
+            return one([...(flag.has('--clear') ? [`await ${target}.clear();`] : []), `await ${target}.pressSequentially(${lit(pos[1] ?? '')}${delay === undefined ? '' : `, { delay: ${delay} }`});`]);
+        }
+        case 'press':
+        case 'key': {
+            const { pos } = args();
+            need(pos, 1, cmd);
+            return one([`await page.keyboard.press(${lit(keyName(pos[0] ?? ''))});`]);
+        }
+        case 'keyboard': {
+            const { pos } = args();
+            const what = pos[0];
+            if (pos.length !== 2 || (what !== 'type' && what !== 'inserttext')) return refuse(`keyboard ${what ?? ''} has no replay`);
+            return one([`await page.keyboard.${what === 'type' ? 'type' : 'insertText'}(${lit(pos[1] ?? '')});`]);
+        }
+        case 'select': {
+            const { pos, flag } = args({ val: ['--by'] });
+            const [target = '', ...values] = pos;
+            const by = flag.get('--by');
+            if (values.length === 0 || (by !== undefined && by !== 'value' && by !== 'label')) return refuse('select needs a value, and --by is value or label');
+            const items = values.map((v) => (by === undefined ? v : { [by]: v }));
+            return one([`await ${locate(target, st)}.selectOption(${lit(items.length === 1 ? items[0] : items)});`]);
+        }
+        case 'scroll': {
+            const { pos, flag } = args({ val: ['-s', '--selector'] });
+            const [dir = 'down', raw] = pos;
+            if (pos.length > 2 || !['up', 'down', 'left', 'right'].includes(dir) || (raw !== undefined && !/^\d+(?:\.\d+)?$/u.test(raw))) return refuse('scroll takes a direction and a number of pixels');
+            const amount = raw === undefined ? 300 : Number(raw);
+            const dx = dir === 'right' ? amount : dir === 'left' ? -amount : 0;
+            const dy = dir === 'down' ? amount : dir === 'up' ? -amount : 0;
+            const sel = flag.get('-s') ?? flag.get('--selector');
+            if (sel !== undefined) return one([`await ${locate(sel, st)}.evaluate((el) => { el.scrollBy(${dx}, ${dy}); });`]);
+            // The wheel acts where the pointer is, and a fresh page's pointer is at (0, 0), on the page's corner: the middle is where a page scroll reaches the page.
+            return one([`await page.mouse.move(${Math.round(st.viewport.width / 2)}, ${Math.round(st.viewport.height / 2)});`, `await page.mouse.wheel(${dx}, ${dy});`]);
+        }
+        case 'scrollintoview':
+        case 'scrollinto': {
+            const { pos } = args();
+            need(pos, 1, cmd);
+            return one([`await ${locate(pos[0] ?? '', st)}.scrollIntoViewIfNeeded();`]);
+        }
+        case 'eval': {
+            const { pos, flag } = args({ bool: ['-b', '--base64', '--stdin'] });
+            let script: string;
+            if (flag.has('--stdin')) script = stdinText(io, 'eval --stdin');
+            else if (flag.has('-b') || flag.has('--base64')) {
+                const b64 = pos.join('').trim();
+                if (!/^[A-Za-z0-9+/_-]+={0,2}$/u.test(b64)) return refuse('eval -b is not base64');
+                script = Buffer.from(b64, 'base64').toString('utf8');
+            } else script = pos.join(' ');
+            return script.trim() === '' ? refuse('eval without a script') : one([`await ctx.js(page, ${lit(script)});`]);
+        }
+        case 'set': {
+            const { pos } = args();
+            const [what = '', ...vals] = pos;
+            if (what === 'viewport') {
+                const [w, h, scale] = vals;
+                if (vals.length < 2 || vals.length > 3 || !/^\d+$/u.test(w ?? '') || !/^\d+$/u.test(h ?? '')) return refuse('set viewport needs a width and a height');
+                st.viewport = { width: Number(w), height: Number(h) };
+                const note = scale !== undefined && Number(scale) !== 1 ? [`// recorded with device scale factor ${scale}: a window cannot change it after it opens`] : [];
+                return one([...note, `await page.setViewportSize({ width: ${w}, height: ${h} });`]);
+            }
+            const media: Record<string, string> = { dark: "colorScheme: 'dark'", light: "colorScheme: 'light'", 'reduced-motion': "reducedMotion: 'reduce'" };
+            if (what === 'media' && vals.length > 0 && vals.every((v) => media[v] !== undefined)) return one([`await page.emulateMedia({ ${vals.map((v) => media[v]).join(', ')} });`]);
+            return refuse(`set ${what} has no replay`);
+        }
+        case 'wait': {
+            const { pos, flag } = args({ val: ['--url', '--load', '--fn', '--text', '--state'], bool: ['--download'] });
+            if (flag.has('--download')) return refuse('wait --download waits for a file');
+            const [text, url, load, fn] = [flag.get('--text'), flag.get('--url'), flag.get('--load'), flag.get('--fn')];
+            if (text !== undefined) return one([`await page.getByText(${lit(text)}).first().waitFor();`]);
+            if (url !== undefined) return one([`await page.waitForURL(${lit(url)});`]);
+            if (load !== undefined) return ['load', 'domcontentloaded', 'networkidle'].includes(load) ? one([`await page.waitForLoadState(${lit(load)});`]) : refuse(`wait --load ${load} is not a load state`);
+            if (fn !== undefined) return one([`await page.waitForFunction(${lit(fn)});`]);
+            need(pos, 1, 'wait');
+            const target = pos[0] ?? '';
+            if (/^\d+$/u.test(target)) return one([`await page.waitForTimeout(${target});`]);
+            return one([`await ${locate(target, st)}.waitFor({ state: ${lit(flag.get('--state') ?? 'visible')} });`]);
+        }
+        case 'screenshot': {
+            const { pos, flag } = args({ bool: ['--full', '-f', '--if-changed'], val: ['--threshold'] });
+            const first = pos[0];
+            const selector = pos.length >= 2 || (first !== undefined && !/\.(?:png|jpe?g|webp)$/iu.test(first)) ? first : undefined;
+            const notes = [
+                ...(selector === undefined ? [] : [`// recorded for ${lit(selector)}; the replay saves the whole window`]),
+                ...(flag.has('--full') || flag.has('-f') ? ['// recorded with --full; the replay saves the window, not the whole page'] : []),
+            ];
+            return one([...notes, "await ctx.shot('screenshot');"]);
+        }
+        case 'find': {
+            const { pos, flag } = args({ val: ['--name'], bool: ['--exact'] });
+            const { code, after } = findLocator(pos, flag.get('--name'), flag.has('--exact'));
+            const [action = 'click', text] = after;
+            if (action === 'text') return one(nothing('find text'));
+            if (action === 'fill') return text === undefined ? refuse('find fill needs the text') : one([`await ${code}.fill(${lit(text)});`]);
+            if (action === 'click' || action === 'hover' || action === 'check') return one([`await ${code}.${action}();`]);
+            return refuse(`find ... ${action} has no replay`);
+        }
+        case 'batch': {
+            const { pos } = args({ bool: ['--bail', '--omit-command'] });
+            let items: Word[][];
+            if (pos.length > 0) items = pos.map((item) => shellStatements(`agent-browser ${item}`)[0]?.args.slice(1) ?? []);
+            else {
+                let parsed: unknown;
+                try {
+                    parsed = JSON.parse(stdinText(io, 'batch'));
+                } catch (e) {
+                    return e instanceof NotReplayable ? refuse(e.message) : refuse('the batch input is not a JSON list of commands');
+                }
+                const rows: unknown[] = Array.isArray(parsed) ? parsed : [];
+                items = rows.map((r) => (Array.isArray(r) ? r : []).map((w: unknown): Word => ({ v: String(w), dyn: false, quoted: true })));
+            }
+            if (items.length === 0) return refuse('batch without commands');
+            return items.flatMap((w) => abSteps(w, { words: [], stdin: null, stdinFile: null }, st));
+        }
+        case 'snapshot': {
+            const snap = parseSnapshot(st.callResult);
+            if (snap.size > 0) st.snap = snap;
+            return one(nothing(cmd));
+        }
+        case 'tab':
+            return sub === undefined || sub === 'list' ? one(nothing('tab list')) : refuse(`tab ${sub} changes the tabs`);
+        case 'state':
+            return sub === 'load' ? refuse('state load replaces the cookies and storage; give run --state a file instead') : one(nothing('state'));
+        case 'network':
+            return sub === 'requests' ? one(nothing('network requests')) : refuse(`network ${sub ?? ''} changes what the page can reach`);
+        case 'diff':
+            return sub === 'url' ? refuse('diff url opens the two pages') : one(nothing('diff'));
+        default:
+            return cmd === '' || READ_ONLY.has(cmd) ? one(nothing(cmd === '' ? 'agent-browser' : cmd)) : refuse(`the agent-browser command "${cmd}" has no replay`);
+    }
+}
+
 // run: translated; refused: no faithful translation, the step throws; failed: the call failed when the agent made it, the step does nothing.
 interface Built {
     tool: string;
@@ -358,7 +1012,7 @@ function paneViewport(calls: Call[]): Size {
 export function buildSteps(jsonl: string): { steps: Built[]; viewport: Size; origins: string[] } {
     const { calls, firstMs } = readCalls(jsonl);
     const pane = paneViewport(calls);
-    const st: State = { els: new Map(), viewport: pane, defaultViewport: pane, frame: null };
+    const st: State = { els: new Map(), snap: new Map(), callResult: '', viewport: pane, defaultViewport: pane, frame: null };
     const steps: Built[] = [];
     const origins: string[] = [];
     const seeOrigin = (url: string): void => {
@@ -370,11 +1024,19 @@ export function buildSteps(jsonl: string): { steps: Built[]; viewport: Size; ori
         }
     };
     let prev = firstMs;
+    const failedBody = (call: Call): string[] => [`// the agent's call failed when it was recorded (${oneLine(call.result, 100)}): nothing to replay`];
+    /** What the agent spent on a call since the one before it. */
+    const tick = (call: Call): number => {
+        const end = call.resultMs ?? prev;
+        const ms = end !== null && prev !== null ? Math.max(0, end - prev) : 0;
+        if (call.resultMs !== null) prev = call.resultMs;
+        return ms;
+    };
     const add = (tool: string, name: string, input: Rec, call: Call, ms: number): void => {
         let body: string[];
         let kind: Built['kind'] = 'run';
         if (call.failed) {
-            body = [`// the agent's call failed when it was recorded (${oneLine(call.result, 100)}): nothing to replay`];
+            body = failedBody(call);
             kind = 'failed';
         } else {
             try {
@@ -389,10 +1051,36 @@ export function buildSteps(jsonl: string): { steps: Built[]; viewport: Size; ori
         if (kind === 'run' && url !== undefined && (name === 'navigate' || name === 'preview_start')) seeOrigin(url);
         steps.push({ tool, recordedMs: ms, body, kind });
     };
+    /** The steps of a Bash call's agent-browser commands; a Bash call with none of them is no browser call and adds no step and none of its time. */
+    const addBash = (call: Call): void => {
+        const runs = abRuns(str(call.input['command']) ?? '');
+        if (runs.length === 0) return;
+        const ms = tick(call);
+        st.callResult = call.result;
+        // A failed call translates only to count its steps: what it would have changed (the viewport, the refs) did not happen.
+        const into: State = call.failed ? { ...st } : st;
+        const made = runs.flatMap((r) => abSteps(r.words, r, into));
+        made.forEach((s, i) => {
+            let body = s.body;
+            let kind: Built['kind'] = 'run';
+            if (call.failed) {
+                body = failedBody(call);
+                kind = 'failed';
+            } else if (s.why !== undefined) {
+                body = [`throw new Error(${lit(`not replayable: ${s.tool}: ${s.why}`)});`];
+                kind = 'refused';
+            } else if (s.url !== undefined) seeOrigin(s.url);
+            steps.push({ tool: s.tool, recordedMs: i === 0 ? ms : 0, body, kind });
+        });
+        const snap = parseSnapshot(call.result);
+        if (snap.size > 0) st.snap = snap;
+    };
     for (const call of calls) {
-        const end = call.resultMs ?? prev;
-        const ms = end !== null && prev !== null ? Math.max(0, end - prev) : 0;
-        if (call.resultMs !== null) prev = call.resultMs;
+        if (call.name === 'Bash') {
+            addBash(call);
+            continue;
+        }
+        const ms = tick(call);
         const label = (name: string, input: Rec): string => (name === 'computer' ? `computer:${str(input['action']) ?? '?'}` : name);
         if (call.name === 'browser_batch') {
             const listed = call.input['actions'];

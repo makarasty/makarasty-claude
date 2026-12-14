@@ -3,6 +3,11 @@
 New in 1.0.0, and the one part of this plugin that has not yet been through a real run. Read
 `LANES.md` first; this is the pane lane's second shape, not a replacement for the protocol.
 
+The premise below is that a browser is scarce: a pane the operator opens and keeps on screen. That holds for the
+desktop pane only. A browser agent (`fleet-scenario`, `fleet-design-eye`, `fleet-profiler`) now drives its own headless
+`agent-browser` session, so any worker has a browser of its own and the broker is needed only for walks that must be
+served from the desktop pane. The measurement and the sizing rule describe that pane.
+
 ## The measurement that forced it
 
 2026-08-31, fourteen workers, 153 minutes. Seven of them were given browser panes. Reconstructed from
@@ -55,7 +60,7 @@ Walk the Completed tab of the cases list and answer: does its count equal the ro
 Steps, the assertion each one settles, and what to return.
 EOF
 sh "$f" pane-next   .fleet/<run-id> 02               # host claims the oldest walk. exit 3 = none pending, 8 = paused, 9 = retired or landed, 2 = retiring
-sh "$f" pane-serve  .fleet/<run-id> 02 07-1 <<'EOF'  # host answers, and the gate reading is mandatory
+sh "$f" pane-serve  .fleet/<run-id> 02 07-1 <<'EOF'  # host answers, and the gate reading (or "headless") is mandatory
 {"gate":301,"conditions":"1440x900, zoom 100","observations":[{"observed":"...","evidence":"..."}]}
 EOF
 sh "$f" pane-serve  .fleet/<run-id> 02 07-1 --release  # host cannot serve it (blind pane, subagent gone): pending again
@@ -74,7 +79,8 @@ executor. A worker already hands a self-contained brief to a `fleet-scenario` su
 bounded result; the broker is the same brief travelling as a file rather than as a spawn.
 
 The boundary is **stronger** than a subagent's, and `pane-serve` enforces it: a
-result without a numeric `gate`, or with a gate under `frame_gate_min_fps` (10, calibration.json), is refused rather than filed. A parent
+result without a numeric `gate`, or with a gate under `frame_gate_min_fps` (10, calibration.json), is refused rather than filed;
+`"gate":"headless"` stands in for a walk run in an `agent-browser` session, which draws whatever is on screen [M129]. A parent
 session cannot check that about its own subagent today. A requester can now refuse a walk measured blind.
 
 ## The request unit is one whole walk, never smaller

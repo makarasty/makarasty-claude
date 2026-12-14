@@ -138,8 +138,10 @@ check('and says the reading that refused it', 'which is blind', r.out);
 const nogate = '{"conditions":"1440x900, zoom 100","observations":[]}';
 r = fleet(['pane-serve', run, '02', '07-1'], { input: nogate });
 code('a walk with no gate reading at all is refused', 1, r.code);
+r = fleet(['pane-serve', run, '02', '07-1'], { input: '{"gate":"pane","conditions":"1440x900, zoom 100","observations":[]}' });
+code('a gate that is neither a frame count nor headless is refused', 1, r.code);
 
-let good = '{"gate":301,"conditions":"1440x900, zoom 100","observations":[{"observed":"count says 12, rows list 7","evidence":"cases.page.vue:184"}]}';
+const good = '{"gate":301,"conditions":"1440x900, zoom 100","observations":[{"observed":"count says 12, rows list 7","evidence":"cases.page.vue:184"}]}';
 r = fleet(['pane-serve', run, '02', '07-1'], { input: good });
 code('a walk with its gate reading is served', 0, r.code);
 const result1 = `${run}/pane/results/07-1.json`;
@@ -163,8 +165,8 @@ fleet(['sweep', run, '--release']);
 r = fleet(['pane-next', run, '03']);
 code('and --release hands it back to the next host', 0, r.code);
 check('which is the walk that was stuck', 'WALK 07-2', r.out);
-good = '{"gate":301,"conditions":"1440x900, zoom 100","observations":[]}';
-fleet(['pane-serve', run, '03', '07-2'], { input: good });
+r = fleet(['pane-serve', run, '03', '07-2'], { input: '{"gate":"headless","conditions":"1440x900, headless, no scrollbar","observations":[]}' });
+code('a walk run in a headless agent-browser session is served on the word headless', 0, r.code);
 
 // "The oldest walk" was the glob's lexical order, which puts `09-10` before `09-2` whatever waited longest.
 write(`${run}/pane/requests/09-10.md`, 'Walk the tenth thing.\n');

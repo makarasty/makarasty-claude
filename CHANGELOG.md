@@ -1,5 +1,36 @@
 # Changelog
 
+## makarasty 1.18.33, makarasty-tools 1.20.158 — 2026-12-14
+
+The fleet's browser agents leave the desktop Browser pane for the agents' own browser: fleet-scenario,
+fleet-design-eye and fleet-profiler each drive a headless agent-browser session of their own, so a browser task no
+longer waits on a displayed pane, a frame gate or the operator, and several run at once. The owner, 2026-12-14:
+«чтобы полностью переехать на вот этот браузер, и все использовали его, а не качали сторонние хромы». Measured on one
+local app [M129]: 292-302 frames a second headless in every reading, three sessions at once included; the geometry
+probes count the same defects as the pane at the same size, apart from the pane's scrollbar; about 1.3 GB a session.
+
+- `agents/fleet-{scenario,design-eye,profiler}.md`: tools are Bash, Write, Read, Grep, Glob; a new "The browser"
+  section (`agent-browser-local --session <name>`, `state load` for the login, no gate, retry the first EOF, close at
+  the end); probes run with `eval --stdin < file`, element screenshots in CSS pixels, `set viewport`; the profiler
+  compares arms in one browser only (LCP 316-492 ms headless against 512-604 ms in the pane, same page).
+- `agents/fleet-naive-user.md` stays on the pane, the reason written there: agent-browser runs through a shell that
+  reaches the code and the page source, and a first-time user may see only the screen.
+- `commands/fleet-login.md`: signs in once and saves `.fleet/browser-state.json` for the browser briefs (`State:`),
+  checked in a fresh session; `pane` as the first argument signs in the desktop pane for a naive-user check.
+- Lane `pane` keeps its name and now means "needs a browser"; `fleet.sh width` sizes it from free memory over
+  `browser_session_gb` (new in `calibration.json`, 1.3), in one chat too. `pane-serve` takes `"gate":"headless"`.
+- Hooks: a paused or retired worker may still run `agent-browser-local --session <name> close` and nothing more
+  (`hooks/run-dir.mts`); `hooks/fleet-memory.mts` refuses an agent-browser `open` once on a full machine, like a pane
+  tab; `fleet.sh next`/`drained` tell a worker to close its sessions before the pane tab swap.
+- Docs: `BROWSER.md` opens with which browser and scopes the gate, waves and screen sections to the pane;
+  `LANES.md`, `ONECHAT.md`, `PROTOCOL.md`, `PULL.md`, `fleet-run`, `fleet-plan` and the rest follow.
+- makarasty-tools `walk/replay.mts record` also reads agent-browser commands from Bash calls (refs from the last
+  snapshot, eval heredocs and files, batch, set viewport), so a fleet-scenario walk can still be replayed: on a real walk of the new agent, 33 steps recorded, 20 replayed
+  before the step that had failed in the walk itself. `hold` and `blindtest` follow (`fleet-login pane` for the blind
+  user; hold's look in an agent-browser session).
+- Checked: a Sonnet agent given the new fleet-scenario text walked five steps of a local site in its own session and
+  closed it; wording A/B in M129 (new 3/3 and 3/3, old 0/3).
+
 ## makarasty-tools 1.20.157 — 2026-12-14
 
 The agents' own browser (agent-browser driving the portable Helium) becomes the browser of the tools plugin's skills;

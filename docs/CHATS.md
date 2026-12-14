@@ -1,7 +1,7 @@
 # Separate chats (opt-in)
 
 Read this only when the run uses separate worker chats: Round 0 chose "Separate chats for browser workers, one
-commit at the end", or more than one live visual check must run at once (one chat has one live tab [M42]). The
+commit at the end", or more than one first-time-user check on the desktop pane must run at once (one chat has one live tab [M42]). The
 default run is one chat with one subagent per task (`docs/ONECHAT.md`) and needs none of it. Moved here from
 `commands/fleet-plan.md` (section 7) and `commands/fleet-wait.md`; no rule changed.
 
@@ -9,7 +9,7 @@ default run is one chat with one subagent per task (`docs/ONECHAT.md`) and needs
 
 (`fleet-plan`, section 7.)
 
-When Round 0 chose "Separate chats for browser workers, one commit at the end", or more than one live visual check must run at once
+When Round 0 chose "Separate chats for browser workers, one commit at the end", or more than one first-time-user check on the desktop pane must run at once
 (one chat has one live tab [M42]), start chips for those workers.
 One `mcp__ccd_session__start_session` per worker, title, background and prompt taken verbatim from the `CHIP NN` blocks of:
 
@@ -35,8 +35,8 @@ actually installed. Start chips for every worker the run needs now, never paste 
 
 In pull mode the prompt carries the worker's identity **and its lane**. Without the identity a worker
 invents one, two workers pick the same number, and their findings interleave into one file that collection
-reads as a single worker. Without the lane a paneless worker claims a browser task and pays a reclaim. Give
-`pane` for the workers whose panes the operator will open and `repo` for the rest; the lane is then the third
+reads as a single worker. Without the lane a worker with no browser claims a browser task and pays a reclaim. Give
+`pane` for the workers that take browser tasks (the operator opens a pane only for those that run `fleet-naive-user`) and `repo` for the rest; the lane is then the third
 argument to every claim the worker makes. Do not write the lane rule into the prompt as prose - 2026-08-31
 did, in nine of fourteen prompts, and a rule retyped per run is one somebody eventually types differently.
 
@@ -90,5 +90,5 @@ you left off.", the operator writing "продолжи" or "continue", or saying
 your watch task is missing from your task list and never printed `run complete` or `run landed`. On that,
 run `/makarasty:fleet-resume <run-id>` before you read `status`: its step 0 wakes every worker the app still
 lists, and its step 5 re-arms this watch. Done when it has reported which workers were woken, reopened and
-written off, and you have told the operator that pane workers want their panes on screen again.
+written off, and you have told the operator that workers driving the desktop pane (`fleet-naive-user`) want their panes on screen again.
 
