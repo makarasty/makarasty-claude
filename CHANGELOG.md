@@ -1,5 +1,12 @@
 # Changelog
 
+## makarasty-tools 1.20.152 — 2026-12-14
+
+report: `check.mts` no longer fails a page that asks nothing. Its answers check looked for the answer counter on every
+page, so each question-less section of the day page failed «answers: the page has no question» and no day page could
+pass; a page with no question and no counter now has nothing to answer. The selftest adds a text-only section to the
+day page and checks it passes.
+
 ## makarasty-tools 1.20.151 — 2026-12-14
 
 Kaguya's report checks measured as her agent on 146 hand-overs no run saw [M128]: false send-backs 6.2 % in class A,

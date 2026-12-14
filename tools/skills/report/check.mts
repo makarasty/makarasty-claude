@@ -754,6 +754,11 @@ async function checkAnswers(br: Br, url: string): Promise<string[]> {
   const answers = async (page: Pg): Promise<string> => str(await page.evaluate('window.__r2.answersText()'));
   const lineOf = (text: string, n: number): string => text.split('\n').find((l) => l.startsWith(`${n}. `)) ?? '';
   const A = await open();
+  // A page that asks nothing (a report, a section of the day page) has no counter and nothing to answer.
+  if (A !== null && viewerInfo(await call(A.page, 'viewers')).length === 0 && !(await has(A.page, '#count'))) {
+    await A.ctx.close();
+    return fails;
+  }
   if (A !== null) {
     await step(fails, 'answers', async () => {
       const { page } = A;

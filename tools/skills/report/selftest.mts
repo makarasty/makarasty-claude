@@ -586,6 +586,11 @@ else {
   const ckd = (...files: string[]): { status: number | null; stdout: string; stderr: string } => spawnSync(process.execPath, [fileURLToPath(new URL('check.mts', import.meta.url)), ...files, '--widths', '1440x900'], { encoding: 'utf8', timeout: 600000, env: deskEnv });
   const good1 = ckd(dayFile);
   check('check.mts: the page of the day passes (its frame and the chat page in it)', good1.status === 0 && good1.stdout.includes('all checks passed') && good1.stdout.includes('> Чат В'), good1.stdout.slice(-1200) + good1.stderr.slice(-300));
+  // 2026-12-14: every section that asks nothing failed «answers: the page has no question», so no day page passed.
+  writeFileSync(join(dir, 'text.md'), `${head}Сделано, вопросов нет.${PROOF}`);
+  const textSection = runOn(join(dir, 'text.md'), join(desk, 'Итог.html'), '--chat', 'Чат Г');
+  const good2 = ckd(dayFile);
+  check('check.mts: a day-page section that asks nothing passes (no answers to check)', textSection.status === 0 && good2.status === 0 && good2.stdout.includes('> Чат Г') && good2.stdout.includes('all checks passed'), textSection.stderr + good2.stdout.slice(-1200));
   writeFileSync(join(desk, 'Выбор без метки.html'), readFileSync(join(desk, '❓ Выбор.html'), 'utf8'));
   writeFileSync(join(desk, '✅ Дело само.html'), build(doneMd).html);
   const badName = ckd(join(desk, 'Выбор без метки.html'), join(desk, '✅ Дело само.html'));
