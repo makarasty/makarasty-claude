@@ -1,5 +1,25 @@
 # Changelog
 
+## makarasty-tools 1.20.148, makarasty 1.18.30 — 2026-12-14
+
+The owner's plan of 2026-12-14 («Да, всё по плану»): fewer always-loaded characters and no stale or duplicated text, with
+every rule's meaning kept, and Kaguya's docs matching her code.
+
+- **Session texts** (`tools/hooks/gates.ts`): sentences that restated another in the same block merged («ask only for what
+  only the person can do», «never a paragraph», «Never leave one as a footnote», the internal-numbering line folded into the
+  unseen-label line, option lines joined), dated asides moved into the source comments. SessionStart rule blocks 14,342 ->
+  13,842 characters, SubagentStart 1,544 -> 1,539. The measured texts (`findings`, `claims`, `literal`) are unchanged.
+- **Descriptions**: the longest skill, command and agent descriptions trimmed to 2-4 trigger phrases per language, every
+  «Not ...» routing note kept: makarasty commands and agents 5,040 -> 4,803, makarasty-tools skills and agents
+  8,896 -> 8,158. The usual ~220 characters were left alone: ~110 routed worse [M80].
+- **Kaguya**: `docs/KAGUYA.md` rewritten to the agent design (her agent, the skill, the hook that only writes the dossier
+  and says when she is asked; the automatic check off by default); the skill says why it is off. Removed, nothing
+  live imported or read them: `tools/hooks/kaguya-replay.mts`, `kaguya-measure.mts`, `kaguya-cli.mts`,
+  `kaguya/prompt.md`, `kaguya/consult.md`, `kaguya/regression.jsonl` (all at c0c6a750). docs/COMPLAINTS.md C39 and T16,
+  registry R151 and the ledger row point at the current files.
+- Tests: `ask-guard.test.ts` pins the new wording of the internal-numbering rule; `kaguya.test.ts` drops two read stubs
+  for the removed prompt files.
+
 ## makarasty-tools 1.20.147 — 2026-12-11
 
 The owner, 12-11, on the options «Применю сам» / «Примени ты» / «Рисуем на старых деталях»: «Откуда я знаю, кто сам и кто ты?

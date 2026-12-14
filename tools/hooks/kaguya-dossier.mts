@@ -217,7 +217,7 @@ export function parseVerdict(text: string): Verdict | undefined {
   return { verdict, why: s(o['why']), asked: list(o['asked']), demands, lookups: strs(o['lookups']), question: s(o['question']), offer: s(o['offer']), pushback_ok: s(o['pushback_ok']), rulings: list(o['rulings']).map(rec).map((r) => ({ scope: s(r['scope']), text: s(r['text']), src: s(r['src']), quote: s(r['quote']) })), notes: strs(o['notes']), not_verified: strs(o['not_verified']) }
 }
 
-// ---- the consult: the owner's question, answered by Kaguya herself (hooks/kaguya/consult.md) ----
+// ---- the consult: the owner's question, answered by Kaguya herself (the removed in-hook consult; only kaguya-selftest.mts calls this part) ----
 // One decision shape for every question (owner, 2026-12-10: a breakfast, a device, a rewrite, a refund): the decision, the
 // options, his criteria with their sources, the pick and what it wins on, the flip threshold, the point against, the
 // unknowns. An amount is one kind of pick. The program checks every quote and says which claims stand on none.
@@ -443,7 +443,7 @@ export function majorityFlag(c: Consult, spread: readonly Spread[], frame: reado
   return mine === top.pick ? undefined : `чтения разошлись: ${top.pick} дали ${top.readings} из ${good}, итог (${mine}) с большинством не совпадает`
 }
 
-// ---- the frame: one cheap call before any reading (method steps 1-2 of docs/KAGUYA.md) ----
+// ---- the frame: one cheap call before any reading (method steps 1-2 of tools/agents/kaguya.md) ----
 /** A question's frame: the stakes (they set the depth), the decision, its options and his criteria, whether the pick is an
  *  amount, a vault pattern for his own notes on it, and web queries when world facts decide it. */
 export type Frame = { stakes: Level; stakesWhy: string; decision: string; options: Option[]; criteria: Criterion[]; amount: boolean; notes: string; search: string[] }

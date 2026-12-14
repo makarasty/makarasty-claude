@@ -1,5 +1,5 @@
 // kaguya-trigger.mts - which turn ends get the Kaguya judge, in any language. Pure: shared by the hook (kaguya.ts), the
-// trigger measurement (kaguya-measure.mts) and the tests, so the measured rule is the shipped rule.
+// tests (kaguya.test.ts); the script that measured it [M102] was removed on 2026-12-14 (docs/KAGUYA.md, History).
 //
 // Owner, 2026-12-07: «может идти чат на всех языках, не только на одном, и от ложных срабатываний». Design: the Fable
 // review of that day (.cache/research-2026-12-07/kaguya-fable-review.md, section 2.1). Stage A reads only the turn's tool

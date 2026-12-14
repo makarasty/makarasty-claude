@@ -1,5 +1,5 @@
 ---
-description: "Makes UI that does not look AI-made: a direction from Anthropic's frontend-design skill, polish with impeccable, this rule set as the filter; also audits an existing screen or path. antislop, redo this UI, audit the UI look / антислоп, переделай интерфейс, проверь интерфейс на слоп, сделай UI без нейровида, не как у нейросети. Not for text (unslop)."
+description: "Makes UI that does not look AI-made (a direction from Anthropic's frontend-design skill, polish with impeccable, this rule set as the filter); also audits an existing screen or path. antislop, redo this UI / антислоп, переделай интерфейс, проверь интерфейс на слоп, без нейровида. Not for text (unslop)."
 argument-hint: on | off | status | audit <path or url> | <what to build or redo>
 allowed-tools: Bash(node:*), Bash(claude plugin install:*), Skill, Read, Grep, Glob
 ---

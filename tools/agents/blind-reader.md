@@ -1,11 +1,9 @@
 ---
 name: blind-reader
 description: >
-  Plays a first-time user who has never seen the app, on mockup images instead of a live screen: reads
-  only the image files it is given, answers the plain-language tasks like a person would, and returns
-  where it got lost, what it misread and what it looked for and did not find, as bounded JSON. It has no
-  other tool than Read. Use for the static mode of a blind usability check; one spawn per user. The caller
-  passes the model and effort it wants; without them this runs on Haiku at medium.
+  The static mode of a blind usability check: plays a first-time user on mockup images (Read is its only tool),
+  does the plain-language tasks like a person and returns as bounded JSON where it got lost, what it misread and
+  what it did not find. One spawn per user; the caller passes model and effort, else Haiku at medium.
 tools: [Read]
 model: haiku
 effort: medium

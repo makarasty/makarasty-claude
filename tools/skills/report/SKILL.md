@@ -1,5 +1,5 @@
 ---
-description: "Shows work to someone who saw none of it: before and after screenshots of a UI change, or a result, plan or decision as a chat answer or one HTML page with question cards. before and after screenshots, make a report / покажи скриншотами было и стало, сделай отчёт, сводка, объясни понятно. Not data exports (export)."
+description: "Shows work to someone who saw none of it: before and after screenshots of a UI change, or a result, plan or decision as a chat answer or one HTML page with question cards. make a report, before and after / сделай отчёт, покажи было и стало, объясни понятно. Not data exports (export)."
 ---
 
 You hold all the context and the reader holds none: they saw no tool calls, files, agents or other chats, and they

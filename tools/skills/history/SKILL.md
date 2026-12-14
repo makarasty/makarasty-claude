@@ -1,5 +1,5 @@
 ---
-description: "Searches past chats of every Claude account and other agents (Codex), newest first, without reading transcripts. did we discuss this before, find it in history, other account / что было в прошлом чате, мы уже обсуждали, найди в истории, на другом аккаунте. Not open work (unfinished), not handoff."
+description: "Searches past chats of every Claude account and other agents (Codex), newest first, without reading transcripts. did we discuss this before, find it in history / мы уже обсуждали, найди в истории, на другом аккаунте. Not open work (unfinished), not handoff."
 argument-hint: <words to find>
 ---
 

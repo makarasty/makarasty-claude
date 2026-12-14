@@ -59,8 +59,6 @@ function world(on: On, o: World = {}) {
   on('fs.read', (_$, e) => {
     const p = plain(e.path)
     reads.push(p)
-    if (p.endsWith('hooks/kaguya/prompt.md')) return { value: 'KAGUYA PROMPT' }
-    if (p.endsWith('hooks/kaguya/consult.md')) return { value: 'KAGUYA CONSULT' }
     const v = disk.get(p)
     return v === undefined ? { deny: 'ENOENT' } : { value: v }
   })

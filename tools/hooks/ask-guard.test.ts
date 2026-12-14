@@ -753,7 +753,7 @@ ${'Она старая. '.repeat(60)}`.trim(), 'Postgres', 'SQLite')
 })
 
 test('asking text: the shape every stake question follows, the history line', () => {
-  for (const w of [/for someone who opens this task for the first time/u, /Its first line is the decision in plain words/u, /at most four short lines/u, /what the chat has, if it changes the answer/u, /downtime and how\s+long/u, /Undo goes in the option/u, /Never internal numbering\s+they did not write/u,/a second copy, no downtime/u, /One decision per question, never a side task/u, /No label, file, branch, flag or name they have not seen/u, /free text and\s+none of the options/u, /no yes to a deploy, a merge to main, a restart or a delete/u, /history skill/u, /never ask the person which account/u]) expect(asking).toMatch(w)
+  for (const w of [/for someone who opens this task for the first time/u, /Its first line is the decision in plain words/u, /at most four short lines/u, /what the chat has, if it changes the answer/u, /downtime and how\s+long/u, /Undo goes in the option/u, /internal numbers included \(замечание 41, N3\)/u,/a second copy, no downtime/u, /One decision per question, never a side task/u, /No label, file, branch, flag or name they have not seen/u, /free text and\s+none of the options/u, /no yes to a deploy, a merge to main, a restart or a delete/u, /history skill/u, /never ask the person which account/u]) expect(asking).toMatch(w)
 })
 
 // The owner, 2026-12-11: «Откуда я знаю, кто сам и кто ты? Кто ты? Я, ты или кто?». An option names who acts or the dialog carries a hint.

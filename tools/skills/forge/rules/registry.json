@@ -3874,8 +3874,8 @@
      "date": "2026-12-10"
     },
     {
-     "file": "tools/hooks/kaguya/prompt.md",
-     "anchor": "time estimates in agent time",
+     "file": "tools/agents/kaguya.md",
+     "anchor": "Time is agent time",
      "date": "2026-12-10"
     }
    ],

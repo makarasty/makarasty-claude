@@ -19,7 +19,7 @@ import { SLOT_SCRIPT, carryEarlier, carryOwner, headTail, checksLine, dossier, f
 //   gate of kaguya-trigger.mts and one small-model label) the end is refused once per message of his, with the same instruction.
 // «кагуя вкл/выкл» keep their state per chat in the ledger; MAKARASTY_KAGUYA=off drops all of it. MAKARASTY_KAGUYA_DIR replaces
 // <config>/makarasty/kaguya (log, budget, slots, dossiers): tests and replays never touch the real one (2026-12-07: e2e runs
-// wrote the projects "repo" and "shop" into it). kaguya-replay.mts measures old transcripts with the dossier and trigger modules.
+// wrote the projects "repo" and "shop" into it).
 
 type D = Pick<EngineInterface, 'env' | 'fs' | 'process' | 'plugin' | 'session' | 'clock' | 'model' | 'prompt'>
 

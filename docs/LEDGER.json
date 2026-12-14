@@ -67,7 +67,7 @@
       "status": "useful", "audit": { "id": "A-2026-12-10-prompt", "result": "renames the chat in Russian against the English-title rule (open)" }, "checked": "2026-12-11" },
     { "id": "skill:kaguya", "what": "Strict second opinion on a decision or a done report", "why": "chats say done with no check: «Ты уверен?» in 120+ chats", "whyRefs": ["C01", "C39", "R150"],
       "proof": [{ "ref": "M121", "says": "your blind picks: her advice 8, plain Opus 2" }, { "ref": "M119", "says": "advice beat plain Opus 0.71 / 0.83" }, { "ref": "M121", "says": "report checks: 13 of 30 demands needless («лишнее»)" }],
-      "status": "useful", "audit": { "id": "A-2026-12-11-kaguya-blind", "result": "advice useful; report checks fail the 1% false-fact bar (open)" }, "checked": "2026-12-11" },
+      "status": "useful", "audit": { "id": "A-2026-12-11-kaguya-blind", "result": "advice useful; automatic report check off by default: false send-backs over the 2% bar, tuning stopped" }, "checked": "2026-12-11" },
     { "id": "skill:notify", "what": "Phone message when a chat or fleet run finishes", "why": "you walk away from long runs; the app's push did not reach you", "whyRefs": ["C11", "C38", "M59"],
       "proof": [{ "ref": "M59", "says": "the app push failed twice; this channel lands" }, { "ref": "M100", "says": "124 finish lines in 5 days, 35% bunched (spam fixed, C38)" }],
       "status": "useful", "audit": { "id": "A-2026-11-16-tools", "result": "was not configured, 93 pushes failed then" }, "checked": "2026-12-11" },

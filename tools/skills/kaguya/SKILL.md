@@ -1,5 +1,5 @@
 ---
-description: "Kaguya, the owner's strict second opinion: answers a question or a decision on her own, checks this chat's last report. kaguya, strict check, kaguya on / off, кагуя вкл, кагуя выкл, Кагуя-тян проверь, строго проверь последний ответ; ask kaguya, спроси кагую, кагуя, как думаешь, мнение кагуи. Not a diff review (review)."
+description: "Kaguya, the owner's strict second opinion: answers a question or a decision on her own, or checks this chat's last report. ask kaguya, kaguya on / off / спроси кагую, кагуя, проверь, кагуя вкл, кагуя выкл. Not a diff review (review)."
 argument-hint: [check | off | on | a question]
 ---
 
@@ -17,9 +17,11 @@ answer for her and never retell her.
 - **A check by hand** (`check`, «кагуя, проверь …»). The hook writes a dossier file of the last finished turn from the chat's
   own records and gives you its path. Spawn the agent on it (model opus), show her answer as it is, then per demand say in
   one line: done now (with the check) or disputed (with the fact).
-- **The automatic check.** With «кагуя вкл» in this chat (every hand-over: a push, a publication, edits, commits), or
-  `MAKARASTY_KAGUYA=live` (a push, a publication, text that leaves the machine), the end of a hand-over is refused once per
-  message of his, with the dossier path: spawn her agent on it, act on her demands, then finish.
+- **The automatic check** is off by default: its demands were needless too often (false send-backs 5.6-14 % against a 2 %
+  bar [M118], 13 of 30 demands «лишнее» in his labels [M121]) and tuning stopped [M122]. It runs only with «кагуя вкл» in
+  this chat (every hand-over: a push, a publication, edits, commits) or `MAKARASTY_KAGUYA=live` (a push, a publication,
+  text that leaves the machine): the end of a hand-over is refused once per message of his, with the dossier path; spawn
+  her agent on it, act on her demands, then finish.
 - **The switches.** «кагуя вкл» / «кагуя выкл» (typed as plain words, `/kaguya on|off`, or args `on`/`off`) switch the
   automatic check for this chat; the choice is kept in her ledger and survives a plugin reload. Tell him the result in one
   line. `MAKARASTY_KAGUYA=off` turns everything off, by hand too.

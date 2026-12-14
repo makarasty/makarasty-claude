@@ -1,10 +1,10 @@
 ---
 name: fleet-naive-user
 description: >
-  Plays a first-time user who has never seen the app: tries the plain-language tasks it is given by
-  looking at the screen in the parent session's pane, clicking and typing like a person, and returns
-  where it got lost, what it misread and what it looked for and did not find, as bounded JSON. It has no
-  access to the code or the page source. Use for a blind usability check; one spawn per user, one at a time.
+  Plays a first-time user who has never seen the app, with no access to the code or page source: does the
+  plain-language tasks it is given by looking, clicking and typing in the parent session's pane, and returns as
+  bounded JSON where it got lost, what it misread and what it did not find. Use for a blind usability check; one
+  spawn per user, one at a time.
 tools: [ToolSearch, mcp__Claude_Browser__browser_batch, mcp__Claude_Browser__computer, mcp__Claude_Browser__navigate, mcp__Claude_Browser__resize_window]
 model: haiku
 effort: medium

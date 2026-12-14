@@ -1,5 +1,5 @@
 ---
-description: "Ships the working tree: separate commits under your name, merges branches and fixes conflicts, pushes, tags; also fix the tests and push, or finish first (review, red team, fix, tests). commit and push, merge branches, finish this up / закоммить и запушь, стяни все ветки, залей, доведи до конца и запушь. No push asked: commit."
+description: "Ships the working tree: separate commits under your name, merges branches and fixes conflicts, pushes, tags; can finish first (review, red team, fix, tests). commit and push, merge branches, finish this up / закоммить и запушь, стяни все ветки, доведи до конца и запушь. No push asked: commit."
 argument-hint: [branch ... | all] [mine] [tag [<name>]] [notes] [review] [--no-push] [--no-redteam] [--score]
 allowed-tools: Bash(git:*), Bash(gh:*), Bash(grep:*), Bash(awk:*), Monitor, Read, Grep, Glob, Edit, Agent, ToolSearch, mcp__ccd_session_mgmt__list_sessions, mcp__ccd_session_mgmt__list_events
 ---
