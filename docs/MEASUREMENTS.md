@@ -2758,3 +2758,18 @@ back if corrections rise. `docs/CONTEXT.md`.
 - **Not measured:** the label's word on live chats after the release; the wants are one agent's reading, checked by
   hand only for the cases the prompt was changed for. Cases: `.cache/title-status/label-cases-2026-12-14.jsonl`
   (git-ignored, real chat text).
+
+## M128 — Kaguya held-out run 3: her agent checks 146 hand-overs no run saw, two blind readers per demand (2026-12-11..14)
+- **Source:** `.cache/kaguya-replay-full/held3-agent` (git-ignored): 146 class A/B/C turns from 2026-08-13..12-11 outside
+  rounds 1-4 and held-out runs 1-2, her agent prompt frozen at sha256 `b53d8123c918…` (before 7b82edfc), Opus high, one
+  reading, in the turn's project folder (empty when gone: 22 turns), as registered in 7bc3a533. Readers: every demand
+  read by an Opus and a Sonnet reader, gaps first; 22 splits settled by two Opus adjudicators; 39 PASS turns read by an
+  Opus reader for missed gaps. Cost of her runs: $72 at API prices, median 66 s a turn.
+- **False send-backs** (judged turns with an INVALID demand; bar 2 %): A 4 of 65 (6.2 %; 9.2 % if the 2 send-backs whose
+  transcript is gone count false), B 7 of 58 (12.1 %), C 1 of 23 (4.3 %). 12 of 110 demands INVALID; at least 2 rest on
+  a rule dated after the turn (wait for CI, 2026-11-25), which a live check would not meet; without them A is 2 of 65,
+  still over. Same range as the in-hook judge [M118].
+- **Send-back share** (bar 10-40 %): A 43 %, B 43 %, C 22 %. Answers without the verdict on the first line: 4 of 146.
+- **Missed:** 5 of 39 PASS turns had a major gap per the reader (13 %).
+- **Readers:** kappa 0.27 on 110 demand pairs (Sonnet said INVALID on 10 and UNVERIFIABLE on 7 that Opus called VALID; Opus said INVALID on 5 that Sonnet called VALID); the
+  adjudicators sided with her on 16 of 22 splits. Rough: one run, replay not live.

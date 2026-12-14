@@ -36,14 +36,13 @@ own chat and checks as her agent.
 
 - Advice: his blind picks 8 for her, 2 for a plain Opus [M121]; false facts 2.4-2.7 % against a 1 % bar, none that
   changes a pick [M120].
-- Report checks: false send-backs 5.6-14 % against a 2 % bar on held-out turns [M118]; he called 13 of 30 of her demands
-  needless [M121]. This is why the automatic check stays off.
+- Report checks: false send-backs 5.6-14 % against a 2 % bar on held-out turns, in-hook judge [M118], and 4.3-12.1 % for
+  her agent [M128]; he called 13 of 30 of her demands needless [M121]. This is why the automatic check stays off.
 - **2026-12-11, tuning stopped** (his pick «Стоп + правило», [M122]): «мы потратили много на то, чтобы заставить её
   работать, но она так и не работает». She stays on demand as she is. A next round runs only on turns no tuning has seen,
   with its pass bar and a limit of 2 rounds written before it starts, and ends in a report to him; the same rule holds
-  for every tuning loop (session text `habits`, docs/COMPLAINTS.md T21). Held-out run 3 (her agent on 146 turns, 74
-  answered before the CLI's weekly limit) is a measurement, not tuning: it may finish from its frozen inputs in
-  `.cache/kaguya-replay-full/held3-agent`.
+  for every tuning loop (session text `habits`, docs/COMPLAINTS.md T21). Held-out run 3 (her agent on 146 turns) finished on 2026-12-14 and
+  failed the bar in every class [M128]; no tuning followed.
 
 ## History
 

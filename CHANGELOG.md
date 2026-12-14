@@ -1,5 +1,12 @@
 # Changelog
 
+## makarasty-tools 1.20.151 — 2026-12-14
+
+Kaguya's report checks measured as her agent on 146 hand-overs no run saw [M128]: false send-backs 6.2 % in class A,
+12.1 % in B, 4.3 % in C against the 2 % bar, send-back share 43 % in A and B against at most 40 %. The agent is no better
+than the in-hook judge it replaced [M118], so the automatic check stays off and she stays on demand, as decided on
+2026-12-11; no tuning round follows (`docs/KAGUYA.md`).
+
 ## makarasty-tools 1.20.150 — 2026-12-14
 
 Finished chats no longer keep a colour mark [M127]. Of 102 real turn ends (2026-12-11..14) read against the owner's
