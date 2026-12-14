@@ -379,6 +379,10 @@ const codes = await Promise.all(racers.map((p) => new Promise<number | null>((do
 check('day: several chats writing at the same moment all keep their section', codes.every((c) => c === 0) && ['Гонка 1', 'Гонка 2', 'Гонка 3', 'Гонка 4', 'Чат А', 'Чат Б'].every((c) => sectionsOf().includes(c)) && !existsSync(`${dayFile}.lock`), sectionsOf().join() + codes.join());
 // Same chat, a second finished report the same day: a new section; the same title again: replaces its own.
 check('day: the same chat with a new title adds a section, the same title again replaces it', runOn(join(dir, 'done2.md'), join(desk, 'x.html'), '--chat', 'Чат А').status === 0 && sectionsOf().filter((c) => c === 'Чат А').length === 2 && runOn(join(dir, 'done2.md'), join(desk, 'x.html'), '--chat', 'Чат А').status === 0 && sectionsOf().filter((c) => c === 'Чат А').length === 2);
+await mergeDay(desk, '🟡 Чат Г', 'Дело Г', '<p>old</p>');
+await mergeDay(desk, 'Чат Г', 'Дело Г', '<p>new</p>');
+check('day: a section written with the chat\'s colour mark is replaced by the same chat\'s next write', sectionsOf().filter((c) => c.includes('Чат Г')).join() === 'Чат Г', sectionsOf().join());
+check('day: a chat passed with its colour mark is named without it', runOn(join(dir, 'done2.md'), join(desk, 'x.html'), '--chat', '🟣 Чат Д').status === 0 && sectionsOf().includes('Чат Д') && !sectionsOf().some((c) => c.includes('🟣')), sectionsOf().join());
 rmSync(dayFile);
 check('day: a deleted day page is not brought back: the next write has only its own section', runOn(join(dir, 'done1.md'), join(desk, 'x.html'), '--chat', 'Чат В').status === 0 && sectionsOf().join() === 'Чат В');
 const html = readFileSync(dayFile, 'utf8');

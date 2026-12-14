@@ -57,9 +57,9 @@ import { REPORT_TTL_MS, TTL_MS, UNSEEN_REPORT_TTL_MS, clean, contextOf, expired,
 import type { Item, Report } from './core.mts'
 import { mdToTg, note, phoneKeyboard } from '../notify/render.mts'
 import { langOf, t } from '../notify/strings.mts'
-// The 🟡/🔵 a chat's own hook puts before its title (tools/hooks/title-status.ts): the phone label, the "Инбокс" check and
-// card matching read the bare title.
-const STATUS_MARK = /^(?:(?:🟡|🔵)\s*)+/u
+// The colour mark a chat's own hook puts before its title (tools/hooks/title-status.ts): the phone label, the "Инбокс"
+// check and card matching read the bare title.
+import { STATUS_MARKS as STATUS_MARK } from '../../hooks/title-status-label.mts'
 import { accountName } from '../history/profiles.mts'
 import { bundledCli, mainCli, mainProf, profilesDir } from './cli.mts'
 import { accountCmd } from './tg-accounts.mts'

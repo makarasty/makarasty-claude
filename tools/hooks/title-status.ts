@@ -1,7 +1,7 @@
 import type { EngineInterface, Register, ToolCallResult } from 'claude-code'
 import { asText, field, fieldsOf, has } from './narrow.mts'
 import { configDir } from './consent.ts'
-import { STATUS_MODEL, STATUS_SYSTEM, statusPrompt } from './title-status-label.mts'
+import { STATUS_MARKS, STATUS_MODEL, STATUS_SYSTEM, statusPrompt } from './title-status-label.mts'
 
 // A mark at the start of the chat's sidebar title, one colour for what the chat needs from him, none when it is done.
 // The app's own dots go out once the chat is opened; a title stays (owner, 2026-12-02: «в названии все время висело»;
@@ -18,9 +18,8 @@ export const ACTION = '🟣' // waits for a step only he can do: open a page or 
 export const STUCK = '🟠' // stopped with work left and asked nothing: another chat, a refused push, red CI, open steps
 export const ERROR = '🔴' // the turn broke off with an error: it needs a «продолжай»
 type Mark = typeof WORK | typeof ANSWER | typeof ACTION | typeof STUCK | typeof ERROR | ''
-const MARKS = /^(?:(?:🟡|🔵|🟣|🟠|🔴)\s*)+/u
 export const titled = (title: string, mark: Mark): string => {
-  const bare = title.replace(MARKS, '').trim()
+  const bare = title.replace(STATUS_MARKS, '').trim()
   return mark === '' ? bare : `${mark} ${bare}`
 }
 
@@ -52,6 +51,9 @@ const PAGE = /\bnode\b[^\n|;&]*[\s"'/\\](?:report|shots)\.mts\b/u
 // A page for him lands on the Desktop (the report skill's own usage: "<Desktop>/<Topic>.html"); a build into a scratch or
 // test folder is the chat's own check (2026-12-10: the report-shell chat stayed 🟣 while rebuilding its sample pages).
 const FOR_HIM = /[\\/]Desktop[\\/][^\\/"'\n]+\.html\b/u
+// report.mts puts finished work into the shared day page and only a page with an open choice under «❓ …» (report
+// SKILL.md); a build that wrote the day page alone waits on nobody (2026-12-14: «итог лежит в ✅ Сделано» stayed 🟣).
+export const dayPageOnly = (out: string): boolean => /wrote [^\n]*✅ Сделано — \d{4}-\d{2}-\d{2}\.html/u.test(out) && !out.includes('❓')
 export const endsOnQuestion = (answer: string): boolean => /\?[\s*_)»"'`]*$/u.test(answer.trim().split('\n').filter((l) => l.trim() !== '').at(-1) ?? '')
 
 const LABEL_MARK: Record<string, Mark> = { DONE: '', ANSWER, ACTION, STUCK, RUNNING: WORK }
@@ -103,8 +105,10 @@ let wroteAt = 0
 let bareTitle = '' // the title as last read, without the mark
 let recap = '' // this turn's end-of-turn recap: the finish line on his phone says what the chat did with it
 let landed = false // the last write left the title as wished (read back or renamed)
-// A page or file made for him to read keeps 🟣 over later turns until his answers from it come back: 2026-12-07 a report
-// page with four questions went white after his next «Да, пушь» turn («я обязан был посмотреть HTML-документ»).
+// A page or file made for him to read keeps 🟣 over later turns until his answers from it come back or the label reads a
+// final as "nothing waits": 2026-12-07 a report page with four questions went white after his next «Да, пушь» turn
+// («я обязан был посмотреть HTML-документ»); 2026-12-14 five chats stayed 🟣 after «задача закрыта», as only pasted
+// answers took it off.
 let pagePending = false
 // The page runtime of 1.20.127 (page.ts answersText) copies "<chat name>\n<n>. <question>: <answer>" with no header phrase,
 // so the numbered "n. …: …" line counts too (2026-12-10: his pasted answers left a chat 🟣 for good).
@@ -175,18 +179,23 @@ function show($: Dollar, mark: Mark): Promise<void> {
 }
 
 // The label is asked after the turn has ended, never holding it; the title stays yellow the few seconds it takes. A label
-// that fails leaves no mark, as before the colours.
-async function labelled($: Dollar & Pick<EngineInterface, 'model' | 'fs' | 'session'>, final: string): Promise<void> {
+// that fails leaves no mark, as before the colours, and a page still waiting stays purple.
+// A page that waits is read by the label too, any length: only it can tell «открой страницу» from «ничего не нужно».
+async function labelled($: Dollar & Pick<EngineInterface, 'model' | 'fs' | 'session'>, final: string, page = false, busy = 0): Promise<void> {
   const no = turnNo
-  let mark: Mark = ''
-  if (final.length >= LABEL_MIN && (await enabled($))) {
-    const l = await $.model.complete({ model: STATUS_MODEL, effort: 'low', maxTokens: 8, timeoutMs: 15000, system: [{ text: STATUS_SYSTEM, cache: true }], prompt: statusPrompt(asked, final) }).catch(() => undefined)
-    mark = (l?.isAnswered === true ? markOfLabel(l.text ?? '') : undefined) ?? ''
+  let mark: Mark = page ? ACTION : ''
+  // Something of its own still runs: a short «Жду результата пуша.» is read too (it showed no mark before).
+  const running = busy > 0 || ownBackground || (stopTasks?.turn === no && stopTasks.f.shells > 0)
+  if ((page || running || final.length >= LABEL_MIN) && (await enabled($))) {
+    const l = await $.model.complete({ model: STATUS_MODEL, effort: 'low', maxTokens: 8, timeoutMs: 15000, system: [{ text: STATUS_SYSTEM, cache: true }], prompt: statusPrompt(asked, final, page, running) }).catch(() => undefined)
+    mark = (l?.isAnswered === true ? markOfLabel(l.text ?? '') : undefined) ?? mark
     // "it goes on by itself" with nothing of its own running would stay yellow for good: it is stuck instead
-    if (mark === WORK && !ownBackground && (stopTasks?.turn !== no || stopTasks.f.shells === 0)) mark = STUCK
+    if (mark === WORK && !running) mark = STUCK
   }
+  // The label read the page as dealt with, so it no longer holds 🟣 over his later turns.
+  if (page && mark === '' && no === turnNo) pagePending = false
   if (no === turnNo) await show($, mark)
-  void trace($, { at: 'label', turn: no, dropped: no !== turnNo, mark, final: final.slice(-160) })
+  void trace($, { at: 'label', turn: no, dropped: no !== turnNo, page, mark, final: final.slice(-160) })
 }
 
 // The last decisions, for the next wrong mark: ~/.claude/makarasty/title-status/<session>.<copy>.jsonl (2026-12-10: three wrong
@@ -272,7 +281,7 @@ export const register: Register = (on) => {
     // What wakes this chat again by itself: a background shell or monitor ends, a session it started or messaged reports back.
     if (/^(Monitor|SendMessage|mcp__ccd_session__start_session)$/u.test(e.tool) || ((e.tool === 'Bash' || e.tool === 'PowerShell') && i['run_in_background'] === true)) ownBackground = true
     if (e.tool === 'SendUserFile' || (e.tool === 'Artifact' && (i['action'] === undefined || i['action'] === 'publish'))) waits = pagePending = true
-    if ((e.tool === 'Bash' || e.tool === 'PowerShell') && PAGE.test(asText(i['command'] ?? '')) && FOR_HIM.test(asText(i['command'] ?? ''))) waits = pagePending = true
+    if ((e.tool === 'Bash' || e.tool === 'PowerShell') && PAGE.test(asText(i['command'] ?? '')) && FOR_HIM.test(asText(i['command'] ?? '')) && !dayPageOnly(textOf(r))) waits = pagePending = true
     return r
   }).catch((_$, e, next) => next(e))
 
@@ -288,9 +297,9 @@ export const register: Register = (on) => {
     if (has(e.agentId)) return next(e)
     turnMs = e.durationMs // before next: the Stop checks run under it and read this
     const r = await next(e)
-    const decide = (mark: Mark | 'label', why: string, extra: Record<string, unknown> = {}): void => {
+    const decide = (mark: Mark | 'label', why: string, extra: Record<string, unknown> = {}, busy = 0): void => {
       void trace($, { at: 'end', turn: turnNo, why, mark, reason: e.reason, aborted: e.isAborted, questioned, pagePending, ...extra })
-      if (mark === 'label') void labelled($, e.answer.trim()).catch(() => undefined)
+      if (mark === 'label') void labelled($, e.answer.trim(), why === 'page', busy).catch(() => undefined)
       else void show($, mark)
     }
     // A Stop check that sends the chat back keeps it working.
@@ -299,14 +308,15 @@ export const register: Register = (on) => {
     if (e.reason !== 'answer') { decide(ERROR, 'error'); return r }
     if (endsOnQuestion(e.answer)) questioned = true
     if (questioned) { decide(ANSWER, 'question'); return r }
-    if (pagePending) { decide(ACTION, 'page'); return r }
     const listed = await $.agent.list().then((rows) => rows.filter((a) => a.parentId === undefined && BUSY.has(a.status)).length, () => undefined)
     const tasks = stopTasks?.turn === turnNo ? stopTasks.f : undefined
     const now = await $.clock.now().catch(() => 0)
     for (const [id, at] of launched) if (now - at > STALE_LAUNCH_MS) launched.delete(id)
     const fallback = listed === undefined && tasks === undefined ? launched.size : 0
     const seen = { listed, tasks, fallback }
-    if ((listed ?? 0) + (tasks?.agents ?? 0) + fallback > 0) { decide(WORK, 'agents', seen); return r }
+    const busy = (listed ?? 0) + (tasks?.agents ?? 0) + fallback
+    if (pagePending) { decide('label', 'page', seen, busy); return r }
+    if (busy > 0) { decide(WORK, 'agents', seen); return r }
     decide('label', 'label', seen)
     return r
   }).catch((_$, e, next) => next(e))

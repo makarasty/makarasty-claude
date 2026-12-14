@@ -1,5 +1,28 @@
 # Changelog
 
+## makarasty-tools 1.20.150 — 2026-12-14
+
+Finished chats no longer keep a colour mark [M127]. Of 102 real turn ends (2026-12-11..14) read against the owner's
+colour table, the hook had put the wrong mark on 26; 8 of the 10 that came from "a page was shown" were wrong.
+
+- **A page waits only while the final says so** (`title-status.ts`, `title-status-label.mts`): a page or file shown to
+  him used to keep 🟣 until his answers were pasted back, so a closed task («письмо мы уже отправили, задача закрыта»), a
+  report with no questions, or an answer in his own words stayed 🟣 for good. Now the label reads every turn end while a
+  page waits, with a note saying so, and takes the page off when it reads "nothing waits"; a failed label keeps 🟣 as
+  before.
+- **The day page of finished work is no page for him**: a `report.mts` build whose output names only
+  «✅ Сделано — <date>.html» sets nothing; a «❓ …» page still does.
+- **Short "waiting for my run" finals** («Жду результата пуша.», «Полный прогон идёт.») are read too while the chat's own
+  background work runs, with a note that something of its own still runs; they showed no mark before (11 of 102).
+- **Label text**: a choice on a «❓ …» page is the person's step (🟣), not a chat answer (🔵); work given away to another
+  chat is not 🟠.
+- **Handoff**: `compact-old.mts run` names the title without its mark (`--safe-mode` runs no hook, so the compacted chat
+  kept its 🟣 for days); the handoff skill calls `set_session_title` with it after unarchive.
+- **One list of the five marks** (`STATUS_MARKS` in `title-status-label.mts`) for the scripts that read titles: the
+  inbox knew only 🟡 and 🔵, and `report.mts` named every day-page section «🟡 <chat>»; a section written with the mark is
+  replaced by the same chat's next write.
+- Label eval: cases may name two labels and carry the page and running notes.
+
 ## makarasty 1.18.32 — 2026-12-14
 
 The fleet selftest in about 97 s instead of 147-154 s, the same 1536 checks, still 3 parts at once [M126].

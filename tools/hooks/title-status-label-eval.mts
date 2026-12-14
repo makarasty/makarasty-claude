@@ -5,10 +5,11 @@
 //   node tools/hooks/title-status-label-eval.mts [cases.jsonl] [--runs N]
 //
 // A case is one JSON line: {"id": "...", "asked": "<the prompt that began the turn>", "final": "<the last message>",
-// "want": "DONE|ANSWER|ACTION|STUCK|RUNNING"}. The default file is <repo>/.cache/title-status/label-cases.jsonl,
+// "want": "DONE|ANSWER|ACTION|STUCK|RUNNING", optional "page": true and "running": true for the notes the hook adds
+// when a page waits on him or its own background work runs}. The default file is <repo>/.cache/title-status/label-cases.jsonl,
 // git-ignored: real chat texts stay off the public repo. Each case runs N times (default 2) through `claude -p` on the
-// hook's model; exit 1 when any run names another label. The label alone, not the mark: RUNNING turns 🟡 or 🟠 by what
-// runs in the background, which title-status.test.ts covers.
+// hook's model; exit 1 when any run names another label. "want" may name two labels ("DONE|ANSWER") for a final that
+// reads either way. A case that wants STUCK takes RUNNING too when nothing runs, as the hook turns it (title-status.test.ts).
 // Why (2026-12-10): a finished chat whose commits waited for the last chat to push showed 🟠, and only a model call
 // can say which label a message gets.
 
@@ -19,7 +20,7 @@ import { join, resolve } from 'node:path'
 import { field } from './narrow.mts'
 import { STATUS_MODEL, STATUS_SYSTEM, statusPrompt } from './title-status-label.mts'
 
-type Case = { id: string; asked: string; final: string; want: string }
+type Case = { id: string; asked: string; final: string; want: string; page: boolean; running: boolean }
 const args = process.argv.slice(2)
 const runsAt = args.indexOf('--runs')
 const runs = runsAt >= 0 ? Number(args[runsAt + 1] ?? '2') : 2
@@ -30,7 +31,7 @@ const toCase = (v: unknown, n: number): Case => {
     if (typeof x !== 'string') throw new Error(`case ${n}: "${k}" is not a string`)
     return x
   }
-  return { id: s('id'), asked: s('asked'), final: s('final'), want: s('want') }
+  return { id: s('id'), asked: s('asked'), final: s('final'), want: s('want'), page: field(v, 'page') === true, running: field(v, 'running') === true }
 }
 const cases: Case[] = readFileSync(file, 'utf8').split('\n').filter((l) => l.trim() !== '').map((l, n): Case => toCase(JSON.parse(l), n + 1))
 const tmp = mkdtempSync(join(tmpdir(), 'ts-label-'))
@@ -52,7 +53,7 @@ function label(c: Case): Promise<string> {
       try { const j: unknown = JSON.parse(out); text = typeof j === 'object' && j !== null && 'result' in j ? String(j.result) : ''; error = typeof j === 'object' && j !== null && 'is_error' in j && j.is_error === true } catch { text = out }
       done(error ? `!${text.slice(0, 60)}` : /[A-Z]{4,}/u.exec(text.toUpperCase())?.[0] ?? `?${text.slice(0, 40)}`)
     })
-    p.stdin.end(statusPrompt(c.asked, c.final))
+    p.stdin.end(statusPrompt(c.asked, c.final, c.page, c.running))
   })
 }
 
@@ -72,7 +73,8 @@ rmSync(tmp, { recursive: true, force: true })
 let bad = 0
 cases.forEach((c, k) => {
   const answers = got.slice(k * runs, (k + 1) * runs)
-  const ok = answers.every((a) => a === c.want)
+  const want = c.want.split('|')
+  const ok = answers.every((a) => want.includes(a) || (a === 'RUNNING' && !c.running && want.includes('STUCK')))
   if (!ok) bad++
   console.log(`${ok ? 'ok  ' : 'FAIL'} ${c.id}: want ${c.want}, got ${answers.join(' ')}`)
 })

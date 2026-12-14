@@ -19,6 +19,7 @@ import { readFileSync } from 'node:fs'
 import { transcriptPath } from '../history/adapters/claude.mts'
 import { bundledCli, profileRecords, type DesktopRecord, type ProfileRecord } from '../history/profiles.mts'
 import { isObj, num, orElse, str } from '../history/util.mts'
+import { STATUS_MARKS } from '../../hooks/title-status-label.mts'
 
 type Outcome = [number, string]
 
@@ -108,7 +109,11 @@ function run(id: string): Outcome {
   const k = (n: unknown): string => (typeof n === 'number' ? `${Math.round(n / 1000)}K` : '?')
   const usd = spent(f) - usd0
   const cost = usd > 0 ? `; cost $${usd.toFixed(2)} at API prices` : ''
-  return [0, `ok: compacted ${k(meta['preTokens'])} -> ${k(meta['postTokens'])} in ${Math.round((Date.now() - t0) / 1000)} s${cost}; next unarchive_session ${rec.sessionId}`]
+  // A handed-off chat waits on nobody, and --safe-mode ran no hook to take its colour mark off: 2026-12-11 the Kaguya chat
+  // kept 🟣 «напиши здесь «запусти»» for three days after the chat it asked for had started and compacted it.
+  const bare = (rec.title ?? '').replace(STATUS_MARKS, '').trim()
+  const untitle = bare !== '' && bare !== (rec.title ?? '').trim() ? `, then set_session_title ${rec.sessionId} to "${bare}"` : ''
+  return [0, `ok: compacted ${k(meta['preTokens'])} -> ${k(meta['postTokens'])} in ${Math.round((Date.now() - t0) / 1000)} s${cost}; next unarchive_session ${rec.sessionId}${untitle}`]
 }
 
 const [verb, id] = process.argv.slice(2)

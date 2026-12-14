@@ -6,6 +6,7 @@
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
+import { STATUS_MARKS } from '../../hooks/title-status-label.mts';
 
 export const DONE = '✅ ';
 export const ASK = '❓ ';
@@ -127,7 +128,9 @@ export function mergeDay(dir: string, chat: string, title: string, page: string,
   return locked(file, async () => {
     const mine = section(chat, title, page, now);
     const old = existsSync(file) ? parse(readFileSync(file, 'utf8')) : [];
-    const secs = old.some((s) => s.key === mine.key) ? old.map((s) => (s.key === mine.key ? mine : s)) : [...old, mine];
+    // A section written before 1.20.150 named the chat with its colour mark («🟡 <chat>»): it is the same chat's.
+    const ours = (s: Section): boolean => s.key === mine.key || (s.title === mine.title && s.chat.replace(STATUS_MARKS, '').trim() === mine.chat);
+    const secs = old.some(ours) ? old.map((s) => (ours(s) ? mine : s)) : [...old, mine];
     const tmp = `${file}.${process.pid}.tmp`;
     writeFileSync(tmp, render(dayDate(now), secs));
     try {

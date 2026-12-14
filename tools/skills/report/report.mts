@@ -11,6 +11,7 @@ import { dirname, resolve, extname, basename, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { decodeRaw, type Raw8 } from './crop.mts';
 import { ASK, mergeDay, onDesktop } from './day.mts';
+import { STATUS_MARKS } from '../../hooks/title-status-label.mts';
 
 export interface BuildOptions {
   readonly chat?: string | undefined;
@@ -962,6 +963,8 @@ if (entry !== undefined && entry !== '' && import.meta.url === pathToFileURL(rea
   const sessions = await desktopSessions();
   const me = chatId === undefined || chatId === '' ? undefined : sessions.find((s) => s.id === chatId);
   if (chat === undefined || chat === '') chat = me?.title ?? '';
+  // The colour mark is the chat's state, not its name: on 2026-12-14 every section of the day page read «🟡 <chat>».
+  chat = chat.replace(STATUS_MARKS, '').trim();
   if (account === undefined || account === '') account = me?.account ?? '';
   if (chatId !== undefined && chatId !== '' && me === undefined) console.error(`NOTE no Desktop record for session ${chatId}: pass --chat "<title as in the sidebar>" and --account`);
   const accountOf = (title: string): string => {

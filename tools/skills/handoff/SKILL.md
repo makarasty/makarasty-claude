@@ -169,7 +169,9 @@ answers: relaunch at 500K «Да, все чаты», 2026-11-12, mark moved from
 > `mcp__ccd_sidebar__set_pinned` <id> false (the app refuses to archive a pinned chat); then
 > `mcp__ccd_session_mgmt__archive_session` with <id> and `session` set to the text after "archive session field:";
 > then `node <compact script> run <id>`; then `mcp__ccd_session_mgmt__unarchive_session` with <id> and `session`
-> set to the text after "unarchive session field:"; then, if you unpinned it, `set_pinned` <id> true. Without
+> set to the text after "unarchive session field:"; then, if run's line names a `set_session_title`, call
+> `mcp__ccd_session_mgmt__set_session_title` with <id> and that title (the compaction runs no hook, so the chat's
+> colour mark stays otherwise); then, if you unpinned it, `set_pinned` <id> true. Without
 > that `session` field the app's hook adds it and auto mode denies the call once: send it again with exactly the
 > input it shows. On `skip`, a refusal or a failure: one line with its reason, and undo what you did (unarchive,
 > pin again), go on. A `skip` that the CLI is signed out names the one command the person runs once. Never for any other chat. Then work.

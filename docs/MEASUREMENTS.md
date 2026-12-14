@@ -2737,3 +2737,24 @@ back if corrections rise. `docs/CONTEXT.md`.
   same two checks (document links, lint errors of other chats' files). Log: `.cache/audit-2026-12-14/selftest-times.log`.
 - **Left out:** the same run also cut one watch window in `g1-port-defects` from 18 to 6 s; a test that waits less can
   miss a late repeat, so it was not taken.
+
+## M127 — Status marks on 102 real turn ends: which were wrong, and the label with the page and running notes (2026-12-14)
+- **Why:** the owner: «Почему у чатов, которые закончены, всё равно остаётся кружочек». Five chats in his sidebar kept 🟣
+  after their task was closed.
+- **Source:** every turn end since 2026-12-11 whose mark came from the label or from "a page was shown" (102), read from
+  the hook's decision logs (`~/.claude/makarasty/title-status/*.jsonl`) with each final taken from its transcript. One
+  Opus agent read all 102 against the owner's colour table: 76 marks right, 26 wrong. 8 of the 10 "page" marks were
+  wrong (a closed task, a report with no questions, his answer in his own words, the ✅ day page, one while its own
+  agent still ran); 11 short «жду прогон» finals with their own run in flight got no mark (no label under 60
+  characters); 2 choices on a ❓ page got 🔵; the rest single misreads.
+- **Label alone, same 97 cases** (5 short finals with nothing running get no label), `title-status-label-eval.mts`,
+  Sonnet, 2 runs a case, answers right: the 1.20.149 text 166/194 (85.6 %); the new text with the page and running
+  notes 180/194 and 176/194 (two runs of round 1), 177/194 (91.2 %) after round 2 (the STUCK line says work given away
+  is not STUCK). The bar set first, 95 of 102 cases right in every run, was not met: 86/97; the misses are mostly
+  borderline finals that flip between runs (ACTION or ANSWER for "press the card or type «запусти»"), and the old text
+  missed them too. One case got worse and stays so: a finished archive report («стоит передавать только внутри
+  команды») reads as ACTION. Round limit was 2, kept.
+- **Held out** (the 17 cases of M114, not tuned on): 33/34 answers right with the old text and 33/34 with the new.
+- **Not measured:** the label's word on live chats after the release; the wants are one agent's reading, checked by
+  hand only for the cases the prompt was changed for. Cases: `.cache/title-status/label-cases-2026-12-14.jsonl`
+  (git-ignored, real chat text).

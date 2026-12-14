@@ -1,7 +1,8 @@
 import { expect, mock, test } from 'claude-code/testing'
 import type { AgentInfo, On } from 'claude-code'
 import type { Engine } from 'claude-code/testing'
-import { ACTION, ANSWER, ERROR, STUCK, WORK, endsOnQuestion, launchedAsync, markOfLabel, titled } from './title-status.ts'
+import { ACTION, ANSWER, ERROR, STUCK, WORK, dayPageOnly, endsOnQuestion, launchedAsync, markOfLabel, titled } from './title-status.ts'
+import { STATUS_MARKS } from './title-status-label.mts'
 import { promptInput, turnInput } from './test-events.ts'
 import { asText, fieldsOf } from './narrow.mts'
 
@@ -17,7 +18,7 @@ const settle = async (): Promise<void> => { for (let i = 0; i < 3000; i++) await
 
 // The desktop app beneath the hooks: one title, renamed as set_session_title asks; get_session answers like the app.
 // agents: what $.agent.list() answers (a function, so a test can change it between turns), or 'deny' when the list fails.
-function app(on: On, o: { label?: () => string | Promise<string>; parent?: string; pinned?: boolean; decline?: boolean; env?: Record<string, string>; agents?: () => AgentInfo[] | 'deny'; title?: string; failGets?: number } = {}) {
+function app(on: On, o: { label?: (prompt: string) => string | Promise<string>; out?: (tool: string) => string | undefined; parent?: string; pinned?: boolean; decline?: boolean; env?: Record<string, string>; agents?: () => AgentInfo[] | 'deny'; title?: string; failGets?: number } = {}) {
   let title = o.title ?? 'Chats: status icon'
   let failGets = o.failGets ?? 0
   const titles: string[] = []
@@ -45,7 +46,7 @@ function app(on: On, o: { label?: () => string | Promise<string>; parent?: strin
     }
     if (c['tool'] === 'AskUserQuestion') { await settle(); return { result: { answers: { q: 'Первая' } } } }
     if (c['tool'] === 'Agent') return { result: LAUNCH }
-    return { result: 'ok' }
+    return { result: o.out?.(asText(c['tool'])) ?? 'ok' }
   })
   on('prompt.submit', (_$, e) => ({ text: e.text }))
   on('turn.start', (_$, e) => ({ turnId: e.turnId }))
@@ -54,7 +55,7 @@ function app(on: On, o: { label?: () => string | Promise<string>; parent?: strin
   on('classic.SessionStart', () => ({}))
   on('classic.Stop', () => ({}))
   // The status label's reply; a test without one gets no answer, as when the model call fails.
-  on('model.complete', async () => (o.label === undefined ? { deny: 'no model in this test' } : { value: { isAnswered: true as const, text: await o.label(), usage: { input_tokens: 1, output_tokens: 1, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 } } }))
+  on('model.complete', async (_$, e) => (o.label === undefined ? { deny: 'no model in this test' } : { value: { isAnswered: true as const, text: await o.label(e.prompt), usage: { input_tokens: 1, output_tokens: 1, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 } } }))
   on('agent.list', () => { const rows = o.agents?.() ?? []; return rows === 'deny' ? { deny: 'agent list unavailable' } : { value: rows } })
   return { titles, title: () => title, sets: () => sets, clock, files }
 }
@@ -485,4 +486,83 @@ test('a label that comes back after he wrote again does not overwrite the workin
   release()
   await settle()
   expect(a.title()).toBe('🟡 Chats: status icon')
+})
+
+test('the mark pattern the scripts share knows every colour', () => {
+  for (const m of [WORK, ANSWER, ACTION, STUCK, ERROR]) expect(`${m} ${m} Chat`.replace(STATUS_MARKS, '')).toBe('Chat')
+})
+
+// 2026-12-14: five finished chats kept 🟣 after «задача закрыта», since only pasted page answers took the page off.
+test('a page waits until the label reads it as dealt with, and his own words can close it', async ($, on) => {
+  const prompts: string[] = []
+  let label = 'ACTION'
+  const a = app(on, { label: (p) => { prompts.push(p); return label } })
+  await $.turn.start({ text: 'дай письмо', turnId: 't1' })
+  await $.tool.call({ tool: 'SendUserFile', files: ['C:/Users/me/Desktop/❓ Письмо.html'], status: 'normal' })
+  await $.turn.complete(turnInput('Ок.', { turnId: 't1' }))
+  await settle()
+  expect(a.title()).toBe('🟣 Chats: status icon')
+  expect(prompts.at(-1)).toContain('a page or file for the person to open')
+  label = 'DONE'
+  const closed = 'Письмо мы уже отправили, задача закрыта.'
+  await $.prompt.submit(promptInput({ text: closed, origin: { kind: 'composer' } }))
+  await $.turn.start({ text: closed, turnId: 't2' })
+  await $.turn.complete(turnInput('Понял, задача закрыта. От тебя ничего не нужно, ждём ответа.', { turnId: 't2' }))
+  await settle()
+  expect(a.title()).toBe('Chats: status icon')
+  await $.turn.start({ text: 'а это как работает?', turnId: 't3' })
+  await $.turn.complete(turnInput('Так, как ты описал: письмо уходит один раз, повтор не нужен, менять ничего не надо.', { turnId: 't3' }))
+  await settle()
+  expect(prompts.at(-1)).not.toContain('a page or file')
+  expect(a.title()).toBe('Chats: status icon')
+})
+
+test('a page made while its own agent still runs is yellow when the label says the chat goes on', async ($, on) => {
+  const a = app(on, { label: () => 'RUNNING', agents: () => [agent('running')] })
+  await $.turn.start({ text: 'сделай страницу', turnId: 't1' })
+  await $.tool.call({ tool: 'SendUserFile', files: ['page.html'], status: 'normal' })
+  await $.turn.complete(turnInput('Жду слепого читателя страницы.', { turnId: 't1' }))
+  await settle()
+  expect(a.title()).toBe('🟡 Chats: status icon')
+})
+
+const DAY = 'wrote C:\\Users\\me\\Desktop\\✅ Сделано — 2026-12-14.html (section of x; 120 words, about 1 min to read)'
+test('a report that only joins the day page of finished work waits on nobody; a ❓ page does', async ($, on) => {
+  expect(dayPageOnly(DAY)).toBe(true)
+  expect(dayPageOnly(`${DAY}\nwrote C:\\Users\\me\\Desktop\\❓ Выбор.html (40 words)`)).toBe(false)
+  let out = DAY
+  const a = app(on, { out: (tool) => (tool === 'PowerShell' ? out : undefined) })
+  await $.turn.start({ text: 'итог', turnId: 't1' })
+  await $.tool.call({ tool: 'PowerShell', command: 'node "C:/x/tools/skills/report/report.mts" r.md "C:/Users/me/Desktop/Итог.html"' })
+  await $.turn.complete(turnInput('Итог в странице дня.', { turnId: 't1' }))
+  await settle()
+  expect(a.title()).toBe('Chats: status icon')
+  out = 'wrote C:\\Users\\me\\Desktop\\❓ Выбор.html (40 words, about 1 min to read)'
+  await $.turn.start({ text: 'дай выбор', turnId: 't2' })
+  await $.tool.call({ tool: 'PowerShell', command: 'node "C:/x/tools/skills/report/report.mts" r.md "C:/Users/me/Desktop/Выбор.html"' })
+  await $.turn.complete(turnInput('Выбор на рабочем столе.', { turnId: 't2' }))
+  await settle()
+  expect(a.title()).toBe('🟣 Chats: status icon')
+})
+
+// 2026-12-11..14: 11 turns ended on «Жду результата пуша.», «Полный прогон идёт» with their own run in flight and showed no mark.
+test('a short final is read while its own background work runs; a short final with nothing running is not', async ($, on) => {
+  const prompts: string[] = []
+  const a = app(on, { label: (p) => { prompts.push(p); return 'RUNNING' } })
+  await $.turn.start({ text: 'прогони', turnId: 't1' })
+  await $.tool.call({ tool: 'Bash', command: 'node tools/test-scope.mjs --full > full.log', run_in_background: true })
+  await $.turn.complete(turnInput('Жду прогон.', { turnId: 't1' }))
+  await settle()
+  expect(a.title()).toBe('🟡 Chats: status icon')
+  expect(prompts.at(-1)).toContain('still running')
+  await $.turn.start({ text: ENDED, turnId: 't2' })
+  await $.classic.Stop({ stop_hook_active: false, background_tasks: [task('shell')] })
+  await $.turn.complete(turnInput('Полный прогон идёт.', { turnId: 't2' }))
+  await settle()
+  expect(a.title()).toBe('🟡 Chats: status icon')
+  await $.turn.start({ text: 'ок', turnId: 't3' })
+  await $.turn.complete(turnInput('Готово.', { turnId: 't3' }))
+  await settle()
+  expect(prompts).toHaveLength(2)
+  expect(a.title()).toBe('Chats: status icon')
 })
