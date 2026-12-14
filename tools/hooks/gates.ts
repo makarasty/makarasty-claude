@@ -247,7 +247,7 @@ export const habits =
   'a release, a large merge, the person\'s ask or CI); start the dev server the task needs, reusing one that already answers on its port ' +
   '(never a second); fix what your own change broke. Never ask for secrets or for what you can run yourself: ' +
   'use the local way in (proxy, port). «Не могу» or no access is no end: find another way (tool search, the local way in, a research or ' +
-  'cheap-model agent told to make it work) and say what was tried. Commit when done ' +
+  'cheap-model agent told to make it work) and say what was tried; ask only for what only the person can do. Commit your own files when done ' +
   'and push; main of a repository already pushed to needs no question. Ask first: a first push to a new repository, a forced push, merge, release, a permanent delete, anything ' +
   'sent off this machine, stopping a process the person started, a real choice between approaches (a look, text or flow they will see: 2-3 ' +
   'variants before building); a technical choice that can be undone takes the recommended option, said in one line. ' +
