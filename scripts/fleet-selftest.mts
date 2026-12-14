@@ -18,12 +18,13 @@
 // The checks live in selftest/*.test.mts, one file per part of the protocol, each building its own state
 // (selftest/lib.mts says how). The parts are independent, so they run at once, one process each.
 
-import { readdirSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { freemem } from 'node:os';
+import { dirname } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { run } from 'node:test';
 import type { TestEvent } from 'node:test/reporters';
-import { filled } from '../hooks/safe.mts';
+import { filled, isObj, parseJson } from '../hooks/safe.mts';
 
 const ext = '.test.mts';
 const dir = `${import.meta.dirname}/selftest`;
@@ -97,16 +98,36 @@ function nodeCount(): string {
 }
 console.log(`fleet-selftest: ${(freemem() / 2 ** 30).toFixed(1)} GB free RAM, ${nodeCount()} node process(es) live, ${jobs} part(s) at once`);
 
+// Longest part first, by what each took last time (a part not timed yet counts as longest): in file order the
+// longest part started last and ran alone at the end [M126].
+const timesFile = `${import.meta.dirname}/../.cache/selftest-times.json`;
+let last: Record<string, number> = {};
+try {
+  const p = parseJson(readFileSync(timesFile, 'utf8'));
+  if (isObj(p)) last = Object.fromEntries(Object.entries(p).filter((e): e is [string, number] => typeof e[1] === 'number'));
+} catch { /* no timings yet: file order */ }
+const order = files.map((_, i) => i).sort((a, b) => (last[files[b] ?? ''] ?? 1e9) - (last[files[a] ?? ''] ?? 1e9));
+
 // Printed in file order once all are done, so parts running at once do not interleave.
 const out: string[][] = files.map(() => []);
+const took: number[] = files.map(() => 0);
 let next = 0;
 async function lane(): Promise<void> {
-  for (let i = next++; i < files.length; i = next++) out[i] = await part(files[i] ?? '');
+  for (let k = next++; k < order.length; k = next++) {
+    const i = order[k] ?? 0;
+    const t0 = Date.now();
+    out[i] = await part(files[i] ?? '');
+    took[i] = Date.now() - t0;
+  }
 }
 await Promise.all(Array.from({ length: jobs }, lane));
+try {
+  mkdirSync(dirname(timesFile), { recursive: true });
+  writeFileSync(timesFile, `${JSON.stringify(Object.fromEntries(files.map((f, i) => [f, took[i] ?? 0])), null, 1)}\n`);
+} catch { /* the order only saves time: the next run falls back to file order */ }
 files.forEach((f, i) => {
   const l = out[i] ?? [];
-  if (l.length) console.log(`\n${f.replace(/\.test\.m[jt]s$/u, '')}\n${l.join('\n')}`);
+  if (l.length) console.log(`\n${f.replace(/\.test\.m[jt]s$/u, '')} (${((took[i] ?? 0) / 1000).toFixed(1)} s)\n${l.join('\n')}`);
 });
 console.log(`${pass} passed, ${fail} failed`);
 process.exitCode = fail ? 1 : 0;

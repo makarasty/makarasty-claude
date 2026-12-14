@@ -66,9 +66,15 @@ let outN = 0;
 // path that comes back empty then finds no repository at all), with no session id of the chat running the
 // test (fleet.sh would record it as a coordinator), and with a census that never refuses a claim.
 export function setup(name: string): Ctx {
-  const base = fwd(mkdtempSync(join(tmpdir(), `fleet-${name}-`)));
+  const realTmp = tmpdir();
+  const base = fwd(mkdtempSync(join(realTmp, `fleet-${name}-`)));
   scratch = `${base}/.out`;
   mkdirSync(scratch);
+  // The children get the part's own temp dir: `fleet.sh ctx` scans <temp>/claude/* for runaway logs, and with
+  // thousands of session folders in the machine's temp that cost about 1 s a call [M126].
+  const childTmp = `${base}/tmp`;
+  mkdirSync(childTmp);
+  for (const k of ['TMPDIR', 'TEMP', 'TMP']) process.env[k] = childTmp;
   const run = `${base}/fleet-selftest-${process.pid}`;
   mkdirSync(`${run}/tasks/ready`, { recursive: true });
   const cfg = `${base}/fleet-cfg`;
@@ -82,7 +88,7 @@ export function setup(name: string): Ctx {
   delete process.env['CLAUDE_CODE_SESSION_ID'];
   process.chdir(run);
   process.on('exit', () => {
-    process.chdir(tmpdir()); // Windows will not remove the directory a process stands in
+    process.chdir(realTmp); // Windows will not remove the directory a process stands in
     if (nonEmpty(process.env['FLEET_SELFTEST_KEEP'])) console.log(`run directory kept: ${base}`);
     else rmSync(base, { recursive: true, force: true });
   });

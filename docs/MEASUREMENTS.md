@@ -2725,3 +2725,15 @@ back if corrections rise. `docs/CONTEXT.md`.
   number (p1), more ways to clear the mark (p2), checked itself instead of citing a 17-minute-old analysis (p3).
 - **Verdict:** the plan's bar «quality not worse» failed; 1.20.149 restores the 1.20.147 texts. n=1 per question: the
   after-runs' fewer turns may be the change or run-to-run spread, not separated.
+
+## M126 — The fleet selftest with its own temp dir per part and the longest part first (2026-12-14)
+- **Where the time went** (found by a `claude -p` run asked to make the selftest faster, its profile in
+  `.cache/x10-results/run2/`): `fleet.sh ctx` scans `<temp>/claude/*` for runaway logs; with thousands of session folders
+  in the machine's real temp one call took ~0.8-1 s, 48 calls in part d about 39 s. In file order the longest part (g1,
+  ~105 s) started last and ran alone at the end.
+- **Measured** `node scripts/fleet-selftest.mts`, wall time, runs one at a time alternating old and new code, old code a
+  local clone of c415328b in `.cache/st-before`, 17.7-22.1 GB free: before 154.3 s and 147.0 s; after 124.5 s (first run,
+  file order, no timings yet), then 96.7 s and 98.0 s (longest first). About 1.5x. Every run 1536 passed, 2 failed, the
+  same two checks (document links, lint errors of other chats' files). Log: `.cache/audit-2026-12-14/selftest-times.log`.
+- **Left out:** the same run also cut one watch window in `g1-port-defects` from 18 to 6 s; a test that waits less can
+  miss a late repeat, so it was not taken.

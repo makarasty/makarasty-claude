@@ -1,5 +1,16 @@
 # Changelog
 
+## makarasty 1.18.32 — 2026-12-14
+
+The fleet selftest in about 97 s instead of 147-154 s, the same 1536 checks, still 3 parts at once [M126].
+
+- `scripts/selftest/lib.mts`: each part gives its child processes its own temp dir (TMP, TEMP, TMPDIR). `fleet.sh ctx`
+  scans `<temp>/claude/*` for runaway logs, and with thousands of session folders in the machine's temp that cost about
+  1 s a call.
+- `scripts/fleet-selftest.mts`: parts start longest first, by the times of the last run kept in
+  `.cache/selftest-times.json` (git-ignored; no file means file order); each part's header shows its seconds.
+- No check was shortened: a variant that also cut the watch windows in `g1-port-defects` from 18 to 6 s was left out.
+
 ## makarasty-tools 1.20.149, makarasty 1.18.31 — 2026-12-14
 
 The trim of 1.20.148 is undone: it failed the plan's own bar «quality not worse» [M125]. On six real past questions
