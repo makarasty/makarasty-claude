@@ -1,5 +1,18 @@
 # Changelog
 
+## makarasty-tools 1.20.154 — 2026-12-14
+
+A chat that waits on him shows its mark again, and a chat that only wrote test text no longer turns 🟣.
+
+- **Kaguya's own chat is told by its first message, not its title** (`title-status.ts`): 1.20.153 dropped the mark from
+  every title that starts with «Kaguya:», and work chats about her are named that way too, so «Kaguya: re-measure facts»
+  showed nothing with his question open. Now her chat is the one whose first message holds the role line kaguya.ts writes
+  («You are Kaguya. Read …/kaguya.md»), read at the turn start or, after a reload, from the transcript; her older
+  «Кагуя: …» chats count as well.
+- **A page is read from what the script printed**: a `report.mts` or `shots.mts` build sets 🟣 only when its output names
+  a page on the Desktop. A command that merely carried those words (a heredoc writing a test) made this hook's own fix chat
+  🟣 on 2026-12-14.
+
 ## makarasty-tools 1.20.153 — 2026-12-14
 
 Kaguya's own chat is named «Kaguya: …» in English and gets no colour mark (`kaguya.ts`, `title-status.ts`, skill

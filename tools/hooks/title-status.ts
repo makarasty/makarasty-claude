@@ -50,6 +50,8 @@ export const endedIds = (text: string): string[] => [...text.matchAll(/<task-id>
 const PAGE = /\bnode\b[^\n|;&]*[\s"'/\\](?:report|shots)\.mts\b/u
 // A page for him lands on the Desktop (the report skill's own usage: "<Desktop>/<Topic>.html"); a build into a scratch or
 // test folder is the chat's own check (2026-12-10: the report-shell chat stayed 🟣 while rebuilding its sample pages).
+// Read from what the script printed («wrote <path>», shots.mts «<path> (n blocks…)»), not from the command: a command
+// that only carries the words (a heredoc writing a test) built nothing (2026-12-14: this hook's own fix chat went 🟣).
 const FOR_HIM = /[\\/]Desktop[\\/][^\\/"'\n]+\.html\b/u
 // report.mts puts finished work into the shared day page and only a page with an open choice under «❓ …» (report
 // SKILL.md); a build that wrote the day page alone waits on nobody (2026-12-14: «итог лежит в ✅ Сделано» stayed 🟣).
@@ -71,11 +73,16 @@ type Text = { text?: string | undefined; result?: unknown }
 const textOf = (r: Text): string => r.text ?? asText(r.result ?? '')
 const passed = (r: ToolCallResult): boolean => r.deny === undefined && r.isError !== true
 const failed = (): ToolCallResult => ({ deny: 'failed' })
-type Dollar = Pick<EngineInterface, 'env' | 'tool' | 'clock'>
+type Dollar = Pick<EngineInterface, 'env' | 'tool' | 'clock' | 'session'>
 // The app's auto-titler can rename a chat during its first turn and drop the mark: a working chat re-reads its title
 // at most this often while it calls tools.
 const RECHECK_MS = 20_000
-export const KAGUYA_CHAT = /^Kaguya:/u
+// Kaguya's own advice chat holds her answer and waits on nobody: no mark, so he can tell at a glance it needs no visit
+// (owner, 2026-12-14: «не обязательно иметь кружочек … чтобы я точно знал»). Told by the role line kaguya.ts puts in its
+// first message, not by its title: work chats about her are named «Kaguya: …» too, and on 2026-12-14 «Kaguya: re-measure
+// facts» showed no mark with his question open.
+export const HER_ROLE = /\bYou are Kaguya\. Read \S*kaguya\.md\b/u
+let hers: boolean | undefined // undefined until the chat's first message is read
 
 // One chat per hooks process: its state lives here, as the inbox's does.
 // His: no parent, pinned, or he typed in it. A chat a handoff relaunched has a parent and is his all the same
@@ -149,10 +156,13 @@ async function write($: Dollar): Promise<void> {
   try { title = passed(r) ? asText(field(JSON.parse(textOf(r)), 'title') ?? '') : '' } catch { title = '' }
   if (title.trim() === '') return
   bareTitle = titled(title, '')
-  // Kaguya's own chat («Kaguya: …», started by kaguya.ts) holds her answer and waits on nobody: no mark, so he can tell
-  // at a glance it needs no visit (owner, 2026-12-14: «не обязательно иметь кружочек … чтобы я точно знал»).
+  // A reloaded module has not seen the first prompt: the transcript has it.
+  if (hers === undefined) {
+    const first = (await $.session.messages().catch(() => undefined))?.find((m) => m.role === 'user')
+    if (first !== undefined) hers = HER_ROLE.test(first.text)
+  }
   // Read after the awaits: a newer wish set meanwhile is the one to write.
-  const want = KAGUYA_CHAT.test(bareTitle) ? '' : wish
+  const want = hers === true ? '' : wish
   const next = titled(title, want)
   if (next === title) { landed = true; return }
   const w = await $.tool.call({ tool: 'mcp__ccd_session_mgmt__set_session_title', session_id: 'self', title: next }).catch(() => undefined)
@@ -166,7 +176,7 @@ async function write($: Dollar): Promise<void> {
 // A load or reload of the plugin in an idle chat has no turn to end, so the clear at session.start is its only chance: a
 // read or rename that fails then (the app still busy with the reload) is tried again a few times, while no turn has begun.
 export const CLEAR_RETRY_MS = 15_000
-async function clearAtStart($: Pick<EngineInterface, 'env' | 'tool' | 'clock'>, left: number): Promise<void> {
+async function clearAtStart($: Dollar, left: number): Promise<void> {
   await show($, '')
   if (landed || wish !== '' || left <= 0) return
   $.clock.after(CLEAR_RETRY_MS, () => { if (wish === '') void clearAtStart($, left - 1) })
@@ -254,6 +264,7 @@ export const register: Register = (on) => {
     if (inSubagent(e)) return next(e)
     if (!notice) questioned = false
     waits = ownBackground = false
+    if (HER_ROLE.test(e.text)) hers = true
     asked = e.text
     turnNo++
     recap = ''
@@ -285,7 +296,7 @@ export const register: Register = (on) => {
     // What wakes this chat again by itself: a background shell or monitor ends, a session it started or messaged reports back.
     if (/^(Monitor|SendMessage|mcp__ccd_session__start_session)$/u.test(e.tool) || ((e.tool === 'Bash' || e.tool === 'PowerShell') && i['run_in_background'] === true)) ownBackground = true
     if (e.tool === 'SendUserFile' || (e.tool === 'Artifact' && (i['action'] === undefined || i['action'] === 'publish'))) waits = pagePending = true
-    if ((e.tool === 'Bash' || e.tool === 'PowerShell') && PAGE.test(asText(i['command'] ?? '')) && FOR_HIM.test(asText(i['command'] ?? '')) && !dayPageOnly(textOf(r))) waits = pagePending = true
+    if ((e.tool === 'Bash' || e.tool === 'PowerShell') && PAGE.test(asText(i['command'] ?? '')) && FOR_HIM.test(textOf(r)) && !dayPageOnly(textOf(r))) waits = pagePending = true
     return r
   }).catch((_$, e, next) => next(e))
 

@@ -18,7 +18,7 @@ const settle = async (): Promise<void> => { for (let i = 0; i < 3000; i++) await
 
 // The desktop app beneath the hooks: one title, renamed as set_session_title asks; get_session answers like the app.
 // agents: what $.agent.list() answers (a function, so a test can change it between turns), or 'deny' when the list fails.
-function app(on: On, o: { label?: (prompt: string) => string | Promise<string>; out?: (tool: string) => string | undefined; parent?: string; pinned?: boolean; decline?: boolean; env?: Record<string, string>; agents?: () => AgentInfo[] | 'deny'; title?: string; failGets?: number } = {}) {
+function app(on: On, o: { label?: (prompt: string) => string | Promise<string>; out?: (tool: string) => string | undefined; first?: string; parent?: string; pinned?: boolean; decline?: boolean; env?: Record<string, string>; agents?: () => AgentInfo[] | 'deny'; title?: string; failGets?: number } = {}) {
   let title = o.title ?? 'Chats: status icon'
   let failGets = o.failGets ?? 0
   const titles: string[] = []
@@ -46,12 +46,14 @@ function app(on: On, o: { label?: (prompt: string) => string | Promise<string>; 
     }
     if (c['tool'] === 'AskUserQuestion') { await settle(); return { result: { answers: { q: 'Первая' } } } }
     if (c['tool'] === 'Agent') return { result: LAUNCH }
-    return { result: o.out?.(asText(c['tool'])) ?? 'ok' }
+    // report.mts prints the page it wrote; the last quoted .html of the command is that page here
+    const built = /(?:report|shots)\.mts\b/u.test(asText(c['command'] ?? '')) ? [...asText(c['command']).matchAll(/"([^"]+\.html)"/gu)].at(-1)?.[1] : undefined
+    return { result: o.out?.(asText(c['tool'])) ?? (built === undefined ? 'ok' : `wrote ${built} (40 words, about 1 min to read)`) }
   })
   on('prompt.submit', (_$, e) => ({ text: e.text }))
   on('turn.start', (_$, e) => ({ turnId: e.turnId }))
   on('turn.complete', (_$, e) => ({ text: e.answer }))
-  on('session.messages', () => ({ value: [] }))
+  on('session.messages', () => ({ value: o.first === undefined ? [] : [{ role: 'user' as const, text: o.first, toolUses: [] }] }))
   on('classic.SessionStart', () => ({}))
   on('classic.Stop', () => ({}))
   // The status label's reply; a test without one gets no answer, as when the model call fails.
@@ -333,14 +335,36 @@ test('an interrupted turn drops the mark; an error turns it red', async ($, on) 
 })
 
 // 2026-12-09: 7 of 18 chats that waited on him had no mark because a hub had started them.
+// Her chat's first message, as kaguya.ts has the asking chat write it (start_session adds the background before it).
+const HER = 'Background (from the session that started this one): a personal question.\n\nYou are Kaguya. Read C:/x/tools/agents/kaguya.md and follow it as your role for this whole session. The question, in his words: что на завтрак?'
 test("Kaguya's own chat gets no mark, and loses one it had", async ($, on) => {
   const k = app(on, { parent: 'local_parent', title: '🟡 Kaguya: breakfast' })
-  await $.turn.start({ text: 'спроси', turnId: 't1' })
+  await $.turn.start({ text: HER, turnId: 't1' })
   await settle()
   expect(k.title()).toBe('Kaguya: breakfast')
   await $.turn.complete(turnInput('Какой вариант оставить?'))
   await settle()
   expect(k.title()).toBe('Kaguya: breakfast')
+})
+
+test('her chat reloaded is told by its first message', async ($, on) => {
+  on('session.start', (_$, e) => ({ cwd: e.cwd }))
+  const k = app(on, { parent: 'local_parent', title: 'Кагуя: одеяло', first: HER })
+  await $.session.start({ cwd: 'C:\\work', surface: null, isInteractive: true })
+  await $.turn.start({ text: 'а если кровать 2 м?', turnId: 't1' })
+  await settle()
+  expect(k.title()).toBe('Кагуя: одеяло')
+})
+
+// 2026-12-14: «Kaguya: re-measure facts», a work chat about her, showed no mark with his question open.
+test('a work chat named «Kaguya: …» is marked like any other', async ($, on) => {
+  const w = app(on, { title: 'Kaguya: re-measure facts', first: 'Продолжение чата «Kaguya: one-off run»: перемерь факты' })
+  await $.turn.start({ text: 'дальше', turnId: 't1' })
+  await settle()
+  expect(w.title()).toBe('🟡 Kaguya: re-measure facts')
+  await $.turn.complete(turnInput('Появился ли чат «Kaguya: …» после «спроси кагую»?'))
+  await settle()
+  expect(w.title()).toBe('🔵 Kaguya: re-measure facts')
 })
 
 test('a chat another session started is marked as well', async ($, on) => {
@@ -553,6 +577,15 @@ test('a report that only joins the day page of finished work waits on nobody; a 
   await $.turn.complete(turnInput('Выбор на рабочем столе.', { turnId: 't2' }))
   await settle()
   expect(a.title()).toBe('🟣 Chats: status icon')
+})
+
+test('a command that only carries the words of a page build (a heredoc writing a test) is no page', async ($, on) => {
+  const a = app(on, { out: () => 'ok' })
+  await $.turn.start({ text: 'допиши тест', turnId: 't1' })
+  await $.tool.call({ tool: 'Bash', command: "python - <<'PY'\ns += 'node \"C:/x/tools/skills/report/report.mts\" r.md \"C:/Users/me/Desktop/Итог.html\"'\nPY" })
+  await $.turn.complete(turnInput('Тест дописан.', { turnId: 't1' }))
+  await settle()
+  expect(a.title()).toBe('Chats: status icon')
 })
 
 // 2026-12-11..14: 11 turns ended on «Жду результата пуша.», «Полный прогон идёт» with their own run in flight and showed no mark.
