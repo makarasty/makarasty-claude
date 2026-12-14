@@ -2708,3 +2708,20 @@ back if corrections rise. `docs/CONTEXT.md`.
   share with an `Another chat, «` note after the edit, refusals caused by another chat. Talk about the markers in this
   chat already counts 14 / 14 / 18 lines in the week of 12-07, so before the after-run the replay must count hook lines
   only in tool results and hook attachments (not done yet).
+
+## M125 — Trimmed rule texts and descriptions against the old ones: start tokens and a blind before/after (2026-12-14)
+- **Change under test:** makarasty-tools 1.20.148 (commit eeaf8d45 + 5c9f5529): SessionStart rule blocks 14,342 -> 13,842
+  characters, SubagentStart 1,544 -> 1,539, descriptions 5,040 -> 4,803 (makarasty) and 8,896 -> 8,158 (makarasty-tools).
+- **Start tokens:** `claude -p "Reply with the single word ok." --output-format json --model sonnet` in this repo, input +
+  cache creation + cache read: before 67,504 and 66,912, after 66,609 and 66,602 (about -0.5 to -1.3 %; the two before
+  runs differ by 592 themselves).
+- **Answers:** six past questions of the owner (two in this repo, two in LifeLines, one oxi-yapper, one SkullDogsBot),
+  `claude -p` with `--model opus --disallowedTools "Edit Write NotebookEdit"`, one run each before and after, files in
+  `.cache/audit-2026-12-14/` (git-ignored). Cost 7.97 USD before, 5.86 after; turns fell on p1 (21 -> 14), p2 (19 -> 9),
+  p3 (19 -> 8).
+- **Blind judge:** Opus, medium effort, answers labelled X/Y at random (key in `blind-key.json`), spot-checked claims
+  against the code. Before won 5 (p1, p2, p3, p4, p5; confidence medium-high, medium, medium, medium, low), after 0, one
+  tie (p6). No gross factual error in either side. Reasons given for the before-answers: a fresh scan instead of an old
+  number (p1), more ways to clear the mark (p2), checked itself instead of citing a 17-minute-old analysis (p3).
+- **Verdict:** the plan's bar «quality not worse» failed; 1.20.149 restores the 1.20.147 texts. n=1 per question: the
+  after-runs' fewer turns may be the change or run-to-run spread, not separated.

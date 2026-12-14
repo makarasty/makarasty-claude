@@ -1,5 +1,17 @@
 # Changelog
 
+## makarasty-tools 1.20.149, makarasty 1.18.31 — 2026-12-14
+
+The trim of 1.20.148 is undone: it failed the plan's own bar «quality not worse» [M125]. On six real past questions
+answered before and after it (Opus, `claude -p`, read-only), a blind Opus judge picked the before-answer 5 times, the
+after-answer never, one tie; a fresh chat loaded about 0.5-1 % fewer tokens. Single runs, so the loss may be noise, but
+the gain was too small to carry the risk.
+
+- **Back to 1.20.147 text:** the SessionStart and SubagentStart rule blocks in `tools/hooks/gates.ts`, every trimmed
+  skill, command and agent description, and the wording pin in `ask-guard.test.ts`.
+- **Kept from 1.20.148:** the Kaguya docs and the removed dead Kaguya files, the skill's note on why the automatic
+  check is off, and the pointers in COMPLAINTS, the registry and the ledger.
+
 ## makarasty-tools 1.20.148, makarasty 1.18.30 — 2026-12-14
 
 The owner's plan of 2026-12-14 («Да, всё по плану»): fewer always-loaded characters and no stale or duplicated text, with

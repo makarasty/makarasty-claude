@@ -1,9 +1,11 @@
 ---
 name: fleet-design-eye
 description: >
-  Reviews one screen for design defects in the parent session's pane and returns bounded JSON findings with the
-  rectangles behind each; runs the geometry probes first and screenshots only the candidates they return. Use
-  for a critique task, one spawn per screen. The caller sets the model from the brief.
+  Reviews one screen for design defects in the parent session's pane and returns findings as
+  bounded JSON with the rectangles behind each. Runs the geometry probes first and screenshots
+  only the candidates they return, so the screenshots stay in its context and a defect is a
+  number before it is a picture. Use for a critique task, one spawn per screen. The caller sets
+  the model from the brief.
 tools: [Bash, Write, Read, Grep, Glob, ToolSearch, mcp__Claude_Browser__browser_batch, mcp__Claude_Browser__resize_window, mcp__Claude_Browser__javascript_tool, mcp__Claude_Browser__computer, mcp__Claude_Browser__navigate, mcp__Claude_Browser__read_console_messages]
 model: fable
 effort: high

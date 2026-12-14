@@ -1,5 +1,5 @@
 ---
-description: "Checks a set of docs, or the whole repo's, against the code and reports where they disagree (wrong numbers, limits, modes that do not exist), both lines quoted. check docs drift / проверь доки на расхождения, сверь документацию с кодом. Not one claim (grep it), fixing docs, or diff bugs (review)."
+description: "Checks a set of docs, or the whole repo's, against the code and reports where they disagree: wrong numbers, limits, modes that do not exist, 'nobody reads X' claims, both lines quoted. check docs drift / проверь доки на расхождения, сверь документацию с кодом. Not one claim (grep it), not fixing docs, not diff bugs (review)."
 argument-hint: [folder or doc files, default the whole repo]
 allowed-tools: Bash(git rev-parse:*), Read, Grep, Glob, Agent
 ---

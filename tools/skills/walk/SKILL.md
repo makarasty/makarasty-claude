@@ -1,5 +1,5 @@
 ---
-description: "Turns a UI complaint (this jumps, a screenshot) into a detector, sweeps the whole app for it and fixes the source; runs a parallel visual walk of every page judged by agents. UI bug hunt, fix it everywhere / обойди всё приложение, визуальные баги. Not one screen or flow (fleet-design-eye, fleet-scenario), a diff (review), a screenshot report, antislop, blindtest."
+description: "Turns a UI complaint (this jumps, a screenshot) into a detector, sweeps the whole app for it and fixes the source; runs a parallel visual walk of every page judged by agents. UI bug hunt, fix it everywhere / обойди всё приложение, визуальные баги, жалоба на UI. Not one screen or flow (fleet-design-eye, fleet-scenario), a diff (review), report with screenshots, antislop, blindtest."
 argument-hint: [walk | a UI complaint, text or screenshot]
 ---
 

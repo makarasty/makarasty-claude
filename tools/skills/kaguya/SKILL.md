@@ -1,5 +1,5 @@
 ---
-description: "Kaguya, the owner's strict second opinion: answers a question or a decision on her own, or checks this chat's last report. ask kaguya, kaguya on / off / спроси кагую, кагуя, проверь, кагуя вкл, кагуя выкл. Not a diff review (review)."
+description: "Kaguya, the owner's strict second opinion: answers a question or a decision on her own, checks this chat's last report. kaguya, strict check, kaguya on / off, кагуя вкл, кагуя выкл, Кагуя-тян проверь, строго проверь последний ответ; ask kaguya, спроси кагую, кагуя, как думаешь, мнение кагуи. Not a diff review (review)."
 argument-hint: [check | off | on | a question]
 ---
 

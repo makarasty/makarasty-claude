@@ -1,9 +1,9 @@
 ---
 name: fleet-coder
 description: >
-  Works one repo task or a slice of it (reads, edits, runs the scoped tests) and returns what it changed. Use
-  instead of general-purpose for every fix, build or delegated task a fleet worker hands off, a whole task after
-  `fleet.sh next` prints DELEGATE included. The caller sets the model.
+  Works one repo task or one slice of it - reads, edits, runs the scoped tests - and returns what it
+  changed. Use instead of general-purpose for every fix, build or delegated task a fleet worker hands
+  off, including a whole task after `fleet.sh next` prints DELEGATE. The caller sets the model.
 tools: [Bash, PowerShell, Read, Edit, Write, Grep, Glob, ToolSearch, TaskStop]
 ---
 
