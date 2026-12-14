@@ -23,8 +23,6 @@
     "A-2026-12-09-compaction": { "date": "2026-12-09", "name": "compaction vs handoff", "source": "M113" },
     "A-2026-12-10-harness": { "date": "2026-12-10", "name": "harness audit", "source": "~/.claude/makarasty/findings/audit-2026-12-10/plugin-harness.report.md (local)" },
     "A-2026-12-10-prompt": { "date": "2026-12-10", "name": "prompt audit", "source": "~/.claude/makarasty/findings/audit-2026-12-10/plugin-prompt.report.md (local)" },
-    "A-2026-12-10-kaguya": { "date": "2026-12-10", "name": "Kaguya replay, held-out run", "source": "M115, M117, M118, M120" },
-    "A-2026-12-11-kaguya-blind": { "date": "2026-12-11", "name": "Kaguya blind labels", "source": "M119, M121" },
     "A-2026-12-11-complaints": { "date": "2026-12-11", "name": "complaints vs 30 days", "source": "M122" },
     "A-2026-12-11-rules-run": { "date": "2026-12-11", "name": "rules in force", "source": "rules.mts: 123 of 123 in force" }
   },
@@ -65,9 +63,6 @@
     { "id": "skill:inbox", "what": "One coordinator chat for every chat's questions; night pause", "why": "questions get lost and duplicated among 20-30 chats", "whyRefs": ["C10", "C11", "M63"],
       "proof": [{ "ref": "M63", "says": "on 11-12, 61 of 104 answers went through it" }, { "ref": "M72", "says": "14.7% of its questions the agent could settle itself" }],
       "status": "useful", "audit": { "id": "A-2026-12-10-prompt", "result": "renames the chat in Russian against the English-title rule (open)" }, "checked": "2026-12-11" },
-    { "id": "skill:kaguya", "what": "Strict second opinion on a decision or a done report", "why": "chats say done with no check: «Ты уверен?» in 120+ chats", "whyRefs": ["C01", "C39", "R150"],
-      "proof": [{ "ref": "M121", "says": "your blind picks: her advice 8, plain Opus 2" }, { "ref": "M119", "says": "advice beat plain Opus 0.71 / 0.83" }, { "ref": "M121", "says": "report checks: 13 of 30 demands needless («лишнее»)" }],
-      "status": "useful", "audit": { "id": "A-2026-12-11-kaguya-blind", "result": "advice useful; automatic report check off by default: false send-backs over the 2% bar, tuning stopped" }, "checked": "2026-12-11" },
     { "id": "skill:notify", "what": "Phone message when a chat or fleet run finishes", "why": "you walk away from long runs; the app's push did not reach you", "whyRefs": ["C11", "C38", "M59"],
       "proof": [{ "ref": "M59", "says": "the app push failed twice; this channel lands" }, { "ref": "M100", "says": "124 finish lines in 5 days, 35% bunched (spam fixed, C38)" }],
       "status": "useful", "audit": { "id": "A-2026-11-16-tools", "result": "was not configured, 93 pushes failed then" }, "checked": "2026-12-11" },
@@ -177,9 +172,6 @@
     { "id": "hook:inbox", "what": "Relays questions and finish reports to the inbox and Telegram", "why": "with 20-30 chats, questions pile up unseen", "whyRefs": ["C10", "C11", "M63"],
       "proof": [{ "ref": "M63", "says": "61 of 104 answers on one day went through it" }, { "ref": "tools/hooks/inbox.test.ts", "says": "unit" }],
       "status": "useful", "audit": { "id": "A-2026-12-10-harness", "result": "small reply cap, no count of cut replies (open)" }, "checked": "2026-12-11" },
-    { "id": "hook:kaguya", "what": "Starts Kaguya's check of a report on «кагуя вкл»", "why": "chats say done without checks they could run", "whyRefs": ["C01", "C39"],
-      "proof": [{ "ref": "M118", "says": "held-out: false send-backs 5.6-14% against a 2% bar" }, { "ref": "M121", "says": "your labels: 13 of 30 demands needless («лишнее»)" }],
-      "status": "noisy", "audit": { "id": "A-2026-12-11-kaguya-blind", "result": "off by default; tuning stopped" }, "checked": "2026-12-11" },
     { "id": "hook:skill-router", "what": "A small model names the skill a prompt wants; one hint", "why": "with 74 skills, the right one was called on 64% of requests", "whyRefs": ["C26", "M80"], "causedBy": "skill:forge",
       "proof": [{ "ref": "M80", "says": "lab: 89.2% vs 74.8% right first skill" }, { "ref": "M91", "says": "field: 6 of 25 hints followed" }],
       "status": "unproven", "audit": { "id": "A-2026-12-10-harness", "result": "win measured on older models; re-measure (open)" }, "checked": "2026-12-11" },
@@ -283,9 +275,6 @@
       "status": "unused", "audit": { "id": "A-2026-12-10-harness", "result": "body identical to fleet-naive-user (open)" }, "checked": "2026-12-11" },
     { "id": "agent:tools-doc-reader", "what": "Claims in a few docs the code contradicts, both lines quoted", "why": "a whole-repo docs read by general agents cost $4 for nothing", "whyRefs": [],
       "proof": [{ "ref": "M123", "says": "0 spawns in 30 days (7 days old then)" }],
-      "status": "unused", "audit": { "id": "A-2026-12-07-tools", "result": "keep for now" }, "checked": "2026-12-11" },
-    { "id": "agent:tools-kaguya", "what": "Kaguya: one position from evidence she looks up", "why": "chats agree, soften and report done with no check", "whyRefs": ["C39", "R150"],
-      "proof": [{ "ref": "M121", "says": "your blind picks: hers 8, plain Opus 2" }, { "ref": "M120", "says": "false facts 2.4-2.7% against a 1% bar" }],
-      "status": "useful", "audit": { "id": "A-2026-12-11-kaguya-blind", "result": "advice useful; fact errors over the bar (open)" }, "checked": "2026-12-11" }
+      "status": "unused", "audit": { "id": "A-2026-12-07-tools", "result": "keep for now" }, "checked": "2026-12-11" }
   ]
 }

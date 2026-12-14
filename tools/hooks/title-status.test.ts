@@ -335,8 +335,8 @@ test('an interrupted turn drops the mark; an error turns it red', async ($, on) 
 })
 
 // 2026-12-09: 7 of 18 chats that waited on him had no mark because a hub had started them.
-// Her chat's first message, as kaguya.ts has the asking chat write it (start_session adds the background before it).
-const HER = 'Background (from the session that started this one): a personal question.\n\nYou are Kaguya. Read C:/x/tools/agents/kaguya.md and follow it as your role for this whole session. The question, in his words: что на завтрак?'
+// Her chat's first message, as the Kaguya plugin's hook has the asking chat write it (start_session adds the background before it).
+const HER = 'Background (from the session that started this one): a personal question.\n\nYou are Kaguya. Read C:/x/Kaguya/agents/kaguya.md and follow it as your role for this whole session. The question, in his words: что на завтрак?'
 test("Kaguya's own chat gets no mark, and loses one it had", async ($, on) => {
   const k = app(on, { parent: 'local_parent', title: '🟡 Kaguya: breakfast' })
   await $.turn.start({ text: HER, turnId: 't1' })
@@ -345,6 +345,13 @@ test("Kaguya's own chat gets no mark, and loses one it had", async ($, on) => {
   await $.turn.complete(turnInput('Какой вариант оставить?'))
   await settle()
   expect(k.title()).toBe('Kaguya: breakfast')
+})
+
+test('her chat is told by its first message when the plugin path has a space', async ($, on) => {
+  const k = app(on, { parent: 'local_parent', title: '🟡 Kaguya: tea' })
+  await $.turn.start({ text: HER.replace('C:/x/Kaguya', 'C:/Users/John Smith/Kaguya'), turnId: 't1' })
+  await settle()
+  expect(k.title()).toBe('Kaguya: tea')
 })
 
 test('her chat reloaded is told by its first message', async ($, on) => {

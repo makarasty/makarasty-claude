@@ -1,5 +1,21 @@
 # Changelog
 
+## makarasty-tools 1.20.156 — 2026-12-14
+
+Kaguya moved to her own plugin and repository (`LiveProjects\Kaguya`, https://github.com/makarasty/Kaguya, plugin
+`kaguya@kaguya` 3.0.0, agent `kaguya:kaguya`); makarasty-tools no longer ships her. The owner, 2026-12-14: she and Sunup
+are standalone plugins that install separately, mentioned here only by link, not bundled into this marketplace.
+
+- Removed: `tools/agents/kaguya.md`, skill `kaguya`, `tools/hooks/kaguya.ts`, `kaguya-trigger.mts`, `kaguya-dossier.mts`,
+  their test and selftest, and `docs/KAGUYA.md` (all live on in the Kaguya repo, with the measurements they cite copied
+  into its `docs/MEASUREMENTS.md`; the entries stay here too). Her three rows left `docs/LEDGER.json` and the README
+  table; rule R150 in the registry is marked stale with a pointer to her plugin.
+- Kept: `title-status.ts` still leaves her own chat unmarked, now matching her role line wherever her plugin lives, a path
+  with spaces included (`[^\n]*?` in place of `\S*`; a test with `C:/Users/John Smith/...`). `detach.ts` is unchanged:
+  `wake_when_done` keeps her chat linked as before.
+- README: a «Sibling plugins» section links Kaguya and Sunup; the local CLAUDE.md names both folders so work and audits on
+  them go there.
+
 ## makarasty-tools 1.20.155 — 2026-12-14
 
 Kaguya's answer comes back to the chat that asked her (`kaguya.ts`, skill `kaguya`, her role). The owner, 2026-12-14: the

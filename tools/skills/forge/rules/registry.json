@@ -3812,11 +3812,11 @@
   },
   {
    "id": "R150",
-   "rule": "Kaguya, his strict second opinion, is an agent (tools/agents/kaguya.md, Opus, read-only, the web and his notes): advice in her own chat, a by-hand check as her agent on a dossier file the hook writes, an automatic check (a chat he turned her on in, or MAKARASTY_KAGUYA=live for a push or publication) refuses the turn end once so the chat runs her agent.",
-   "ru": "Кагуя, мой строгий второй взгляд, это агент (Opus, только чтение, интернет и мои заметки): совет в её отдельном чате, проверка по просьбе агентом по досье, которое пишет хук, автопроверка (в чате, где я её включил, или для пушей при MAKARASTY_KAGUYA=live) один раз не даёт закончить ход, и чат запускает её агента.",
+   "rule": "Moved 2026-12-14 to the Kaguya plugin (own repo, LiveProjects/Kaguya); makarasty-tools no longer ships her. Kaguya, his strict second opinion, is an agent (agents/kaguya.md there, Opus, read-only, the web and his notes): advice in her own chat, a by-hand check as her agent on a dossier file the hook writes, an automatic check (a chat he turned her on in, or MAKARASTY_KAGUYA=live for a push or publication) refuses the turn end once so the chat runs her agent.",
+   "ru": "Перенесено 14.12 в плагин Kaguya (отдельный репозиторий). Кагуя, мой строгий второй взгляд, это агент (Opus, только чтение, интернет и мои заметки): совет в её отдельном чате, проверка по просьбе агентом по досье, которое пишет хук, автопроверка (в чате, где я её включил, или для пушей при MAKARASTY_KAGUYA=live) один раз не даёт закончить ход, и чат запускает её агента.",
    "layer": "plugin",
-   "enforced": "hook",
-   "enforcer": "tools/hooks/kaguya.ts",
+   "enforced": "text",
+   "enforcer": null,
    "complaints": [
     "owner 2026-11-11 (9a265734): «Непроверено означает не доведено до конца»",
     "owner, 120+ chats: «Ты уверен? перепроверь»",
@@ -3825,27 +3825,17 @@
    "complaintChats": 3,
    "complaintNote": "2026-12-07: 91 of 2,553 prompts in 45 days were «не доделал / продолжи / перепроверь» [M100]; trigger on 274 graded real turns RU/UK/EN [M102]; judge A/B on 18 cases and two real turns [M103]",
    "conflicts": [],
-   "status": "active",
+   "status": "stale",
    "sources": [
     {
-     "file": "tools/agents/kaguya.md",
-     "anchor": "You are Kaguya",
+     "file": "docs/COMPLAINTS.md",
+     "anchor": "T21",
      "date": "2026-12-11"
     },
     {
-     "file": "tools/hooks/kaguya.ts",
-     "anchor": "Kaguya, the owner's strict second opinion",
+     "file": "docs/MEASUREMENTS.md",
+     "anchor": "M119",
      "date": "2026-12-11"
-    }
-   ],
-   "inForce": [
-    {
-     "text": "tools:hooks/kaguya.ts",
-     "has": "Kaguya, the owner's strict second opinion"
-    },
-    {
-     "text": "tools:agents/kaguya.md",
-     "has": "You are Kaguya"
     }
    ],
    "field": {
@@ -3874,8 +3864,8 @@
      "date": "2026-12-10"
     },
     {
-     "file": "tools/agents/kaguya.md",
-     "anchor": "Time is agent time",
+     "file": "docs/COMPLAINTS.md",
+     "anchor": "T16",
      "date": "2026-12-10"
     }
    ],
@@ -4599,8 +4589,8 @@
      "date": "2026-12-11"
     },
     {
-     "file": "docs/KAGUYA.md",
-     "anchor": "tuning stopped",
+     "file": "docs/MEASUREMENTS.md",
+     "anchor": "M121",
      "date": "2026-12-11"
     },
     {

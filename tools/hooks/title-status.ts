@@ -78,10 +78,11 @@ type Dollar = Pick<EngineInterface, 'env' | 'tool' | 'clock' | 'session'>
 // at most this often while it calls tools.
 const RECHECK_MS = 20_000
 // Kaguya's own advice chat holds her answer and waits on nobody: no mark, so he can tell at a glance it needs no visit
-// (owner, 2026-12-14: «не обязательно иметь кружочек … чтобы я точно знал»). Told by the role line kaguya.ts puts in its
-// first message, not by its title: work chats about her are named «Kaguya: …» too, and on 2026-12-14 «Kaguya: re-measure
-// facts» showed no mark with his question open.
-export const HER_ROLE = /\bYou are Kaguya\. Read \S*kaguya\.md\b/u
+// (owner, 2026-12-14: «не обязательно иметь кружочек … чтобы я точно знал»). Told by the role line the Kaguya plugin's hook
+// (own repo, LiveProjects/Kaguya) writes in its first message, not by its title: work chats about her are named «Kaguya: …»
+// too, and on 2026-12-14 «Kaguya: re-measure facts» showed no mark with his question open. The path in that line may hold
+// spaces (a Windows profile name), hence the lazy `[^\n]*?`.
+export const HER_ROLE = /\bYou are Kaguya\. Read [^\n]*?kaguya\.md\b/u
 let hers: boolean | undefined // undefined until the chat's first message is read
 
 // One chat per hooks process: its state lives here, as the inbox's does.
