@@ -325,7 +325,7 @@ const rolePath = ($: Pick<D, 'plugin'>): string => `${$.plugin.root.replaceAll('
 /** What the chat does with a question for her. */
 function adviceContext($: Pick<D, 'plugin'>, q: string): string {
   return [`The person asks Kaguya, his strict second opinion, this question: «${q}». Do not answer it yourself and do not guess for her; she answers in her own place.`,
-    '- If the tool mcp__ccd_session__start_session exists (the desktop app), start her own chat with it: initiation "user_asked", context "fresh", title «Кагуя: <the question in a few words>», use_worktree false, the same folder as this chat, in the background as the tool requires.',
+    '- If the tool mcp__ccd_session__start_session exists (the desktop app), start her own chat with it: initiation "user_asked", context "fresh", title «Kaguya: <the question in a few words, in English>», use_worktree false, the same folder as this chat, in the background as the tool requires.',
     `  Its prompt: "You are Kaguya. Read ${rolePath($)} and follow it as your role for this whole session. The question, in his words: ${q}. About the chat he asks from: <3-6 lines: what it is about, and the facts it holds that she needs>."`,
     '  Then tell him in one line, with the session link, that she is answering in her own chat.',
     '- Without that tool (the CLI), spawn the agent makarasty-tools:kaguya (model opus) with the same question and those 3-6 lines, and show her answer to the person verbatim: copy her text, nothing before it, nothing paraphrased, her wording and person unchanged.'].join('\n')

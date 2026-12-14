@@ -1,5 +1,11 @@
 # Changelog
 
+## makarasty-tools 1.20.153 — 2026-12-14
+
+Kaguya's own chat is named «Kaguya: …» in English and gets no colour mark (`kaguya.ts`, `title-status.ts`, skill
+`kaguya`): the owner, 2026-12-14, after it opened live: it looked like any chat he might have started, and he wants to
+see at a glance that it needs no visit. It stays at the top level, as every started chat does (`detach.ts`, 2026-11-18).
+
 ## makarasty-tools 1.20.152 — 2026-12-14
 
 report: `check.mts` no longer fails a page that asks nothing. Its answers check looked for the answer counter on every
@@ -12,7 +18,8 @@ day page and checks it passes.
 Kaguya's report checks measured as her agent on 146 hand-overs no run saw [M128]: false send-backs 6.2 % in class A,
 12.1 % in B, 4.3 % in C against the 2 % bar, send-back share 43 % in A and B against at most 40 %. The agent is no better
 than the in-hook judge it replaced [M118], so the automatic check stays off and she stays on demand, as decided on
-2026-12-11; no tuning round follows (`docs/KAGUYA.md`).
+2026-12-11; no tuning round follows (`docs/KAGUYA.md`). Her own advice chat opened live in the desktop app on «спроси
+кагую …» (the owner's check, 2026-12-14), the path 1.20.140 left unchecked.
 
 ## makarasty-tools 1.20.150 — 2026-12-14
 

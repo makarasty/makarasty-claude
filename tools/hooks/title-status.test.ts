@@ -333,6 +333,16 @@ test('an interrupted turn drops the mark; an error turns it red', async ($, on) 
 })
 
 // 2026-12-09: 7 of 18 chats that waited on him had no mark because a hub had started them.
+test("Kaguya's own chat gets no mark, and loses one it had", async ($, on) => {
+  const k = app(on, { parent: 'local_parent', title: '🟡 Kaguya: breakfast' })
+  await $.turn.start({ text: 'спроси', turnId: 't1' })
+  await settle()
+  expect(k.title()).toBe('Kaguya: breakfast')
+  await $.turn.complete(turnInput('Какой вариант оставить?'))
+  await settle()
+  expect(k.title()).toBe('Kaguya: breakfast')
+})
+
 test('a chat another session started is marked as well', async ($, on) => {
   const kid = app(on, { parent: 'local_parent' })
   await $.turn.start({ text: 'сделай', turnId: 't1' })

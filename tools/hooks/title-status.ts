@@ -75,6 +75,7 @@ type Dollar = Pick<EngineInterface, 'env' | 'tool' | 'clock'>
 // The app's auto-titler can rename a chat during its first turn and drop the mark: a working chat re-reads its title
 // at most this often while it calls tools.
 const RECHECK_MS = 20_000
+export const KAGUYA_CHAT = /^Kaguya:/u
 
 // One chat per hooks process: its state lives here, as the inbox's does.
 // His: no parent, pinned, or he typed in it. A chat a handoff relaunched has a parent and is his all the same
@@ -142,13 +143,16 @@ async function enabled($: Dollar, lookup = true): Promise<boolean> {
 async function write($: Dollar): Promise<void> {
   landed = false
   if (!(await enabled($, wish !== ''))) return
-  const want = wish // read after the await: a newer wish set meanwhile is the one to write
   wroteAt = await $.clock.now().catch(() => 0)
   const r = await $.tool.call({ tool: 'mcp__ccd_session_mgmt__get_session', session_id: 'self' }).catch(failed)
   let title = ''
   try { title = passed(r) ? asText(field(JSON.parse(textOf(r)), 'title') ?? '') : '' } catch { title = '' }
   if (title.trim() === '') return
   bareTitle = titled(title, '')
+  // Kaguya's own chat («Kaguya: …», started by kaguya.ts) holds her answer and waits on nobody: no mark, so he can tell
+  // at a glance it needs no visit (owner, 2026-12-14: «не обязательно иметь кружочек … чтобы я точно знал»).
+  // Read after the awaits: a newer wish set meanwhile is the one to write.
+  const want = KAGUYA_CHAT.test(bareTitle) ? '' : wish
   const next = titled(title, want)
   if (next === title) { landed = true; return }
   const w = await $.tool.call({ tool: 'mcp__ccd_session_mgmt__set_session_title', session_id: 'self', title: next }).catch(() => undefined)
