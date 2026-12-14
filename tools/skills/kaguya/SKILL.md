@@ -10,9 +10,12 @@ answer for her and never retell her.
 - **A question or a decision** («спроси кагую …», «кагуя, как думаешь …», «мнение кагуи …», `/kaguya <question>`; when he
   asks for her opinion in other words, call this skill with his question as args). The hook has added the instruction to his
   message; follow it. In the desktop app start her own chat with `mcp__ccd_session__start_session` (initiation
-  "user_asked", context "fresh", title «Kaguya: <short question in English>», use_worktree false, the same folder; the prompt: you are
-  Kaguya, read her role file and follow it for the whole session, his question in his words, 3-6 lines of what this chat is
-  about and the facts it holds that she needs) and tell him in one line, with the session link. Without that tool (the
+  "user_asked", context "fresh", title «Kaguya: <short question in English>», use_worktree false, wake_when_done true, the same
+  folder; the prompt: you are Kaguya, read her role file and follow it for the whole session, his question in his words, 3-6
+  lines of what this chat is about and the facts it holds that she needs) and tell him in one line, with the session link.
+  When her turn ends you are woken: show her whole answer verbatim (`list_events` on her session), then «Согласен» or «Не
+  согласен: <fact, source>»; a fact that would change her answer goes to her once by SendMessage, and her reply comes back the
+  same way. One round, then both positions and where they differ: he decides, not a consensus. Without that tool (the
   CLI) spawn the agent `makarasty-tools:kaguya` (model opus) with the same and show her answer as it is.
 - **A check by hand** (`check`, «кагуя, проверь …»). The hook writes a dossier file of the last finished turn from the chat's
   own records and gives you its path. Spawn the agent on it (model opus), show her answer as it is, then per demand say in

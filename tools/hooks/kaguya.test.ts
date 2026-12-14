@@ -162,6 +162,8 @@ test('1: advice is her own chat or her agent: the prompt goes through with the i
   expect(c).toContain(Q)
   expect(c).toContain('mcp__ccd_session__start_session')
   expect(c).toContain('initiation \\"user_asked\\", context \\"fresh\\", title «Kaguya:')
+  expect(c).toContain('wake_when_done true')
+  expect(c).toContain('No second round')
   expect(c).toContain('use_worktree false')
   expect(c).toContain('agents/kaguya.md')
   expect(c).toContain('spawn the agent makarasty-tools:kaguya (model opus)')

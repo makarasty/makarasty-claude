@@ -17,8 +17,11 @@ chat's «done» report. Chats agree, soften, pick the cautious option and report
 ## How she runs
 
 - **Advice** («спроси кагую …», «кагуя, как думаешь …», `/kaguya <question>`): the chat starts her own session «Kaguya: …»
-  (desktop app; top level like every started chat, no status mark, so he sees it needs no visit) or spawns the agent
-  `makarasty-tools:kaguya` (CLI) and shows her answer as it is.
+  (desktop app; no status mark, so he sees it needs no visit) or spawns the agent `makarasty-tools:kaguya` (CLI). Her chat
+  stays linked to the asking chat (`wake_when_done`), which is woken when she ends, shows her whole answer and says
+  «Согласен» or «Не согласен: <fact>»; one objection goes back to her, her reply comes back, and he sees both positions
+  and where they differ. One round, not a debate to consensus (owner's pick, 2026-12-14): agreeing chats are why she
+  exists.
 - **Check by hand** («кагуя, проверь», `/kaguya check`): the hook writes a dossier of the last finished turn; the chat
   spawns her agent on it, shows her answer, then per demand says done (with the check) or disputed (with the fact).
 - **Automatic check: off by default.** It runs only with «кагуя вкл» in a chat (kept in her ledger, «кагуя выкл» turns it

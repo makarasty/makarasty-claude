@@ -1,5 +1,13 @@
 # Changelog
 
+## makarasty-tools 1.20.155 — 2026-12-14
+
+Kaguya's answer comes back to the chat that asked her (`kaguya.ts`, skill `kaguya`, her role). The owner, 2026-12-14: the
+asking chat handed the question over and never returned her answer. Her chat now stays linked (`wake_when_done`), the
+asking chat is woken when she ends, shows her whole answer and says «Согласен» or «Не согласен: <fact>»; one objection
+goes back to her and her reply comes back. One round, then both positions and where they differ: he picked this over a
+debate to consensus, since chats that agree are why she exists and a model pushed to agree tends to concede.
+
 ## makarasty-tools 1.20.154 — 2026-12-14
 
 A chat that waits on him shows its mark again, and a chat that only wrote test text no longer turns 🟣.

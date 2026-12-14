@@ -325,9 +325,12 @@ const rolePath = ($: Pick<D, 'plugin'>): string => `${$.plugin.root.replaceAll('
 /** What the chat does with a question for her. */
 function adviceContext($: Pick<D, 'plugin'>, q: string): string {
   return [`The person asks Kaguya, his strict second opinion, this question: «${q}». Do not answer it yourself and do not guess for her; she answers in her own place.`,
-    '- If the tool mcp__ccd_session__start_session exists (the desktop app), start her own chat with it: initiation "user_asked", context "fresh", title «Kaguya: <the question in a few words, in English>», use_worktree false, the same folder as this chat, in the background as the tool requires.',
+    '- If the tool mcp__ccd_session__start_session exists (the desktop app), start her own chat with it: initiation "user_asked", context "fresh", title «Kaguya: <the question in a few words, in English>», use_worktree false, wake_when_done true, the same folder as this chat, in the background as the tool requires.',
     `  Its prompt: "You are Kaguya. Read ${rolePath($)} and follow it as your role for this whole session. The question, in his words: ${q}. About the chat he asks from: <3-6 lines: what it is about, and the facts it holds that she needs>."`,
-    '  Then tell him in one line, with the session link, that she is answering in her own chat.',
+    '  Then tell him in one line, with the session link, that she is answering in her own chat, and end the turn.',
+    // the owner, 2026-12-14: the asking chat must bring her answer back and test it, not drop it; one round, never a
+    // debate to consensus, since agreeing chats are why she exists and a pushed model concedes
+    '  When her chat ends its turn you are woken: read her whole answer with mcp__ccd_session_mgmt__list_events on her session and show it to him verbatim. Then one line: «Согласен» or «Не согласен: <the fact, with its source>». Only on a fact that would change her answer, send it to her chat once with SendMessage (to: her session id) and end the turn; when she answers, show her reply verbatim and end with where you agree and where you differ, each side\'s fact in one line. No second round: he decides.',
     '- Without that tool (the CLI), spawn the agent makarasty-tools:kaguya (model opus) with the same question and those 3-6 lines, and show her answer to the person verbatim: copy her text, nothing before it, nothing paraphrased, her wording and person unchanged.'].join('\n')
 }
 /** What the chat does with a request to check its last report. */
