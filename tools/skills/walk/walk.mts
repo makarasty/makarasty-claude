@@ -13,7 +13,7 @@ import { pathToFileURL } from 'node:url';
 import { createServer } from 'node:net';
 import { scan as impeccableScan, unusable as impeccableUnusable } from '../antislop/impeccable.mts';
 import type { Scan } from '../antislop/impeccable.mts';
-import { ACTION_SEGMENT, CONFIG_HOME, VIEW_SKIP, findPlaywright, installedChromium, isLocalOrigin, landedElsewhere, loadConfig, routeKey, runtimeRegex, shapeOf, unsafeRegex } from './config.mts';
+import { ACTION_SEGMENT, CONFIG_HOME, VIEW_SKIP, chosenChromium, findPlaywright, installedChromium, isLocalOrigin, landedElsewhere, loadConfig, routeKey, runtimeRegex, shapeOf, unsafeRegex } from './config.mts';
 import { installGuard } from './guard.mts';
 import { filmRecorder, filmVerdict, motionRecorder, motionVerdict } from './film.mts';
 import type { Film, FilmResult } from './film.mts';
@@ -334,9 +334,9 @@ function launch(headed: boolean): Promise<PwBrowser> {
         console.error(`walk: Playwright not found in ${project} or one folder down. Install it outside the project: npm i --prefix "${join(CONFIG_HOME, 'walk-deps')}" playwright`);
         process.exit(1);
     }
-    let exe = '';
+    let exe = chosenChromium();
     try {
-        if (!existsSync(pw.chromium.executablePath())) exe = installedChromium();
+        if (exe === '' && !existsSync(pw.chromium.executablePath())) exe = installedChromium();
     } catch {
         exe = installedChromium();
     }

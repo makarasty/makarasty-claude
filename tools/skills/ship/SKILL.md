@@ -69,7 +69,7 @@ A red CI run is fixed in this task (step 4). R2 and the push run once per reques
 **Report**, in the person's language: a verdict line first (done, or what stopped it), then a small table,
 step | result: review rounds and what they fixed, red-team findings kept and fixed, the test command and its
 result, the commit hash and where it was pushed, the CI result; then one line on what was not run. A change to
-UI files with a pane at hand gets a `/makarasty-tools:report` report of before and after, linked here. Before
+UI files gets a `/makarasty-tools:report` report of before and after (shots with `agent-browser-local`), linked here. Before
 the report walk the task's own goal and every item of its plan: each is done with its check, or named open
 with why and its next step; none is left as a footnote.
 

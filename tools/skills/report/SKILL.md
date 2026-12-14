@@ -269,7 +269,8 @@ a short mp4 or webm (a 4 s clip of 1280x800 is tens to hundreds of KB) over a GI
 same window from navigation start, encodes them with ffmpeg (`D:\tools\ffmpeg-*` found by itself) and, with `--track`,
 writes `track.chart.json`: where that element's top (or left) edge was on every frame; that is a measurement for
 «Чем проверено» (one line of words), never a chart on the page. It prints the lines for an `ask` block; run it from a
-project with Playwright, or set `REPORT_PLAYWRIGHT`.
+project with Playwright, or set `REPORT_PLAYWRIGHT`. The browser is `AGENT_BROWSER_EXECUTABLE_PATH` (the agents' Helium)
+when set; never download one (`playwright install`).
 
 ### What the reader sees
 
@@ -317,7 +318,7 @@ the window with no horizontal scroll, the comment one line under the choice.
 
 Before sending, the page passes `node ${CLAUDE_SKILL_DIR}/check.mts <page.html>... --shots <dir>` (widths
 2560x1440, 1920x1080, 1440x900, 1280x800 and 390x844 unless `--widths` says otherwise; Playwright from the project,
-`REPORT_PLAYWRIGHT=<folder with node_modules>` or `makarasty/walk-deps`). It prints `ok` or `FAIL` per page and width
+`REPORT_PLAYWRIGHT=<folder with node_modules>` or `makarasty/walk-deps`; the browser as for record.mts). It prints `ok` or `FAIL` per page and width
 and ends with `all checks passed`; anything else is not sent. Look at every shot it writes. It fails on: horizontal
 scroll or anything past the window edge, a console error, a picture or clip that does not load, a glyph off the centre
 of its badge or button, text over text, the chat name in the bar squeezed below 14 characters, option columns that do
@@ -358,9 +359,12 @@ For "покажи скриншотами", "как было, как стало",
 block per UI change, «Было» on the left and «Стало» on the right, and the answer «блок 23 сделано плохо, переделай».
 A block without a «Было» shot is not a block: he rejected a page of only «after» shots (2026-12-02: «я не вижу
 формата до-после… я хочу увидеть слева было, справа стало») and a page with much text and little to look at («много
-текста, мало дела»). The pane's own screenshot goes only into your context and cannot be saved, so the pane renders
-the page to PNG itself (html-to-image) and POSTs it to a local receiver, and you get back one small JSON line: a report
-of 30 blocks costs no image tokens. One take per change and the medium that fits it (still, clip pair, chart) are the
+текста, мало дела»). Shoot with `agent-browser-local` (the agent-browser skill): `agent-browser-local --session <s>
+screenshot [<css selector>] <dir>/NN-before.png` saves a pixel capture at 1x straight into `<dir>` and costs no image
+tokens, so steps 1-2 and the snippets below are skipped; `block`, `report` and the baseline are the same. The flow
+below is for the browser pane, when only the pane holds the page (its sign-in): the pane's own screenshot goes only
+into your context and cannot be saved, so the pane renders the page to PNG itself (html-to-image) and POSTs it to a
+local receiver, and you get back one small JSON line. One take per change and the medium that fits it (still, clip pair, chart) are the
 rules of sections 2 and 3; a motion pair is recorded with `record.mts` (section 3), and its `--setup` is opened first in
 the same context (a sign-in carries over) and dropped from the video, `--setup-until '<js>'` is a page expression polled
 until true (a sign-in that lands seconds later; LifeLines: `document.querySelector('#app')?.__vue_app__?.config.globalProperties.$pinia?._s.get('auth')?.user?.id`).

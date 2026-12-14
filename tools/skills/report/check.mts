@@ -14,7 +14,8 @@
 // Usage: node check.mts <page.html>... [--widths 2560x1440,1920x1080,1440x900,1280x800,390x844] [--shots <dir>]
 // Playwright is not a plugin dependency: it is taken from the current project (or a folder one level down), from
 // REPORT_PLAYWRIGHT (a folder with its node_modules), or from <CLAUDE_CONFIG_DIR or ~/.claude>/makarasty/walk-deps;
-// Chromium from REPORT_CHROMIUM, else a headless shell or Chromium in the ms-playwright cache (the headless shell first:
+// Chromium from REPORT_CHROMIUM, else AGENT_BROWSER_EXECUTABLE_PATH (the agents' browser), else a headless shell or
+// Chromium in the ms-playwright cache (the headless shell first:
 // the full chromium-1255 chrome.exe does not start on the owner's machine). REPORT_CHECK_JOBS (default 3) is how many
 // page-and-width runs share the browser.
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
@@ -414,10 +415,13 @@ function findPlaywright(): Pw | null {
   return null;
 }
 
-/** A browser that starts: REPORT_CHROMIUM, else the newest headless shell in the cache, else the newest Chromium, else Playwright's own. */
+/** A browser that starts: REPORT_CHROMIUM, the agents' browser, else the newest headless shell in the cache, else the newest Chromium, else Playwright's own. */
 function chromiumPath(pw: Pw): string {
   const given = process.env['REPORT_CHROMIUM'];
   if (given !== undefined && given !== '') return given;
+  // The one browser every agent on the owner's machine uses (owner, 2026-12-14), so no Playwright download is needed.
+  const agents = process.env['AGENT_BROWSER_EXECUTABLE_PATH'];
+  if (agents !== undefined && agents !== '' && existsSync(agents)) return agents;
   const cache = process.platform === 'win32' ? join(process.env['LOCALAPPDATA'] ?? '', 'ms-playwright') : process.platform === 'darwin' ? join(homedir(), 'Library', 'Caches', 'ms-playwright') : join(homedir(), '.cache', 'ms-playwright');
   const shell = process.platform === 'win32' ? ['chrome-headless-shell-win64/chrome-headless-shell.exe'] : process.platform === 'darwin' ? ['chrome-headless-shell-mac-arm64/chrome-headless-shell', 'chrome-headless-shell-mac-x64/chrome-headless-shell'] : ['chrome-headless-shell-linux64/chrome-headless-shell'];
   const full = process.platform === 'win32' ? ['chrome-win64/chrome.exe', 'chrome-win/chrome.exe'] : process.platform === 'darwin' ? ['chrome-mac/Chromium.app/Contents/MacOS/Chromium'] : ['chrome-linux64/chrome', 'chrome-linux/chrome'];

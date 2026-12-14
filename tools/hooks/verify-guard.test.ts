@@ -67,11 +67,11 @@ test('a recap that says it is not done, or admits what was not run, passes', asy
 
 test('real checks count: Pester, py, a .ps1, a subagent, a skill; an Explore search, git commit "fix test" and cat do not', async ($, on) => {
   const ran = world(on)
-  for (const c of ['Invoke-Pester tests', 'py -3 check.py', 'pwsh -File .\\check.ps1', 'bun test']) {
+  for (const c of ['Invoke-Pester tests', 'py -3 check.py', 'pwsh -File .\\check.ps1', 'bun test', 'agent-browser-local --session ui screenshot shot.png']) {
     await $.tool.call(edit('/work/a.ts')); await $.tool.call(bash(c)); await $.tool.call(wrap('Fixed.'))
   }
   await $.tool.call(edit('/work/a.ts')); await $.tool.call({ tool: 'Agent', description: '', subagent_type: 'makarasty:fleet-coder', prompt: 'run tests' }); await $.tool.call(wrap('Fixed.'))
-  expect(ran.filter((t) => t === 'mcp__ccd_turn__wrap_up').length).toBe(5)
+  expect(ran.filter((t) => t === 'mcp__ccd_turn__wrap_up').length).toBe(6)
   for (const step of [bash('git commit -m "fix test"'), bash('cat tests/a.ts'), bash('sed -n 1,40p src/a.ts'), bash('Get-ChildItem tests'), { tool: 'Agent' as const, description: '', subagent_type: 'Explore', prompt: 'find' }]) {
     await $.tool.call(edit('/work/a.ts')); await $.tool.call(step)
     expect(await $.tool.call(wrap('Fixed.'))).toEqual({ deny: MESSAGE })

@@ -1,5 +1,30 @@
 # Changelog
 
+## makarasty-tools 1.20.157 — 2026-12-14
+
+The agents' own browser (agent-browser driving the portable Helium) becomes the browser of the tools plugin's skills;
+nothing here downloads a Chromium any more. The owner, 2026-12-14: «чтобы полностью переехать на вот этот браузер, и
+все использовали его, а не качали сторонние хромы».
+
+- `report/check.mts`, `report/record.mts`, `walk` (`config.mts` `chosenChromium`, `walk.mts`): the browser is
+  `REPORT_CHROMIUM` / `WALK_CHROMIUM`, else `AGENT_BROWSER_EXECUTABLE_PATH` (the agents' Helium) when that file exists,
+  before Playwright's own build or the ms-playwright cache. Playwright 1.65.1 drives Helium 159 headless with screenshots
+  and video; report selftest 228 of 228, record selftest's real run and walk 66 of 66 pass on it (2026-12-14). Side fix:
+  `WALK_CHROMIUM` used to apply only when Playwright's own build was missing. `replay.mts` keeps Playwright's own build
+  first (Helium only when none is installed): 2 of its 24 live cases fail on Helium (an aborted navigation after the
+  sign-in visit, a popup's write counted twice), cause not found.
+- `report` section 6: before and after shots are `agent-browser-local --session <s> screenshot [<selector>]
+  <dir>/NN-before.png`, a pixel capture saved straight into the folder; the pane receiver flow stays for a page only the
+  pane holds. `ship` asks that report for every UI change (it said "with a pane at hand").
+- `antislop` looks at the build and audits a running app with agent-browser (`agent-browser-local` for a local app).
+- `verify-guard`: an `agent-browser` or `agent-browser-local` command counts as a check; its message names it.
+- `blindtest` and `blind-user` stay on the pane, with the reason written where they stay: a blind user may see only the
+  screen, and agent-browser runs through a shell that reaches the code and the page source.
+- Outside the repo (this machine): `agent-browser-local` shim (its own headless Helium per session: a minimized shared
+  Helium times out on every screenshot, a background tab stops animating), `AGENT_BROWSER_PIN_TAB=1` and the skills
+  folder in the shared shim, the user variable `AGENT_BROWSER_EXECUTABLE_PATH`, and the global agent-browser skill.
+- The fleet's pane lane (root plugin) is not moved here: it is its own subsystem and its own task.
+
 ## makarasty-tools 1.20.156 — 2026-12-14
 
 Kaguya moved to her own plugin and repository (`LiveProjects\Kaguya`, https://github.com/makarasty/Kaguya, plugin

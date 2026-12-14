@@ -57,7 +57,8 @@ SessionStart hook injects the pointer once per session (also after `/clear` and 
 1. Get frontend-design (above) and follow its process: the written plan (subject, audience, 4-6 named hex
    colours, type, layout with an ASCII sketch, the one bold element), the review of that plan against the brief,
    then the build. Where the project has `DESIGN.md`, a design kit or tokens, the plan works inside them.
-2. Build, and look at the result in the browser pane while building (screenshots), as frontend-design asks.
+2. Build, and look at the result while building (screenshots with `agent-browser-local`, the agent-browser skill), as
+   frontend-design asks.
 3. Refine with impeccable: `/impeccable critique <target>`, then `/impeccable polish <target>` on what it found
    (`bolder` or `quieter` when the critique says the look is timid or loud). Not installed: say so in one line and
    go on; the install is `Getting impeccable` below.
@@ -86,8 +87,8 @@ Works whether the mode is on or off. It reads and reports; it changes nothing un
    `layoutmobile.md` when the width matters, `human.md` for contrast, keys, focus and states. Read frontend-design's
    SKILL.md (above) too: its calibration list (cream and terracotta, near-black with one acid accent, the SaaS-card
    kit, eyebrow labels, `A · B · C` meta strings, `→` on links) names today's tells the pinned rules predate.
-2. A path: read its UI files. A URL or a running app: open it in the browser pane and read the page; if no
-   browser tool exists, say so and audit the source only. On a URL also run the impeccable detector (through the impeccable skill's launcher),
+2. A path: read its UI files. A URL or a running app: open it with agent-browser (`agent-browser-local` for a
+   local app) and read the page; if no browser tool exists, say so and audit the source only. On a URL also run the impeccable detector (through the impeccable skill's launcher),
    `node "${CLAUDE_SKILL_DIR}/impeccable.mts" scan <url>` (`--viewport 390x844` for a phone width). A page behind a
    sign-in goes through the walk skill instead: `node "${CLAUDE_SKILL_DIR}/../walk/walk.mts" run <new empty dir> --quick
    --impeccable --routes <route>` (signed in as the walk skill says); its result is `impeccable` in each row of

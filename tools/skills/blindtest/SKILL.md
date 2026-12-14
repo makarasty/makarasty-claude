@@ -11,7 +11,7 @@ are usability observations, not design findings: the design gate in the fleet's 
 
 ## 1. Set it up
 
-Live mode (the default) needs a browser pane (its users are the `makarasty-tools:blind-user` agent, which starts without the CLAUDE.md files). When the person gives image files (PNG/JPG mockups) or the pane is hidden, use the static screens below. Neither a pane nor images: say so in one line and stop, nothing was tested.
+Live mode (the default) needs a browser pane (its users are the `makarasty-tools:blind-user` agent, which starts without the CLAUDE.md files). It stays on the pane, not agent-browser: a blind user may see only the screen, and agent-browser runs through a shell, which reaches the code and the page source. When the person gives image files (PNG/JPG mockups) or the pane is hidden, use the static screens below. Neither a pane nor images: say so in one line and stop, nothing was tested.
 
 - **Tasks**: three by default, at most five: goals a real user of this screen has, in their words, with no
   label from the UI ("find the phone number of a patient", not "open the Contacts tab"), each with one

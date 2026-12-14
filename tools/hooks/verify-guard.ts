@@ -12,14 +12,14 @@ import { must, asText, field, fieldsOf } from './narrow.mts'
 export const MESSAGE =
   'Not wrapped up: this turn edited code and ran no check after the last edit, yet the recap says it is done, fixed or ' +
   'works. Run the cheapest check that would show it false (the scoped test, typecheck or build, the script itself, or ' +
-  'open it in the browser pane), or say in the recap plainly what is not checked. Then call wrap_up again.'
+  'open it in the browser: agent-browser-local for a local app), or say in the recap plainly what is not checked. Then call wrap_up again.'
 
 const EDIT = /^(Edit|Write|MultiEdit|NotebookEdit)$/u
 const NO_RUN = /\.(md|mdx|txt|rst)$|[\\/](scratchpad|Temp|tmp)[\\/]/iu
 // A shell line that edits files in place.
 const EDIT_CMD = /\bsed\s+(-[a-z]*i|--in-place)|\bsg\b[^|;&]*\s-U\b|\b(Set-Content|Add-Content|Out-File)\b|writeFileSync|\bgit\s+apply\b|\bperl\s+-[a-z]*i/iu
 // A segment that checks: a test, typecheck, build, lint or format check, a script or app run, a request to it.
-const CHECK = /\b(test|tests|spec|vitest|jest|mocha|pytest|pester|phpunit|rspec|tsc|tsx|typecheck|lint|eslint|ruff|prettier|analyze|build|compile|selftest|verify|check|cargo|go|dotnet|gradle|gradlew|mvn|make|msbuild|xcodebuild|node|deno|bun|py|python3?|pwsh|powershell|npm|npx|pnpm|yarn|curl|wget|Invoke-WebRequest|iwr|claude)\b|\.(ps1|sh|py|mjs|js|ts)\b/iu
+const CHECK = /\b(agent-browser(-local)?|test|tests|spec|vitest|jest|mocha|pytest|pester|phpunit|rspec|tsc|tsx|typecheck|lint|eslint|ruff|prettier|analyze|build|compile|selftest|verify|check|cargo|go|dotnet|gradle|gradlew|mvn|make|msbuild|xcodebuild|node|deno|bun|py|python3?|pwsh|powershell|npm|npx|pnpm|yarn|curl|wget|Invoke-WebRequest|iwr|claude)\b|\.(ps1|sh|py|mjs|js|ts)\b/iu
 // A segment that only reads, installs or records: never a check, whatever words it holds.
 const NOT_CHECK = /^\s*(git|cat|type|ls|dir|echo|Get-Content|gc|Get-ChildItem|gci|Select-Object|Select-String|grep|rg|find|head|tail|sed|awk|wc|less|more|stat|tree|cd|mkdir|cp|mv|rm|code|start|npm\s+(i|install|ci)\b|pnpm\s+(i|install|add)\b|yarn\s+(add|install)\b)\b/iu
 const isCheck = (cmd: string): boolean => cmd.replace(/'[^']*'|"(?:[^"\\]|\\.)*"/gu, '""').split(/&&|\|\||[;|\n]/u).some((s) => !NOT_CHECK.test(s) && CHECK.test(s))

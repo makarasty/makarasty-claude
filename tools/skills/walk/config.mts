@@ -253,10 +253,19 @@ export function findPlaywright(project: string): Playwright | null {
     return null;
 }
 
-/** After a Playwright bump its own browser build is often not downloaded yet; an older installed one renders the same. */
-export function installedChromium(): string {
+/** WALK_CHROMIUM, else the agents' browser (AGENT_BROWSER_EXECUTABLE_PATH, when it exists), else ''. Wins over Playwright's own build. */
+export function chosenChromium(): string {
     const chromium = process.env['WALK_CHROMIUM'];
     if (chromium !== undefined && chromium !== '') return chromium;
+    // The one browser every agent on the owner's machine uses (owner, 2026-12-14), so no Playwright download is needed.
+    const agents = process.env['AGENT_BROWSER_EXECUTABLE_PATH'];
+    return agents !== undefined && agents !== '' && existsSync(agents) ? agents : '';
+}
+
+/** After a Playwright bump its own browser build is often not downloaded yet; an older installed one renders the same. */
+export function installedChromium(): string {
+    const chosen = chosenChromium();
+    if (chosen !== '') return chosen;
     const browsers = process.env['PLAYWRIGHT_BROWSERS_PATH'];
     const cache =
         browsers !== undefined && browsers !== ''

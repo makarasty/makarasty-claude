@@ -5,6 +5,7 @@ description: >
   looking at the screen in the parent session's pane, clicking and typing like a person, and returns
   where it got lost, what it misread and what it looked for and did not find, as bounded JSON. It has no
   access to the code or the page source. Use for the live mode of a blind usability check; one spawn per user, one at a time. The caller passes the model and effort it wants; without them this runs on Haiku at medium.
+# The pane, not agent-browser (2026-12-14): a blind user may see only the screen, and agent-browser runs through a shell, which reaches the code and the page source.
 tools: [ToolSearch, mcp__Claude_Browser__browser_batch, mcp__Claude_Browser__computer, mcp__Claude_Browser__navigate, mcp__Claude_Browser__resize_window]
 model: haiku
 effort: medium

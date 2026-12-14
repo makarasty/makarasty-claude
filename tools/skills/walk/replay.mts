@@ -502,6 +502,8 @@ function record(file: string, outFile: string): number {
 function launch(pwProject: string, headed: boolean): Promise<PwBrowser> | null {
     const pw = findPlaywright(pwProject);
     if (pw === null) return null;
+    // Playwright's own build first, unlike walk: on the agents' Helium 159, 2 of 24 cases of replay.test.mts failed
+    // (2026-12-14: a sign-in visit then an aborted navigation, a popup's write counted twice); on chromium-1255 all pass.
     let exe = '';
     try {
         if (!existsSync(pw.chromium.executablePath())) exe = installedChromium();

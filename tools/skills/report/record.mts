@@ -152,6 +152,9 @@ export function findPlaywright(): Pw | null {
 function chromiumPath(pw: Pw): string {
   const given = process.env['REPORT_CHROMIUM'];
   if (given !== undefined && given !== '') return given;
+  // The one browser every agent on the owner's machine uses (owner, 2026-12-14), so no Playwright download is needed.
+  const agents = process.env['AGENT_BROWSER_EXECUTABLE_PATH'];
+  if (agents !== undefined && agents !== '' && existsSync(agents)) return agents;
   if (existsSync(pw.chromium.executablePath())) return '';
   const cache = process.platform === 'win32' ? join(process.env['LOCALAPPDATA'] ?? '', 'ms-playwright') : process.platform === 'darwin' ? join(homedir(), 'Library', 'Caches', 'ms-playwright') : join(homedir(), '.cache', 'ms-playwright');
   if (!existsSync(cache)) return '';
