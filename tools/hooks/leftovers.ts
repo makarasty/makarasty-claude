@@ -114,7 +114,7 @@ export const register: Register = (on) => {
   }).catch((_$, e, next) => next(e))
 
   // One handler for every tool this reads, not one per tool: each registered tool.call hook adds engine ticks to every call of the
-  // chat, and the title-status tests (a 300-tick settle) failed on 2026-12-11 once the plugin held a few more of them.
+  // chat, and the title hook's tests (a 300-tick settle) failed on 2026-12-11 once the plugin held a few more of them.
   on('tool.call', { tool: TOOLS }, async ($, e, next) => {
     if (e.tool === 'mcp__ccd_turn__wrap_up') {
       if ((await $.env.get('MAKARASTY_LEFTOVERS')) === 'off') return next(e)

@@ -11,7 +11,7 @@ import { dirname, resolve, extname, basename, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { decodeRaw, type Raw8 } from './crop.mts';
 import { ASK, mergeDay, onDesktop } from './day.mts';
-import { STATUS_MARKS } from '../../hooks/title-status-label.mts';
+import { STATUS_MARKS } from '../../hooks/status-marks.mts';
 
 export interface BuildOptions {
   readonly chat?: string | undefined;

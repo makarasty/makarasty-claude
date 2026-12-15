@@ -8,7 +8,7 @@ import { register as leftovers } from './leftovers.ts'
 import { register as staleLinks } from './stale-links.ts'
 import { holding, skillStop } from './skill-router.ts'
 import { must, filled, nodeEnv } from './narrow.mts'
-import { chatFacts } from './title-status.ts'
+import { chatFacts } from './chat-facts.ts'
 
 // The owner, 2026-12-02: «отчёты о завершённых чатах без уведомления… коротко… название чата, аккаунт… и короткое описание».
 // Only his own chats, and only once the title hook has read the title (no app, no line).

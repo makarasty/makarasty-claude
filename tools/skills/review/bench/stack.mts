@@ -65,7 +65,7 @@ const TAIL = '\n\nReport only: change no file, ask nobody, run no test suite. En
 
 function claude(args: string[], cwd: string, input: string, timeout: number): Promise<{ out: string; err: string; code: number | null }> {
   return new Promise((res) => {
-    const env = { ...process.env, CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1', MAKARASTY_KAGUYA: 'off', MAKARASTY_PHONE_ASK: 'off', MAKARASTY_TG_TURN: 'off', MAKARASTY_SKILL_ROUTER: 'off', MAKARASTY_PUSH_WAVE: 'off', MAKARASTY_CARDS: 'off', MAKARASTY_TITLE_STATUS: 'off', MAKARASTY_DETACH: 'off' }
+    const env = { ...process.env, CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1', MAKARASTY_KAGUYA: 'off', MAKARASTY_PHONE_ASK: 'off', MAKARASTY_TG_TURN: 'off', MAKARASTY_SKILL_ROUTER: 'off', MAKARASTY_PUSH_WAVE: 'off', MAKARASTY_CARDS: 'off', MAKARASTY_TITLE_STATUS: 'off', TITLE_STATUS: 'off', MAKARASTY_DETACH: 'off' }
     const p = spawn('claude', args, { cwd, env, windowsHide: true })
     let out = ''
     let err = ''

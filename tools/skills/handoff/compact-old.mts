@@ -20,7 +20,7 @@ import { readFileSync } from 'node:fs'
 import { transcriptPath } from '../history/adapters/claude.mts'
 import { bundledCli, profileRecords, type DesktopRecord, type ProfileRecord } from '../history/profiles.mts'
 import { isObj, num, orElse, str } from '../history/util.mts'
-import { STATUS_MARKS } from '../../hooks/title-status-label.mts'
+import { STATUS_MARKS } from '../../hooks/status-marks.mts'
 import { accountEnv, accountsRead, fallOf, onAccounts, type Account } from '../inbox/tg-accounts.mts'
 import { exec, type Ran } from '../inbox/tg-media.mts'
 

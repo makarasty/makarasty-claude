@@ -1,5 +1,22 @@
 # Changelog
 
+## makarasty-tools 1.20.165 — 2026-12-15
+
+The chat-title status marks (🟡 🔵 🟣 🟠 🔴) left this plugin for the separate title-status plugin (own repo,
+`LiveProjects/title-status`). What `makarasty-tools` still needs from the old hook stays here, with no change in
+behaviour.
+
+- `tools/hooks/chat-facts.ts` (new): the phone finish line's facts for `gates.ts` `chatFacts()`: whose chat it is (`get_session`
+  self once, no parent or pinned or typed in), its title without the mark, the wrap_up recap, whether it waits on him
+  (a wrap_up ask or blocked, SendUserFile, an Artifact publish, a report or shots page built on the Desktop and not the day
+  page alone), the turn length and its start. Main-loop events only, desktop app only.
+- `tools/hooks/status-marks.mts` (new): `STATUS_MARKS`, read by the inbox, `compact-old`, `report.mts` and `day.mts`.
+- Removed: `title-status.ts`, `title-status-label.mts`, `title-status-label-eval.mts`, `title-status.test.ts` (the plugin
+  carries them now). `chat-facts.test.ts` holds the tests of what stays.
+- `MAKARASTY_TITLE_STATUS=off` no longer touches this plugin; the review bench sets `TITLE_STATUS=off` as well, the new
+  plugin's switch.
+- `docs/LEDGER.json`, README, COMPLAINTS C36, C44, C56, C57 point at the new plugin for the mark parts.
+
 ## makarasty-tools 1.20.164 — 2026-12-15
 
 A chat wrote its topic, «Insurance: mockups and fixes», as the chat name in its ask blocks; the owner copied the answers

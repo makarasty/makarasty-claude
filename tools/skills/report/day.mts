@@ -6,7 +6,7 @@
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
-import { STATUS_MARKS } from '../../hooks/title-status-label.mts';
+import { STATUS_MARKS } from '../../hooks/status-marks.mts';
 
 export const DONE = '✅ ';
 export const ASK = '❓ ';
