@@ -270,7 +270,8 @@ same window from navigation start, encodes them with ffmpeg (`D:\tools\ffmpeg-*`
 writes `track.chart.json`: where that element's top (or left) edge was on every frame; that is a measurement for
 «Чем проверено» (one line of words), never a chart on the page. It prints the lines for an `ask` block; run it from a
 project with Playwright, or set `REPORT_PLAYWRIGHT`. The browser is `AGENT_BROWSER_EXECUTABLE_PATH` (the agents' Helium)
-when set; never download one (`playwright install`).
+when set, launched on a copy of a profile with its bundled uBlock Origin off when Helium's automation launcher is
+there (`lib/helium.mts`); never download one (`playwright install`).
 
 ### What the reader sees
 

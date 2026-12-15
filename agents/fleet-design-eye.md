@@ -36,7 +36,7 @@ line, never through a shell variable, so a replay and the pause hook can read wh
   so its screenshots and timers are real [M129].
 - The first command or two of a new session can print `Invalid response: EOF` though part of it ran: repeat that
   command once. After `set viewport W H`, read `innerWidth` back [M129].
-- `close` your session when you finish, whatever happened: it holds about 1.3 GB on a heavy page [M129].
+- `close` your session when you finish, whatever happened: it holds about 0.6 GB on a heavy page [M130].
 
 ## The instruments
 

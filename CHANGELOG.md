@@ -1,5 +1,22 @@
 # Changelog
 
+## makarasty 1.18.34, makarasty-tools 1.20.159 — 2026-12-15
+
+Helium's bundled uBlock Origin is off for every automated launch. Helium installs it as a component, so Playwright's
+and agent-browser's flags leave it running: one background page per browser context, and on a fresh profile a reload
+of the first page that aborted darkkitty's vitest browser run 2 of 2 times (imputnet/helium#2891). A template profile
+with it off lives in `D:\tools\helium\automation` (outside the repo) and each launch takes a copy [M130].
+
+- tools `lib/helium.mts`: `launchOptions(exe, headless, args)` launches the agents' Helium through that launcher when
+  it is there, else as before; `report/check.mts`, `report/record.mts` and `walk/walk.mts` use it. Replay and the
+  tests keep Playwright's own build first. report check passed on a real page with it, 12-15 s against 18-30 s; a
+  two-route walk ran on a copy and left no browser.
+- The `agent-browser-local` shim (outside the repo) gives each session its own copy, removed on `close`: one session on
+  M129's page 977-1131 MB before, 587-599 MB after; three 3300-3374 against 1718-1779 MB. `state save`/`state load`
+  carry a login as before.
+- fleet: `browser_session_gb` 1.3 to 0.6, so `fleet.sh width` fits about twice the browser subagents; every `about 1.3
+  GB` a session in the agents, commands, docs, README and hook messages now reads 0.6 GB [M130].
+
 ## makarasty 1.18.33, makarasty-tools 1.20.158 — 2026-12-14
 
 The fleet's browser agents leave the desktop Browser pane for the agents' own browser: fleet-scenario,

@@ -15,6 +15,7 @@ import { scan as impeccableScan, unusable as impeccableUnusable } from '../antis
 import type { Scan } from '../antislop/impeccable.mts';
 import { ACTION_SEGMENT, CONFIG_HOME, VIEW_SKIP, chosenChromium, findPlaywright, installedChromium, isLocalOrigin, landedElsewhere, loadConfig, routeKey, runtimeRegex, shapeOf, unsafeRegex } from './config.mts';
 import { installGuard } from './guard.mts';
+import { launchOptions } from '../lib/helium.mts';
 import { filmRecorder, filmVerdict, motionRecorder, motionVerdict } from './film.mts';
 import type { Film, FilmResult } from './film.mts';
 import { autoBatch, lookHover, markCharts, markHoverTargets, markLayers, newLayers, probeDialog, probeFloating, probePage, readRow, readRows, restoreScroll, saveScroll, slugOf, watchRow, writeBatches } from './probes.mts';
@@ -328,7 +329,7 @@ async function settle(page: PwPage, quietMs: number, capMs: number): Promise<voi
     }
 }
 
-function launch(headed: boolean): Promise<PwBrowser> {
+async function launch(headed: boolean): Promise<PwBrowser> {
     const pw = findPlaywright(project);
     if (pw === null) {
         console.error(`walk: Playwright not found in ${project} or one folder down. Install it outside the project: npm i --prefix "${join(CONFIG_HOME, 'walk-deps')}" playwright`);
@@ -340,7 +341,7 @@ function launch(headed: boolean): Promise<PwBrowser> {
     } catch {
         exe = installedChromium();
     }
-    return pw.chromium.launch({ headless: !headed, ...(exe === '' ? {} : { executablePath: exe }), ...(CDP_PORT ? { args: [`--remote-debugging-port=${CDP_PORT}`] } : {}) });
+    return pw.chromium.launch(await launchOptions(exe, !headed, CDP_PORT ? [`--remote-debugging-port=${CDP_PORT}`] : []));
 }
 // Service workers are blocked: a request a worker makes is invisible to the click guard.
 const context = (browser: PwBrowser, extra: PwContextOptions = {}): Promise<PwContext> => browser.newContext({ viewport: WIDE, ignoreHTTPSErrors: true, serviceWorkers: 'block', ...extra });

@@ -7,7 +7,7 @@ own through the `agent-browser` CLI: `agent-browser-local --session <name>` on a
 `agent-browser` attaches to a shared headed browser, plain `agent-browser` elsewhere (it launches its own headless
 browser per session). Measured on one local app [M129]: 292-302 frames a second in every reading, three sessions at
 once included, with nothing on screen; the geometry probes count the same defects as in the pane at the same size,
-apart from the pane's 15 px scrollbar; about 1.3 GB a session on a heavy page. So for them the gate, the operator's
+apart from the pane's 15 px scrollbar; about 0.6 GB a session on a heavy page once Helium's bundled uBlock Origin is off [M130]. So for them the gate, the operator's
 question, tab ids and the display numbers below do not apply. Their commands are in their own files ("The
 browser"), their login is a state file that `/makarasty:fleet-login` saves, and the lane they fill is sized by
 memory (`LANES.md`). A brief to one of them carries `Session: <name>` (unique per spawn, short, no spaces, such as

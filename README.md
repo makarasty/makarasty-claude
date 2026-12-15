@@ -532,8 +532,8 @@ current branch, and one commit lands at the end. Separate worker chats and workt
 ([`docs/ONECHAT.md`](docs/ONECHAT.md), [`docs/CHATS.md`](docs/CHATS.md)).
 
 **Lanes.** Each task declares `needs: pane` (the browser), `verify` (the test suite and typechecker) or
-`repo` (files only), and each lane has its own cap. The pane lane is as wide as free memory allows, about 1.3 GB a
-browser session [M129] (`fleet.sh width`); only `fleet-naive-user`, on the one desktop pane, runs one at a time,
+`repo` (files only), and each lane has its own cap. The pane lane is as wide as free memory allows, about 0.6 GB a
+browser session [M130] (`fleet.sh width`); only `fleet-naive-user`, on the one desktop pane, runs one at a time,
 because only the foreground tab draws [M42]. A run with no pane tasks still has a gate; the evidence changes to a failing
 reproduction, a quoted source or a test count ([`docs/LANES.md`](docs/LANES.md)).
 

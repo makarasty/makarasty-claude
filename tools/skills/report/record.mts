@@ -14,6 +14,8 @@ import { basename, dirname, join, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
+import { launchOptions } from '../lib/helium.mts';
+import type { LaunchOptions } from '../lib/helium.mts';
 
 export type Format = 'mp4' | 'webm';
 export type Sample = [number, number | null];
@@ -120,7 +122,7 @@ interface Pg {
 interface Ctx { newPage(): Promise<Pg>; close(): Promise<void> }
 interface ContextOptions { viewport: { width: number; height: number }; deviceScaleFactor: number; recordVideo: { dir: string; size: { width: number; height: number } } }
 interface Br { newContext(options: ContextOptions): Promise<Ctx>; close(): Promise<void> }
-interface Pw { chromium: { executablePath(): string; launch(options: { headless: boolean; executablePath?: string }): Promise<Br> } }
+interface Pw { chromium: { executablePath(): string; launch(options: LaunchOptions): Promise<Br> } }
 const isPw = (m: unknown): m is Pw => isRec(m) && isRec(m['chromium']) && typeof m['chromium']['launch'] === 'function' && typeof m['chromium']['executablePath'] === 'function';
 
 export function findPlaywright(): Pw | null {
@@ -255,7 +257,7 @@ interface Side {
 /** Records one side: sign in on page 1 if asked, then page 2 of the same context navigates to the url while the video runs. */
 async function recordSide(pw: Pw, exe: string, ffmpeg: string, name: string, url: string, o: Opts, dir: string): Promise<Side> {
   const [width, height] = o.viewport;
-  const browser = await pw.chromium.launch(exe === '' ? { headless: true } : { headless: true, executablePath: exe });
+  const browser = await pw.chromium.launch(await launchOptions(exe, true));
   try {
     const ctx = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 1, recordVideo: { dir: join(dir, name), size: { width, height } } });
     if (o.setup !== null) {

@@ -229,7 +229,7 @@ the page, the register, the gate and the live contract in [`CALL.md`](CALL.md).
 ## Choosing the number of workers
 
 Count the independent slices the split axis produces, then cap it by what the machine and the operator can
-actually run. Workers that need a browser are capped hardest, by memory (about 1.3 GB a session [M129]): see the wave sizing in
+actually run. Workers that need a browser are capped hardest, by memory (about 0.6 GB a session [M130]): see the wave sizing in
 [`BROWSER.md`](BROWSER.md). Workers that only read files scale until memory runs out.
 
 Splitting past the axis is worse than under splitting. Two workers on one slice cost twice and agree with

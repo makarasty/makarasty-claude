@@ -726,7 +726,7 @@ yours from your own machine):
 - Actions reserved for the operator: anything that dials, charges, ships, or messages a real person
 - Verification cost: full test suite 63s, full typecheck 30s, both memory heavy
 - Accelerators present: rg, sg, bun. Absent: fd, jq.
-- Concurrency: pane lane by memory (`fleet.sh width`, about 1.3 GB a browser session [M129]), repo lane max 10 (16 GB / 16 cores), verify lane 1
+- Concurrency: pane lane by memory (`fleet.sh width`, about 0.6 GB a browser session [M130]), repo lane max 10 (16 GB / 16 cores), verify lane 1
 - Subscription: max tier, rate limits are not the binding constraint on this machine
 - Design tokens: src/styles/tokens.css (optional; read into the design probe's scale by critique)
 ```

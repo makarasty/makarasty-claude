@@ -2808,3 +2808,25 @@ back if corrections rise. `docs/CONTEXT.md`.
   shows the new text is followed, not that it beats a third wording.
 - **Not measured:** a pane on a heavy authenticated app; tool round-trip time of the pane (the model turn dominates
   either way).
+
+## M130 — Helium's bundled uBlock Origin switched off for automated launches (2026-12-15)
+
+- **Why:** Helium 0.23.1.1 installs uBlock Origin as a component extension (its `ublock-install-as-component.patch`;
+  its policy provider allows every component), so `--disable-extensions` and
+  `--disable-component-extensions-with-background-pages` leave it running, and Playwright's fresh profile gives every
+  launch one uBO background page per browser context. On a profile's first page uBO reloads the tab after its filter
+  lists load (imputnet/helium#2891, open). Helium lets a user disable it, and that is a profile pref, so a template
+  profile with it off (`D:\tools\helium\automation`, `make-profile.mts`) is copied per launch (`launch.mts` for
+  Playwright, the `agent-browser-local` shim per session).
+- **Playwright, idle, `data:` pages, 2 rounds:** one context 1269-1365 MB with uBO (2 uBO targets), 354-357 MB without
+  (0); four contexts 2915-2960 MB (5 targets) against 522-531 MB (0).
+- **darkkitty `vitest --project browser src/scene-kit/` on Helium:** stock launch aborted 2 of 2 runs («Browser
+  connection was closed», after 13 s and 60 s); with the launcher 2 of 2 ran all 63 files, 0 Helium processes left.
+  8-10 animation and gesture tests failed in those runs on a loaded box; not traced to uBO.
+- **agent-browser-local, the M129 page (LifeLines landing, vite on 127.0.0.1:5392), idle 8 s, the session's own
+  processes only, 2 rounds:** one session 977-1131 MB stock, 587-599 MB on the copy; three sessions 3300-3374 MB
+  against 1718-1779 MB. On `data:` pages: one tab 928-971 against 438-442 MB; four tabs 1068 against 596 MB.
+- **Login state:** `state save` in one session and `state load` before `open` in a fresh one carried a cookie and a
+  localStorage key with the copy as with the stock shim.
+- **report check.mts** on a real page at 1280x800: passed with both, 12-15 s against 18-30 s (alternating runs).
+- **Not measured:** a long walk's peak; whether uBO's filtering changed any test result (no test here loads ads).

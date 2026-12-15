@@ -145,7 +145,8 @@ loading, a running demo) is read at another moment: add a `page.waitForTimeout` 
   scenario (`makarasty:fleet-scenario`, its own agent-browser session each), after the walk.
 - While it runs, the run folder holds the signed-in session (`login.json`); the run deletes it when it ends. A run killed from outside can leave it: delete it, and keep it out of reports and repositories.
 - Playwright comes from the project (root or one folder down), `WALK_PLAYWRIGHT`, or `<config dir>/makarasty/walk-deps`;
-  the browser is `WALK_CHROMIUM`, else `AGENT_BROWSER_EXECUTABLE_PATH` (the agents' Helium), else Playwright's own build,
+  the browser is `WALK_CHROMIUM`, else `AGENT_BROWSER_EXECUTABLE_PATH` (the agents' Helium, on a profile copy with its
+  bundled uBlock Origin off when its automation launcher is there: `lib/helium.mts`), else Playwright's own build,
   else the newest installed one (a replay takes Playwright's own build first: two replay cases fail on Helium). Never
   download one (`playwright install`).
 

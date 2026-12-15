@@ -135,7 +135,7 @@ export interface PwBrowser {
 export interface Playwright {
     chromium: {
         executablePath(): string;
-        launch(options: { headless: boolean; executablePath?: string; args?: string[] }): Promise<PwBrowser>;
+        launch(options: { headless: boolean; executablePath?: string; args?: string[]; ignoreDefaultArgs?: boolean }): Promise<PwBrowser>;
     };
 }
 

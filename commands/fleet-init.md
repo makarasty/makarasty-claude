@@ -121,7 +121,7 @@ Then say **two** numbers, one per lane, and write both on `FLEET.md`'s concurren
 
 - **The pane lane** (browser work), whose ceiling is memory, not monitors [M33] (`docs/BROWSER.md`): free memory
   less the operator's reserve, divided by the weight of this project's page; each browser subagent is its own
-  headless agent-browser session, about 1.3 GB on a heavy page [M129], and `fleet.sh width` prints it. No
+  headless agent-browser session, about 0.6 GB on a heavy page [M130], and `fleet.sh width` prints it. No
   display width is asked for it. Only `fleet-naive-user`, on the one desktop pane, is one at a time [M42]; with
   separate chats start those at two.
 - **The repo lane**, which is a machine question: workers that never open a browser, sized from free physical

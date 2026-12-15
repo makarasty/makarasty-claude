@@ -527,9 +527,9 @@ function width(c: Ctx): number {
   out(`  machine cap ${cap} (${why})\n`);
   // Each browser subagent opens its own headless agent-browser session, which draws with nothing on screen
   // [M129], so the lane is bound by memory alone. fleet-naive-user still needs the desktop pane: one at a time.
-  const gb = Number(cal(c, 'browser_session_gb', '1.3'));
+  const gb = Number(cal(c, 'browser_session_gb', '0.6'));
   const panes = Number.isFinite(free) ? String(Math.max(1, Math.floor((free - reserve) / gb))) : 'free memory less the reserve, over';
-  out(`  pane lane: ${panes} browser subagents at once, each in its own agent-browser session at about ${gb} GB [M129]; fleet-naive-user takes the one desktop pane, one at a time; the verify lane is 1\n`);
+  out(`  pane lane: ${panes} browser subagents at once, each in its own agent-browser session at about ${gb} GB [M130]; fleet-naive-user takes the one desktop pane, one at a time; the verify lane is 1\n`);
   out('  every constant above comes from calibration.json\n');
   return 0;
 }

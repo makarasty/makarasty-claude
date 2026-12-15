@@ -298,7 +298,7 @@ function fleetScriptWord(word: string, direct?: boolean): boolean {
 // (see `scan`), then checks every command position: one `npm test` chained after a `git status` is still an
 // `npm test`. Loop keywords are stripped only at the start of a segment, so a path or a branch called
 // `fleet/01/do-it` is never split. A trailing `| head|tail|cat|wc|grep` is fine; VAR=value on its own is fine.
-// Giving back a headless browser session (about 1.3 GB on a heavy page [M129]) is closing what you started,
+// Giving back a headless browser session (about 0.6 GB on a heavy page [M130]) is closing what you started,
 // like tabs_close on the pane. One named session only: `close --all` would end every other worker's browser.
 const BROWSER_CLOSE = /^agent-browser(?:-local)?(?:\.(?:bat|exe))?\s+--session\s+\S+\s+close$/u;
 export function closesBrowser(cmd: string | undefined): boolean {

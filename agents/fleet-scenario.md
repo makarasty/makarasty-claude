@@ -35,7 +35,7 @@ line, never through a shell variable, so a replay and the pause hook can read wh
   command once. After `set viewport W H`, read `innerWidth` back [M129].
 - An expression longer than a line goes through a file you write with `Write` and `eval --stdin < file`, never a
   heredoc: a long quoted heredoc in Git Bash can die at parse time, and one eats backslashes.
-- `close` your session when you finish, whatever happened: it holds about 1.3 GB on a heavy page [M129].
+- `close` your session when you finish, whatever happened: it holds about 0.6 GB on a heavy page [M130].
 
 ## Working rules
 

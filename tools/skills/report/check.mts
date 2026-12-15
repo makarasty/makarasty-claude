@@ -22,6 +22,8 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpath
 import { createRequire } from 'node:module';
 import { homedir, tmpdir } from 'node:os';
 import { dayPages, nameProblem, onDesktop } from './day.mts';
+import { launchOptions } from '../lib/helium.mts';
+import type { LaunchOptions } from '../lib/helium.mts';
 import { join, resolve, basename } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
@@ -387,7 +389,7 @@ interface Pg {
 interface NewContext { viewport: { width: number; height: number }; hasTouch?: boolean; permissions?: string[] }
 interface Ctx { newPage(): Promise<Pg>; close(): Promise<void>; addInitScript(script: string): Promise<void> }
 interface Br { newContext(options: NewContext): Promise<Ctx>; close(): Promise<void> }
-interface Pw { chromium: { executablePath(): string; launch(options: { headless: boolean; executablePath?: string }): Promise<Br> } }
+interface Pw { chromium: { executablePath(): string; launch(options: LaunchOptions): Promise<Br> } }
 const isPw = (m: unknown): m is Pw => isRec(m) && isRec(m['chromium']) && typeof m['chromium']['launch'] === 'function' && typeof m['chromium']['executablePath'] === 'function';
 
 function findPlaywright(): Pw | null {
@@ -984,7 +986,7 @@ if (entry !== undefined && entry !== '' && import.meta.url === pathToFileURL(rea
   }
   if (shots !== '') mkdirSync(shots, { recursive: true });
   const exe = chromiumPath(pw);
-  const browser = await pw.chromium.launch({ headless: true, ...(exe === '' ? {} : { executablePath: exe }) });
+  const browser = await pw.chromium.launch(await launchOptions(exe, true));
   // One fresh context per page and width, so a pick or a comment saved by one run never shows in the next.
   const jobs: { label: string; run: () => Promise<Res> }[] = [];
   const scratch = mkdtempSync(join(tmpdir(), 'report-check-'));

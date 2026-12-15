@@ -90,7 +90,7 @@ the table (`docs/DESIGN.md`, "Mockup rounds" [M59]).
 Count the independent slices the axis produces. **In one chat, the default, the lanes are slot widths**:
 the pane lane (a browser lane: each browser subagent has its own headless agent-browser session) and the
 repo lane are both `fleet.sh width`, the pane lane bound by memory at `browser_session_gb` a session
-[M129]; only a `fleet-naive-user` check is 1, because one chat has one desktop pane and one live tab
+[M130]; only a `fleet-naive-user` check is 1, because one chat has one desktop pane and one live tab
 [M42]; the verify lane is one task. File every verify task and every `needs: pane` task `after:` the code tasks of its wave,
 so none runs beside a coder: a coder's half-saved file trips the dev server's hot reload and a walker files
 a false finding (`docs/ONECHAT.md`, "One checkout"). The display numbers in the rest of

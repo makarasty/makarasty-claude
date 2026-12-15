@@ -10,7 +10,7 @@ are the one part of this plugin that generalises past browser testing.
 
 | Lane | The scarce thing | How many at once | Task declares |
 |---|---|---|---|
-| **pane** (the name stayed; it means "needs a browser") | memory: one headless agent-browser session per browser subagent, about 1.3 GB on a heavy page [M129]; the one desktop pane for fleet-naive-user | `fleet.sh width` prints it: free memory less the reserve over `browser_session_gb`, in one chat too; naive-user checks one at a time [M42] | `needs: pane` |
+| **pane** (the name stayed; it means "needs a browser") | memory: one headless agent-browser session per browser subagent, about 0.6 GB on a heavy page [M130]; the one desktop pane for fleet-naive-user | `fleet.sh width` prints it: free memory less the reserve over `browser_session_gb`, in one chat too; naive-user checks one at a time [M42] | `needs: pane` |
 | **verify** | the machine's RAM and cores | one across the whole fleet | `needs: verify` |
 | **repo** | nothing scarce, files are read only | as many as the machine holds, sized from the queue | `needs: repo` |
 

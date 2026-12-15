@@ -100,7 +100,7 @@ const scopeOf = runner && /tsc|typecheck|type-check/u.test(runnerName)
   ? fromRunner.replace(/(?:^|\s)(?:-p|--project)(?:\s+|=)(?:\.\/)?[^\s/\\]+(?=\s|$)/gu, ' ') : fromRunner;
 // A workspace is a scope to the package manager, before any `--`; to jest after it, `-w 2` is --maxWorkers.
 const workspace = !!runner && /^(npm|pnpm|yarn|bun)\b/u.test(runnerName) && /(?:^|\s)(?:-w|-F|--workspace)[\s=]/u.test(cmd.split(/\s--(?:\s|$)/u)[0] ?? '');
-// An agent-browser `open` starts a headless browser of its own, about 1.3 GB on a heavy page [M129]: the same
+// An agent-browser `open` starts a headless browser of its own, about 0.6 GB on a heavy page [M130]: the same
 // spend as a pane tab, so the same once-per-session refusal on a full machine.
 const abOpen = SHELL && /(?:^|[;&|(\s])agent-browser(?:-local)?(?:\.(?:bat|exe))?(?:\s+--?[\w-]+(?:\s+[^\s-]\S*)?)*\s+open\s/u.test(cmd);
 const browserCall = BROWSER.test(tool) || abOpen;
@@ -153,7 +153,7 @@ if (abOpen) {
   if (!census || census.tight !== true) bail();
   try { fs.mkdirSync(path.dirname(browserOnce), { recursive: true }); fs.writeFileSync(browserOnce, new Date().toISOString()); } catch { bail(); }
   say(
-    `The machine is down to ${census.freeGB} GB free and this call opens a headless browser, about 1.3 GB on a ` +
+    `The machine is down to ${census.freeGB} GB free and this call opens a headless browser, about 0.6 GB on a ` +
     `heavy page [M129].\n\nClose the agent-browser sessions you are done with (\`agent-browser-local --session ` +
     `<name> close\`) and open this one once the machine has room. This will not be raised again in this session.`
   );

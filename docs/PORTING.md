@@ -135,7 +135,7 @@ them elsewhere.
    claimers, exactly one winner, later attempts refused.
 4. Re-measure the delegation ratio in `MODELS.md`. It is a number from one host, not a law.
 5. Re-measure the concurrency ceiling **per lane**. On this one the pane lane's ceiling was the operator's
-   screen (now memory, about 1.3 GB a browser session [M129]) and the repo lane's was the machine, and the two numbers differ enormously in size.
+   screen (now memory, about 0.6 GB a browser session [M130]) and the repo lane's was the machine, and the two numbers differ enormously in size.
 6. Keep the finding schema and the evidence contract unchanged. They are the part with no host dependency
    at all, and they are why a run from a year ago can still be read.
 

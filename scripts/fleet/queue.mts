@@ -130,7 +130,7 @@ function nextHeld(c: Ctx, chip: string, lane: string): number {
       say('Background this and wait. Do NOT write .done, and do not end this turn without it running:\n');
       say(`  [ -e "${c.absrun}/FINISHED" ] && { echo run-finished; exit 0; }; ${waitLoop(`node "${loader}" --clear ${clear} >/dev/null 2>&1${chatGone()}`, 'memory')}\n`);
       say('Then claim again. While you wait, give back what your browser holds: close every agent-browser session\n');
-      say('you opened (agent-browser-local --session <name> close, about 1.3 GB each [M129]). On the desktop pane a tab\n');
+      say('you opened (agent-browser-local --session <name> close, about 0.6 GB each [M130]). On the desktop pane a tab\n');
       say('keeps its renderer until it is closed [M34]: tabs_create, tabs_select the new tab, then tabs_close the heavy\n');
       say('one, keeping one tab open: the last one closing closes the pane, and only the operator can show it again.\n');
       return 6;
@@ -581,7 +581,7 @@ export function drained(c: Ctx, chip: string, lane: string): number {
   // renderer until its tab is [M34]. Closing the pane's LAST tab closes the pane, which only the operator can
   // show again, so that tab is swapped.
   out('GIVE YOUR BROWSER MEMORY BACK: close every agent-browser session you opened (agent-browser-local --session\n');
-  out('<name> close, about 1.3 GB each [M129]). A desktop pane you opened: tabs_create, tabs_select the new tab, then\n');
+  out('<name> close, about 0.6 GB each [M130]). A desktop pane you opened: tabs_create, tabs_select the new tab, then\n');
   out('tabs_close the heavy one, keeping that empty tab: the last tab closing closes the pane, and only the operator\n');
   out('can show it again. One heavy page measured 2,061 MB [M34].\n');
   const poll = `  [ -e "${c.absrun}/FINISHED" ] && { echo run-finished; exit 0; }; sleep 300; echo recheck\n`;

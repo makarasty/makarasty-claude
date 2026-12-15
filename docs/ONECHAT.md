@@ -352,7 +352,7 @@ bodies and spawn plumbing [M58]. Keep it low.
 
 Browser subagents (`fleet-scenario`, `fleet-design-eye`, `fleet-profiler`) each drive their own headless
 `agent-browser` session, so several run at once, in one chat too: a session draws 292-302 fps whatever is on screen,
-three at once included, and costs about 1.3 GB on a heavy page [M129]. The width of the pane lane is free memory less the
+three at once included, and costs about 0.6 GB on a heavy page [M130]. The width of the pane lane is free memory less the
 operator's reserve over that figure: `fleet.sh width` prints it. No frame gate applies to them.
 
 The desktop pane keeps the old limit for `fleet-naive-user`, which stays on it so that it sees only the screen: the

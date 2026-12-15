@@ -294,7 +294,7 @@ repo lane, never in the pane lane". The rest of that file sizes lanes, which is 
 
 - `needs: pane` - the lane of browser work. Each browser subagent has its own `agent-browser` session, so
   several run at once, in this chat too, bound by `sh "$f" width` (free memory less the operator's reserve, over
-  `browser_session_gb` a session [M129]); `next` still refuses claims below the memory floor. Only
+  `browser_session_gb` a session [M130]); `next` still refuses claims below the memory floor. Only
   `fleet-naive-user` is one at a time, because it drives the one desktop pane [M42]. A fan-out inside a pane
   task gives every spawn its own `Session:`; keep `after:` ordering behind code tasks (hot reload).
   **While those subagents run, claim one `repo` task and work it.** That wait is most of the task's length
@@ -437,7 +437,7 @@ hold the verify lane, and a browser call when the box is full. Each prints what 
 is a wait, not an ending**: background the loop it gives you and end the turn with that pending, because a
 session that finishes because it was refused is a dead chat that nothing can restart [M03]. While held,
 give memory back by closing your agent-browser sessions (`agent-browser-local --session <name> close`; about
-1.3 GB each on a heavy page [M129]), and for a pane you opened for `fleet-naive-user` by swapping the heavy
+0.6 GB each on a heavy page [M130]), and for a pane you opened for `fleet-naive-user` by swapping the heavy
 tab for an empty one, as `next` prints it. **Keep that desktop pane open for the whole run**: closing its last
 tab closes it, and putting it back on screen takes the operator (`docs/BROWSER.md`, "Order of operations").
 
