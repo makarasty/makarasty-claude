@@ -8,7 +8,7 @@ import { asText, fieldsOf } from './narrow.mts'
 const settle = async (): Promise<void> => { for (let i = 0; i < 3000; i++) await Promise.resolve() }
 
 // The desktop app beneath the hooks: get_session answers like the app; the Stop is raised by the test after the turn ends.
-function app(on: On, o: { title?: string; parent?: string; pinned?: boolean; failGets?: number; out?: string; env?: Record<string, string> } = {}) {
+function app(on: On, o: { title?: string; parent?: string; pinned?: boolean; failGets?: number; out?: string; env?: Record<string, string>; replies?: { title: string; hold?: Promise<void> }[]; drop?: boolean } = {}) {
   let failGets = o.failGets ?? 0
   const sent: Record<string, unknown>[] = []
   mock.env(on, { CLAUDE_CODE_HOST_SESSION_ID: 'local_me', CLAUDE_CONFIG_DIR: '/cfg', ...o.env })
@@ -24,15 +24,17 @@ function app(on: On, o: { title?: string; parent?: string; pinned?: boolean; fai
     sent.push(parsed(e.init?.stdin ?? '{}'))
     return { value: { exitCode: 0, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
   })
-  on('tool.call', (_$, e) => {
+  on('tool.call', async (_$, e) => {
     const c = fieldsOf(e)
     if (c['tool'] === 'mcp__ccd_session_mgmt__get_session') {
       if (failGets > 0) { failGets--; return { deny: 'the app is busy' } }
-      return { result: JSON.stringify({ sessionId: 'local_me', title: o.title ?? 'Rules: x', pinned: o.pinned === true, ...(o.parent === undefined ? {} : { parentSessionId: o.parent, detached: true }) }) }
+      const reply = o.replies?.shift()
+      if (reply?.hold !== undefined) await reply.hold
+      return { result: JSON.stringify({ sessionId: 'local_me', title: reply?.title ?? o.title ?? 'Rules: x', pinned: o.pinned === true, ...(o.parent === undefined ? {} : { parentSessionId: o.parent, detached: true }) }) }
     }
     return { result: o.out ?? 'ok' }
   })
-  on('prompt.submit', (_$, e) => ({ text: e.text }))
+  on('prompt.submit', (_$, e) => (o.drop === true ? { drop: 'another hook' } : { text: e.text }))
   on('turn.start', (_$, e) => ({ turnId: e.turnId }))
   on('turn.complete', (_$, e) => ({ text: e.answer }))
   on('classic.Stop', () => ({}))
@@ -151,4 +153,37 @@ test("a subagent's turn and tool calls leave this chat's facts alone", async ($,
   await settle()
   expect(a.lines().map((p) => [p['recap'], p['waits'], p['turn_ms']])).toEqual([['главный', '1', 45_000]])
   expect(asText(a.lines()[0]?.['chat_title'])).toBe('Rules: x')
+})
+
+test('a slow older title read never undoes a newer one', async ($, on) => {
+  let release = (): void => undefined
+  const hold = new Promise<void>((r) => { release = r })
+  const a = app(on, { replies: [{ title: 'Old', hold }, { title: 'New' }] })
+  await $.turn.start({ text: 'сделай', turnId: 't1' }) // its read waits on the app
+  await $.turn.complete(turnInput('Готово.', { turnId: 't1', durationMs: 45_000 })) // reads New
+  release()
+  await settle()
+  await $.classic.Stop({ session_id: 's1', stop_hook_active: false })
+  await settle()
+  expect(a.lines().map((p) => p['chat_title'])).toEqual(['New'])
+})
+
+test('a hub-started chat he pins later becomes his, and one he unpins stops being his', async ($, on) => {
+  const o = { parent: 'local_hub', pinned: false }
+  const a = app(on, o)
+  await turn($, 'сделай')
+  expect(a.lines()).toEqual([])
+  o.pinned = true
+  await turn($, 'ещё', [], 't2')
+  expect(a.lines()).toHaveLength(1)
+  o.pinned = false
+  await turn($, 'и ещё', [], 't3')
+  expect(a.lines()).toHaveLength(1)
+})
+
+test('a composer prompt another hook dropped does not make a hub-started chat his', async ($, on) => {
+  const a = app(on, { parent: 'local_hub', drop: true })
+  await $.prompt.submit(promptInput({ text: 'продолжай', origin: { kind: 'composer' } }))
+  await turn($, 'продолжай')
+  expect(a.lines()).toEqual([])
 })

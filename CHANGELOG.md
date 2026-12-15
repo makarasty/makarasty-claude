@@ -1,5 +1,17 @@
 # Changelog
 
+## makarasty-tools 1.20.168 — 2026-12-15
+
+fix(chat-facts): three defects in the phone finish line's facts, found in review of 1.20.165.
+- A slow `get_session` answer from the turn start could land after the turn-end one and put the old title back; reads
+  are numbered and an answer older than one already applied is dropped.
+- Whose chat it is was read once and kept: a hub-started chat pinned later stayed "not his", an unpinned one stayed
+  "his". It is now taken from every good read (no parent, or pinned); typing in the chat still makes it his for good.
+- A composer prompt that another hook dropped set "he typed"; it is set only when the prompt really entered.
+Three new tests in `chat-facts.test.ts` fail on 1.20.167 and pass now (862 pass, 0 fail in `claude plugin test tools`).
+Note: `MAKARASTY_TITLE_STATUS=off` no longer stops the phone finish line (it did as a side effect of the old title hook
+until 1.20.165); it stays so.
+
 ## makarasty-tools 1.20.167 — 2026-12-15
 
 fix(report): the legend under the screens is sized by the most marks a screen has in any case, not only in the open

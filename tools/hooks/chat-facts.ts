@@ -33,7 +33,8 @@ const dayPageOnly = (out: string): boolean => /wrote [^\n]*✅ Сделано �
 // One chat per hooks process: its state lives here, as the inbox's does.
 // His: no parent, pinned, or he typed in it. A chat a handoff relaunched has a parent and is his all the same
 // (2026-12-02: «UI: polish pass, last 6 of 87», pinned, parent set, detached); a chat a hub started is not, until he writes there.
-let mine: boolean | undefined // asked once: undefined until then
+// Ownership is read again with every title read, so pinning (or unpinning) later is seen; typing stays his for good.
+let owned: boolean | undefined // what the last good session read said: undefined until then
 let typed = false
 let waits = false // this turn asked him something or showed a page
 let recap = '' // this turn's end-of-turn recap: the finish line on his phone says what the chat did with it
@@ -42,25 +43,29 @@ let turnMs: number | undefined // how long the turn that just ended ran; unknown
 // short turn read as "length unknown" and was sent (2026-12-07: three lines of 20-40 s turns reached his phone after the fix).
 let startedAt: number | undefined
 let bareTitle = '' // the title as last read, without a status mark
+// Reads overlap (the turn-start one is not awaited), and a slow older answer must not undo a newer one: each read takes a
+// number when it asks, and an answer older than one already applied is dropped.
+let asked = 0
+let applied = 0
 
-export const chatFacts = (): { mine: boolean; title: string; recap: string; waits: boolean; ms: number | undefined; startedAt: number | undefined } => ({ mine: mine === true || typed, title: bareTitle, recap, waits, ms: turnMs, startedAt })
+export const chatFacts = (): { mine: boolean; title: string; recap: string; waits: boolean; ms: number | undefined; startedAt: number | undefined } => ({ mine: owned === true || typed, title: bareTitle, recap, waits, ms: turnMs, startedAt })
 
 // The title is read every time, never remembered: the chat's own rename and the app's auto-titler change it, and the
 // chatlight plugin's mark in front of it is not part of the name.
 async function read($: Dollar): Promise<void> {
   if (!has(await $.env.get('CLAUDE_CODE_HOST_SESSION_ID'))) return
+  const seq = ++asked
   // This hook's own tool.call handler looks at other tools only, so this call passes through it untouched.
   const r = await $.tool.call({ tool: 'mcp__ccd_session_mgmt__get_session', session_id: 'self' }).catch(failed)
   let row: unknown
   try { row = passed(r) ? JSON.parse(textOf(r)) : undefined } catch { row = undefined }
   // a failed read is asked again next time, never remembered as "not mine"
-  if (row === undefined) return
+  if (row === undefined || seq < applied) return
+  applied = seq
   const title = asText(field(row, 'title') ?? '').replace(STATUS_MARKS, '').trim()
   if (title !== '') bareTitle = title
-  if (mine === undefined) {
-    const parent = field(row, 'parentSessionId')
-    mine = typeof parent !== 'string' || parent === '' || field(row, 'pinned') === true
-  }
+  const parent = field(row, 'parentSessionId')
+  owned = typeof parent !== 'string' || parent === '' || field(row, 'pinned') === true
 }
 
 export const register: Register = (on) => {
@@ -91,8 +96,10 @@ export const register: Register = (on) => {
 
   on('prompt.submit', { text: ANY }, async (_$, e, next) => {
     if (inSubagent(e)) return next(e)
-    if (e.origin.kind === 'composer' || e.origin.kind === 'bridge') typed = true
-    return next(e)
+    const r = await next(e)
+    // A prompt another hook dropped never reached the chat: it is no sign that he writes there.
+    if (!('drop' in r) && (e.origin.kind === 'composer' || e.origin.kind === 'bridge')) typed = true
+    return r
   }).catch((_$, e, next) => next(e))
 
   on('turn.complete', { reason: ANY }, async ($, e, next) => {
