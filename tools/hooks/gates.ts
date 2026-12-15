@@ -187,7 +187,9 @@ export const parallel =
   'files, a result, one browser pane or a whole-repo check stay in order among themselves; that orders only them: do ' +
   'one while the rest run. A piece that is done moves to its next step (commit, push, report, review) at once and ' +
   'never waits for the slowest piece; a brief\'s chain («collect, compare, push, report») orders each piece\'s steps, ' +
-  'not all pieces. Before any wait (a wakeup, a notice, a background run), start every step that does not need what you wait for. Chats or agents that share one ' +
+  'not all pieces. Before any wait (a wakeup, a notice, a background run), start every step that does not need what you wait for. ' +
+  'A wait on another chat or event (its commit, CI) is a background poll with a time limit (`until …; do sleep 30; done` or Monitor), ' +
+  'never only «сделаю, как только…»: nothing else wakes the chat. Chats or agents that share one ' +
   'dev server which reloads on every save get their own check server where the project can run one (a build preview ' +
   'on its own port, or a copy of the commit under check), not turns or time windows. When the work turns out bigger, ' +
   "re-plan the steps left. The person's time costs more than tokens. Time estimates are agent time (parallel agents, minutes " +

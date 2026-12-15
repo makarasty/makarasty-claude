@@ -1,5 +1,19 @@
 # Changelog
 
+## makarasty-tools 1.20.163 — 2026-12-15
+
+A chat promised to commit «как только» another chat did, with nothing to wake it, and its 🟠 was right; other 🟠 marks
+were wrong: hub relays that had passed the word on, and a chat whose own poll of another chat was running (owner:
+«почему ты ждешь что-то без таймеров?», 2026-12-15) [M131].
+
+- `gates.ts` `parallel`: a wait on another chat or event is a background poll with a time limit (`until …; do sleep 30;
+  done` or Monitor), never only a promise.
+- `title-status.ts`: a 🟠 label while the chat's own poll or Monitor runs (`isWaiter`: a shell looping on sleep, or a
+  description that starts with wait / ждать / дождаться) shows 🟡; a dev server or a test run does not count.
+- `title-status-label.mts`: a relay that passed his answer, retold a reply or listed busy chats is DONE, also when it
+  says their reports come later; a promise to finish later with nothing running is STUCK.
+- `title-status-label-eval.mts` reads a case file with a BOM (PowerShell's Out-File writes one).
+
 ## makarasty-tools 1.20.162 — 2026-12-15
 
 Look variants for the owner point in different directions and keep today's functions: he scored a picked permissions

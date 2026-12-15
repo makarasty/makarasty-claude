@@ -12,6 +12,9 @@ DONE     The task is finished, or this is only an answer, an explanation or a no
          left local because another chat in the same repository is still working are done too: the last chat to
          finish pushes them or asks the person then. Work this chat handed to another chat, which now owns it,
          is done here too, even when nothing is fixed yet ("moved to chat X, it is analysing it, I leave it alone").
+         A chat that relays between the person and other chats is done once it has passed the word on: it handed
+         his answer over, retold another chat's reply, or listed which chats are busy or silent, even when it says
+         their reports will come later ("твой ответ передан чату", "отчёт пришлёт после пуша", "молчит только Git-чат").
          A page it names only to show finished work (the day page «✅ Сделано — <date>») waits on nobody.
 ANSWER   It asks the person to answer, choose, approve or confirm something in the chat before it goes on, even without a
          question mark ("say which one", "жду твоего слова"), or offers a next step and waits for his word
@@ -22,8 +25,11 @@ ACTION   The person must do a step himself: run a command, sign in, restart an a
 STUCK    This chat's own task is not finished and nothing is asked: it stopped on an obstacle (another chat must
          finish something before this chat can go on with its own task, though work it gave away to another chat is
          DONE here; a refused or blocked command, a failing test or CI, missing
-         access), left planned steps undone, or waits for something that is not running.
-RUNNING  It says its own background work is still running and it will go on by itself when that ends.
+         access), left planned steps undone, or waits for something that is not running. A promise to finish its own
+         step later ("закоммичу и запушу, как только тот чат закоммитит свой файл") with no note that its background
+         work runs is STUCK, not DONE: nothing will wake it.
+RUNNING  It says its own background work is still running and it will go on by itself when that ends. A relay that
+         only expects another chat's report has nothing of its own running: that is DONE, not RUNNING.
 
 A note before the messages may say the assistant made a page or file for the person to open, in this turn or an
 earlier one, and his answers from it have not come back. Then answer ACTION while that page still waits on him, even

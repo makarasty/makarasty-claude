@@ -530,7 +530,9 @@ test('parallel: size from the code, shape picked unasked, long parts keep one ag
   expect(parallel).toMatch(/closed issues and PRs on the error or feature/u)
   // +100 on 12-10: chats estimated work in a person's hours where parallel agents take minutes (owner: «1 час будет равен 10»).
   expect(parallel).toMatch(/Time estimates are agent time/u)
-  expect(parallel.length).toBeLessThan(2300)
+  // +170 on 12-15: a chat promised to commit «как только» another chat did, with nothing to wake it (owner: «почему ты ждешь что-то без таймеров?»).
+  expect(parallel).toMatch(/never only «сделаю, как только…»/u)
+  expect(parallel.length).toBeLessThan(2500)
 })
 
 // 2026-11-23: answers in chat with links, a file only on ask or when it cannot fit, scope as named [M88].

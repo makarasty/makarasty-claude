@@ -1,7 +1,7 @@
 import { expect, mock, test } from 'claude-code/testing'
 import type { AgentInfo, On } from 'claude-code'
 import type { Engine } from 'claude-code/testing'
-import { ACTION, ANSWER, ERROR, STUCK, WORK, dayPageOnly, endsOnQuestion, launchedAsync, markOfLabel, titled } from './title-status.ts'
+import { ACTION, ANSWER, ERROR, STUCK, WORK, dayPageOnly, endsOnQuestion, isWaiter, launchedAsync, markOfLabel, titled } from './title-status.ts'
 import { STATUS_MARKS } from './title-status-label.mts'
 import { promptInput, turnInput } from './test-events.ts'
 import { asText, fieldsOf } from './narrow.mts'
@@ -287,6 +287,36 @@ test('"it goes on by itself" stays yellow while a shell from an earlier turn run
   await $.turn.complete(turnInput('Прогон ещё идёт; результат придёт уведомлением, тогда продолжу сам.', { turnId: 't2' }))
   await settle()
   expect(a.title()).toBe('🟠 Chats: status icon')
+})
+
+// Real background calls from chats' transcripts, 2026-12-14..15.
+test('a poll or a "wait" shell is a waiter; a dev server, a preview or a test run is not', () => {
+  expect(isWaiter(`timeout 1800 bash -c 'until [ -z "$(git status --short -- tools/hooks/title-status.ts)" ]; do sleep 20; done'`, 'Wait until the other chat commits its status hook edits')).toBe(true)
+  expect(isWaiter('while ((git status --short -- a.vue) -ne $null) { Start-Sleep 30 }', 'Commit once the file is free')).toBe(true)
+  expect(isWaiter('gh run watch 123', 'Дождаться CI')).toBe(true)
+  expect(isWaiter('npm run dev', 'Start the dev server')).toBe(false)
+  expect(isWaiter('timeout 1800 bun run preview --port 4173 --strictPort', 'Start a preview server')).toBe(false)
+  expect(isWaiter('timeout 900 bun run check 2>&1 | tail -25', 'Run typecheck, lint, format check and unit tests')).toBe(false)
+})
+
+test('"stuck, waiting on another chat" is yellow while its own poll runs, orange with only a dev server, yellow after a Monitor call', async ($, on) => {
+  const a = app(on, { label: () => 'STUCK' })
+  const final = 'Жду, пока чат «Kaguya» закоммитит свою правку файла хука, ждать не больше 30 минут. После этого поправлю хук поверх его коммита.'
+  await $.turn.start({ text: 'почини', turnId: 't1' })
+  await $.classic.Stop({ stop_hook_active: false, background_tasks: [{ id: 'b1', type: 'shell', status: 'running', description: 'Wait until the other chat commits', command: "bash -c 'until [ -z x ]; do sleep 20; done'" }] })
+  await $.turn.complete(turnInput(final, { turnId: 't1' }))
+  await settle()
+  expect(a.title()).toBe('🟡 Chats: status icon')
+  await $.turn.start({ text: 'ну что?', turnId: 't2' })
+  await $.classic.Stop({ stop_hook_active: false, background_tasks: [{ id: 'b2', type: 'shell', status: 'running', description: 'Start the dev server', command: 'npm run dev' }] })
+  await $.turn.complete(turnInput(final, { turnId: 't2' }))
+  await settle()
+  expect(a.title()).toBe('🟠 Chats: status icon')
+  await $.turn.start({ text: 'а теперь?', turnId: 't3' })
+  await $.tool.call({ tool: 'Monitor', command: 'git log -1', description: 'commit of the other chat', timeout_ms: 1_800_000 })
+  await $.turn.complete(turnInput(final, { turnId: 't3' }))
+  await settle()
+  expect(a.title()).toBe('🟡 Chats: status icon')
 })
 
 test('a subagent loop\'s turn and prompt leave the main chat\'s question, page and mark alone', async ($, on) => {

@@ -33,7 +33,8 @@ const toCase = (v: unknown, n: number): Case => {
   }
   return { id: s('id'), asked: s('asked'), final: s('final'), want: s('want'), page: field(v, 'page') === true, running: field(v, 'running') === true }
 }
-const cases: Case[] = readFileSync(file, 'utf8').split('\n').filter((l) => l.trim() !== '').map((l, n): Case => toCase(JSON.parse(l), n + 1))
+// PowerShell 5.1's Out-File writes a BOM, which JSON.parse rejects on the first line.
+const cases: Case[] = readFileSync(file, 'utf8').replace(/^﻿/u, '').split('\n').filter((l) => l.trim() !== '').map((l, n): Case => toCase(JSON.parse(l), n + 1))
 const tmp = mkdtempSync(join(tmpdir(), 'ts-label-'))
 const sys = join(tmp, 'system.txt')
 writeFileSync(sys, STATUS_SYSTEM)

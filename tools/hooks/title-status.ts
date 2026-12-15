@@ -32,12 +32,19 @@ const BUSY = new Set<string>(['pending', 'running', 'waiting'])
 // two coder agents and a 15-minute replay still running). The Stop hook's `background_tasks` lists every task in flight.
 const AGENT_TASK = /agent|workflow/iu
 const LIVE_TASK = /^(running|pending)$/iu
-type InFlight = { agents: number; shells: number }
+// A shell that polls until something happens (another chat's commit, a CI run, a free test slot) wakes the chat when it
+// ends, so a final that waits on it is not stuck whatever the label reads; a dev server or a test run is no such wait.
+// 2026-12-14: «Wait until the other chat commits» (`until …; do sleep 20; done`) ran while the title showed 🟠.
+const POLL = /\b(?:until|while)\b[^\n]*\b(?:sleep|Start-Sleep)\b/iu
+const WAIT_WORDS = /^\s*(?:wait|жд|дожд)/iu
+export const isWaiter = (command: string, description: string): boolean => POLL.test(command) || WAIT_WORDS.test(description)
+type InFlight = { agents: number; shells: number; waiters: number }
 export const inFlight = (tasks: unknown): InFlight | undefined => {
   if (!Array.isArray(tasks)) return undefined
   const live = tasks.filter((t) => LIVE_TASK.test(asText(field(t, 'status') ?? '')))
   const agents = live.filter((t) => AGENT_TASK.test(asText(field(t, 'type') ?? ''))).length
-  return { agents, shells: live.length - agents }
+  const waiters = live.filter((t) => /monitor/iu.test(asText(field(t, 'type') ?? '')) || isWaiter(asText(field(t, 'command') ?? ''), asText(field(t, 'description') ?? ''))).length
+  return { agents, shells: live.length - agents, waiters }
 }
 // Only if neither list can be read: an Agent result that says it launched in the background (a foreground agent's result
 // also carries "agentId: …" and never reports an end), until the notice or hand-back that names its id.
@@ -99,6 +106,7 @@ let waits = false // this turn asked or showed a page
 let questioned = false // a wrap_up asked him something or said it is blocked on him, or a final ended on a question
 let notice = false // the prompt that begins the next turn is a task notification, not his or another chat's message
 let ownBackground = false // this turn started a background shell or a monitor: a "will go on by itself" can be true
+let ownWaiter = false // this turn started a monitor or a polling shell (isWaiter); read only when the Stop hook listed nothing
 let asked = '' // the prompt that began this turn, for the label
 let turnNo = 0 // a label that comes back after a newer turn began is dropped
 const launched = new Map<string, number>() // fallback only: background agents launched and not reported back, by id
@@ -206,6 +214,9 @@ async function labelled($: Dollar & Pick<EngineInterface, 'model' | 'fs' | 'sess
     mark = (l?.isAnswered === true ? markOfLabel(l.text ?? '') : undefined) ?? mark
     // "it goes on by itself" with nothing of its own running would stay yellow for good: it is stuck instead
     if (mark === WORK && !running) mark = STUCK
+    // and "stuck, waiting on another chat" with its own poll running goes on by itself when the poll ends
+    const waiting = stopTasks?.turn === no ? stopTasks.f.waiters > 0 : ownWaiter
+    if (mark === STUCK && waiting) mark = WORK
   }
   // The label read the page as dealt with, so it no longer holds 🟣 over his later turns.
   if (page && mark === '' && no === turnNo) pagePending = false
@@ -264,7 +275,7 @@ export const register: Register = (on) => {
     // Only the main loop's turns: a subagent's would reset what this chat's own turn asked and showed.
     if (inSubagent(e)) return next(e)
     if (!notice) questioned = false
-    waits = ownBackground = false
+    waits = ownBackground = ownWaiter = false
     if (HER_ROLE.test(e.text)) hers = true
     asked = e.text
     turnNo++
@@ -295,7 +306,9 @@ export const register: Register = (on) => {
     if (e.tool === 'mcp__ccd_turn__wrap_up') recap = asText(i['recap'] ?? '').trim()
     if (e.tool === 'mcp__ccd_turn__wrap_up' && (asText(i['ask'] ?? '').trim() !== '' || i['blocked'] === true)) waits = questioned = true
     // What wakes this chat again by itself: a background shell or monitor ends, a session it started or messaged reports back.
-    if (/^(Monitor|SendMessage|mcp__ccd_session__start_session)$/u.test(e.tool) || ((e.tool === 'Bash' || e.tool === 'PowerShell') && i['run_in_background'] === true)) ownBackground = true
+    const shellBg = (e.tool === 'Bash' || e.tool === 'PowerShell') && i['run_in_background'] === true
+    if (/^(Monitor|SendMessage|mcp__ccd_session__start_session)$/u.test(e.tool) || shellBg) ownBackground = true
+    if (e.tool === 'Monitor' || (shellBg && isWaiter(asText(i['command'] ?? ''), asText(i['description'] ?? '')))) ownWaiter = true
     if (e.tool === 'SendUserFile' || (e.tool === 'Artifact' && (i['action'] === undefined || i['action'] === 'publish'))) waits = pagePending = true
     if ((e.tool === 'Bash' || e.tool === 'PowerShell') && PAGE.test(asText(i['command'] ?? '')) && FOR_HIM.test(textOf(r)) && !dayPageOnly(textOf(r))) waits = pagePending = true
     return r

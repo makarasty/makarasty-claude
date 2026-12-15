@@ -2830,3 +2830,22 @@ back if corrections rise. `docs/CONTEXT.md`.
   localStorage key with the copy as with the stock shim.
 - **report check.mts** on a real page at 1280x800: passed with both, 12-15 s against 18-30 s (alternating runs).
 - **Not measured:** a long walk's peak; whether uBO's filtering changed any test result (no test here loads ads).
+
+## M131 — 🟠 marks of 12-10..15 against their real turn ends, and the label with the relay and promise lines (2026-12-15)
+- **Why:** the owner on a chat that showed 🟠 while it promised to commit «как только» another chat did: «почему ты ждешь
+  что-то без таймеров?», and «посмотри по истории чатов, где кружочки тоже зависали».
+- **Source:** every 🟠 decision in `~/.claude/makarasty/title-status/*.jsonl` (33, 4 never shown), each read beside its
+  turn-end row (agents and shells in flight) and, where unclear, its transcript. 16 were Kaguya's «she is reading» turns of
+  12-10 (gone since her own chat); 1 the hub relay fixed 12-11; of the 11 since then 2 right (a step left, nothing
+  watching), 3 waits with the chat's own background work in flight (one a poll of another chat's commit), 4 relays or
+  plain answers, 2 arguable, 3 a blocked push or unclear.
+- **Label alone, 9 of those turn ends** (`label-cases-2026-12-15.jsonl`), Sonnet, 5 runs a case, scored as the mark the
+  hook would show (RUNNING with nothing running shows 🟠; the poll case shows 🟡 by code now whatever the label says):
+  the 1.20.162 text 30/45, round 1 (relay line in DONE, promise line in STUCK) 29/45, round 3 (plus «a relay that only
+  expects another chat's report is DONE, not RUNNING») 35/45. Round 2 (any other chat's work is never RUNNING) pulled real
+  waits to STUCK and was dropped. Round limit 3, reached; the bar (every run right) was not met: the label flips
+  between runs on the same text, and a short «› жду.» with its own test run got STUCK in 3 of 5 runs.
+- **Held out** (not tuned on): the 97 cases of M127, 2 runs: 178/194 answers right (1.20.162: 177/194). The 17 cases of
+  M114, 4 runs: 66/68 (1.20.162: 68/68); both misses on one «Жду три сборки Кагуи» case whose own agents run, which the
+  hook marks 🟡 before any label.
+- **Not measured:** live chats after the release; the wants are this chat's reading of each final.
