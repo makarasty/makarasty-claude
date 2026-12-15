@@ -101,8 +101,13 @@ diffs). One run per case and briefs written after a first look at the same cases
   treated as maybe-delivered; a failed read that wipes what it could not read; a branch that exits 0 with no
   record written.
 
+- **Codex**, another model, for a diff that matches either finder above, in the first round only: before your own pass,
+  start `node "${CLAUDE_SKILL_DIR}/../codex/codex.mts" review --base <base>` (`--commit <sha>` or `--uncommitted` to
+  match the target) with `run_in_background`. On these same 9 bugs, one Codex run caught 7
+  and part of an 8th [M132]. A refusal (its budget, a repo with private data, no Codex) skips it; say so in one line.
+
 Each returns finding lines in the same format, with the input or sequence that breaks it, and they go through
-section 4 like the rest.
+section 4 like the rest. Codex's lines come in its own format; take each as a candidate.
 
 ## 4. Verify (skip with `--quick`)
 

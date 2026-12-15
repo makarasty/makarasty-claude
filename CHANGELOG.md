@@ -1,5 +1,23 @@
 # Changelog
 
+## makarasty-tools 1.20.171 — 2026-12-15
+
+feat(codex): a new `codex` skill runs OpenAI's Codex headless for a second model's view of a plan, a diff or a result,
+Codex's own diff review, or a raster picture, paid from the person's ChatGPT plan instead of Claude's limit. On M112's
+9 known bugs one Codex review caught 7 and part of an 8th, where this plugin's review catches 4.5 a run and its red team
+5.5 [M132]. Its script (`codex.mts`, 19-check selftest plus `--live`) reads the limit live through `codex app-server`.
+It refuses a run that would take the 5-hour window past 70% with the runs other chats have in flight counted, or that
+puts the week more than 15 points ahead of its pace. It also refuses `review`, `--cwd` or `--image` in a repo whose
+CLAUDE.md speaks of patient or personal data, and any prompt holding a live-looking key. Codex runs read-only, with no
+network for its shell commands (dead proxy and core environment, measured), the person's Codex config ignored and its
+skills catalog off (19.7K -> 13.4K tokens a call). `review` now starts a Codex review in the background, first round
+only, for the diffs its extra finders match. The review bench takes a `codex` arm and `--with <earlier results>` to
+judge a new arm beside stored reports. The secret patterns moved from `secret-guard.ts` into `tools/hooks/secrets.mts`,
+which the hook and the skill share (hook tests: 862 pass). Routing (`route.mts`, Sonnet, makarasty-tools plus Kaguya,
+one run a case): 12 new cases in `route-cases.json`; every "another model / GPT / кодекс" phrase and the background
+picture went to `codex`, the Kaguya, readme-art, video and review near-misses stayed with them, and the two "draw an
+icon" phrases got no skill (the model draws an SVG itself).
+
 ## makarasty-tools 1.20.170 — 2026-12-15
 
 The separate chat-title plugin got its final name, `shingo` (own repo, `LiveProjects/shingo`; it was `chatlight`, and

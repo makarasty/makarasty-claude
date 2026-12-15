@@ -281,4 +281,16 @@
 {"id":"docdrift-neg-3","text":"допиши в README раздел про новый флаг --quick","gold":"none","lang":"ru","style":"near-miss"},
 {"id":"docdrift-neg-4","text":"does the README flag --quick really match what the code does?","gold":"none","lang":"en","style":"near-miss"},
 {"id":"docdrift-neg-5","text":"update the docs for my change","gold":"none","lang":"en","style":"near-miss"},
-{"id":"docdrift-neg-6","text":"обнови документацию под мои правки","gold":"none","lang":"ru","style":"near-miss"}]
+{"id":"docdrift-neg-6","text":"обнови документацию под мои правки","gold":"none","lang":"ru","style":"near-miss"},
+{"id":"codex-en-1","text":"ask codex whether this migration plan has holes","gold":"makarasty-tools:codex","lang":"en","style":"terse"},
+{"id":"codex-en-2","text":"Could you have GPT double-check this diff before I merge it?","gold":"makarasty-tools:codex","lang":"en","style":"polite"},
+{"id":"codex-en-3","text":"draw a flat app icon, a blue speech bubble","gold":"makarasty-tools:codex","lang":"en","style":"terse"},
+{"id":"codex-ru-1","text":"проверь это другой моделью","gold":"makarasty-tools:codex","lang":"ru","style":"terse"},
+{"id":"codex-ru-2","text":"ну короче пусть GPT глянет этот план перед тем как мы начнем","gold":"makarasty-tools:codex","lang":"ru","style":"dictated"},
+{"id":"codex-ru-3","text":"нарисуй иконку для приложения, простую, синюю","gold":"makarasty-tools:codex","lang":"ru","style":"terse"},
+{"id":"codex-ru-4","text":"сделай картинку для фона сайта","gold":"makarasty-tools:codex","lang":"ru","style":"goal"},
+{"id":"codex-neg-1","text":"кагуя, как думаешь, это решение нормальное","gold":"kaguya:kaguya","lang":"ru","style":"near-miss"},
+{"id":"codex-neg-2","text":"сделай обложку для README","gold":"makarasty-tools:readme-art","lang":"ru","style":"near-miss"},
+{"id":"codex-neg-3","text":"сделай видео про наш плагин, нужна картинка на заставку","gold":"makarasty-tools:video","lang":"ru","style":"near-miss"},
+{"id":"codex-neg-4","text":"проверь ветку на баги","gold":"makarasty-tools:review","lang":"ru","style":"near-miss"},
+{"id":"codex-neg-5","text":"дай второе мнение по этому решению","gold":"kaguya:kaguya","lang":"ru","style":"near-miss"}]

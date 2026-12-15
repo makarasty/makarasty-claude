@@ -2849,3 +2849,40 @@ back if corrections rise. `docs/CONTEXT.md`.
   M114, 4 runs: 66/68 (1.20.162: 68/68); both misses on one «Жду три сборки Кагуи» case whose own agents run, which the
   hook marks 🟡 before any label.
 - **Not measured:** live chats after the release; the wants are this chat's reading of each final.
+
+## M132 — Codex (another vendor's model) as a reviewer on M112's 9 known bugs, its cost, and what its sandbox lets through (2026-12-15)
+- **Why:** the owner asked to spend his ChatGPT plan's Codex limit on checks and pictures; the 2026-11-18 "no Codex
+  second reviewer" decision was reopened on 2026-12-15. Claude Code's team found a second reviewer often worse than
+  tuning the first [M109].
+- **Method:** `tools/skills/review/bench/stack.mts --arms codex --runs 1 --with <M112 results>`: `codex exec review
+  --base main` (codex-cli 0.169.0-alpha.11.1 from the desktop app, gpt-6.3-astra, effort high, read-only sandbox)
+  through `tools/skills/codex/codex.mts`, one run per case on M112's 7 commits and 9 bugs. One blind Opus judge per case
+  saw Codex's report among M112's 4 stored reports (2 review, 2 red team), no arm names. c8 ran twice (once by hand
+  first); the figures count its first run.
+- **Known bugs caught (of 9), one run:** Codex 7 caught, c3 K1 partial, c5 K1 missed (engine behaviour, not in the
+  diff; nobody caught it in M112 either). M112 per run: review 4.5, red team 5.5. Nothing only Codex caught: every bug
+  it caught, a review or red-team run had caught at least once in 2 runs. Other findings: Codex 33 real, 2 wrong over
+  the 7 cases; review 28.5 real and 0.5 wrong a run, red team 50 and 3.
+- **Time and cost:** 1.3-2.8 min a case (review 2.7, red team 7.6 min in M112), no Claude tokens. The 5-hour Codex
+  window went 44% -> 75% over the 7 reviews plus one repeat (about 4.4 points each; the 1,523-line c8 alone about 7),
+  the week 7% -> 12%. One c8 review: 944K input tokens (853K cached), 5.2K output.
+- **Per-call overhead:** a one-word `ask` read 19.7K input tokens with Codex's skills catalog on (it lists ~756 skills
+  from `~/.agents/skills`) and 13.4K with `-c skills.include_instructions=false`; `--enable skip_host_skill_discovery`,
+  `omit_skill_descriptions` and an empty USERPROFILE changed nothing. An image (gpt-image tool): 22 s, 29K input,
+  about 1,250 px square whatever size the prompt names. The limit through `codex app-server`
+  `account/rateLimits/read`: 1.6 s, no model call.
+- **Sandbox, read-only mode on Windows (unelevated):** Codex read a file outside its folder, its node `fetch` got
+  HTTP 200, and its write to a temp file was refused. `windows.sandbox="elevated"` failed here (CreateProcessWithLogonW
+  267). With `shell_environment_policy.inherit="core"` plus a dead proxy (`HTTP(S)_PROXY=http://127.0.0.1:9`,
+  `NODE_USE_ENV_PROXY=1`) in `shell_environment_policy.set`: node fetch ECONNREFUSED, curl 000, no GH/Telegram token
+  variables, and Codex itself still answered; `developer_instructions` was obeyed.
+- **Outside evidence (read, not run here):** arXiv 2610.01471, 150 planted errors: one same-model plus one
+  cross-model review found 56.7% against 42.7% for two same-model reviews, a single cross-model reviewer was no better
+  than one same-model one; arXiv 2607.21656: a GPT reviewer lowered a Claude solver's pass rate 91.4% -> 82.8% by
+  arguing correct code into wrong code.
+- **Read with care:** one run per case and 7 cases picked after the fact (M94); the judge knew the target bugs; Codex
+  ran code from the repo to confirm a bug (in c8 it ran `node .../inbox.mjs telegram`), which a dead-proxy sandbox
+  now limits but does not forbid.
+- **Status:** makarasty-tools ships the `codex` skill (ask, review, image, live budget guard) and `review` starts a
+  Codex review for diffs its extra finders match, first round only. Open: Codex on commits it was not picked on; a
+  second run per case for its spread.

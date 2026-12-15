@@ -5,7 +5,9 @@
 // both skills, report only, on commits of this repo whose bug a later commit fixed, and a blind Opus judge marks
 // each known bug caught, partial or missed per run.
 //
-//   node stack.mts [--runs 2] [--jobs 5] [--cases c1,c7] [--arms review,redteam] [--dry]
+//   node stack.mts [--runs 2] [--jobs 5] [--cases c1,c7] [--arms review,redteam,codex] [--with <earlier results.json,...>] [--dry]
+// `codex` is OpenAI's Codex through tools/skills/codex/codex.mts. --with puts an earlier run's reports (same cases) into
+// the blind judging, so a new arm is compared without re-running the old ones.
 //   node stack.mts --selftest
 //
 // Cases: cases.json beside this file. Each case is a fresh repo under <repo>/.cache/review-bench/<id>: `main` holds
@@ -14,7 +16,7 @@
 import { spawn } from 'node:child_process'
 import { spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { homedir } from 'node:os'
+import { homedir, tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import assert from 'node:assert/strict'
@@ -92,7 +94,40 @@ export function resultOf(stream: string): { text: string; cost: number } | undef
   return undefined
 }
 
+// The `codex` arm: OpenAI's Codex reviews the same diff through the codex skill's script. Its tokens come from the Codex
+// plan's own limit, so the cost column stays 0; a run the script refuses near that limit is an error, not a miss.
+function codexRun(c: Case, dir: string, i: number): Promise<Run> {
+  const t0 = Date.now()
+  return new Promise((res) => {
+    const p = spawn(process.execPath, [join(TOOLS, 'skills', 'codex', 'codex.mts'), 'review', '--base', 'main', '--cwd', dir, '--timeout', '25'], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] })
+    let out = ''
+    let err = ''
+    p.stdout.on('data', (d: Buffer) => { out += d.toString() })
+    p.stderr.on('data', (d: Buffer) => { err += d.toString() })
+    p.on('close', (code) => {
+      console.error(`  ${c.id} codex#${i} exit ${code} ${Math.round((Date.now() - t0) / 60e3)} min`)
+      res({ case: c.id, arm: 'codex', i, report: out, cost: 0, ms: Date.now() - t0, error: code === 0 ? undefined : `exit ${code}: ${err.trim().split('\n').pop() ?? ''}` })
+    })
+  })
+}
+
+// Runs saved by an earlier bench (its results file) join the judge's pool, so a new arm is judged blind beside the old
+// arms' reports without paying for those again.
+export function storedRuns(files: string[], ids: string[]): Run[] {
+  const out: Run[] = []
+  for (const f of files) {
+    const o: unknown = JSON.parse(readFileSync(f, 'utf8'))
+    const rs = isObj(o) && Array.isArray(o['runs_']) ? o['runs_'] : []
+    for (const r of rs) {
+      if (!isObj(r) || typeof r['case'] !== 'string' || !ids.includes(r['case']) || typeof r['arm'] !== 'string') continue
+      out.push({ case: r['case'], arm: r['arm'], i: typeof r['i'] === 'number' ? r['i'] : 0, report: typeof r['report'] === 'string' ? r['report'] : '', cost: typeof r['cost'] === 'number' ? r['cost'] : 0, ms: typeof r['ms'] === 'number' ? r['ms'] : 0 })
+    }
+  }
+  return out
+}
+
 async function runOne(c: Case, dir: string, arm: string, i: number): Promise<Run> {
+  if (arm === 'codex') return codexRun(c, dir, i)
   const t0 = Date.now()
   const args = ['-p', '--model', 'opus', '--output-format', 'stream-json', '--verbose', '--plugin-dir', TOOLS, '--setting-sources', 'project', '--no-session-persistence',
     '--allowedTools', 'Read,Glob,Grep,Agent,Skill,Bash(git:*),Bash(ls:*),Bash(wc:*),Bash(node:*)']
@@ -177,14 +212,17 @@ async function main(argv: string[]): Promise<void> {
   const jobsList = cases.flatMap((c) => arms.flatMap((arm) => Array.from({ length: runsN }, (_, i) => ({ c, arm, i }))))
   if (argv.includes('--dry')) { for (const j of jobsList) console.log(j.c.id, j.arm, j.i, dirs.get(j.c.id)); return }
   console.error(`${jobsList.length} runs, ${jobs} at a time`)
-  const runs = await pool(jobsList, jobs, ({ c, arm, i }) => runOne(c, dirs.get(c.id) ?? '', arm, i))
+  const fresh = await pool(jobsList, jobs, ({ c, arm, i }) => runOne(c, dirs.get(c.id) ?? '', arm, i))
+  const runs = [...fresh.filter((r) => r.error === undefined), ...storedRuns(flag('--with')?.split(',') ?? [], cases.map((c) => c.id))]
+  for (const r of fresh.filter((x) => x.error !== undefined)) console.error(`  left out of judging: ${r.case} ${r.arm}#${r.i} ${r.error ?? ''}`)
+  const allArms = [...new Set([...arms, ...runs.map((r) => r.arm)])]
   const judged = (await pool(cases, jobs, (c) => judge(c, runs.filter((r) => r.case === c.id)))).flat()
-  const sum = summary(judged, runs, arms)
+  const sum = summary(judged, runs, allArms)
   const outDir = join(process.env['CLAUDE_CONFIG_DIR'] ?? join(homedir(), '.claude'), 'makarasty', 'review-bench')
   mkdirSync(outDir, { recursive: true })
   const file = join(outDir, `${new Date().toISOString().replace(/[:.]/gu, '-')}.json`)
-  writeFileSync(file, JSON.stringify({ at: new Date().toISOString(), runs: runsN, arms, summary: sum, judged, runs_: runs }, null, 1))
-  for (const c of cases) console.log(c.id, arms.map((a) => `${a}: ${judged.filter((j) => j.case === c.id && j.arm === a).map((j) => Object.entries(j.marks).map(([k, v]) => `${k}=${v[0]}`).join(' ')).join(' | ')}`).join('   '))
+  writeFileSync(file, JSON.stringify({ at: new Date().toISOString(), runs: runsN, arms: allArms, summary: sum, judged, runs_: runs, failed: fresh.filter((r) => r.error !== undefined) }, null, 1))
+  for (const c of cases) console.log(c.id, allArms.map((a) => `${a}: ${judged.filter((j) => j.case === c.id && j.arm === a).map((j) => Object.entries(j.marks).map(([k, v]) => `${k}=${v[0]}`).join(' ')).join(' | ')}`).join('   '))
   console.table(sum)
   console.log(`results: ${file}`)
 }
@@ -203,6 +241,10 @@ function selftest(): void {
   const sm = summary(js, runs, ['review', 'redteam'])
   assert.deepEqual(sm['review']?.only, ['c1 K1']); assert.deepEqual(sm['redteam']?.only, ['c1 K2'])
   assert.equal(sm['redteam']?.min, 2)
+  const f = join(tmpdir(), `stack-selftest-${process.pid}.json`)
+  writeFileSync(f, JSON.stringify({ runs_: [{ case: 'c1', arm: 'review', i: 1, report: 'r', cost: 1, ms: 5 }, { case: 'c9', arm: 'review', i: 0, report: 'x' }, { bad: true }] }))
+  assert.deepEqual(storedRuns([f], ['c1']), [{ case: 'c1', arm: 'review', i: 1, report: 'r', cost: 1, ms: 5 }], 'only the chosen cases, malformed rows skipped')
+  rmSync(f)
   console.log('stack.mts selftest done')
 }
 
