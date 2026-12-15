@@ -10,7 +10,8 @@
 // the boundary, so run refuses an unarchived chat; after unarchive the CLI loads the compacted view [M82]. Archiving
 // cleans the chat's worktree and archives its finished side sessions, so check skips both cases.
 // The app hands its own CLIs the login in memory; a CLI spawned here reads ~/.claude/.credentials.json, so check
-// asks `claude auth status` first and skips while that login is gone, before anything is archived.
+// asks `claude auth status` first and skips while that login is gone and no other account is added (`inbox.mts account
+// add`), before anything is archived. run takes the next added account when one hits its limit or a dead login.
 // Chat records, accounts and transcripts come from the history skill (profiles.mts, adapters/claude.mts).
 // Env for tests: INBOX_PROFILES_DIR (app profiles), INBOX_CLAUDE (the CLI), CLAUDE_CONFIG_DIR (transcripts).
 
@@ -20,6 +21,8 @@ import { transcriptPath } from '../history/adapters/claude.mts'
 import { bundledCli, profileRecords, type DesktopRecord, type ProfileRecord } from '../history/profiles.mts'
 import { isObj, num, orElse, str } from '../history/util.mts'
 import { STATUS_MARKS } from '../../hooks/title-status-label.mts'
+import { accountEnv, accountsRead, fallOf, onAccounts, type Account } from '../inbox/tg-accounts.mts'
+import { exec, type Ran } from '../inbox/tg-media.mts'
 
 type Outcome = [number, string]
 
@@ -56,7 +59,8 @@ function check(id: string): Outcome {
   try { const st: unknown = JSON.parse(a.stdout); loggedIn = isObj(st) ? st['loggedIn'] : undefined } catch {
     // an older CLI without JSON: let run find out
   }
-  if (loggedIn === false) return [3, `skip: the CLI this script starts is signed out (the app's own chats get their login in memory, a spawned CLI reads ~/.claude/.credentials.json); sign it in once in a terminal: & "${exe}" auth login`]
+  // With an account added (inbox.mts account add), run falls over to it, so a signed-out CLI login stops nothing.
+  if (loggedIn === false && accountsRead().length === 1) return [3, `skip: the CLI this script starts is signed out (the app's own chats get their login in memory, a spawned CLI reads ~/.claude/.credentials.json); sign it in once in a terminal: & "${exe}" auth login`]
   const pin = r.isStarred === true ? ' It is pinned: set_pinned false first, set_pinned true after unarchive.' : ''
   return [0, `ok: ${r.sessionId} (${orElse(r.title, 'untitled')}) on ${r.model}; next archive_session, then run.${pin}${sessionLines(r)}`]
 }
@@ -73,7 +77,7 @@ function sessionLines(r: DesktopRecord): string {
 }
 
 /** The first error the CLI left: its JSON result, a compaction error in the transcript, else stderr. */
-function cliError(p: SpawnSyncReturns<string>, added: string): string {
+function cliError(p: { stdout: string; stderr: string }, added: string): string {
   let j: unknown
   try { j = JSON.parse(p.stdout) } catch {
     // not JSON
@@ -84,7 +88,7 @@ function cliError(p: SpawnSyncReturns<string>, added: string): string {
   return (fromLog || fromJson || fromErr || 'the CLI printed no error').trim()
 }
 
-function run(id: string): Outcome {
+async function run(id: string): Promise<Outcome> {
   const [code, why] = check(id)
   if (code) return [code, why]
   const hit = find(id).hit
@@ -99,9 +103,20 @@ function run(id: string): Outcome {
   const size0 = readFileSync(f, 'utf8').length
   // --safe-mode: no plugin hooks (no phone message, no reminders) in this one-off turn; the summary itself needs none.
   const args = ['-p', '/compact', '--resume', rec.cliSessionId, ...(rec.model === undefined ? [] : ['--model', rec.model]), '--safe-mode', '--output-format', 'json']
-  const p = cli(bundledCli(hit.prof), args, rec.cwd, 600e3)
+  const exe = bundledCli(hit.prof)
+  // A limit or a dead login can show only in the transcript (the CLI exits 0), so each try reads what it added there.
+  const tryOn = async (account: Account): Promise<{ p: Ran; added: string; ok: boolean }> => {
+    const p = await exec(exe, args, { ...(rec.cwd === undefined ? {} : { cwd: rec.cwd }), env: accountEnv(account), timeoutMs: 600e3 })
+    return { p, added: readFileSync(f, 'utf8').slice(size0), ok: !p.failed && !p.timedOut && p.code === 0 && boundaries(f).length > before }
+  }
+  const out = await onAccounts(tryOn, (x) => (x.ok ? undefined : fallOf(x.p.stdout, `${x.p.stderr}\n${x.added}`, true)), { anyway: true })
   const after = boundaries(f)
-  if (p.error || p.status !== 0 || after.length <= before) return [1, `failed: exit ${p.status ?? p.error?.message}, boundaries ${before} -> ${after.length}; ${cliError(p, readFileSync(f, 'utf8').slice(size0))}`]
+  const last = out.result
+  if (out.kind === 'all-limited' || last === undefined || !last.ok) {
+    const reason = last === undefined ? 'no account was tried' : cliError(last.p, last.added)
+    const limited = out.kind === 'all-limited' ? `every account is at its limit or signed out (the first free: ${out.name} at ${new Date(out.until).toISOString()}); ` : ''
+    return [1, `failed: ${limited}exit ${last?.p.timedOut === true ? 'timed out' : String(last?.p.code)}, boundaries ${before} -> ${after.length}; ${reason}`]
+  }
   let meta: Record<string, unknown> = {}
   try { const b: unknown = JSON.parse(after.at(-1) ?? ''); const m = isObj(b) ? b['compactMetadata'] : undefined; if (isObj(m)) meta = m } catch {
     // the size is only for the report
@@ -117,6 +132,6 @@ function run(id: string): Outcome {
 }
 
 const [verb, id] = process.argv.slice(2)
-const [code, line]: Outcome = verb === 'check' && id !== undefined ? check(id) : verb === 'run' && id !== undefined ? run(id) : [2, 'usage: node compact-old.mts check|run <local_id>']
+const [code, line]: Outcome = verb === 'check' && id !== undefined ? check(id) : verb === 'run' && id !== undefined ? await run(id) : [2, 'usage: node compact-old.mts check|run <local_id>']
 console.log(line)
 process.exit(code)

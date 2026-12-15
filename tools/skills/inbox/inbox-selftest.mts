@@ -292,6 +292,26 @@ try {
   writeFileSync(join(seen, `local_${sid7}.json`), '{}')
   const imp5 = S(['start', 'acct2', tmp, 'imp4', '--said', 'anything at all'], { ...OPEN, INBOX_FG: 'claude' })
   check('a retry finds it imported meanwhile: done, no flip-back, no link, no gate needed', imp5.status === 0 && imp5.stdout.includes('imported meanwhile') && jstate('imp4') === 'done' && existsSync(join(root, 'reports', 'on', `local_${sid7}`)), imp5.stdout + imp5.stderr)
+  // The one-word CLI turn takes the next account at a limit, as the Telegram turn does (owner, 2026-12-15: «Да, научи»).
+  const accFake = join(tmp, 'fake-claude-acc.mjs'), accLog = join(tmp, 'fake-claude-acc.log')
+  writeFileSync(accFake, `import { appendFileSync } from 'node:fs'
+const tok = process.env.CLAUDE_CODE_OAUTH_TOKEN ?? ''
+appendFileSync(${JSON.stringify(accLog)}, tok + '\\n')
+if (tok === '') { console.log(JSON.stringify({ type: 'result', is_error: true, result: "You've hit your usage limit · resets 3am (Europe/Kyiv)" })); process.exit(1) }
+console.log(JSON.stringify({ type: 'result', is_error: false, result: 'READY' }))`)
+  const accTries = (): string[] => (existsSync(accLog) ? readFileSync(accLog, 'utf8').split('\n').slice(0, -1) : [])
+  const accDir = join(tmp, 'makarasty', 'accounts'), tgState = join(tmp, 'makarasty', 'telegram', 'state.json')
+  jw('acc0', { state: 'queued', sid: 'eeeeeeee-0000-0000-0000-0000000000a0' })
+  const acc0 = S(['start', 'acct2', tmp, 'acc0', '--said', 'anything at all'], { ...OPEN, ...win, INBOX_CLAUDE: accFake, INBOX_IMPORT_WAIT: '300' })
+  check('start, no account added: main at its limit is one CLI try and a failed attempt, as before', acc0.status === 1 && jstate('acc0') === 'failed' && jget('acc0')['cliDone'] !== true && str(jget('acc0')['note']).startsWith('the CLI turn failed: every account is at its limit') && accTries().length === 1, acc0.stdout + acc0.stderr + JSON.stringify(jget('acc0')))
+  mkdirSync(accDir, { recursive: true })
+  writeFileSync(join(accDir, 'dev.json'), JSON.stringify({ name: 'dev', token: 'sk-ant-fake-dev-token-0000000000', addedAt: 1 }))
+  rmSync(tgState, { force: true })
+  jw('acc1', { state: 'queued', sid: 'eeeeeeee-0000-0000-0000-0000000000a1' })
+  const acc1 = S(['start', 'acct2', tmp, 'acc1', '--said', 'anything at all'], { ...OPEN, ...win, INBOX_CLAUDE: accFake, INBOX_IMPORT_WAIT: '300' })
+  check('start: main at its limit, the added account makes the CLI turn (the import then times out here)', acc1.status === 1 && jget('acc1')['cliDone'] === true && jget('acc1')['note'] === 'not imported in 30 s' && accTries().slice(1).join(',') === ',sk-ant-fake-dev-token-0000000000', acc1.stdout + acc1.stderr + JSON.stringify(accTries()))
+  for (const f of [jfile('acc0'), jfile('acc1'), tgState]) rmSync(f, { force: true })
+  rmSync(accDir, { recursive: true, force: true })
   // --drain retries a failed start once its last attempt is 10 min old, 3 attempts in all; status lists the failed ones
   const jf = (name: string, attempts: number, ageMin: number) =>{  jw(name, { state: 'failed', attempts, at: '1990-01-01T00:00:00Z', updated: new Date(Date.now() - ageMin * 60e3).toISOString(), note: 'the CLI turn failed: boom' }); }
   jw('badm', { mode: 'bypassPermissions', at: '1980-01-01T00:00:00Z' })

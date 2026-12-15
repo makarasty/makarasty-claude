@@ -10,6 +10,7 @@ import { homedir, tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { mainCli } from './cli.mts'
+import { cliOnAccounts } from './tg-accounts.mts'
 
 const here = dirname(fileURLToPath(import.meta.url))
 export const TASK = 'makarasty Telegram watcher'
@@ -91,13 +92,15 @@ export async function writeText(p: string, text: string): Promise<void> {
 
 type Completion = { isAnswered: true; text: string } | { isAnswered: false; reason: string; status?: number; error?: string }
 /** `$.model.complete` with no tools, plugins, MCP, hooks or saved session, in an empty folder: the engine's call has none of
- *  them, and the prompt is another chat's text that must not reach a file or a tool. The CLI's login pays for it. */
+ *  them, and the prompt is another chat's text that must not reach a file or a tool. The first account not at its limit pays. */
 export async function complete(req: { model?: string; prompt?: unknown; system?: string; timeoutMs?: number }): Promise<Completion> {
   const prompt = typeof req.prompt === 'string' ? req.prompt : Array.isArray(req.prompt) ? req.prompt.map((p: unknown) => (typeof p === 'string' ? p : isObj(p) && typeof p['text'] === 'string' ? p['text'] : '')).join('\n') : ''
   const cwd = mkdtempSync(join(tmpdir(), 'tg-explain-'))
   try {
-    const argv = [mainCli(), '-p', '--model', req.model ?? 'haiku', '--safe-mode', '--tools', '', '--strict-mcp-config', '--no-session-persistence', '--disable-slash-commands', '--output-format', 'json', ...(req.system === undefined ? [] : ['--system-prompt', req.system])]
-    const r = await run(argv, { cwd, stdin: prompt, timeoutMs: req.timeoutMs ?? 60000 })
+    const args = ['-p', '--model', req.model ?? 'haiku', '--safe-mode', '--tools', '', '--strict-mcp-config', '--no-session-persistence', '--disable-slash-commands', '--output-format', 'json', ...(req.system === undefined ? [] : ['--system-prompt', req.system])]
+    const ms = req.timeoutMs ?? 60000
+    const r = (await cliOnAccounts(mainCli(), args, { cwd, stdin: prompt, timeoutMs: ms })).result
+    if (r === undefined || r.failed || r.timedOut) return { isAnswered: false, reason: 'api-error', status: 0, error: r?.timedOut === true ? `still running after ${ms} ms` : 'the CLI did not start' }
     let parsed: unknown = undefined
     try { parsed = JSON.parse(r.stdout) } catch { return { isAnswered: false, reason: 'api-error', status: 0, error: (r.stderr === '' ? r.stdout : r.stderr).slice(0, 300) } }
     const text = isObj(parsed) && typeof parsed['result'] === 'string' ? parsed['result'].trim() : ''

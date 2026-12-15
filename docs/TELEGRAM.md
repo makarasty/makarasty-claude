@@ -58,7 +58,8 @@ box: about 61 MB for node plus 10 MB for the hidden console, 0 ms CPU over 20 s 
 - Each Bot API request has a 30 s limit (node's own would wait 300 s for headers after sleep or a dropped network).
 - "❔ Подробнее" in the watcher is a `claude -p --model haiku` with `--safe-mode --tools "" --strict-mcp-config
   --no-session-persistence` in an empty temp folder: the engine's call has no tools either, and the prompt is another
-  chat's text. About 3 000 tokens and 3 s (measured 2026-11-19); it is paid by the CLI login, like the headless inbox.
+  chat's text. About 3 000 tokens and 3 s (measured 2026-11-19); it is paid by the CLI login, like the headless inbox,
+  and on a limit or a dead login it takes the next account added with `inbox.mts account add` (2026-12-15).
 - `watcher.log` beside the lease: start, stop, failures; the token never appears in it. `inbox.mts scheduler status`
   shows the task, the watcher, the lease and the last good poll.
 - `notify setup` dates `polled` 16 min ahead while it waits for the Start code, so no poller takes the code as a message.

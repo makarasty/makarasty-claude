@@ -100,6 +100,35 @@ try {
     assert.equal(r.stdout, 'hi!');
     assert.equal(r.isStdoutTruncated, false);
   });
+  await check('model.complete falls over to an added account when main is at its limit; with none added, main alone as before', async () => {
+    const fake = join(tmp, 'fake-claude.mjs');
+    const log = join(tmp, 'fake-claude.log');
+    writeFileSync(fake, `import { appendFileSync } from 'node:fs'
+const tok = process.env.CLAUDE_CODE_OAUTH_TOKEN ?? ''
+appendFileSync(${JSON.stringify(log)}, tok + '\\n')
+if (tok === '') { console.log(JSON.stringify({ type: 'result', is_error: true, result: "You've hit your usage limit · resets 3am (Europe/Kyiv)" })); process.exit(1) }
+console.log(JSON.stringify({ type: 'result', is_error: false, result: 'explained on dev' }))`);
+    const was = process.env['INBOX_CLAUDE'];
+    process.env['INBOX_CLAUDE'] = fake;
+    const tries = (): string[] => (existsSync(log) ? readFileSync(log, 'utf8').split('\n').slice(0, -1) : []);
+    try {
+      const alone = await W.complete({ prompt: 'what is this' });
+      assert.equal(alone.isAnswered, false);
+      assert.deepEqual(tries(), ['']);
+      const acc = join(cfg, 'makarasty', 'accounts');
+      mkdirSync(acc, { recursive: true });
+      writeFileSync(join(acc, 'dev.json'), JSON.stringify({ name: 'dev', token: 'sk-ant-fake-dev-token-0000000000', addedAt: 1 }));
+      rmSync(join(tg, 'state.json'), { force: true });
+      const both = await W.complete({ prompt: 'what is this' });
+      assert.deepEqual(both, { isAnswered: true, text: 'explained on dev' });
+      assert.deepEqual(tries(), ['', '', 'sk-ant-fake-dev-token-0000000000']);
+      rmSync(acc, { recursive: true, force: true });
+      rmSync(join(tg, 'state.json'), { force: true });
+    } finally {
+      if (was === undefined) delete process.env['INBOX_CLAUDE'];
+      else process.env['INBOX_CLAUDE'] = was;
+    }
+  });
   await check('process.run kills at timeoutMs and rejects', async () => {
     const t = Date.now();
     await assert.rejects(W.run(['node', '-e', 'setTimeout(()=>{},60000)'], { timeoutMs: 500 }), /still running/u);

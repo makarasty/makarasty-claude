@@ -62,7 +62,7 @@ import { langOf, t } from '../notify/strings.mts'
 import { STATUS_MARKS as STATUS_MARK } from '../../hooks/title-status-label.mts'
 import { accountName } from '../history/profiles.mts'
 import { bundledCli, mainCli, mainProf, profilesDir } from './cli.mts'
-import { accountCmd } from './tg-accounts.mts'
+import { accountCmd, cliOnAccounts } from './tg-accounts.mts'
 import { baseDir, configDir, readJson, readText } from './tg-store.mts'
 import { telegramTurn } from './tg-turn.mts'
 import { schedulerCmd } from './watcher.mts'
@@ -799,10 +799,14 @@ async function startOne(a: StartArgs): Promise<Started> {
       j.state = 'queued'
       saveJournal(j)
       const [cliExe, ...cliArgs] = cliArgv()
-      try { execFileSync(cliExe, cliArgs, { cwd: folder, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, timeout: 180e3 }) } catch (e) {
+      // Any account can make the one-word turn: from the brief on the chat runs on the account of the window that imports it [M70].
+      const turn = await cliOnAccounts(cliExe, cliArgs, { cwd: folder, timeoutMs: 180e3 })
+      const r = turn.result
+      if (turn.kind === 'all-limited' || r === undefined || r.failed || r.timedOut || r.code !== 0) {
+        const why = turn.kind === 'all-limited' ? `every account is at its limit or signed out (the first free: ${turn.name} at ${new Date(turn.until).toISOString()})` : r === undefined ? 'no account was tried' : r.failed ? 'it did not start' : r.timedOut ? 'timed out after 180 s' : (r.stderr.trim().split('\n')[0] ?? '') || `exit ${String(r.code)}`
         j.state = 'failed'
         j.attempts = (j.attempts ?? 0) + 1
-        j.note = `the CLI turn failed: ${errMsg(e).split('\n')[0] ?? ''}`
+        j.note = `the CLI turn failed: ${why}`
         saveJournal(j)
         console.error(`inbox: ${j.note}`)
         return end(1, 'failed: cli')

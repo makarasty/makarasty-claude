@@ -16,8 +16,8 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { langOf, t } from '../notify/strings.mts'
 import { mdToTg, note } from '../notify/render.mts'
-import { MAIN, accountEnv, accountsRead, isAuthFailure, isAvailable, isLimit, parseReset } from './tg-accounts.mts'
-import type { Account } from './tg-accounts.mts'
+import { MAIN, accountEnv, accountsRead, fallOf, onAccounts } from './tg-accounts.mts'
+import type { Account, Fall } from './tg-accounts.mts'
 import { botOf, exec, fetchAll } from './tg-media.mts'
 import type { Ran } from './tg-media.mts'
 import { mergeAlbum, normalize } from './tg-normalize.mts'
@@ -43,7 +43,6 @@ const SAFETY_MS = 12 * 60e3
 const ALBUM_MS = 1500
 const GIVE_UP_MS = 48 * 3600e3
 const SESSION_IDLE_MS = 3 * 24 * 3600e3
-const BAD_LOGIN_MS = 6 * 3600e3
 const TOOLS = 'Read,Glob,Grep,Bash,PowerShell,Write,WebFetch'
 
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => { setTimeout(resolve, ms) })
@@ -178,26 +177,23 @@ function usageOf(value: unknown): number {
 export function classify(ran: Ran, sid: string, now: number): Call {
   if (ran.timedOut) return { kind: 'timeout' }
   if (ran.failed) return { kind: 'crash', why: 'it did not start' }
+  const fall = fallOf(ran.stdout, ran.stderr, ran.code !== 0, now)
+  if (fall !== undefined) return fall
   let text = ran.stdout.trim()
   let failed = ran.code !== 0
   let used = 0
   let session = sid
-  let status429 = false
   try {
     const parsed: unknown = JSON.parse(ran.stdout)
     if (isObj(parsed)) {
       text = str(parsed['result']) ?? ''
-      status429 = num(parsed['api_error_status']) === 429
-      failed = failed || parsed['is_error'] === true || status429
+      failed = failed || parsed['is_error'] === true
       used = usageOf(parsed['usage'])
       session = str(parsed['session_id']) ?? sid
     }
   } catch {
     // Not JSON: the plain text stands.
   }
-  const said = `${text}\n${ran.stderr}`
-  if (status429 || isLimit(said, failed)) return { kind: 'limit', until: parseReset(said, now) }
-  if (isAuthFailure(said, failed)) return { kind: 'auth' }
   if (failed) return { kind: 'crash', why: (text === '' ? ran.stderr : text).replace(/\s+/gu, ' ').slice(0, 160) }
   if (text.trim() === '') return { kind: 'crash', why: 'an empty answer' }
   return { kind: 'ok', text, sid: session, ctx: used }
@@ -245,14 +241,14 @@ async function turnOn(account: Account, turn: Turn): Promise<Call> {
   const left = turn.deadline - Date.now()
   if (left < 20e3) return { kind: 'timeout' }
   const call = classify(await runClaude(account, argsFor(sid, resume, TOOLS), prompt, Math.min(CALL_MS, left)), sid, Date.now())
-  state = stateRead()
   if (call.kind === 'ok') {
-    // The session is kept only when the turn worked; the failure of a first turn leaves nothing behind.
+    state = stateRead()
+    // The session is kept only when the turn worked; the failure of a first turn leaves nothing behind. A limit or a dead
+    // login is marked by onAccounts.
     state.sessions[account.name] = { sid: call.sid, lastAt: Date.now(), ctx: call.ctx, turns: (resume ? (sess?.turns ?? 0) : 0) + 1 }
     state.accounts[account.name] = { ...state.accounts[account.name], lastOk: Date.now() }
-  } else if (call.kind === 'limit') state.accounts[account.name] = { ...state.accounts[account.name], limitedUntil: call.until ?? Date.now() + 30 * 60e3 }
-  else if (call.kind === 'auth') state.accounts[account.name] = { ...state.accounts[account.name], badUntil: Date.now() + BAD_LOGIN_MS }
-  stateWrite(state)
+    stateWrite(state)
+  }
   return call
 }
 
@@ -271,30 +267,18 @@ export function forcedOf(text: string, names: readonly string[]): { name: string
 }
 
 async function runAccounts(turn: Turn, forced: string | undefined): Promise<Outcome> {
-  const all = accountsRead()
-  const first = forced === undefined ? undefined : all.find((a) => a.name === forced)
-  const order = first === undefined ? all : [first, ...all.filter((a) => a !== first)]
-  let skipped: { name: string; until: number } | undefined = undefined
-  for (const account of order) {
-    const st = stateRead().accounts[account.name]
-    const now = Date.now()
-    if (!isAvailable(st, now)) { skipped ??= { name: account.name, until: Math.max(st?.limitedUntil ?? 0, st?.badUntil ?? 0) }; continue }
+  const fall = (call: Call): Fall | undefined => (call.kind === 'limit' || call.kind === 'auth' ? call : undefined)
+  const out = await onAccounts(async (account) => {
     const call = await turnOn(account, turn)
-    if (call.kind === 'ok') return { kind: 'ok', text: call.text, account: account.name, skipped }
-    if (call.kind === 'timeout' || call.kind === 'crash') return call
-    const until = call.kind === 'limit' ? (call.until ?? now + 30 * 60e3) : now + BAD_LOGIN_MS
-    skipped ??= { name: account.name, until }
     // A limit can hit in the middle of a turn: the next account is told that an attempt came before it.
-    turn.retry = true
-  }
-  const state = stateRead()
-  let soonest: { name: string; until: number } | undefined = undefined
-  for (const a of all) {
-    const st = state.accounts[a.name]
-    const until = Math.max(st?.limitedUntil ?? 0, st?.badUntil ?? 0)
-    if (soonest === undefined || until < soonest.until) soonest = { name: a.name, until }
-  }
-  return { kind: 'all-limited', name: soonest?.name ?? MAIN, until: soonest?.until ?? Date.now() + 3600e3 }
+    if (fall(call) !== undefined) turn.retry = true
+    return call
+  }, fall, forced === undefined ? {} : { forced })
+  if (out.kind === 'all-limited') return { kind: 'all-limited', name: out.name, until: out.until }
+  const call = out.result
+  if (call.kind === 'ok') return { kind: 'ok', text: call.text, account: out.account, skipped: out.skipped }
+  if (call.kind === 'timeout' || call.kind === 'crash') return call
+  return { kind: 'crash', why: 'an account fallback without a result' }
 }
 
 // ---- sending ----

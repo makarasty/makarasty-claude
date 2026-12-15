@@ -1,5 +1,24 @@
 # Changelog
 
+## makarasty-tools 1.20.160 — 2026-12-15
+
+Three more headless CLI calls take the next account when one hits its limit or a dead login, the way the Telegram
+turn already did, so none waits for the CLI login to be switched by hand (owner, 2026-12-15: «Да, научи»).
+
+- inbox `tg-accounts.mts`: the Telegram turn's account loop moves here as `onAccounts` (main, then the accounts added
+  with `inbox.mts account add`, marks shared in `telegram/state.json`), with `fallOf` (a limit or a dead login read from
+  the CLI's JSON, a 429 or stderr) and `cliOnAccounts` for one plain call. `tg-turn.mts` uses it; nothing else of its
+  behaviour changes (tg-selftest 57 of 57). A success clears that account's mark.
+- Its new callers pass `anyway`: when every account is marked, main is tried once all the same, so with no account
+  added they behave exactly as before.
+- handoff `compact-old.mts run`: `/compact` falls over to the next account; a limit written only into the transcript
+  counts too. `check` no longer skips a signed-out CLI login once another account is added.
+- watcher `complete` ("❔ Подробнее"): through `cliOnAccounts`.
+- inbox `start`: the one-word CLI turn through `cliOnAccounts`; its failure note names the reason (limit on every
+  account, timeout, the CLI's first stderr line).
+- Tests: compact-old-selftest (20), watcher-selftest (16), inbox-selftest (205) each cover a fall-over and the
+  no-account case.
+
 ## makarasty 1.18.34, makarasty-tools 1.20.159 — 2026-12-15
 
 Helium's bundled uBlock Origin is off for every automated launch. Helium installs it as a component, so Playwright's

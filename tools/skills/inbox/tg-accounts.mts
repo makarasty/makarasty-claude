@@ -1,4 +1,5 @@
-// tg-accounts.mts - the subscription accounts the Telegram turn can run on. `main` is the CLI's own login (no token kept
+// tg-accounts.mts - the subscription accounts the headless CLI calls run on: the Telegram turn, the watcher's explain
+// call, inbox start's one-word turn and handoff's compact-old (owner, 2026-12-15: «Да, научи», so no call waits on a hand-switched login). `main` is the CLI's own login (no token kept
 // here); every other account is one file under <config>/makarasty/accounts/<name>.json holding the long-lived token that
 // `claude setup-token` prints, used as CLAUDE_CODE_OAUTH_TOKEN for that one process. The token is never printed or logged.
 //   node inbox.mts account add <name> [--token-stdin]   login in the browser once (or the token on stdin), stored for the user only
@@ -7,6 +8,8 @@ import { spawn } from 'node:child_process'
 import { existsSync, mkdirSync, readdirSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { mainCli } from './cli.mts'
+import { exec } from './tg-media.mts'
+import type { Ran } from './tg-media.mts'
 import { accountsDir, isObj, lockDown, num, readJson, retrySet, stateRead, stateWrite, str, tgDir, writeJson } from './tg-store.mts'
 import type { AccountState } from './tg-store.mts'
 
@@ -113,6 +116,98 @@ export function parseReset(text: string, now: number): number | undefined {
   }
   const todayAt = at(today.y, today.mo, today.d)
   return todayAt > now ? todayAt : at(today.y, today.mo, today.d + 1)
+}
+
+// ---- running on the first account not at its limit ----
+
+export const BAD_LOGIN_MS = 6 * 3600e3
+export type Fall = { kind: 'limit'; until: number | undefined } | { kind: 'auth' }
+type Skip = { name: string; until: number }
+export type Across<R> =
+  | { kind: 'done'; result: R; account: string; skipped: Skip | undefined }
+  | { kind: 'all-limited'; name: string; until: number; result: R | undefined }
+
+/** Whether a finished `claude -p --output-format json` run hit the account's limit or a dead login, from its JSON result, a 429 or stderr. */
+export function fallOf(stdout: string, stderr: string, failed: boolean, now = Date.now()): Fall | undefined {
+  let text = stdout.trim()
+  let bad = failed
+  let status429 = false
+  try {
+    const parsed: unknown = JSON.parse(stdout)
+    if (isObj(parsed)) {
+      text = str(parsed['result']) ?? ''
+      status429 = num(parsed['api_error_status']) === 429
+      bad = bad || parsed['is_error'] === true || status429
+    }
+  } catch {
+    // Not JSON: the plain text stands.
+  }
+  const said = `${text}\n${stderr}`
+  if (status429 || isLimit(said, bad)) return { kind: 'limit', until: parseReset(said, now) }
+  return isAuthFailure(said, bad) ? { kind: 'auth' } : undefined
+}
+
+function mark(name: string, fall: Fall, now: number): number {
+  const state = stateRead()
+  const until = fall.kind === 'limit' ? (fall.until ?? now + 30 * 60e3) : now + BAD_LOGIN_MS
+  state.accounts[name] = { ...state.accounts[name], ...(fall.kind === 'limit' ? { limitedUntil: until } : { badUntil: until }) }
+  stateWrite(state)
+  return until
+}
+
+function unmark(name: string): void {
+  const state = stateRead()
+  const s = state.accounts[name]
+  if (s?.limitedUntil === undefined && s?.badUntil === undefined) return
+  delete s.limitedUntil
+  delete s.badUntil
+  stateWrite(state)
+}
+
+/** `attempt` on main, then on each added account not marked limited or signed out, until a result `fall` does not call a
+ *  limit or a dead login; each such account is marked in telegram/state.json, which every caller shares. `anyway`: when
+ *  every account was skipped as marked, main is tried once all the same (he may have switched the CLI login by hand). */
+export async function onAccounts<R>(attempt: (account: Account) => Promise<R>, fall: (result: R) => Fall | undefined, o: { forced?: string; anyway?: boolean } = {}): Promise<Across<R>> {
+  const all = accountsRead()
+  const first = o.forced === undefined ? undefined : all.find((a) => a.name === o.forced)
+  const order = first === undefined ? all : [first, ...all.filter((a) => a !== first)]
+  let skipped: Skip | undefined = undefined
+  let last: R | undefined = undefined
+  let tried = false
+  const tryOn = async (account: Account): Promise<Across<R> | undefined> => {
+    tried = true
+    const result = await attempt(account)
+    last = result
+    const f = fall(result)
+    if (f === undefined) { unmark(account.name); return { kind: 'done', result, account: account.name, skipped } }
+    const until = mark(account.name, f, Date.now())
+    skipped ??= { name: account.name, until }
+    return undefined
+  }
+  for (const account of order) {
+    const st = stateRead().accounts[account.name]
+    if (!isAvailable(st, Date.now())) { skipped ??= { name: account.name, until: Math.max(st?.limitedUntil ?? 0, st?.badUntil ?? 0) }; continue }
+    const done = await tryOn(account)
+    if (done !== undefined) return done
+  }
+  const main = all[0]
+  if (o.anyway === true && !tried && main !== undefined) {
+    const done = await tryOn(main)
+    if (done !== undefined) return done
+  }
+  const state = stateRead()
+  let soonest: Skip | undefined = undefined
+  for (const a of all) {
+    const st = state.accounts[a.name]
+    const until = Math.max(st?.limitedUntil ?? 0, st?.badUntil ?? 0)
+    if (soonest === undefined || until < soonest.until) soonest = { name: a.name, until }
+  }
+  return { kind: 'all-limited', name: soonest?.name ?? MAIN, until: soonest?.until ?? Date.now() + 3600e3, result: last }
+}
+
+/** One headless CLI call on the first free account; with no account added, the CLI login exactly as before. */
+export function cliOnAccounts(exe: string, args: readonly string[], o: { cwd?: string; stdin?: string; timeoutMs: number }): Promise<Across<Ran>> {
+  return onAccounts((a) => exec(exe, args, { ...o, env: accountEnv(a) }), (r) => fallOf(r.stdout, r.stderr, r.failed || r.timedOut || r.code !== 0), { anyway: true })
 }
 
 // ---- the commands ----

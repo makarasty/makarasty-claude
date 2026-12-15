@@ -31,7 +31,8 @@ const log = join(tmp, 'fake.log')
 writeFileSync(fake, `import { appendFileSync } from 'node:fs'
 const a = process.argv.slice(2), f = ${JSON.stringify(proj)} + '/' + a[a.indexOf('--resume') + 1] + '.jsonl'
 if (a[0] === 'auth') { console.log(JSON.stringify({ loggedIn: !process.env.FAKE_SIGNED_OUT })); process.exit(process.env.FAKE_SIGNED_OUT ? 1 : 0) }
-appendFileSync(${JSON.stringify(log)}, JSON.stringify({ a, cwd: process.cwd() }) + '\\n')
+appendFileSync(${JSON.stringify(log)}, JSON.stringify({ a, cwd: process.cwd(), tok: process.env.CLAUDE_CODE_OAUTH_TOKEN ?? '' }) + '\\n')
+if (process.env.FAKE_LIMIT_MAIN && !process.env.CLAUDE_CODE_OAUTH_TOKEN) { console.log(JSON.stringify({ type: 'result', is_error: true, result: "You've hit your usage limit · resets 3am (Europe/Kyiv)" })); process.exit(1) }
 if (process.env.FAKE_AUTH_FAIL) { appendFileSync(f, JSON.stringify({ type: 'system', subtype: 'local_command', content: '<local-command-stderr>Error during compaction: Failed to authenticate: OAuth session expired and could not be refreshed</local-command-stderr>' }) + '\\n'); process.exit(0) }
 if (!process.env.FAKE_NO_BOUNDARY) appendFileSync(f, JSON.stringify({ type: 'system', subtype: 'compact_boundary', compactMetadata: { preTokens: 712345, postTokens: 23456 } }) + '\\n' + JSON.stringify({ type: 'cost-state', totalCostUSD: 103.5 }) + '\\n')`)
 const env = { ...process.env, INBOX_PROFILES_DIR: prof, INBOX_CLAUDE: fake, CLAUDE_CONFIG_DIR: cfg }
@@ -70,6 +71,24 @@ check('run: a chat with no colour mark names no title step', !r2.stdout.includes
 chat(7, { isArchived: true, title: '🟣 Kaguya: one-off run' })
 const r7 = C(['run', id(7)])
 check('run: a chat with a colour mark names the title without it, since the compaction runs no hook', r7.status === 0 && r7.stdout.endsWith(`next unarchive_session ${id(7)}, then set_session_title ${id(7)} to "Kaguya: one-off run"\n`), r7.stdout)
+// The account fallback shared with the Telegram turn (owner, 2026-12-15: «Да, научи»).
+const calls = (): Array<Record<string, unknown>> => readFileSync(log, 'utf8').trim().split('\n').map((l) => jsonObj(l) ?? {})
+const stateFile = join(cfg, 'makarasty', 'telegram', 'state.json')
+let n0 = calls().length
+const r8 = C(['run', id(1)], { FAKE_LIMIT_MAIN: '1' })
+check('run with no account added: main at its limit is one try and a failure, as before', r8.status === 1 && calls().length === n0 + 1 && r8.stdout.includes('at its limit'), r8.stdout)
+mkdirSync(join(cfg, 'makarasty', 'accounts'), { recursive: true })
+writeFileSync(join(cfg, 'makarasty', 'accounts', 'dev.json'), JSON.stringify({ name: 'dev', token: 'sk-ant-fake-dev-token-0000000000', addedAt: 1 }))
+rmSync(stateFile, { force: true })
+n0 = calls().length
+const r9 = C(['run', id(1)], { FAKE_LIMIT_MAIN: '1' })
+const tried = calls().slice(n0)
+check('run: main at its limit, the added account compacts it', r9.status === 0 && r9.stdout.includes('compacted') && tried.length === 2 && tried[0]?.['tok'] === '' && tried[1]?.['tok'] === 'sk-ant-fake-dev-token-0000000000', r9.stdout + JSON.stringify(tried))
+check('run: main stays marked limited for the next caller', existsSync(stateFile) && readFileSync(stateFile, 'utf8').includes('limitedUntil'))
+n0 = calls().length
+const r10 = C(['run', id(1)], { FAKE_LIMIT_MAIN: '1' })
+check('run: a marked main is skipped, the added account goes first', r10.status === 0 && calls().length === n0 + 1 && calls().at(-1)?.['tok'] !== '', r10.stdout)
+check('check: a signed-out CLI login is no skip once another account is added', C(['check', id(1)], { FAKE_SIGNED_OUT: '1' }).status === 0)
 rmSync(tmp, { recursive: true, force: true })
 console.log(`${pass} passed, ${fail} failed`)
 process.exit(fail ? 1 : 0)
