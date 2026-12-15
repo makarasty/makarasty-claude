@@ -1,5 +1,12 @@
 # Changelog
 
+## makarasty-tools 1.20.170 — 2026-12-15
+
+The separate chat-title plugin got its final name, `shingo` (own repo, `LiveProjects/shingo`; it was `chatlight`, and
+`title-status` before that). The comments, README, `docs/COMPLAINTS.md` and the project CLAUDE.md name it that way, and the
+review bench's child env switches it off with `SHINGO: 'off'` beside the older `CHATLIGHT`, `TITLE_STATUS` and
+`MAKARASTY_TITLE_STATUS` keys (the plugin reads all four). No behaviour change.
+
 ## makarasty-tools 1.20.168 — 2026-12-15
 
 fix(chat-facts): three defects in the phone finish line's facts, found in review of 1.20.165.

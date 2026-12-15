@@ -4,7 +4,7 @@ import { STATUS_MARKS } from './status-marks.mts'
 
 // What the phone's finish line (gates.ts, at the Stop) needs to know about a chat: whose it is, its name, what it did,
 // whether it waits on him, how long the turn ran. These facts were kept by the title hook until the colour marks moved to
-// the separate chatlight plugin (2026-12-15); the phone line stays here because it rides with the notify rules.
+// the separate shingo plugin (2026-12-15); the phone line stays here because it rides with the notify rules.
 // Only the main loop's events count (a subagent's would reset what this chat's own turn asked and showed), and only in the
 // desktop app: outside it there is no sidebar and no tool to ask.
 
@@ -51,7 +51,7 @@ let applied = 0
 export const chatFacts = (): { mine: boolean; title: string; recap: string; waits: boolean; ms: number | undefined; startedAt: number | undefined } => ({ mine: owned === true || typed, title: bareTitle, recap, waits, ms: turnMs, startedAt })
 
 // The title is read every time, never remembered: the chat's own rename and the app's auto-titler change it, and the
-// chatlight plugin's mark in front of it is not part of the name.
+// shingo plugin's mark in front of it is not part of the name.
 async function read($: Dollar): Promise<void> {
   if (!has(await $.env.get('CLAUDE_CODE_HOST_SESSION_ID'))) return
   const seq = ++asked

@@ -780,7 +780,7 @@ A change reaches users only with a version bump in the plugin's `plugin.json` an
 Two standalone plugins live in their own repos and install separately; they are not in this marketplace.
 
 - **Kaguya**: a strict second opinion on a decision, in her own chat (local checkout `LiveProjects\Kaguya`,
-  <https://github.com/makarasty/Kaguya>, private). The separate chatlight plugin (local checkout `LiveProjects\chatlight`) still leaves her own chat unmarked.
+  <https://github.com/makarasty/Kaguya>, private). The separate shingo plugin (local checkout `LiveProjects\shingo`) still leaves her own chat unmarked.
 - **Sunup**: a daily morning brief of security holes and updates in local projects (local checkout
   `LiveProjects\sunup`, <https://github.com/makarasty/sunup>).
 
