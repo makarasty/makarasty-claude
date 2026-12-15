@@ -1,5 +1,12 @@
 # Changelog
 
+## makarasty-tools 1.20.167 — 2026-12-15
+
+fix(report): the legend under the screens is sized by the most marks a screen has in any case, not only in the open
+case tab. Switching from a case with 3 marks to one with 5 made the viewer 48 px taller and `check.mts` failed
+"the case tabs moved" on two permissions mockup pages at every width. The scale reserve uses the same count. New
+selftest check at 1920, 1440 and 1280: the legend keeps its rows on a case with fewer marks (237 cases pass).
+
 ## makarasty-tools 1.20.166 — 2026-12-15
 
 The separate chat-title plugin got its final name, `chatlight` (own repo, `LiveProjects/chatlight`; it was `title-status`).

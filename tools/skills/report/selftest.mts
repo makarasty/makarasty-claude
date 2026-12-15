@@ -526,6 +526,15 @@ else {
       check(`browser ${w}: ?+ is several answers (Take all, Skip), ?= an ordering (Any order, Skip); neither has a recommendation`, JSON.stringify(kinds) === JSON.stringify([['multi', 'false,false,false', 2, 'Take all+Skip'], ['rank', 'false,false,false', 2, 'Any order+Skip']]), JSON.stringify(kinds));
       const view = await json(p, `(() => { const q = document.querySelector('.q[data-q="1"]'); return { cases: [...q.querySelectorAll('.v-cases .case')].map((b) => b.textContent), marks: q.querySelectorAll('.v-canvas .mk').length, leg: [...q.querySelectorAll('.leg li:not(.ghost li)')].map((l) => l.textContent), file: [...q.querySelectorAll('.v-canvas img')].map((i) => i.dataset.file), src: [...q.querySelectorAll('.v-canvas img')].every((i) => i.src.startsWith('data:image/png;base64,')), cmp: q.querySelectorAll('.cmp .opt').length }; })()`);
       check(`browser ${w}: the two ~ cases are tabs, the marks of a box are drawn with their legend, an img carries data-file and its data: source`, JSON.stringify(field(view, 'cases')) === '["1Сверху","2Пролистан"]' && Number(field(view, 'marks')) >= 2 && JSON.stringify(field(view, 'leg')).includes('тут') && JSON.stringify(field(view, 'leg')).includes('там') && list(field(view, 'file')).length >= 1 && list(field(view, 'file')).every((f) => typeof f === 'string' && /^s\d\.png$/u.test(f)) && field(view, 'src') === true && field(view, 'cmp') === 3, JSON.stringify(view));
+      // Case 1 has two marks, case 2 none: the legend keeps its rows on both tabs, so nothing under the viewer moves.
+      const legRows = `(() => { const l = document.querySelector('.q[data-q="1"] .v-canvas .leg'); return l === null ? 0 : Number(l.style.getPropertyValue('--rows')); })()`;
+      const rows1 = await p.evaluate(legRows);
+      await p.evaluate(click('.q[data-q="1"] .v-cases .case:nth-child(2)'));
+      await p.waitForTimeout(300);
+      const rows2 = await p.evaluate(legRows);
+      await p.evaluate(click('.q[data-q="1"] .v-cases .case:nth-child(1)'));
+      await p.waitForTimeout(300);
+      check(`browser ${w}: the legend keeps its rows on a case with fewer marks, so the case tabs never move`, rows1 === 2 && rows2 === 2, `${String(rows1)} ${String(rows2)}`);
       // Answers: pick on one, two on a several-answers one with a comment, an order, a skip.
       await p.evaluate(`${click('.cmp[data-q="1"] button.pick[data-i="0"]')}; ${click('.cmp[data-q="2"] button.pick[data-i="2"]')}; ${click('.cmp[data-q="2"] button.pick[data-i="0"]')}; ${click('.cmp[data-q="3"] button.pick[data-i="1"]')}; ${click('.cmp[data-q="3"] button.pick[data-i="0"]')}; ${click('.qk[data-q="4"][data-kind="skip"]')}`);
       await p.evaluate('(() => { const t = document.querySelector(\'textarea[aria-label="Comment on question 2"]\'); t.value = "мой комментарий"; t.dispatchEvent(new Event("input", { bubbles: true })); })()');

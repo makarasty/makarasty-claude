@@ -791,7 +791,10 @@
         const cs = getComputedStyle(cv);
         const W = cv.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
         // Full screen fits the picture with its legend and captions into the window; on the page it may take most of a screen.
-        const marksIn = (o) => shotAt(o, cx)?.marks.length ?? 0;
+        // The most marks of this screen in any case, not only the open one: the legend keeps its height when another case
+        // tab is picked, so the tabs and everything under the viewer stay put (2026-12-15: one role 3 marks, three roles 5
+        // moved the viewer 48 px and check.mts failed "the case tabs moved").
+        const marksIn = (o) => o.shots.reduce((m, sh) => Math.max(m, sh?.marks.length ?? 0), 0);
         const most0 = Math.max(0, ...el.map(marksIn));
         const reserve = (most0 > 0 ? most0 * 24 + 50 : 0) + (mode === 'side' ? 34 : 0);
         // On the page the whole viewer (tools, picture, player) fits one screen once scrolled to its top.
@@ -892,7 +895,7 @@
             else
                 cols = clamp(Math.floor((W + G) / (maxW + G)), 1, list.length);
             s *= V.z;
-            const most = Math.max(0, ...shotsL.map((x) => x.marks.length));
+            const most = Math.max(0, ...el.map(marksIn));
             const grid = h('div', { class: 'panes', style: `--cols:${cols};--cell:${Math.round(maxW * s)}px` });
             list.forEach((o, li) => {
                 const sh = shotAt(o, cx);
