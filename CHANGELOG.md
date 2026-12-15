@@ -1,5 +1,13 @@
 # Changelog
 
+## makarasty-tools 1.20.162 — 2026-12-15
+
+Look variants for the owner point in different directions and keep today's functions: he scored a picked permissions
+variant 3/10 because its rival was the same idea tuned and a Compare button had vanished (owner, 2026-12-15).
+
+- report `SKILL.md`: a look's 2-3 variants differ in direction, not tuning, keep every function of today's screen
+  (moved into a menu at most) and show the edge cases (one item and many).
+
 ## makarasty-tools 1.20.161 — 2026-12-15
 
 A report page with one question no longer repeats it: the one-row summary strip and the "1 question, each with a

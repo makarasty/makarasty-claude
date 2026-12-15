@@ -94,7 +94,10 @@ report «что сделано» and a decision page «что решить» are
 back questions with open choices), one comparison per block, and how clips are fitted to one clock with
 `node "${CLAUDE_SKILL_DIR}/clipfit.mts" <out-dir> a.mp4@<event s> b.mp4@<event s> [--gif]` (the moment that matters
 lands at the same second in every clip, all clips end together).
-**A look the chat decides gets 2-3 variants**, today's one of them, each a separate file on the live screen; one
+**A look the chat decides gets 2-3 variants**, today's one of them, each a separate file on the live screen;
+variants point in different directions, never one idea tuned twice, keep every function today's screen has (moved
+into a menu at most) and show the edge cases (one item and many) (owner, 2026-12-15: «Роли в карточке ... просто
+докрученный вариант Б», «почему пропал compare?»); one
 «было / стало» with keep-or-revert is for a pure fix of a look already picked, and its context says what was broken
 (owner, 2026-12-09: «в чём проблема была именно создать несколько вариантов интерфейса, чтобы я выбрал лучший?»;
 report.mts refuses a keep-or-revert question about a look that names nothing broken). **Variants of a whole page, format or flow are separate files**, one full page per variant in one Desktop folder, named
