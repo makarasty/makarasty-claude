@@ -108,7 +108,7 @@ Write `<name>.md` in your scratchpad or the system temp dir (never on the Deskto
 UTF-8 (PowerShell 5.1 `Set-Content` turns Cyrillic into `?`), then:
 `node "${CLAUDE_SKILL_DIR}/report.mts" <name>.md "<Desktop>/<Topic>.html" --chat-id ${CLAUDE_SESSION_ID}`
 (on the Desktop, see section 1: a decision page becomes `❓ <Topic>.html`, a done or text page replaces this chat's section of the day page; a write takes a lock file beside it, so chats writing together keep every section; a day page the owner deleted starts again with this chat's section only; `REPORT_DESKTOP` names the Desktop folder when it is not `~/Desktop`)
-(`--chat "<title as in the sidebar>"` when the id finds no title). The result is one self-contained HTML file (media
+(`--chat "<title as in the sidebar>"` when the id finds no title; a name that is no sidebar title, such as the topic of the work, is refused). The result is one self-contained HTML file (media
 inlined) with a fixed skeleton built by the script, so no chat can drift from it: a top bar (kind «Decide», «Done» or «Report», the chat and its account, the answered
 count, Copy answers), the title and opening paragraph, a summary strip (each question with its recommendation and the
 reader's answer, and the «Accept recommendations» button), the question cards, the rest of the text, and the proof

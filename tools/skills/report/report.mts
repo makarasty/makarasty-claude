@@ -17,6 +17,7 @@ export interface BuildOptions {
   readonly chat?: string | undefined;
   readonly account?: string | undefined;
   readonly accountOf?: ((title: string) => string) | undefined;
+  readonly titles?: readonly string[] | undefined;
 }
 
 export interface BuildResult {
@@ -264,11 +265,20 @@ const lead = (s: string): number => /^\s*/u.exec(s)?.[0].length ?? 0;
 
 // chat: the sidebar title of the chat that made the page; account: its Desktop account; accountOf(title): the account of
 // another chat a block names, '' when unknown (several devices can feed one machine, so the owner needs both to paste).
+// titles: every sidebar title on this machine; when given, a chat name that is none of them is refused. On 2026-12-15 a
+// chat wrote its topic («Insurance: mockups and fixes») as its name and the owner could not tell where to paste the answers.
 export function build(md: string, baseDir = '.', options: BuildOptions = {}): BuildResult {
-  const chat = options.chat ?? '';
+  // The colour mark is the chat's state, not its name: on 2026-12-14 every section of the day page read «🟡 <chat>».
+  const unmark = (s: string): string => s.replace(STATUS_MARKS, '').trim();
+  const chat = unmark(options.chat ?? '');
   const account = options.account ?? '';
   const accountOf = options.accountOf ?? ((): string => '');
+  const titles = new Set((options.titles ?? []).map(unmark));
   const errors: string[] = [];
+  const unknownChat = (name: string, mine: boolean): void => {
+    if (titles.size === 0 || name === '' || titles.has(name)) return;
+    errors.push(`no chat in the sidebar is called «${name}»: ${mine ? 'pass --chat-id <this session\'s id> instead of a --chat you made up' : 'for this chat write a bare ```ask; for another chat copy its title as the sidebar shows it'}`);
+  };
   const notes: string[] = [];
   const asks: AskBlock[] = [];
   let qn = 0;
@@ -531,8 +541,9 @@ export function build(md: string, baseDir = '.', options: BuildOptions = {}): Bu
   // puts the options in order; "~ case" starts a state of the screens; options are "* label | what | level: why" and
   // "- label | what". Two blocks of one chat become one.
   const ask = (info: string, blockLines: readonly string[]): void => {
-    const [named = '', acctNamed = ''] = splitOutside(info, '|', false).map((s) => s.trim());
+    const [named = '', acctNamed = ''] = splitOutside(info, '|', false).map(unmark);
     const to = named === '' ? chat : named;
+    if (named !== chat) unknownChat(named, false);
     const acct = [acctNamed, to === chat ? account : accountOf(to)].find((x) => x !== '') ?? '';
     if (to === '') errors.push('an ```ask block needs the chat its answers go to: ```ask <title as in the sidebar>, or pass --chat');
     askWords += words(blockLines.join(' '));
@@ -839,6 +850,7 @@ export function build(md: string, baseDir = '.', options: BuildOptions = {}): Bu
   if (/\[\[|\{\{|\bTODO\b|\bTBD\b|<placeholder>/u.test(prose)) errors.push('a template leftover ([[, {{, TODO, TBD) in the text: finish or remove it');
   if (/<(script|style|iframe|object|embed)\b/iu.test(prose)) errors.push('raw HTML in the text: write Markdown, pictures go in ```svg blocks');
   if (chat === '') errors.push('the page must name the chat that made it: pass --chat "<this chat\'s title as in the sidebar>" or --chat-id <session id>');
+  unknownChat(chat, true);
 
   // The fixed skeleton: chat bar, title, lead, the questions, the rest, then "Чем проверено" last whatever its place in the text.
   const h2s = lines.map((l, i) => (outside(i) && /^## /u.test(l) ? i : -1)).filter((i) => i >= 0);
@@ -963,7 +975,6 @@ if (entry !== undefined && entry !== '' && import.meta.url === pathToFileURL(rea
   const sessions = await desktopSessions();
   const me = chatId === undefined || chatId === '' ? undefined : sessions.find((s) => s.id === chatId);
   if (chat === undefined || chat === '') chat = me?.title ?? '';
-  // The colour mark is the chat's state, not its name: on 2026-12-14 every section of the day page read «🟡 <chat>».
   chat = chat.replace(STATUS_MARKS, '').trim();
   if (account === undefined || account === '') account = me?.account ?? '';
   if (chatId !== undefined && chatId !== '' && me === undefined) console.error(`NOTE no Desktop record for session ${chatId}: pass --chat "<title as in the sidebar>" and --account`);
@@ -976,7 +987,7 @@ if (entry !== undefined && entry !== '' && import.meta.url === pathToFileURL(rea
     console.error('ERROR the report skill changed: it now takes a Markdown explanation, not JSON. Re-read the skill\'s SKILL.md and write the text again from the facts.');
     process.exit(1);
   }
-  const r = build(source, dirname(resolve(src)), { chat, account, accountOf });
+  const r = build(source, dirname(resolve(src)), { chat, account, accountOf, titles: sessions.map((s) => s.title) });
   for (const n of r.notes) console.error(`NOTE ${n}`);
   if (r.errors.length > 0) {
     for (const e of r.errors) console.error(`ERROR ${e}`);

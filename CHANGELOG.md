@@ -1,5 +1,17 @@
 # Changelog
 
+## makarasty-tools 1.20.164 — 2026-12-15
+
+A chat wrote its topic, «Insurance: mockups and fixes», as the chat name in its ask blocks; the owner copied the answers
+and could not find which chat to paste them into (its sidebar title was «Хочу, чтобы ты проверил, задеплоили ли»).
+
+- `report.mts` `build()`: takes the sidebar titles of this machine (`titles`) and refuses a page whose own chat or an
+  ask block's chat is none of them; the colour mark is dropped from every chat name here, once.
+- `report.mts` and `shots.mts report` pass the titles from the Desktop session records; with none (no Desktop app) any
+  name still builds.
+- `selftest.mts`: cases for a made-up `--chat`, a made-up ask block name, `--chat-id` with a marked title; the CLI cases
+  run on an empty profile set so this machine's chats do not decide them.
+
 ## makarasty-tools 1.20.163 — 2026-12-15
 
 A chat promised to commit «как только» another chat did, with nothing to wake it, and its 🟠 was right; other 🟠 marks

@@ -520,8 +520,8 @@ function atomicWrite(file: string, data: string): void {
     renameSync(tmp, file);
 }
 
-interface ReportOpts { lead?: string | undefined; title?: string | undefined; out?: string | undefined; chat?: string | undefined; account?: string | undefined; lang?: string | undefined; maxInline?: number }
-export function buildReport(dirArg: string, { title, lead, out: outArg, chat, account = '', lang = 'ru', maxInline = MAX_INLINE }: ReportOpts = {}): { out: string; bytes: number; blocks: number; warn: string[] } {
+interface ReportOpts { lead?: string | undefined; title?: string | undefined; out?: string | undefined; chat?: string | undefined; account?: string | undefined; lang?: string | undefined; maxInline?: number; titles?: readonly string[] | undefined }
+export function buildReport(dirArg: string, { title, lead, out: outArg, chat, account = '', lang = 'ru', maxInline = MAX_INLINE, titles }: ReportOpts = {}):{ out: string; bytes: number; blocks: number; warn: string[] } {
     if (!nonEmpty(chat)) {
         throw new Error('the report must name the chat that made it: pass --chat "<title as in the sidebar>" or --chat-id <session id>');
     }
@@ -658,7 +658,7 @@ export function buildReport(dirArg: string, { title, lead, out: outArg, chat, ac
     }
     const md = `# ${titleText(title) || W.title}\n\n${nonEmpty(lead) ? oneLine(lead) : W.lead(blocks.length)}\n\n\`\`\`ask\n${ask.join('\n')}\`\`\`\n\n## ${W.proof}\n\n${proof.join('\n')}\n- ${W.pixels}.\n`;
     atomicWrite(join(dir, 'report.md'), md);
-    const r = build(md, dir, { chat, account });
+    const r = build(md, dir, { chat, account, titles });
     if (r.errors.length > 0) {
         throw new Error(`report.md does not render:\n${r.errors.join('\n')}`);
     }
@@ -1030,7 +1030,7 @@ async function selftest(): Promise<void> {
         assert.deepEqual(readdirSync(dir).filter((f) => f.endsWith('.tmp')), [], 'no temp left by upsert');
         const gb = { MSYSTEM: 'MINGW64', EXEPATH: 'C:/Program Files/Git/bin' };
         assert.equal(unmsys('C:/Program Files/Git/html/body', gb), '/html/body', 'msys undo used for selectors');
-        const cli = (...a: string[]): SpawnSyncReturns<string> => spawnSync(process.execPath, [fileURLToPath(import.meta.url), ...a], { encoding: 'utf8', env: { ...process.env, ...gb } });
+        const cli = (...a: string[]): SpawnSyncReturns<string> => spawnSync(process.execPath, [fileURLToPath(import.meta.url), ...a], { encoding: 'utf8', env: { ...process.env, ...gb, HISTORY_PROFILES_DIR: join(dir, 'no-profiles') } });
         cli('block', dir, '--title', 'T4', '--what', 'C:/Program Files/Git/settings кнопка');
         assert.equal(strOf(must(readBlocks(dir).find((b) => b['title'] === 'T4'), 'block T4'), 'what'), '/settings кнопка', 'block --what undone under Git Bash');
 
@@ -1146,9 +1146,11 @@ async function main(argv: string[]): Promise<string | undefined> {
             let chat = flagText(flags, 'chat');
             let account = flagText(flags, 'account');
             const chatId = flagText(flags, 'chat-id');
+            const { desktopSessions } = await import('../unfinished/chats.mts');
+            const sessions = desktopSessions();
+            const titles = sessions.flatMap((s) => (s.title === null ? [] : [s.title]));
             if (nonEmpty(chatId)) {
-                const { desktopSessions } = await import('../unfinished/chats.mts');
-                const me = desktopSessions().find((s) => s.id === chatId);
+                const me = sessions.find((s) => s.id === chatId);
                 if (!nonEmpty(chat)) {
                     chat = me?.title ?? '';
                 }
@@ -1159,7 +1161,7 @@ async function main(argv: string[]): Promise<string | undefined> {
                     throw new Error(`no Desktop title found for session ${chatId}: pass --chat "<title as in the sidebar>"`);
                 }
             }
-            const r = buildReport(need(0, '<dir> (--chat "<sidebar title>" | --chat-id <session id>) [--account <name>] [--title ..] [--out file] [--lang en]'), { title: flagText(flags, 'title'), lead: flagText(flags, 'lead'), out: flagText(flags, 'out'), chat, account, lang: flagText(flags, 'lang') });
+            const r = buildReport(need(0, '<dir> (--chat "<sidebar title>" | --chat-id <session id>) [--account <name>] [--title ..] [--out file] [--lang en]'), { title: flagText(flags, 'title'), lead: flagText(flags, 'lead'), out: flagText(flags, 'out'), chat, account, lang: flagText(flags, 'lang'), titles });
             for (const w of r.warn) {
                 console.error(`warning: ${w}`);
             }

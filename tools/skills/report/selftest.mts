@@ -253,7 +253,13 @@ check('proof: two proof sections are refused', /two "## Чем проверен�
 // Several chats on one page: one ask-src each, questions numbered through the page; two blocks of one chat become one.
 const acc = rawBuild(`${head}${F}ask Hub | dev2\n${good}\n${F}\n\n${F}ask Pulse\n${good}\n${F}\n\n${F}ask\n${good}\n${F}\n\n## Чем проверено\n\n- да.\n`, '.', { chat: 'Тестовый чат', account: 'dev', accountOf: (t) => (t === 'Pulse' ? 'main' : '') });
 check('chats: several ask blocks are several chats, each with its account (given, looked up, the page\'s own), one ask-src each', acc.chats.join() === 'Hub,Pulse,Тестовый чат' && acc.questions === 3 && asksOf(acc.html).map((s) => s.split('\n')[0]).join('|') === '```ask Hub | dev2|```ask Pulse | main|```ask Тестовый чат | dev', asksOf(acc.html).map((s) => s.split('\n')[0]).join('|'));
-check('chats: an unknown account adds no " | "', asksOf(build(askMd(good, ' Чужой')).html)[0]?.startsWith('```ask Чужой\n') === true);
+const side = { chat: '🟡 Мой чат', titles: ['🟡 Мой чат', '🟠 Hub: cards'] };
+const sideOk = rawBuild(`${head}${F}ask\n${good}\n${F}\n\n${F}ask Hub: cards\n${good}\n${F}\n\n## Чем проверено\n\n- да.\n`, '.', side);
+check('chats: names that are sidebar titles build, the colour mark dropped', sideOk.errors.length === 0 && sideOk.chats.join() === 'Мой чат,Hub: cards', sideOk.errors.join(' | '));
+check('chats: an ask block naming a chat that is no sidebar title is refused', /no chat in the sidebar is called «Insurance: mockups and fixes»/u.test(rawBuild(askMd(good, ' Insurance: mockups and fixes'), '.', side).errors.join(' ')));
+check('chats: a --chat that is no sidebar title is refused', /no chat in the sidebar is called «Выдумка».*--chat-id/u.test(rawBuild(askMd(good), '.', { ...side, chat: 'Выдумка' }).errors.join(' ')));
+check('chats: without the sidebar list any name builds (no Desktop app)', rawBuild(askMd(good, ' Чужой'), '.', { chat: 'Выдумка' }).errors.length === 0);
+check('chats: an unknown account adds no " | "',asksOf(build(askMd(good, ' Чужой')).html)[0]?.startsWith('```ask Чужой\n') === true);
 const same = build(`${head}${F}ask X\n${good}\n${F}\n\nсередина\n\n${F}ask X\n? Ещё?\n- А | а | вкус: x\n- Б | б\n${F}\n\nпосле\n\n## Чем проверено\n\n- да.\n`);
 check('chats: two blocks of one chat become one ask-src holding both questions', same.chats.join() === 'X' && same.questions === 2 && asksOf(same.html).length === 1 && count(asksOf(same.html)[0] ?? '', /^\?/gmu) === 2, same.errors.join(' | '));
 check('chats: text between and after the blocks stays in #rest, in its place', restOf(same.html).includes('середина') && restOf(same.html).indexOf('середина') < restOf(same.html).indexOf('после'));
@@ -306,7 +312,11 @@ else {
 // The command line.
 const dir = mkdtempSync(join(tmpdir(), 'report-selftest-'));
 const script = fileURLToPath(new URL('report.mts', import.meta.url));
-const run = (...args: string[]): { status: number | null; stdout: string; stderr: string } => spawnSync(process.execPath, [script, ...args], { encoding: 'utf8' });
+// The command line reads this machine's sidebar titles; the cases run on an empty set of profiles, and one on its own.
+const noProfiles = join(dir, 'no-profiles');
+mkdirSync(noProfiles);
+const runIn = (env: NodeJS.ProcessEnv, ...args: string[]): { status: number | null; stdout: string; stderr: string } => spawnSync(process.execPath, [script, ...args], { encoding: 'utf8', env });
+const run = (...args: string[]): { status: number | null; stdout: string; stderr: string } => runIn({ ...process.env, HISTORY_PROFILES_DIR: noProfiles }, ...args);
 writeFileSync(join(dir, 'old.json'), '{}');
 const old = run(join(dir, 'old.json'), join(dir, 'o.html'), '--chat', 'x');
 check('cli: an old JSON input is refused with a pointer to SKILL.md', old.status === 1 && /SKILL\.md/u.test(old.stderr), old.stderr);
@@ -327,10 +337,19 @@ check('cli: a NOTE is printed to stderr and the page is still written', note.sta
 const lost = run(join(dir, 'a.md'), join(dir, 'e.html'), '--chat', 'Тест', '--chat-id', 'no-such-session');
 check('cli: a --chat-id with no Desktop record is a NOTE, the given --chat still builds', lost.status === 0 && lost.stderr.includes('no Desktop record for session no-such-session') && existsSync(join(dir, 'e.html')), lost.stderr);
 check('cli: no arguments is a usage message, exit 2', run().status === 2);
+const profiles = join(dir, 'profiles');
+const pdir = join(profiles, 'main', 'claude-code-sessions', 'a', 'o');
+mkdirSync(pdir, { recursive: true });
+writeFileSync(join(pdir, 'local_aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa.json'), JSON.stringify({ sessionId: 'local_aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', cliSessionId: 'cli-aaaa', title: '🟡 Хочу, чтобы ты проверил' }));
+const withSide = { ...process.env, HISTORY_PROFILES_DIR: profiles };
+const madeUp = runIn(withSide, join(dir, 'a.md'), join(dir, 'f.html'), '--chat', 'Insurance: mockups and fixes');
+check('cli: a made-up --chat is refused against the sidebar titles, no file', madeUp.status === 1 && madeUp.stderr.includes('no chat in the sidebar is called «Insurance: mockups and fixes»') && !existsSync(join(dir, 'f.html')), madeUp.stderr);
+const byId = runIn(withSide, join(dir, 'a.md'), join(dir, 'g.html'), '--chat-id', 'cli-aaaa');
+check('cli: --chat-id takes the sidebar title without its mark', byId.status === 0 && readFileSync(join(dir, 'g.html'), 'utf8').includes('Хочу, чтобы ты проверил') && !readFileSync(join(dir, 'g.html'), 'utf8').includes('🟡 Хочу'), byId.stderr);
 
 // The Desktop: a page that waits on a choice is «❓ <topic>», finished work is a section of «✅ Сделано — <date>» (day.mts).
 const desk = join(dir, 'Desktop');
-const deskEnv = { ...process.env, REPORT_DESKTOP: desk };
+const deskEnv = { ...process.env, REPORT_DESKTOP: desk, HISTORY_PROFILES_DIR: noProfiles };
 const runOn = (...args: string[]): { status: number | null; stdout: string; stderr: string } => spawnSync(process.execPath, [script, ...args], { encoding: 'utf8', env: deskEnv });
 const today = new Date();
 const dayFile = join(desk, `✅ Сделано — ${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}.html`);
