@@ -1,5 +1,14 @@
 # Changelog
 
+## makarasty-tools 1.20.161 — 2026-12-15
+
+A report page with one question no longer repeats it: the one-row summary strip and the "1 question, each with a
+recommendation" line are gone, since the question's own table already shows the recommendation and the pick (owner,
+2026-12-15, of the old pages: «Одинаковые блоки подряд», «Много текста»). Pages with two or more questions are unchanged.
+
+- report `page.ts`: the strip and the count line only from two questions; `refresh` updates strip rows and Accept
+  recommendations only when they exist.
+
 ## makarasty-tools 1.20.160 — 2026-12-15
 
 Three more headless CLI calls take the next account when one hits its limit or a dead login, the way the Telegram

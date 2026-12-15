@@ -1126,13 +1126,15 @@
         for (const q of D.qs) {
             const cmp = cmpOf(q);
             $$('.opt', cmp).forEach((e) => { e.classList.toggle('picked', picks(q).includes(Number(e.dataset['i']))); });
-            const r = need(`.sr[data-q="${q.n}"]`);
-            r.classList.toggle('done', answered(q));
-            const t = answerText(q) || (hasNote(q) ? 'comment' : '');
-            // A no-break space keeps an empty answer cell one line high, so the row does not change height on the first answer.
-            need('.a .tx', r).textContent = t === '' ? '\u00a0' : t;
-            need('.a', r).title = t;
-            need('.a .ico', r).style.visibility = answered(q) ? 'visible' : 'hidden';
+            const r = document.querySelector(`.sr[data-q="${q.n}"]`);
+            if (r !== null) {
+                r.classList.toggle('done', answered(q));
+                const t = answerText(q) || (hasNote(q) ? 'comment' : '');
+                // A no-break space keeps an empty answer cell one line high, so the row does not change height on the first answer.
+                need('.a .tx', r).textContent = t === '' ? '\u00a0' : t;
+                need('.a', r).title = t;
+                need('.a .ico', r).style.visibility = answered(q) ? 'visible' : 'hidden';
+            }
             if (cmp.dataset['layout'] === 'stack')
                 paintStack(q);
             for (const b of $$(`.qk[data-q="${q.n}"]`))
@@ -1142,7 +1144,9 @@
         need('#count').textContent = `${n} of ${D.qs.length}`;
         need('#copy').classList.toggle('ready', n > 0);
         document.documentElement.style.setProperty('--prog', (n / D.qs.length * 100) + '%');
-        need('#accept').disabled = recLeft() === 0;
+        const accept = document.querySelector('#accept');
+        if (accept !== null)
+            accept.disabled = recLeft() === 0;
         paintPicks();
     }
     function buildBar() {
@@ -1226,10 +1230,12 @@
         const n = D.qs.length;
         const recs = D.qs.filter((q) => q.cols.some((o) => o.rec)).length;
         const word = REPORT ? (n === 1 ? 'change' : 'changes') : (n === 1 ? 'question' : 'questions');
-        const sub = n === 0 ? '' : `${n} ${word}, ${recs === n ? 'each with a recommendation' : `${recs} with a recommendation`}`;
+        // One question: its own table already shows the recommendation and the pick, so a one-row summary and its count
+        // only repeat it (owner, 2026-12-15: «Одинаковые блоки подряд», «много текста»).
+        const sub = n < 2 ? '' : `${n} ${word}, ${recs === n ? 'each with a recommendation' : `${recs} with a recommendation`}`;
         const lead = h('div', { class: 'mlead' });
         lead.innerHTML = META.lead;
-        const wrap = h('div', { class: 'wrap' }, h('header', { class: 'mast' }, h('p', { class: 'kind' }, META.title), h('h1', {}, META.doc), lead.childNodes.length > 0 ? lead : null, sub === '' ? null : h('p', { class: 'sub' }, sub)), n > 0 ? buildStrip() : null, D.qs.map(buildQuestion));
+        const wrap = h('div', { class: 'wrap' }, h('header', { class: 'mast' }, h('p', { class: 'kind' }, META.title), h('h1', {}, META.doc), lead.childNodes.length > 0 ? lead : null, sub === '' ? null : h('p', { class: 'sub' }, sub)), n > 1 ? buildStrip() : null, D.qs.map(buildQuestion));
         const rest = document.getElementById('rest');
         if (rest !== null)
             wrap.append(rest);
