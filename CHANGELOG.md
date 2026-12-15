@@ -1,5 +1,12 @@
 # Changelog
 
+## makarasty-tools 1.20.166 — 2026-12-15
+
+The separate chat-title plugin got its final name, `chatlight` (own repo, `LiveProjects/chatlight`; it was `title-status`).
+The comments, README, `docs/COMPLAINTS.md` and the project CLAUDE.md name it that way, and the review bench's child env
+switches it off with `CHATLIGHT: 'off'` beside the older `TITLE_STATUS` and `MAKARASTY_TITLE_STATUS` keys (the plugin
+still reads all three). No behaviour change.
+
 ## makarasty-tools 1.20.165 — 2026-12-15
 
 The chat-title status marks (🟡 🔵 🟣 🟠 🔴) left this plugin for the separate title-status plugin (own repo,
