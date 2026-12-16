@@ -220,6 +220,7 @@
         let playing = false;
         let speed = opts.rate ?? 1;
         let looping = opts.loop ?? true;
+        let resting = -1;
         let scrubbing = false;
         let ready = false;
         let dead = false;
@@ -440,7 +441,7 @@
         });
         const api = {
             // Play on the last frame (loop off) starts again from 0, as every player does.
-            play() { if (ready && length > 0 && t >= length - LAST_FRAME)
+            play() { if (ready && length > 0 && (t === resting || t >= length - LAST_FRAME))
                 t = 0; playing = true; syncAll(); paint(); save(); },
             pause() { playing = false; syncAll(); paint(); save(); },
             toggle() { if (playing)
@@ -448,6 +449,12 @@
             else
                 api.play(); },
             seek: seekTo,
+            rest(to) {
+                t = clamp(to, 0, Math.max(0, length - 1 / fps));
+                resting = t;
+                syncAll();
+                paint();
+            },
             step(n) {
                 playing = false;
                 const frame = Math.round(t * fps) + n;

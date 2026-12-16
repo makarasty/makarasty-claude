@@ -10,6 +10,9 @@
 //     poster {file: seconds}, media {file as written in the ask block: data: URI}}
 //   <script type="text/plain" class="ask-src">  one per chat: ```ask <chat> | <account> and its lines, "</" written "<\/"
 //   <div id="rest">  the prose after the questions, then <details class="proof">; moved after the last question here.
+// The day page (data-kind="day", day.mts) holds many chats' reports instead: one <section data-chat data-title data-kind
+//   data-project data-at hidden> each, with its own meta (script.sec-meta), ask blocks and prose (.sec-rest). It is drawn as a list
+//   on the left and one change at a time on the right; an answer is kept under its section's id, never under its place.
 // Questions are numbered through the whole page; each keeps its chat. The grammar of an ask block is FORMS.md's.
 // A decision of the owner's, 2026-12-10: the page's own words are English, the chats' text keeps its language.
 (() => {
@@ -88,6 +91,8 @@
         swap: '<path d="M3 5.5h9.5M10 3l2.5 2.5L10 8M13 10.5H3.5M6 8l-2.5 2.5L6 13"/>',
         minus: '<path d="M3.5 8h9"/>',
         plus: '<path d="M3.5 8h9M8 3.5v9"/>',
+        back: '<path d="M6.5 3.5L3 7l3.5 3.5M3.5 7h6a3.2 3.2 0 010 6.4H7"/>',
+        note: '<path d="M3 4h10M3 8h10M3 12h6"/>',
     };
     const icon = (n, cls = '') => {
         const s = h('span', { class: 'ico ' + cls, 'aria-hidden': 'true' });
@@ -98,13 +103,19 @@
     const elOf = (t) => (t instanceof Element ? t : null);
     /* ---------- the contract ---------- */
     const BASE = document.body.dataset['media'] ?? '';
-    const readMeta = () => {
-        const raw = JSON.parse(document.getElementById('meta')?.textContent ?? '{}');
+    const readMeta = (el) => {
+        const raw = JSON.parse(el?.textContent ?? '{}');
         const m = isRec(raw) ? raw : {};
         return { kind: str(m['kind']), title: str(m['title']), doc: str(m['doc']), lead: str(m['lead']), notes: strMap(m['notes']), poster: numMap(m['poster']), dpr: numMap(m['dpr']), media: strMap(m['media']) };
     };
-    const META = readMeta();
+    const META = readMeta(document.getElementById('meta'));
     const REPORT = META.kind === 'report';
+    const DAY = META.kind === 'day';
+    const SECS = [];
+    const VIEWS = [];
+    let openAt = -1;
+    // Two reports of one day may name a file alike, so each section's media carry the section's own prefix.
+    let PRE = '';
     // A file named in an ask block is inlined in meta.media under that name; a folder prefix on the body is the fallback.
     const mediaUrl = (file) => META.media[file] ?? BASE + file;
     const MODES = [['one', 'One'], ['side', 'Side by side'], ['curtain', 'Curtain'], ['overlay', 'Overlay'], ['diff', 'Difference']];
@@ -123,7 +134,8 @@
     // A path may hold spaces and one level of parentheses ("a (1).png"); a trailing "title" is dropped. The same pattern as report.mts.
     const IMG = /!\[([^\]]*)\]\(((?:[^()]|\([^()]*\))+?)(?:\s+"[^"]*")?\)/gu;
     function parseShot(cap, raw, cx) {
-        const [file = '', hash = ''] = raw.split('#');
+        const [name = '', hash = ''] = raw.split('#');
+        const file = PRE + name;
         const sh = { cap, file, marks: [], dpr: 0, kind: 'img', cx, fw: 0, fh: 0, ok: false, nw: 0, nh: 0, dur: 0, w: 0, h: 0, poster: 0 };
         for (const kv of hash.split('&')) {
             const i = kv.indexOf('=');
@@ -173,7 +185,7 @@
     function blankOpt(label, i) {
         return { label, what: '', rec: false, level: '', why: '', facts: [], details: [], own: [], shots: [], i, ref: false, k: 0, letter: '', today: false, title: label, pickLabel: '' };
     }
-    function parseAsk(src, chat, first) {
+    function parseAsk(src, chat, first, sec = 0, before = first - 1) {
         const info = { name: '', account: '' };
         const qs = [];
         let q = null;
@@ -193,7 +205,7 @@
                 continue;
             m = raw.match(/^\?([+=]?)\s+(.+)$/u);
             if (m !== null) {
-                q = { n: first + qs.length, chat, type: m[1] === '+' ? 'multi' : m[1] === '=' ? 'rank' : 'one', title: (m[2] ?? '').trim(), ctx: '', more: [], cases: [], media: [], opts: [], cols: [], hasShots: false, stack: 0, v: null };
+                q = { n: first + qs.length, num: before + qs.length + 1, sec, chat, type: m[1] === '+' ? 'multi' : m[1] === '=' ? 'rank' : 'one', title: (m[2] ?? '').trim(), ctx: '', more: [], cases: [], media: [], opts: [], cols: [], hasShots: false, stack: 0, v: null };
                 qs.push(q);
                 o = null;
                 cx = -1;
@@ -294,7 +306,11 @@
                 o.today = o === today || o.ref;
                 const first = o.shots.find((s) => s !== undefined);
                 o.title = first !== undefined && (TODAY_CAP.test(first.cap) || AFTER_CAP.test(first.cap)) && first.cap !== o.label ? capName(first.cap) : o.label;
-                o.pickLabel = o.title === o.label ? (q.type === 'multi' ? 'Include' : 'Pick') : o.label;
+                // A done change is always the same pair: the screen named after the answer reads «After», as everywhere else.
+                if (DAY && first !== undefined && o.title === o.label && (o.today || o.rec))
+                    o.title = o.today ? 'Before' : 'After';
+                // The day page shows no option title beside the button, so the button always says what it does.
+                o.pickLabel = o.title === o.label && !DAY ? (q.type === 'multi' ? 'Include' : 'Pick') : o.label;
             });
             q.cols = cols;
             q.hasShots = cols.some((o) => o.shots.some((s) => s !== undefined));
@@ -353,40 +369,68 @@
     const S = { pick: {}, note: {}, skip: {}, marks: true, view: {} };
     const blankView = () => ({ cx: 0, l: -1, r: -1, one: -1, mode: '', fit: true, z: 1, x: 50, o: 50, all: false });
     const isQuick = (v) => v === 'all' || v === 'any' || v === 'skip';
-    function load() {
+    // Answers are stored under the question's id: its number, or, on the day page, its section and its number there, so a report
+    // another chat adds or rebuilds never moves them to another question.
+    const idOf = (q) => (DAY ? `${SECS[q.sec]?.key ?? ''}:${q.num}` : String(q.n));
+    const readStore = (key) => {
         try {
-            const j = JSON.parse(localStorage.getItem(KEY) ?? '{}');
-            if (!isRec(j))
-                return;
-            const stored = isRec(j['pick']) ? j['pick'] : {};
-            for (const [n, a] of Object.entries(stored))
-                if (Array.isArray(a))
-                    S.pick[Number(n)] = a.filter((x) => typeof x === 'number');
-            for (const [n, a] of Object.entries(isRec(j['note']) ? j['note'] : {}))
-                if (typeof a === 'string')
-                    S.note[Number(n)] = a;
-            for (const [n, a] of Object.entries(isRec(j['skip']) ? j['skip'] : {}))
-                if (isQuick(a))
-                    S.skip[Number(n)] = a;
-            for (const [n, a] of Object.entries(isRec(j['view']) ? j['view'] : {})) {
-                if (!isRec(a))
-                    continue;
-                const b = blankView();
-                S.view[Number(n)] = { cx: num(a['cx'], 0), l: num(a['l'], -1), r: num(a['r'], -1), one: num(a['one'], -1), mode: isMode(a['mode']) ? a['mode'] : '', fit: typeof a['fit'] === 'boolean' ? a['fit'] : b.fit, z: num(a['z'], 1), x: num(a['x'], 50), o: num(a['o'], 50), all: a['all'] === true };
-            }
-            if (typeof j['marks'] === 'boolean')
-                S.marks = j['marks'];
+            const j = JSON.parse(localStorage.getItem(key) ?? '{}');
+            return isRec(j) ? j : {};
         }
         catch {
             // Storage blocked: the page works, the answers are not kept.
+            return {};
         }
-    }
-    function save() {
+    };
+    function storeKeys(start) {
         try {
-            localStorage.setItem(KEY, JSON.stringify({ pick: S.pick, note: S.note, skip: S.skip, marks: S.marks, view: S.view }));
+            return Object.keys(localStorage).filter((k) => k.startsWith(start));
         }
         catch {
-            // See load.
+            // See readStore.
+            return [];
+        }
+    }
+    function loadFrom(j, nOf) {
+        const each = (part, fn) => { for (const [k, v] of Object.entries(isRec(j[part]) ? j[part] : {})) {
+            const n = nOf(k);
+            if (n !== undefined)
+                fn(n, v);
+        } };
+        each('pick', (n, a) => { if (Array.isArray(a))
+            S.pick[n] = a.filter((x) => typeof x === 'number'); });
+        each('note', (n, a) => { if (typeof a === 'string')
+            S.note[n] = a; });
+        each('skip', (n, a) => { if (isQuick(a))
+            S.skip[n] = a; });
+        each('view', (n, a) => {
+            if (!isRec(a))
+                return;
+            const b = blankView();
+            S.view[n] = { cx: num(a['cx'], 0), l: num(a['l'], -1), r: num(a['r'], -1), one: num(a['one'], -1), mode: isMode(a['mode']) ? a['mode'] : '', fit: typeof a['fit'] === 'boolean' ? a['fit'] : b.fit, z: num(a['z'], 1), x: num(a['x'], 50), o: num(a['o'], 50), all: a['all'] === true };
+        });
+        if (typeof j['marks'] === 'boolean')
+            S.marks = j['marks'];
+    }
+    function load() {
+        // A day page written before 2026-12-16 kept each report's answers under the report's own name: they still count.
+        if (DAY)
+            SECS.forEach((s, si) => { loadFrom(readStore(`ask-page:${s.kind}:${s.title}`), (k) => D.qs.find((q) => q.sec === si && q.num === Number(k))?.n); });
+        const mine = (k) => D.qs.find((q) => idOf(q) === k)?.n;
+        // The same report on another day page (the days put together in one): its answers come along.
+        if (DAY)
+            for (const key of storeKeys('ask-page:day:'))
+                if (key !== KEY)
+                    loadFrom(readStore(key), mine);
+        loadFrom(readStore(KEY), mine);
+    }
+    function save() {
+        const byId = (m) => Object.fromEntries(D.qs.flatMap((q) => (m[q.n] === undefined ? [] : [[idOf(q), m[q.n]]])));
+        try {
+            localStorage.setItem(KEY, JSON.stringify({ pick: byId(S.pick), note: byId(S.note), skip: byId(S.skip), marks: S.marks, view: byId(S.view) }));
+        }
+        catch {
+            // See readStore.
         }
     }
     const picks = (q) => S.pick[q.n] ?? (S.pick[q.n] = []);
@@ -435,9 +479,11 @@
         save();
         refresh();
     }
+    // On the day page the bar's count, Accept and Copy are the open report's: its answers go to its own chat.
+    const inView = (q) => !DAY || q.sec === VIEWS[openAt]?.sec;
     function acceptRecs() {
         for (const q of D.qs)
-            if (!answered(q)) {
+            if (inView(q) && !answered(q)) {
                 const r = q.cols.find((o) => o.rec && !o.ref);
                 if (r !== undefined)
                     S.pick[q.n] = [r.i];
@@ -445,28 +491,28 @@
         save();
         refresh();
     }
-    const recLeft = () => D.qs.filter((q) => !answered(q) && q.cols.some((o) => o.rec)).length;
+    const recLeft = () => D.qs.filter((q) => inView(q) && !answered(q) && q.cols.some((o) => o.rec)).length;
     // Answers grouped under each chat's name, the name first: one paste per chat.
     function answersText() {
         const groups = D.chats.map((c, ci) => {
             const lines = [c.name];
             let any = false;
             for (const q of D.qs) {
-                if (q.chat !== ci)
+                if (q.chat !== ci || !inView(q))
                     continue;
                 const a = answerText(q);
                 const n = noteOf(q);
                 if (a === '' && n === '')
                     continue;
                 any = true;
-                lines.push(`${q.n}. ${q.title}: ${a === '' ? 'see comment' : a}`);
+                lines.push(`${q.num}. ${q.title}: ${a === '' ? 'see comment' : a}`);
                 if (n !== '')
                     lines.push(`   Comment: ${n}`);
             }
             return { lines, any };
         });
         const used = groups.filter((g) => g.any);
-        return (used.length > 0 ? used : groups).map((g) => g.lines.join('\n')).join(used.length > 0 ? '\n\n' : '\n');
+        return (used.length > 0 ? used : DAY ? [{ lines: [SECS[VIEWS[openAt]?.sec ?? 0]?.chat ?? ''] }] : groups).map((g) => g.lines.join('\n')).join(used.length > 0 ? '\n\n' : '\n');
     }
     async function copyText(t) {
         try {
@@ -640,7 +686,7 @@
         const zoom = h('button', { type: 'button', class: 'zl', title: 'Back to the fitted size', onclick: () => { zoomBy(0); } }, '100%');
         const zin = h('button', { type: 'button', title: 'Zoom in', 'aria-label': 'Zoom in', onclick: () => { zoomBy(ZSTEP); } }, icon('plus'));
         const full = h('button', { class: 'tool wide', type: 'button', onclick: () => { setFull(q, !viewOf(q).root.classList.contains('full')); } });
-        const top = h('div', { class: 'v-top' }, h('div', { class: 'v-q' }, h('span', { class: 'folio num' }, String(q.n).padStart(2, '0')), h('b', {}, q.title)), seg, h('div', { class: 'v-tools' }, marks, h('div', { class: 'seg zoom', role: 'group', 'aria-label': 'Zoom' }, zout, zoom, zin), fit, full));
+        const top = h('div', { class: 'v-top' }, h('div', { class: 'v-q' }, h('span', { class: 'folio num' }, String(q.num).padStart(2, '0')), h('b', {}, q.title)), seg, h('div', { class: 'v-tools' }, marks, h('div', { class: 'seg zoom', role: 'group', 'aria-label': 'Zoom' }, zout, zoom, zin), fit, full));
         const sides = h('div', { class: 'v-sides' });
         const cases = q.cases.length > 1 ? h('div', { class: 'v-cases', role: 'tablist', 'aria-label': 'Cases' }) : null;
         const note = h('p', { class: 'v-note', role: 'status' });
@@ -706,6 +752,9 @@
     };
     function paint(q) {
         const v = viewOf(q);
+        // A change the day page is not showing has no width to fit; its canvas repaints when it gets one (the ResizeObserver).
+        if (DAY && v.canvas.clientWidth === 0)
+            return;
         const V = viewState(q);
         const cx = V.cx;
         const full = v.root.classList.contains('full');
@@ -779,8 +828,9 @@
         }
         else if (mode === 'one' && el.length > 1)
             sides.push(tabRow(q, 'one', V.one, (k) => { V.one = k; save(); paint(q); }, 'Show'));
+        // Two screens, each named over its picture: the day page needs no row that says so again.
         else
-            sides.push(h('span', { class: 'hint' }, el.length > 1 ? `All ${el.length} screens at one scale` : ''));
+            sides.push(h('span', { class: 'hint' }, el.length > 1 && !(DAY && el.length === 2) ? `All ${el.length} screens at one scale` : ''));
         v.sides.replaceChildren(...sides);
         v.sides.dataset['mode'] = PAIR.has(mode) || sidePair ? (el.length === 2 ? 'fixed' : 'pair') : mode === 'side' && el.length > 2 ? 'all' : mode;
         if (v.cases !== null)
@@ -800,8 +850,11 @@
         // On the page the whole viewer (tools, picture, player) fits one screen once scrolled to its top.
         const clipsIn = el.some((o) => /video|anim/u.test(shotAt(o, cx)?.kind ?? ''));
         const chrome = v.top.offsetHeight + v.sides.offsetHeight + (v.cases === null ? 0 : v.cases.offsetHeight) + (clipsIn ? 64 : 0) + 52 + 8;
+        // On the day page the title above and the answer row below stay in the window with the picture, and so do most legends.
+        const sect = v.root.closest('.q');
+        const around = DAY && innerWidth >= 1000 && sect !== null ? need('.bar').offsetHeight + need('.qh', sect).offsetHeight + need('.qb', sect).offsetHeight + 44 + Math.min(most0 > 0 ? most0 * 24 + 10 : 0, 110) : 0;
         const H = full ? cv.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom) - reserve
-            : Math.max(260, innerHeight - chrome - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom) - (mode === 'side' ? 34 : 0));
+            : Math.max(260, innerHeight - chrome - around - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom) - (mode === 'side' ? 34 : 0));
         const kids = [];
         cv.dataset['mode'] = mode;
         if (PAIR.has(mode) && L !== undefined && R !== undefined && aShot !== null && bShot !== null) {
@@ -878,7 +931,8 @@
             const G = 20;
             let cols = 1;
             let s = 1;
-            if (V.fit && sidePair && W >= 600) {
+            // Before and after always stand beside each other on the day page, also when that makes them small: Full screen is one click.
+            if (V.fit && W >= 600 && (sidePair || (DAY && list.length === 2))) {
                 cols = 2;
                 s = Math.min((W - G) / 2 / maxW, H / maxH, MAXUP);
             }
@@ -937,7 +991,7 @@
         });
         // player: one clock for every clip in view, a scrub pauses it (owner item 11)
         if (clips.length > 0 && window.createPlayer !== undefined) {
-            const key = `${KEY}:clip:${q.n}`;
+            const key = `${KEY}:clip:${idOf(q)}`;
             let had = false;
             try {
                 had = localStorage.getItem(key) !== null;
@@ -949,9 +1003,10 @@
             const pl = window.createPlayer(v.player, clips.map((c) => ({ src: c.src, box: c.box, kind: c.kind })), { storageKey: key, fps: FPS, autoplay: false, loop: true });
             v.pl = pl;
             const poster = Math.max(0, ...clips.map((c) => c.poster));
-            if (!had && poster > 0)
+            // With no chosen frame the day page opens a clip on its end, the finished screen: the first frame of a loading clip is empty.
+            if (!had && (poster > 0 || DAY))
                 void pl.ready.then(() => { if (v.pl === pl)
-                    pl.seek(poster); });
+                    pl.rest(poster > 0 ? poster : pl.state().length - 0.1); });
         }
         // the side colour shows in the table too: which column is on the left, which on the right
         for (const c of $$(`.cmp[data-q="${q.n}"] .opt`)) {
@@ -999,7 +1054,8 @@
         const real = q.cols.filter((o) => !o.today);
         const lv = real.filter((o) => o.level !== '');
         const lv0 = lv[0];
-        if (q.cols.some((o) => o.level !== '')) {
+        // The day page says the confidence and the reason in the line above the screens.
+        if (!DAY && q.cols.some((o) => o.level !== '')) {
             if (lv0 !== undefined && lv.length >= 2 && lv.length === real.length && lv.every((o) => o.level === lv0.level))
                 same.push(['Confidence', lv0.level]);
             else
@@ -1018,7 +1074,7 @@
             else
                 rows.push({ k: 'fact', name: n, label: n });
         }
-        if (q.cols.some((o) => o.details.length > 0 || o.why !== ''))
+        if (q.cols.some((o) => o.details.length > 0 || (o.why !== '' && !DAY)))
             rows.push({ k: 'det', label: '', name: '' });
         return { rows, same };
     }
@@ -1074,17 +1130,25 @@
         });
         grid.addEventListener('pointercancel', () => { sx = null; });
         // footer: the comment field is always there, so opening it moves nothing (owner item 5)
-        const ta = h('textarea', { class: 'note', rows: '1', placeholder: 'Comment, if any (it counts as an answer)', 'aria-label': 'Comment on question ' + q.n });
+        const ta = h('textarea', { class: 'note', rows: '1', placeholder: DAY ? 'Comment' : 'Comment, if any (it counts as an answer)', 'aria-label': 'Comment on question ' + q.num });
         ta.addEventListener('input', () => { S.note[q.n] = ta.value; save(); refresh(); });
         ta.value = S.note[q.n] ?? '';
         const qb = (kind, label) => h('button', { class: 'qk', type: 'button', 'data-q': q.n, 'data-kind': kind, 'aria-pressed': 'false', onclick: () => { quick(q, kind); } }, label);
-        const foot = h('div', { class: 'foot' }, ta, q.type === 'multi' ? qb('all', 'Take all') : null, q.type === 'rank' ? qb('any', 'Any order') : null, qb('skip', 'Skip'), same.length > 0 ? popBtn(`Same for all (${same.length})`, () => [h('dl', { class: 'same' }, same.map(([n, v]) => [h('dt', {}, n), h('dd', {}, v)]))]) : null);
+        const foot = h('div', { class: 'foot' }, ta, q.type === 'multi' ? qb('all', 'Take all') : null, q.type === 'rank' ? qb('any', 'Any order') : null, qb('skip', 'Skip'), same.length > 0 ? popBtn(`Same for all (${same.length})`, () => [h('dl', { class: 'same' }, same.map(([n, v]) => [h('dt', {}, n), h('dd', {}, v)]))]) : null, DAY ? navEl() : null);
         cmp.append(bar, grid);
         const recs = q.cols.filter((o) => o.rec && !o.ref);
         const whys = recs.filter((o) => o.why !== '').map((o) => o.why);
         const quiet = META.notes[String(q.n)];
         const chat = D.chats[q.chat];
-        const head = h('header', { class: 'qh' }, h('div', { class: 'folio num' }, String(q.n).padStart(2, '0')), h('div', { class: 'qt' }, D.chats.length > 1 && chat !== undefined ? h('p', { class: 'qchat' }, chat.name) : null, h('h2', { id: 'h' + q.n }, q.title), whys.length > 0 ? h('p', { class: 'why' }, h('b', {}, 'Why recommended: '), whys.join('; ')) : null, q.type === 'one' ? null : h('p', { class: 'kindq' }, q.type === 'multi' ? 'Pick any number: every option has its own checkbox under the screens, or take them all at the bottom.' : 'Click the options in order: the first one you click goes first.')), h('div', { class: 'qx' }, q.ctx === '' ? null : h('p', { class: 'line' }, q.ctx), quiet === undefined ? null : h('p', { class: 'quiet' }, quiet), q.more.length > 0 ? popBtn('Details', () => q.more.map((t) => h('p', {}, t))) : null));
+        const rec = recs[0];
+        // The day page shows one sentence of the story; the rest and how sure the recommendation is wait behind Details (owner,
+        // 2026-12-16: less text). A recommendation that is not a sure one says so at once.
+        const cut = DAY ? /^(.{20,}?[.!?])\s+(?=[\p{Lu}«"])/u.exec(q.ctx)?.[1] ?? q.ctx : q.ctx;
+        const level = rec?.level ?? '';
+        const sure = level === '' ? null : h('p', {}, h('b', {}, 'Confidence: '), level, rec?.why === '' ? null : `, ${rec?.why ?? ''}`);
+        const deeper = [q.ctx.slice(cut.length).trim(), ...q.more].filter((t) => t !== '');
+        const head = DAY ? h('header', { class: 'qh' }, h('h2', { id: 'h' + q.n }, q.title), h('div', { class: 'qx' }, q.ctx === '' ? null : h('p', { class: 'line' }, cut), level === '' || /^(?:высокая|high)$/iu.test(level) ? null : h('p', { class: 'why' }, `Confidence: ${level}`), sure === null && deeper.length === 0 ? null : popBtn('Details', () => [...deeper.map((t) => h('p', {}, t)), sure])))
+            : h('header', { class: 'qh' }, h('div', { class: 'folio num' }, String(q.n).padStart(2, '0')), h('div', { class: 'qt' }, D.chats.length > 1 && chat !== undefined ? h('p', { class: 'qchat' }, chat.name) : null, h('h2', { id: 'h' + q.n }, q.title), whys.length > 0 ? h('p', { class: 'why' }, h('b', {}, 'Why recommended: '), whys.join('; ')) : null, q.type === 'one' ? null : h('p', { class: 'kindq' }, q.type === 'multi' ? 'Pick any number: every option has its own checkbox under the screens, or take them all at the bottom.' : 'Click the options in order: the first one you click goes first.')), h('div', { class: 'qx' }, q.ctx === '' ? null : h('p', { class: 'line' }, q.ctx), quiet === undefined ? null : h('p', { class: 'quiet' }, quiet), q.more.length > 0 ? popBtn('Details', () => q.more.map((t) => h('p', {}, t))) : null));
         return h('section', { class: 'q', id: 'q' + q.n, 'data-q': q.n, 'data-chat': q.chat }, head, q.hasShots ? buildViewer(q) : null, h('div', { class: 'qb' }, cmp, foot));
     }
     function stackGo(q, d) { q.stack = clamp(q.stack + d, 0, q.cols.length - 1); paintStack(q); }
@@ -1107,6 +1171,8 @@
     }
     function layout(q) {
         const cmp = cmpOf(q);
+        if (cmp.clientWidth === 0)
+            return;
         const labw = parseFloat(getComputedStyle(cmp).getPropertyValue('--labw')) || 132;
         const per = (cmp.clientWidth - labw) / q.cols.length;
         const want = innerWidth < 600 || per < 220 ? 'stack' : 'grid';
@@ -1143,19 +1209,202 @@
             for (const b of $$(`.qk[data-q="${q.n}"]`))
                 b.setAttribute('aria-pressed', String(b.dataset['kind'] === 'all' ? picks(q).length === q.cols.filter((o) => !o.ref).length : S.skip[q.n] === b.dataset['kind']));
         }
-        const n = D.qs.filter(answered).length;
-        need('#count').textContent = `${n} of ${D.qs.length}`;
+        if (DAY)
+            paintRail();
+        const here = D.qs.filter(inView);
+        const n = here.filter(answered).length;
+        need('#count').textContent = `${n} of ${here.length}`;
         need('#copy').classList.toggle('ready', n > 0);
-        document.documentElement.style.setProperty('--prog', (n / D.qs.length * 100) + '%');
+        document.documentElement.style.setProperty('--prog', (here.length === 0 ? 0 : n / here.length * 100) + '%');
         const accept = document.querySelector('#accept');
         if (accept !== null)
             accept.disabled = recLeft() === 0;
         paintPicks();
     }
+    const copyBtn = () => h('button', { class: 'btn copy', id: 'copy', type: 'button', onclick: (e) => { copyAndFlash(e, answersText); } }, h('span', { class: 'no' }, 'Copy answers'), h('span', { class: 'ok', 'aria-hidden': 'true' }, 'Copied'));
     function buildBar() {
         const chats = D.chats.map((c) => h('button', { class: 'chat', type: 'button', title: 'Copy the chat name', onclick: (e) => { copyAndFlash(e, () => c.name); } }, h('b', {}, c.name), c.account === '' ? null : h('span', { class: 'acc' }, c.account)));
-        const copy = h('button', { class: 'btn copy', id: 'copy', type: 'button', onclick: (e) => { copyAndFlash(e, answersText); } }, h('span', { class: 'no' }, 'Copy answers'), h('span', { class: 'ok', 'aria-hidden': 'true' }, 'Copied'));
-        return h('div', { class: 'bar' }, h('div', { class: 'wrap' }, chats, D.qs.length > 0 ? [h('span', { class: 'count', id: 'count' }), copy] : null));
+        return h('div', { class: 'bar' }, h('div', { class: 'wrap' }, chats, D.qs.length > 0 ? [h('span', { class: 'count', id: 'count' }), copyBtn()] : null));
+    }
+    /* ---------- the day page: a list of everything done, one change at a time beside it ---------- */
+    const qsOf = (si) => D.qs.filter((q) => q.sec === si);
+    const navEl = () => h('div', { class: 'nav' }, h('button', { class: 'btn prev', type: 'button', onclick: () => { go(openAt - 1); } }, 'Back'), h('button', { class: 'btn next', type: 'button', onclick: () => { go(openAt + 1); } }, 'Next'));
+    function readSecs(chats, qs) {
+        $$('body > section[data-chat]').forEach((el, si) => {
+            const m = readMeta($('.sec-meta', el));
+            const d = el.dataset;
+            SECS.push({ key: el.id, chat: d['chat'] ?? '', account: d['account'] ?? '', project: d['project'] ?? '', at: d['at'] ?? '', title: d['title'] ?? '', kind: d['kind'] ?? '', lead: m.lead, rest: need('.sec-rest', el) });
+            PRE = `${si}/`;
+            for (const k of ['media', 'poster', 'dpr']) {
+                const own = m[k];
+                for (const [f, x] of Object.entries(own))
+                    Object.assign(META[k], { [PRE + f]: x });
+            }
+            let before = 0;
+            for (const s of $$('script.ask-src', el)) {
+                const got = parseAsk((s.textContent ?? '').replace(/<\\([/!])/gu, '<$1'), chats.length, qs.length + 1, si, before);
+                chats.push(got.chat);
+                qs.push(...got.qs);
+                before += got.qs.length;
+            }
+            PRE = '';
+        });
+    }
+    // "14.12 16:54" for a report of another day than the page's, the time alone for the page's own day.
+    const when = (s) => {
+        const m = /^(\d{4}-(\d\d)-(\d\d))(?: (\d\d:\d\d))?$/u.exec(s.at);
+        if (m === null)
+            return '';
+        return [m[1] === document.body.dataset['day'] ? '' : `${m[3] ?? ''}.${m[2] ?? ''}`, m[4] ?? ''].filter((x) => x !== '').join(' ');
+    };
+    const under = (s) => [s.project, when(s)].filter((x) => x !== '').join(' · ');
+    function aboutEl(s, asks) {
+        const lead = h('div', { class: 'mlead' });
+        lead.innerHTML = s.lead;
+        s.rest.className = 'rest';
+        // The story is the paragraph above; everything else opens on a click (owner, 2026-12-16: less text).
+        const proof = s.rest.lastElementChild instanceof HTMLDetailsElement ? s.rest.lastElementChild : null;
+        const more = [...s.rest.childNodes].filter((n) => n !== proof);
+        if (more.some((n) => n instanceof HTMLElement))
+            s.rest.prepend(h('details', { class: 'more' }, h('summary', {}, 'More'), more));
+        return h('article', { class: 'about', hidden: true }, h('div', { class: 'about-in' }, asks ? null : h('p', { class: 'kindq' }, 'Nothing needed from you'), h('h2', {}, s.title), lead.childNodes.length > 0 ? lead : null, s.rest), h('div', { class: 'foot' }, navEl()));
+    }
+    function buildDay(app) {
+        const rail = h('nav', { class: 'rail', 'aria-label': 'Everything done' });
+        const stage = h('div', { class: 'stage' }, h('button', { class: 'btn railbtn', type: 'button', onclick: () => { rail.classList.toggle('open'); } }, 'All changes'));
+        const add = (id, sec, q, el, btn) => {
+            const i = VIEWS.length;
+            btn.addEventListener('click', () => { go(i); });
+            el.hidden = true;
+            VIEWS.push({ id, sec, q, el, btn });
+            stage.append(el);
+        };
+        const asks = SECS.map((_, si) => si).filter((si) => qsOf(si).length > 0);
+        const told = SECS.map((_, si) => si).filter((si) => qsOf(si).length === 0);
+        if (asks.length > 0)
+            rail.append(h('p', { class: 'rail-h' }, 'Keep or take back'));
+        for (const si of asks) {
+            const s = SECS[si];
+            if (s === undefined)
+                continue;
+            const list = h('ol', {});
+            for (const q of qsOf(si)) {
+                const b = h('button', { class: 'ri', type: 'button', 'data-q': q.n }, h('span', { class: 'n num' }, q.num), h('span', { class: 't' }, q.title), h('span', { class: 'st' }));
+                list.append(h('li', {}, b));
+                add(`${s.key}:${q.num}`, si, q, buildQuestion(q), b);
+            }
+            const b = h('button', { class: 'ri info', type: 'button' }, h('span', { class: 'n' }), h('span', { class: 't' }, 'About and proof'), h('span', { class: 'st' }));
+            list.append(h('li', {}, b));
+            add(`${s.key}:about`, si, null, aboutEl(s, true), b);
+            const head = h('button', { class: 'rt', type: 'button', onclick: () => { openReport(si); } }, h('b', {}, s.title), h('small', {}, h('span', {}, under(s)), h('span', { class: 'rc num' })));
+            rail.append(h('section', { class: 'rg', 'data-s': si }, head, list));
+        }
+        if (told.length > 0)
+            rail.append(h('button', { class: 'rail-h told', type: 'button', 'aria-expanded': 'false', onclick: () => { showTold(!rail.classList.contains('all')); } }, `Nothing needed from you · ${told.length}`));
+        for (const si of told) {
+            const s = SECS[si];
+            if (s === undefined)
+                continue;
+            const b = h('button', { class: 'rt', type: 'button' }, h('b', {}, s.title), h('small', {}, h('span', {}, under(s))));
+            add(`${s.key}:about`, si, null, aboutEl(s, false), b);
+            rail.append(h('section', { class: 'rg tg2', 'data-s': si }, b));
+        }
+        const bar = h('div', { class: 'bar' }, h('div', { class: 'day-bar' }, h('b', { class: 'day-t' }, META.doc), h('button', { class: 'chat', type: 'button', title: 'Copy the chat name', onclick: (e) => { copyAndFlash(e, () => SECS[VIEWS[openAt]?.sec ?? 0]?.chat ?? ''); } }, h('span', { class: 'proj' }), h('b', {}), h('span', { class: 'acc' })), h('button', { class: 'btn go', id: 'accept', type: 'button', onclick: acceptRecs }, 'Accept recommendations'), h('span', { class: 'count', id: 'count' }), copyBtn()));
+        app.replaceChildren(bar, h('main', { class: 'day' }, rail, stage));
+        document.title = `✅ ${META.doc}`;
+    }
+    function showTold(on) {
+        need('.rail').classList.toggle('all', on);
+        $('.told')?.setAttribute('aria-expanded', String(on));
+    }
+    // What was answered, as a sign in the list: kept, taken back, a comment alone, skipped.
+    function paintRail() {
+        for (const v of VIEWS) {
+            const q = v.q;
+            const st = $('.st', v.btn);
+            if (q === null || st === null)
+                continue;
+            const back = q.cols.some((o) => o.today && isPicked(q, o));
+            const given = back ? 'back' : picks(q).length > 0 ? 'check' : 'note';
+            const sign = answered(q) ? (S.skip[q.n] === undefined ? given : 'minus') : null;
+            st.replaceChildren(...(sign === null ? [] : [icon(sign)]));
+            st.className = 'st' + (sign === null ? '' : ' ' + sign);
+            v.btn.title = [q.title, answerText(q) || (hasNote(q) ? 'comment' : '')].filter((t) => t !== '').join(': ');
+        }
+        SECS.forEach((_, si) => {
+            const c = $(`.rg[data-s="${si}"] .rc`);
+            const all = qsOf(si);
+            if (c !== null)
+                c.textContent = `${all.filter(answered).length} of ${all.length}`;
+        });
+    }
+    // A report opens on its first unanswered change; only the open one lists its changes, so every report fits the window.
+    function openReport(si) {
+        if (VIEWS[openAt]?.sec !== si)
+            go(Math.max(VIEWS.findIndex((v) => v.sec === si), VIEWS.findIndex((v) => v.sec === si && v.q !== null && !answered(v.q))));
+    }
+    const PLACE = `${KEY}:at`;
+    function go(i) {
+        const v = VIEWS[i];
+        if (v === undefined || i === openAt)
+            return;
+        closePop();
+        if (fullQ !== null)
+            setFull(fullQ, false);
+        const old = VIEWS[openAt];
+        if (old !== undefined) {
+            old.el.hidden = true;
+            old.btn.removeAttribute('aria-current');
+            const ov = old.q?.v;
+            // A clip left behind stops; its place is kept and the player is back when the change is opened again.
+            if (ov !== null && ov !== undefined && ov.pl !== null) {
+                ov.pl.destroy();
+                ov.pl = null;
+            }
+        }
+        openAt = i;
+        v.el.hidden = false;
+        v.btn.setAttribute('aria-current', 'true');
+        const s = SECS[v.sec];
+        const chat = need('.bar .chat');
+        need('b', chat).textContent = s?.chat ?? '';
+        need('.proj', chat).textContent = s?.project ?? '';
+        need('.acc', chat).textContent = s?.account ?? '';
+        document.body.dataset['asks'] = qsOf(v.sec).length > 0 ? '1' : '0';
+        for (const b of $$('.nav .prev', v.el))
+            b.disabled = i === 0;
+        for (const b of $$('.nav .next', v.el))
+            b.disabled = i === VIEWS.length - 1;
+        const rail = need('.rail');
+        rail.classList.remove('open');
+        if (qsOf(v.sec).length === 0)
+            showTold(true);
+        for (const g of $$('.rg', rail))
+            g.classList.toggle('cur', g.dataset['s'] === String(v.sec));
+        const r = v.btn.getBoundingClientRect();
+        const box = rail.getBoundingClientRect();
+        if (r.top < box.top + 40)
+            rail.scrollTop += r.top - box.top - 40;
+        else if (r.bottom > box.bottom - 40)
+            rail.scrollTop += r.bottom - box.bottom + 40;
+        scrollTo(0, 0);
+        refresh();
+        try {
+            localStorage.setItem(PLACE, v.id);
+        }
+        catch {
+            // storage blocked: the page opens on its first change
+        }
+    }
+    function firstView() {
+        let id = null;
+        try {
+            id = localStorage.getItem(PLACE);
+        }
+        catch {
+            id = null;
+        }
+        return Math.max(0, VIEWS.findIndex((v) => v.id === id));
     }
     /* ---------- keys ---------- */
     document.addEventListener('keydown', (e) => {
@@ -1216,20 +1465,7 @@
                 f.style.height = Math.ceil(hgt) + 'px';
     });
     /* ---------- boot ---------- */
-    async function boot() {
-        const chats = [];
-        const qs = [];
-        for (const el of $$('script.ask-src')) {
-            const src = (el.textContent ?? '').replace(/<\\([/!])/gu, '<$1');
-            const got = parseAsk(src, chats.length, qs.length + 1);
-            chats.push(got.chat);
-            qs.push(...got.qs);
-        }
-        D = { chats: chats.length > 0 ? chats : [{ name: document.body.dataset['chat'] ?? '', account: document.body.dataset['account'] ?? '' }], qs };
-        arrange(D.qs);
-        await probeAll(D);
-        load();
-        const app = need('#app');
+    function buildPage(app) {
         const n = D.qs.length;
         const recs = D.qs.filter((q) => q.cols.some((o) => o.rec)).length;
         const word = REPORT ? (n === 1 ? 'change' : 'changes') : (n === 1 ? 'question' : 'questions');
@@ -1244,6 +1480,28 @@
             wrap.append(rest);
         app.replaceChildren(buildBar(), h('main', {}, wrap));
         document.title = `${META.title}: ${META.doc}`;
+    }
+    async function boot() {
+        const chats = [];
+        const qs = [];
+        if (DAY)
+            readSecs(chats, qs);
+        else
+            for (const el of $$('script.ask-src')) {
+                const src = (el.textContent ?? '').replace(/<\\([/!])/gu, '<$1');
+                const got = parseAsk(src, chats.length, qs.length + 1);
+                chats.push(got.chat);
+                qs.push(...got.qs);
+            }
+        D = { chats: chats.length > 0 ? chats : [{ name: document.body.dataset['chat'] ?? '', account: document.body.dataset['account'] ?? '' }], qs };
+        arrange(D.qs);
+        await probeAll(D);
+        load();
+        const app = need('#app');
+        if (DAY)
+            buildDay(app);
+        else
+            buildPage(app);
         const ro = new ResizeObserver((es) => { for (const e of es) {
             const q = e.target instanceof HTMLElement ? questionOf(e.target) : undefined;
             if (q !== undefined)
@@ -1257,6 +1515,8 @@
             if (q.v !== null)
                 paint(q);
         refresh();
+        if (DAY)
+            go(firstView());
         // Decode every still once, in the background, so the first switch to any screen is instant.
         const keep = [];
         const warm = () => { for (const sh of allShots(D))
@@ -1273,7 +1533,7 @@
         // oxlint-disable-next-line no-underscore-dangle -- the name check.mts reads
         window.__r2keep = keep;
         // oxlint-disable-next-line no-underscore-dangle -- the name check.mts reads
-        window.__r2 = { S, get D() { return D; }, answersText, setFull, paint };
+        window.__r2 = { S, get D() { return D; }, answersText, setFull, paint, go, VIEWS };
         document.body.dataset['ready'] = '1';
     }
     boot().catch((err) => {

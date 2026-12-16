@@ -340,7 +340,7 @@ const PROBE = String.raw`(() => {
   // Every clip of the viewer on screen against the player's clock, read in one breath.
   const clips = (n) => { const p = pl(n); const s = p.state(); const v = [...V(n).querySelectorAll('.v-canvas video')].filter(vis); return JSON.stringify({ playing: s.playing, t: s.t, length: s.length, vids: v.map((x) => ({ t: x.currentTime, paused: x.paused })) }); };
   const ui = () => {
-    const SEL = 'button:not(.pick):not(.case):not(.tab):not(.chat), .bar .count, .kind, .mast .sub, .strip-h, .sr.hd, .v-sides .hint, .v-note, .eb, .noscr, .refnote, .kindq, .why > b, .stackbar .pos, .pl-bar, .pick .recd, .proof > summary, .lab .c:not(.fact), .v-picks .recd, .pl-bar *';
+    const SEL = 'button:not(.pick):not(.case):not(.tab):not(.chat):not(.ri):not(.rt), .bar .count, .kind, .mast .sub, .strip-h, .sr.hd, .v-sides .hint, .v-note, .eb, .noscr, .refnote, .kindq, .why > b, .stackbar .pos, .pl-bar, .pick .recd, .proof > summary, .lab .c:not(.fact), .v-picks .recd, .pl-bar *';
     const out = [];
     for (const e of D.querySelectorAll(SEL)) {
       const txt = [e.innerText, e.getAttribute('aria-label'), e.getAttribute('title')].filter(Boolean).join(' | ');
@@ -348,7 +348,7 @@ const PROBE = String.raw`(() => {
     }
     // An attribute may carry an option's or a screen's own name, which is the chat's text; only the fixed part is checked.
     for (const e of D.querySelectorAll('[aria-label], [title], [placeholder]')) {
-      if (e.closest('.qt, .qx .line, .mlead, .lead, .tabs, .case, .pick, .pl-t, figcaption, .lg, .sr, .chat, .frame, .opt, #rest, .v-q')) continue;
+      if (e.closest('.qt, .qx .line, .mlead, .lead, .tabs, .case, .pick, .pl-t, figcaption, .lg, .sr, .chat, .frame, .opt, .ri, #rest, .v-q')) continue;
       const a = [e.getAttribute('aria-label'), e.getAttribute('title'), e.getAttribute('placeholder')].filter(Boolean).join(' | ');
       if (/[А-Яа-яЁё]/.test(a)) out.push('attribute of ' + name(e) + ': ' + a.slice(0, 50));
     }
@@ -601,6 +601,9 @@ async function checkClips(page: Pg, n: number, fails: string[]): Promise<void> {
     return { playing: c['playing'] === true, t: num(c['t']), length: num(c['length']), vids: list(c['vids']).filter(isRec).map((v) => ({ t: num(v['t']), paused: v['paused'] === true })) };
   };
   const apart = (c: { t: number; vids: { t: number }[] }): number => Math.max(0, ...c.vids.map((v) => Math.abs(v.t - c.t)));
+  // A clip stands on its poster frame and plays from the start: the count starts there too.
+  await page.evaluate(`window.__r2.D.qs.find((q) => q.n === ${n}).v.pl.seek(0)`);
+  await page.waitForTimeout(200);
   const t0 = (await read()).t;
   await page.click(pp, { timeout: 4000 });
   await page.waitForTimeout(500);
@@ -866,31 +869,112 @@ function collapse(fails: readonly string[]): string[] {
 }
 
 /** One page at one width: the page as it opens, every viewer, the page again with storage blocked. */
-// The shell of the day page: it loads, lists every chat, shows each chat's frame and does not stick out of the window.
-async function checkDay(br: Br, url: string, w: number, h: number): Promise<Res> {
+// The day page itself (day.mts): every report is in the list, and each change, opened the way a person opens it (Next), keeps its
+// title, both screens' tops and its answer buttons in the window, with nothing scrolling inside the page and the buttons in one
+// place. The viewers' own promises are checked on each report's page (dayPages), which the same runtime draws.
+const DAYPROBE = String.raw`(() => {
+  const D = document, v = window.__r2.VIEWS.find((x) => !x.el.hidden), el = v.el, H = innerHeight, W = innerWidth;
+  const r = (e) => { const q = e && e.getBoundingClientRect(); return q && (q.width || q.height) ? [q.left, q.top, q.right, q.bottom] : null; };
+  const out = [], inWin = (b) => b && b[0] >= -1 && b[1] >= -1 && b[2] <= W + 1 && b[3] <= H + 1;
+  if (window.__r2.VIEWS.filter((x) => !x.el.hidden).length !== 1) out.push('more than one change is shown at once');
+  if (!inWin(r(el.querySelector('h2')))) out.push('its title is not in the window');
+  if (D.querySelectorAll('[aria-current]').length !== 1) out.push('the list does not mark the open change');
+  for (const e of el.querySelectorAll('*')) { const o = getComputedStyle(e).overflowY; if ((o === 'auto' || o === 'scroll') && e.scrollHeight > e.clientHeight + 1 && e.clientHeight > 0) out.push('a scroll inside the page: ' + e.className); }
+  if (W >= 1000) {
+    for (const b of el.querySelectorAll('.foot .btn, .cmp .pick, .foot .note')) if (!inWin(r(b))) out.push('out of the window: ' + (b.textContent || 'the comment').trim());
+    const dock = r(el.querySelector('.qb'));
+    const fr = [...el.querySelectorAll('.v-canvas .frame')].map(r).filter(Boolean);
+    if (v.q && v.q.hasShots && !fr.length) out.push('no screen is drawn');
+    for (const f of fr) if (dock && f[1] > dock[1] - 120) out.push('a screen starts under the answer row');
+    if (fr.length === 2 && el.querySelector('.v-canvas').dataset.mode === 'side' && Math.abs(fr[0][1] - fr[1][1]) > 1) out.push('before and after are not side by side');
+  }
+  return JSON.stringify({ out: [...new Set(out)], next: r(el.querySelector('.nav .next')), id: v.id, q: v.q ? v.q.n : 0, sec: v.sec, asks: v.q !== null });
+})()`;
+async function checkDay(br: Br, url: string, w: number, h: number, shots: string, base: string): Promise<Res> {
   const fails: string[] = [];
   const ctx = await br.newContext({ viewport: { width: w, height: h }, hasTouch: w <= 600 });
   try {
     const page = await ctx.newPage();
     const errs: string[] = [];
     page.on('pageerror', (e) => { errs.push(`page error: ${e.message}`); });
+    page.on('console', (m) => { if (m.type() === 'error') errs.push(`console: ${m.text()}`); });
     await page.goto(url);
-    const f = parse(await page.evaluate('JSON.stringify({ secs: document.querySelectorAll("section iframe").length, links: document.querySelectorAll("nav a").length, wide: document.documentElement.scrollWidth - innerWidth, frame: Math.min(...[...document.querySelectorAll("section iframe")].map((x) => x.getBoundingClientRect().width)) })'));
-    if (isRec(f)) {
-      if (num(f['secs']) === 0) fails.push('the page of the day has no chat section');
-      if (num(f['links']) !== num(f['secs'])) fails.push(`the list of chats at the top has ${num(f['links'])} links for ${num(f['secs'])} sections`);
-      if (num(f['wide']) > 1) fails.push('the page of the day sticks out of the window sideways');
-      if (num(f['frame']) < Math.min(w, 320) * 0.8) fails.push('a chat section is narrower than the window');
-    } else {
-      fails.push('the page of the day did not report itself');
+    const bad = await settled(page);
+    if (bad !== '') return { fails: [bad, ...errs], warns: [] };
+    const reports = num(await page.evaluate('document.querySelectorAll("body > section[data-chat]").length'));
+    const listed = num(await page.evaluate('document.querySelectorAll(".rail .rg").length'));
+    const total = num(await page.evaluate('window.__r2.VIEWS.length'));
+    if (reports === 0) fails.push('the page of the day has no chat section');
+    if (listed !== reports) fails.push(`the list names ${listed} of ${reports} reports`);
+    let place = '';
+    for (let i = 0; i < total; i++) {
+      await page.waitForTimeout(i === 0 ? 300 : 200);
+      // A change that never draws its screen is DAYPROBE's to report.
+      await page.waitForFunction('(() => { const v = window.__r2.VIEWS.find((x) => !x.el.hidden); return !v.q || !v.q.hasShots || v.el.querySelector(".v-canvas .frame") !== null; })()', undefined, { timeout: 5000 }).catch(() => undefined);
+      const f = rec(parse(await page.evaluate(DAYPROBE)));
+      const who = `change ${i + 1} of ${total}`;
+      fails.push(...strs(f['out']).map((x) => `${who}: ${x}`));
+      fails.push(...judge(toFacts(await call(page, 'facts', ''))).map((x) => `${who}: ${x}`));
+      fails.push(...strs(await call(page, 'wide')).map((x) => `${who}: sticks out of the window: ${x}`));
+      if (shots !== '') await page.screenshot({ path: join(shots, `${base}-${w}-${String(i + 1).padStart(2, '0')}.png`) });
+      if (w >= 1000) {
+        const next = JSON.stringify(nums(f['next']).map(Math.round));
+        if (place !== '' && next !== place) fails.push(`${who}: the Next button moved from ${place} to ${next}`);
+        place = next;
+      }
+      if (i < total - 1) await page.click('.nav .next:not(:disabled) >> visible=true >> nth=0', { timeout: 4000 });
     }
-    fails.push(...errs);
+    fails.push(...strs(await call(page, 'media')), ...strs(await call(page, 'ui')).map((x) => `page label in Russian: ${x}`), ...errs);
   } catch (e) {
     fails.push(`the check crashed: ${message(e)}`);
   } finally {
     await ctx.close();
   }
-  return { fails, warns: [] };
+  return { fails: collapse([...new Set(fails)]), warns: [] };
+}
+
+/** Answers on the day page: each report counts and copies only its own, under its own chat's name, and a reload keeps them. */
+async function checkDayAnswers(br: Br, url: string): Promise<string[]> {
+  const fails: string[] = [];
+  const ctx = await br.newContext({ viewport: { width: 1440, height: 900 }, permissions: ['clipboard-read', 'clipboard-write'] });
+  try {
+    const page = await ctx.newPage();
+    await page.goto(url);
+    const bad = await settled(page);
+    if (bad !== '') return [bad];
+    const views = list(parse(await page.evaluate('JSON.stringify(window.__r2.VIEWS.map((v, i) => ({ i, sec: v.sec, ask: v.q !== null, chat: document.querySelectorAll("body > section[data-chat]")[v.sec].dataset.chat })))'))).filter(isRec);
+    const secs = [...new Set(views.filter((v) => v['ask'] === true).map((v) => num(v['sec'])))];
+    const open = async (i: number): Promise<void> => { await page.evaluate(`window.__r2.go(${i})`); await page.waitForTimeout(150); };
+    const copied = async (): Promise<string> => { await page.click('#copy', { timeout: 4000 }); await page.waitForTimeout(250); return str(await page.evaluate('navigator.clipboard.readText()')).replace(/\r\n/gu, '\n'); };
+    const texts = new Map<number, string>();
+    for (const s of secs) {
+      const mine = views.filter((v) => num(v['sec']) === s && v['ask'] === true);
+      await open(num(mine[0]?.['i']));
+      const pick = '.stage .q:not([hidden]) .cmp .pick >> visible=true >> nth=0';
+      await stays(page, fails, 'a pick on the day page', () => page.click(pick, { timeout: 4000 }));
+      const one = str(await page.evaluate('document.getElementById("count").textContent.trim()'));
+      if (one !== `1 of ${mine.length}`) fails.push(`after one pick the count reads «${one}», not 1 of ${mine.length}`);
+      if (mine.length > 1) await page.click('#accept', { timeout: 4000 });
+      const all = str(await page.evaluate('document.getElementById("count").textContent.trim()'));
+      if (all !== `${mine.length} of ${mine.length}`) fails.push(`Accept recommendations left the count at «${all}»`);
+      const t = await copied();
+      const chat = str(mine[0]?.['chat']);
+      if (!t.startsWith(`${chat}\n1. `)) fails.push(`the copied answers do not start with the chat's name and its first change: «${t.slice(0, 80)}»`);
+      if (t.split('\n').filter((l) => /^\d+\. /u.test(l)).length !== mine.length) fails.push(`the copied answers of «${chat}» hold another number of changes than ${mine.length}`);
+      texts.set(s, t);
+    }
+    await page.reload();
+    await settled(page);
+    for (const s of secs) {
+      await open(num(views.find((v) => num(v['sec']) === s && v['ask'] === true)?.['i']));
+      if ((await copied()) !== texts.get(s)) fails.push('a reload lost or changed the answers of a report');
+    }
+  } catch (e) {
+    fails.push(`the check crashed: ${message(e)}`);
+  } finally {
+    await ctx.close();
+  }
+  return [...new Set(fails)];
 }
 
 async function checkWidth(br: Br, url: string, w: number, h: number, shots: string, base: string): Promise<Res> {
@@ -1012,8 +1096,9 @@ if (entry !== undefined && entry !== '' && import.meta.url === pathToFileURL(rea
       addPage(file, url, basename(file));
       continue;
     }
-    // The page of the day: its own frame is checked at every width, and each chat's section is checked as the page it was built as.
-    for (const [w = 1920, h = 1000] of widths) jobs.push({ label: `${basename(file)} ${w}x${h}`, run: () => checkDay(browser, url, w, h) });
+    // The page of the day is walked change by change at every width, and each chat's section is checked as the page it was built as.
+    for (const [w = 1920, h = 1000] of widths) jobs.push({ label: `${basename(file)} ${w}x${h}`, run: () => checkDay(browser, url, w, h, shots, basename(file, '.html')) });
+    jobs.push({ label: `${basename(file)} answers`, run: async () => ({ fails: await checkDayAnswers(browser, url), warns: [] }) });
     for (const [i, p] of dayPages(html).entries()) {
       const part = join(scratch, `section-${i + 1}.html`);
       writeFileSync(part, p.page);

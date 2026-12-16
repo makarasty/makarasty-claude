@@ -2,11 +2,15 @@
 // Owner, 2026-12-11: «Это скорее нужно объединять в один отчет с другими чатами тоже, а не так просто раскидываться.
 // Ибо непонятно, что сделано или не сделано, или какой-то значок вначале добавлять»: finished work from every chat is
 // one page «✅ Сделано — <date>.html», one section per chat; a page that waits on a choice starts with «❓».
-// Each section is the chat's own finished page in an iframe (srcdoc), so its look and its checks stay what report.mts built.
+// Each section holds the parts of the chat's own finished page (shell.mts); page.ts draws them as one page, a list on the left
+// and one change at a time on the right.
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { STATUS_MARKS } from '../../hooks/status-marks.mts';
+import { askTag, jsonIn, metaTag, pageHtml, partsOf, runtime, styles } from './shell.mts';
+import type { Parts } from './shell.mts';
+import { withPosters } from './poster.mts';
 
 export const DONE = '✅ ';
 export const ASK = '❓ ';
@@ -33,40 +37,76 @@ interface Section {
 }
 
 const BLOCK = /<!--sec ([0-9a-f]+)-->\n([\s\S]*?)\n<!--\/sec-->/gu;
+const attr = (block: string, name: string): string => unesc(new RegExp(`^[^>]* data-${name}="([^"]*)"`, 'u').exec(block.slice(block.indexOf('<section')))?.[1] ?? '');
 
-function parse(html: string): Section[] {
-  return [...html.matchAll(BLOCK)].map((m) => {
-    const block = m[0];
-    return { key: m[1] ?? '', chat: unesc(/data-chat="([^"]*)"/u.exec(block)?.[1] ?? ''), title: unesc(/data-title="([^"]*)"/u.exec(block)?.[1] ?? ''), block };
-  });
+/** What a person calls the project a chat works in: the first heading of its CLAUDE.md, else the folder's name. */
+export function projectOf(dir: string): string {
+  let head = '';
+  try {
+    head = /^# (.+)$/mu.exec(readFileSync(join(dir, 'CLAUDE.md'), 'utf8'))?.[1]?.trim() ?? '';
+  } catch {
+    // no CLAUDE.md: the folder's name
+  }
+  return head !== '' && head.length <= 30 ? head : basename(dir);
 }
 
-const section = (chat: string, title: string, page: string, at: Date): Section => {
+const textParts = (chat: string, title: string, page: string): Parts => ({ lang: 'ru', tab: esc(title), kind: 'text', chat: esc(chat), account: '', meta: jsonIn({ kind: 'text', title: 'Report', doc: title, lead: '' }), asks: [], rest: page });
+
+/** `at` is "YYYY-MM-DD HH:MM", the moment the chat finished. */
+export function section(chat: string, title: string, page: string, at: string, project: string): Section {
   // One section per chat and report: the same chat finishing a second piece the same day adds a section, a rebuild of the same title replaces its own (review, 2026-12-11).
   const key = hex(`${chat}
 ${title}`);
-  const block = `<!--sec ${key}-->\n<section id="s-${key}" data-chat="${esc(chat)}" data-title="${esc(title)}"><h2>${esc(chat)}<small>${esc(title)} · ${two(at.getHours())}:${two(at.getMinutes())}</small></h2><iframe title="${esc(chat)}" srcdoc="${esc(page)}"></iframe></section>\n<!--/sec-->`;
+  const p = partsOf(page) ?? textParts(chat, title, page);
+  const block = `<!--sec ${key}-->
+<section id="s-${key}" data-chat="${esc(chat)}" data-title="${esc(title)}" data-kind="${p.kind}" data-account="${p.account}" data-project="${esc(project)}" data-at="${esc(at)}" hidden>
+${metaTag(p.meta, 'class="sec-meta"')}
+${p.asks.map((a) => askTag(a.replace(/^(`{3,}ask )(.*)/u, (_, fence: string, to: string) => fence + to.replace(STATUS_MARKS, '').trim()))).join('\n')}
+<div class="sec-rest">${p.rest}</div></section>
+<!--/sec-->`;
   return { key, chat, title, block };
-};
+}
 
-const CSS = `:root{color-scheme:dark;--bg:#0c0d10;--panel:#121419;--line:#23272e;--ink:#eeede9;--mute:#b0b3ba;--lime:#c8f25b}
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
-main{max-width:2320px;margin:0 auto;padding:24px 16px 48px}h1{margin:0 0 12px;font-size:24px}
-nav ul{margin:0 0 24px;padding:0;list-style:none;display:flex;flex-wrap:wrap;gap:8px}
-nav a{display:block;padding:6px 12px;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--lime);text-decoration:none}
-nav a small{color:var(--mute);margin-left:8px}
-section{margin-top:28px}h2{margin:0 0 8px;font-size:18px}h2 small{margin-left:12px;color:var(--mute);font-size:14px;font-weight:400}
-iframe{display:block;width:100%;height:85vh;min-height:480px;border:1px solid var(--line);border-radius:12px;background:var(--bg)}`;
+/** The chat's own page back from its section: what the page check opens. */
+function pageOf(block: string): string {
+  const old = / srcdoc="([^"]*)"/u.exec(block)?.[1];
+  if (old !== undefined && !block.includes('class="sec-meta"')) return unesc(old);
+  const from = block.indexOf('<div class="sec-rest">');
+  const meta = /<script type="application\/json" class="sec-meta">([\s\S]*?)<\/script>/u.exec(block)?.[1] ?? '{}';
+  return pageHtml({
+    lang: 'ru',
+    tab: `${/"title":"([^"]*)"/u.exec(meta)?.[1] ?? 'Report'}: ${esc(attr(block, 'title'))}`,
+    kind: attr(block, 'kind'),
+    chat: esc(attr(block, 'chat')),
+    account: esc(attr(block, 'account')),
+    meta,
+    asks: [...block.slice(0, from).matchAll(/<script type="text\/plain" class="ask-src">([\s\S]*?)<\/script>/gu)].map((m) => m[1] ?? ''),
+    rest: block.slice(from + '<div class="sec-rest">'.length, block.lastIndexOf('</div></section>')),
+  });
+}
 
-function render(date: string, secs: readonly Section[]): string {
-  const nav = secs.map((s) => `<li><a href="#s-${s.key}">${esc(s.chat)}<small>${esc(s.title)}</small></a></li>`).join('');
+/** The sections of a day page; one written before 2026-12-16 held each chat's page in a frame and is converted here. */
+export function parse(html: string): Section[] {
+  const day = /<body [^>]*data-day="([^"]*)"/u.exec(html)?.[1] ?? '';
+  return [...html.matchAll(BLOCK)].map((m) => {
+    const block = m[0];
+    const chat = attr(block, 'chat');
+    const title = attr(block, 'title');
+    if (block.includes('class="sec-meta"')) return { key: m[1] ?? '', chat, title, block };
+    return section(chat, title, pageOf(block), `${day} ${/ · (\d\d:\d\d)<\/small>/u.exec(block)?.[1] ?? ''}`.trim(), '');
+  });
+}
+
+export function render(date: string, secs: readonly Section[]): string {
+  const doc = `Сделано — ${date}`;
   return `<!doctype html>
 <html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="dark">
-<title>Сделано — ${esc(date)}</title><style>${CSS}</style></head>
-<body data-day="${esc(date)}"><main><h1>${DONE}Сделано — ${esc(date)}</h1>
-<nav><ul>${nav}</ul></nav>
+<title>${DONE}${esc(doc)}</title><style>${styles('day.css')}</style></head>
+<body data-day="${esc(date)}" data-kind="day">
+<div id="app"><p class="boot">Loading</p></div>
+${metaTag(jsonIn({ kind: 'day', title: 'Done', doc }))}
 ${secs.map((s) => s.block).join('\n')}
-</main></body></html>
+${runtime()}</body></html>
 `;
 }
 
@@ -122,11 +162,13 @@ async function locked<T>(file: string, work: () => Promise<T>): Promise<T> {
 }
 
 /** Puts this chat's finished page into the day page, replacing only its own section. A missing page starts a new one. */
-export function mergeDay(dir: string, chat: string, title: string, page: string, now = new Date()): Promise<string> {
+export function mergeDay(dir: string, chat: string, title: string, page: string, now = new Date(), project = ''): Promise<string> {
   const file = join(dir, dayName(now));
   mkdirSync(dir, { recursive: true });
+  // Decoding clips takes seconds: done before the lock, which other chats wait on for 5 s.
+  const shown = withPosters(page);
   return locked(file, async () => {
-    const mine = section(chat, title, page, now);
+    const mine = section(chat, title, shown, `${dayDate(now)} ${two(now.getHours())}:${two(now.getMinutes())}`, project);
     const old = existsSync(file) ? parse(readFileSync(file, 'utf8')) : [];
     // A section written before 1.20.150 named the chat with its colour mark («🟡 <chat>»): it is the same chat's.
     const ours = (s: Section): boolean => s.key === mine.key || (s.title === mine.title && s.chat.replace(STATUS_MARKS, '').trim() === mine.chat);
@@ -144,7 +186,7 @@ export function mergeDay(dir: string, chat: string, title: string, page: string,
 
 /** The chat pages inside a day page, as built (for the page check). */
 export const dayPages = (html: string): { chat: string; page: string }[] =>
-  [...html.matchAll(BLOCK)].map((m) => ({ chat: unesc(/data-chat="([^"]*)"/u.exec(m[0])?.[1] ?? ''), page: unesc(/srcdoc="([^"]*)"/u.exec(m[0])?.[1] ?? '') }));
+  [...html.matchAll(BLOCK)].map((m) => ({ chat: attr(m[0], 'chat'), page: pageOf(m[0]) }));
 
 /** Why a page on the Desktop is named wrong, or '' when it is fine (or not one of this skill's pages). */
 export function nameProblem(file: string, html: string): string {

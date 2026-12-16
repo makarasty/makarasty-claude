@@ -10,7 +10,8 @@ import { readFileSync, writeFileSync, mkdirSync, existsSync, renameSync, realpat
 import { dirname, resolve, extname, basename, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { decodeRaw, type Raw8 } from './crop.mts';
-import { ASK, mergeDay, onDesktop } from './day.mts';
+import { ASK, mergeDay, onDesktop, projectOf } from './day.mts';
+import { jsonIn, pageHtml } from './shell.mts';
 import { STATUS_MARKS } from '../../hooks/status-marks.mts';
 
 export interface BuildOptions {
@@ -899,24 +900,21 @@ export function build(md: string, baseDir = '.', options: BuildOptions = {}): Bu
   const meta = { kind, title: label, doc, lead: leadHtml, notes: {}, poster: {}, dpr: Object.fromEntries(density), media: Object.fromEntries(media) };
   // Inside a <script> the text must not hold "</" or "<!--": the page reads "<\/" and "<\!" back as the two characters.
   const inScript = (s: string): string => s.replace(/<([/!])/gu, '<\\$1');
-  const askSrc = asks.map((a) => `<script type="text/plain" class="ask-src">${inScript([`\`\`\`ask ${a.to}${a.acct === '' ? '' : ` | ${a.acct}`}`, ...a.lines, '```'].join('\n'))}</script>`).join('\n');
-  const own = (f: string): string => readFileSync(new URL(`./${f}`, import.meta.url), 'utf8');
-  const css = own('player.css') + own('page.css');
-  const script = (js: string): string => `<script>${js.replace(/<\/script/giu, '<\\/script')}</script>`;
-  // The runtime is page.js (built from page.ts) over player.js (player.ts): both are plain scripts, player first.
-  const html = `<!doctype html>
-<html lang="${/[а-яё]/iu.test(doc) ? 'ru' : 'en'}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="dark">
-<title>${esc(label)}: ${esc(doc)}</title><style>${css}</style></head>
-<body data-kind="${kind}" data-chat="${esc(chat)}" data-account="${esc(account)}">
-<div id="app"><p class="boot">Loading</p></div>
-<script type="application/json" id="meta">${JSON.stringify(meta).replace(/</gu, '\\u003c')}</script>
-${askSrc}
-<div id="rest">${rest}${proofHtml}</div>
-${script(own('player.js'))}${script(own('page.js'))}</body></html>
-`;
+  const html = pageHtml({
+    lang: /[а-яё]/iu.test(doc) ? 'ru' : 'en',
+    tab: `${esc(label)}: ${esc(doc)}`,
+    kind,
+    chat: esc(chat),
+    account: esc(account),
+    meta: jsonIn(meta),
+    asks: asks.map((a) => inScript([`${TICKS}ask ${a.to}${a.acct === '' ? '' : ` | ${a.acct}`}`, ...a.lines, TICKS].join('\n'))),
+    rest: `${rest}${proofHtml}`,
+  });
   if (kinds.done.length > 0 && kinds.open.length > 0) errors.push(`questions ${kinds.done.join(', ')} report done work (keep or go back) and ${kinds.open.join(', ')} ask an open choice: two documents, a report «что сделано» and a decision page «что решить», each built on its own (FORMS.md)`);
   return { html, errors, notes, words: total, title, questions: qn, chats: asks.map((a) => a.to), kind };
 }
+
+const TICKS = '```';
 
 // Windows refuses <>:"/\|?* in a file name, and a ":" silently makes an empty file with a hidden stream instead.
 const BAD_NAME = new RegExp(`[<>:"/\\\\|?*${NUL}-${String.fromCharCode(31)}]+`, 'gu');
@@ -998,7 +996,7 @@ if (entry !== undefined && entry !== '' && import.meta.url === pathToFileURL(rea
   // On the Desktop a page that waits on a choice is «❓ <topic>»; finished work joins the chat's section of the day page (day.mts).
   const desk = onDesktop(out);
   if (desk && r.kind !== 'decide') {
-    const day = await mergeDay(dir, chat, r.title, r.html);
+    const day = await mergeDay(dir, chat, r.title, r.html, new Date(), projectOf(process.cwd()));
     console.log(`wrote ${day} (section of ${chat}; ${r.words} words, about ${Math.max(1, Math.round(r.words / 180))} min to read)`);
     process.exit(0);
   }

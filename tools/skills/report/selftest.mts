@@ -14,8 +14,9 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import type { BuildOptions, BuildResult } from './report.mts';
 import { build as rawBuild, chartSvg } from './report.mts';
 import { plan, parseClip } from './clipfit.mts';
-import { dayName, isBusy, mergeDay, nameProblem, retryBusy } from './day.mts';
+import { dayName, dayPages, isBusy, mergeDay, nameProblem, parse, render, retryBusy } from './day.mts';
 import { findFfmpeg } from './record.mts';
+import { mostDifferent, withPosters } from './poster.mts';
 import { encodeRaw } from './crop.mts';
 
 const started = Date.now();
@@ -372,7 +373,20 @@ check('day: a second chat adds its section and the first stays as it was', runOn
 const mid = readFileSync(dayFile, 'utf8');
 const blocks = (h: string): string[] => [...h.matchAll(/<!--sec [0-9a-f]+-->[\s\S]*?<!--\/sec-->/gu)].map((m) => m[0]);
 check('day: the same chat writing again replaces only its own section, in its place', runOn(join(dir, 'done1b.md'), join(desk, 'Другое.html'), '--chat', 'Чат А').status === 0 && sectionsOf().join() === 'Чат А,Чат Б' && blocks(readFileSync(dayFile, 'utf8'))[1] === blocks(mid)[1] && blocks(readFileSync(dayFile, 'utf8'))[0] !== blocks(mid)[0] && readFileSync(dayFile, 'utf8').includes('Добавлено потом'));
-check('day: the list of chats at the top links every section', count(readFileSync(dayFile, 'utf8'), /<nav><ul><li><a href="#s-[0-9a-f]+">Чат А.*<\/li><li><a href="#s-[0-9a-f]+">Чат Б/gu) === 1);
+const dayHtml = readFileSync(dayFile, 'utf8');
+const ownPage = rawBuild(readFileSync(join(dir, 'done1b.md'), 'utf8'), dir, { chat: 'Чат А' }).html;
+check('day: one page without frames, each section dated, and the chat page comes back out of it exactly as built', !/<iframe/u.test(dayHtml.replace(/<script[\s\S]*?<\/script>/gu, '')) && dayHtml.includes('data-kind="day"') && count(dayHtml, /<section id="s-[0-9a-f]+" [^>]* data-at="\d{4}-\d\d-\d\d \d\d:\d\d" hidden>/gu) === 2 && dayPages(dayHtml)[0]?.page === ownPage);
+const clip = (...frames: number[]): Buffer => Buffer.from(frames.flatMap((v) => [v, v, v, v]));
+check('poster: a pair of clips opens where they differ, not on the same last frame', mostDifferent(clip(0, 9, 9, 9, 9, 9, 9, 9, 200, 9), clip(0, 9, 9, 9, 9, 9, 9, 9, 9, 9), 4) === 0.85);
+check('poster: one clip showing the same two frames later, and the page coming up in the first tenth, are not the change', mostDifferent(clip(0, 0, 0, 90, 90, 90, 90, 90, 90, 90), clip(0, 0, 0, 0, 0, 90, 90, 90, 90, 90), 4) === 0 && mostDifferent(clip(255, 9, 9, 9, 9, 9, 9, 9, 9, 9), clip(0, 9, 9, 9, 9, 9, 9, 9, 9, 9), 4) === 0);
+check('poster: a page without clips stays as it was', withPosters(ownPage) === ownPage);
+// A day page written before 1.20.177 held each chat's page in a frame; the next write turns it into sections of this page.
+const oldPage = `<body data-day="2026-12-11"><main>
+<!--sec 00--><!---->
+<!--sec ab-->\n<section id="s-ab" data-chat="Чат Я" data-title="Старое"><h2>Чат Я<small>Старое · 14:05</small></h2><iframe title="Чат Я" srcdoc="${ownPage.replace(/&/gu, '&amp;').replace(/</gu, '&lt;').replace(/>/gu, '&gt;').replace(/"/gu, '&quot;')}"></iframe></section>\n<!--/sec-->
+</main></body>`;
+const converted = render('2026-12-11', parse(oldPage));
+check('day: a page of the old kind (frames) is converted, its time kept', converted.includes('data-chat="Чат Я"') && converted.includes('data-at="2026-12-11 14:05"') && dayPages(converted)[0]?.page.includes('Добавлено потом') === true && !converted.includes('srcdoc="&lt;'), converted.slice(0, 300));
 // Windows: a lock pending delete or a page held by Defender answers EPERM, EACCES or EBUSY.
 const busy = (code: string): Error => Object.assign(new Error(code), { code });
 let tries = 0;
@@ -613,7 +627,7 @@ if (chromiumOf() === null) console.log('skip check.mts on the Desktop pages: no 
 else {
   const ckd = (...files: string[]): { status: number | null; stdout: string; stderr: string } => spawnSync(process.execPath, [fileURLToPath(new URL('check.mts', import.meta.url)), ...files, '--widths', '1440x900'], { encoding: 'utf8', timeout: 600000, env: deskEnv });
   const good1 = ckd(dayFile);
-  check('check.mts: the page of the day passes (its frame and the chat page in it)', good1.status === 0 && good1.stdout.includes('all checks passed') && good1.stdout.includes('> Чат В'), good1.stdout.slice(-1200) + good1.stderr.slice(-300));
+  check('check.mts: the page of the day passes (it and every chat page in it)', good1.status === 0 && good1.stdout.includes('all checks passed') && good1.stdout.includes('> Чат В'), good1.stdout.slice(-1200) + good1.stderr.slice(-300));
   // 2026-12-14: every section that asks nothing failed «answers: the page has no question», so no day page passed.
   writeFileSync(join(dir, 'text.md'), `${head}Сделано, вопросов нет.${PROOF}`);
   const textSection = runOn(join(dir, 'text.md'), join(desk, 'Итог.html'), '--chat', 'Чат Г');

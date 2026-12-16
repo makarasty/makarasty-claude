@@ -1,5 +1,19 @@
 # Changelog
 
+## makarasty-tools 1.20.177 — 2026-12-16
+
+`report`: the page of the day («✅ Сделано — <date>») is one page. Each chat's report used to sit in its own frame 916 px
+tall around 1,300 to 20,600 px of content, so every report scrolled inside the page and the chat name stood three times
+(owner, 2026-12-15: he does not like the current «Сделано»). Now: reports and their changes in a list on the left, one
+change at a time on the right with Back and Next, the answer row always in the window, and Accept recommendations, the count and
+Copy answers for the open report. A page written the old way is converted by the next write; answers already given are
+read from the old place. `check.mts` walks every change of a day page at each width and checks each report's answers;
+the page shell moved to `shell.mts`. Less text on it (owner,
+2026-12-16): one sentence above the picture, the rest and the confidence behind Details, «Recommended» on the button, the
+story of a report folded under More, reports that ask nothing folded in the list. A pair of clips opens on the frame where
+before and after differ most (`poster.mts`, needs ffmpeg; it used to open on two equal last frames) and Play starts from 0.
+Answers follow a report to another day page.
+
 ## makarasty-tools 1.20.176 — 2026-12-16
 
 `readme-art`: the `sidebar` style is redrawn after the owner's screenshot of the app on Windows 11 (ground, group head, grey

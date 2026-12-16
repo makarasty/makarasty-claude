@@ -22,6 +22,8 @@ declare namespace Pl {
     pause(): void;
     toggle(): void;
     seek(t: number): void;
+    /** Stands on a frame that shows the point, as a poster does: Play starts from 0, and the place is not remembered. */
+    rest(t: number): void;
     step(frames: number): void;
     rate(r: number): void;
     loop(on: boolean): void;
@@ -234,6 +236,7 @@ interface Window {
     let playing = false;
     let speed = opts.rate ?? 1;
     let looping = opts.loop ?? true;
+    let resting = -1;
     let scrubbing = false;
     let ready = false;
     let dead = false;
@@ -439,10 +442,16 @@ interface Window {
 
     const api: Player = {
       // Play on the last frame (loop off) starts again from 0, as every player does.
-      play() { if (ready && length > 0 && t >= length - LAST_FRAME) t = 0; playing = true; syncAll(); paint(); save(); },
+      play() { if (ready && length > 0 && (t === resting || t >= length - LAST_FRAME)) t = 0; playing = true; syncAll(); paint(); save(); },
       pause() { playing = false; syncAll(); paint(); save(); },
       toggle() { if (playing) api.pause(); else api.play(); },
       seek: seekTo,
+      rest(to) {
+        t = clamp(to, 0, Math.max(0, length - 1 / fps));
+        resting = t;
+        syncAll();
+        paint();
+      },
       step(n) {
         playing = false;
         const frame = Math.round(t * fps) + n;
