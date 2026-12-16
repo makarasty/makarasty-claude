@@ -1,0 +1,19 @@
+/* The circles are the colours Windows paints 🟡🔵🟣🟠🔴 with (Segoe UI Emoji, sampled), so a reader sees the same thing after installing. */
+.card { --m-work: #fcd53f; --m-answer: #0074ba; --m-step: #8d65c5; --m-stopped: #ff6723; --m-error: #f8312f; }
+.sd { display: flex; flex-direction: row; width: 1200px; height: 560px; }
+.sd-win { display: flex; flex-direction: column; width: 640px; height: 560px; background: var(--surface); border: 2px solid var(--line); border-radius: 18px; padding: 20px 18px; }
+.sd-top { display: flex; flex-direction: row; align-items: center; gap: 16px; height: 54px; padding: 0 16px; font-size: 28px; }
+.sd-plus { position: relative; width: 24px; height: 24px; }
+.p1 { position: absolute; left: 11px; top: 2px; width: 3px; height: 20px; background: var(--fg); }
+.p2 { position: absolute; left: 2px; top: 11px; width: 20px; height: 3px; background: var(--fg); }
+.sd-head { height: 46px; padding: 10px 16px 0; font-size: 24px; color: var(--muted); }
+.sd-row { display: flex; flex-direction: row; align-items: center; gap: 14px; height: 68px; padding: 0 16px; border-radius: 12px; }
+.sd-row.s-answer { background: var(--hover); }
+.sd-name { font-size: 32px; font-weight: 500; white-space: nowrap; }
+.sd-row .dot { width: 30px; height: 30px; border-radius: 15px; }
+.sd-notes { display: flex; flex-direction: column; padding-top: 122px; margin-left: 26px; }
+.sd-note { display: flex; flex-direction: row; align-items: center; gap: 22px; height: 68px; font-size: 38px; color: var(--fg); white-space: nowrap; }
+.sd-note.s-done { color: var(--muted); }
+.sd-note .tick { width: 56px; height: 4px; border-radius: 2px; background: var(--line); }
+.sd-note.s-work .tick { background: var(--m-work); } .sd-note.s-answer .tick { background: var(--m-answer); } .sd-note.s-step .tick { background: var(--m-step); }
+.sd-note.s-stopped .tick { background: var(--m-stopped); } .sd-note.s-error .tick { background: var(--m-error); }

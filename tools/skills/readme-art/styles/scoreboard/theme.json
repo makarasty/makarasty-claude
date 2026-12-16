@@ -1,0 +1,130 @@
+{
+  "about": "Scoreboard: the whole card is a stadium board in a concrete frame. Club name and four score counters on top, the chats below as score lines in two columns. Amber lettering, each counter lit in its mark's colour.",
+  "display": "Doto",
+  "body": "Barlow Semi Condensed",
+  "fonts": [
+    {
+      "family": "Doto",
+      "file": "@fontsource/doto/files/doto-latin-800-normal.woff",
+      "weight": 800
+    },
+    {
+      "family": "Doto",
+      "file": "@fontsource/doto/files/doto-latin-900-normal.woff",
+      "weight": 900
+    },
+    {
+      "family": "Barlow Semi Condensed",
+      "file": "@fontsource/barlow-semi-condensed/files/barlow-semi-condensed-latin-400-normal.woff",
+      "weight": 400
+    },
+    {
+      "family": "Barlow Semi Condensed",
+      "file": "@fontsource/barlow-semi-condensed/files/barlow-semi-condensed-latin-600-normal.woff",
+      "weight": 600
+    },
+    {
+      "family": "Barlow Semi Condensed",
+      "file": "@fontsource/barlow-semi-condensed/files/barlow-semi-condensed-latin-700-normal.woff",
+      "weight": 700
+    }
+  ],
+  "contrast": [
+    [
+      "fg",
+      "bg"
+    ],
+    [
+      "muted",
+      "bg"
+    ],
+    [
+      "led",
+      "board"
+    ],
+    [
+      "ledDim",
+      "board"
+    ],
+    [
+      "fg",
+      "surface"
+    ],
+    [
+      "muted",
+      "surface"
+    ],
+    [
+      "onAccent",
+      "accent"
+    ],
+    [
+      "led",
+      "board"
+    ]
+  ],
+  "vars": {
+    "radius": "0px",
+    "radius-sm": "0px",
+    "bw": "2px",
+    "pad": "24px",
+    "h1": "66px",
+    "h2": "48px",
+    "display-weight": "900",
+    "side": "340px",
+    "cmp-name": "300px",
+    "social-size": "88px"
+  },
+  "light": {
+    "bg": "#d6d9dc",
+    "surface": "#eceef0",
+    "fg": "#15171a",
+    "muted": "#454a50",
+    "line": "#9aa0a6",
+    "board": "#000000",
+    "bezel": "#3a3d41",
+    "led": "#ffb21f",
+    "ledDim": "#c98a12",
+    "ledOff": "#2a2112",
+    "accent": "#15171a",
+    "onAccent": "#ffb21f",
+    "accentSoft": "#c4c8cc",
+    "good": "#1d6b35",
+    "bad": "#b3261e",
+    "m-work": "#ffd21f",
+    "m-answer": "#36a9ff",
+    "m-step": "#b884ff",
+    "m-stopped": "#ff7c1f",
+    "m-error": "#ff3b30",
+    "mkOn": "#15171a",
+    "mkOff": "#7c8288",
+    "oursRow": "#2a2112",
+    "ledHalf": "#5a4416"
+  },
+  "dark": {
+    "bg": "#2b2f34",
+    "surface": "#000000",
+    "fg": "#eef0f2",
+    "muted": "#a4aab2",
+    "line": "#3a3f45",
+    "board": "#000000",
+    "bezel": "#3a3f45",
+    "led": "#ffb21f",
+    "ledDim": "#c98a12",
+    "ledOff": "#2a2112",
+    "accent": "#ffb21f",
+    "onAccent": "#000000",
+    "accentSoft": "#2a2112",
+    "good": "#7fd98f",
+    "bad": "#ff8a80",
+    "m-work": "#ffd21f",
+    "m-answer": "#36a9ff",
+    "m-step": "#b884ff",
+    "m-stopped": "#ff7c1f",
+    "m-error": "#ff3b30",
+    "mkOn": "#ffb21f",
+    "mkOff": "#5a4416",
+    "oursRow": "#2a2112",
+    "ledHalf": "#5a4416"
+  }
+}

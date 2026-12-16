@@ -1,0 +1,6 @@
+<div class="pl">
+  <div class="pl-job panel"><div class="pl-tag">{{job.tag}}</div><div>{{job.text}}</div></div>
+  <div class="pl-workers">{{#workers}}<div class="pl-w panel"><div class="pl-tag">{{name}}</div><div class="bar"><div class="bar-in" style="width:{{pct}}%"></div></div></div>{{/workers}}</div>
+  <div class="pl-gate panel"><div class="pl-tag">{{gate.title}}</div>{{#gate.items}}<div class="pl-f {{kind}}"><div class="pl-v">{{verdict}}</div><div>{{text}}</div></div>{{/gate.items}}</div>
+  <div class="pl-guards">{{#guards}}<div class="guard"><div class="cmd">{{cmd}}</div><div class="no">{{verdict}}</div></div>{{/guards}}</div>
+</div>

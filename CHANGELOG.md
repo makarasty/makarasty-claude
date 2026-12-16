@@ -1,5 +1,13 @@
 # Changelog
 
+## makarasty-tools 1.20.173 — 2026-12-16
+
+New skill `readme-art`: README pictures from code (takumi-js, no browser), light and dark, as outlined SVG and PNG, with
+the contrast, text size, overlap, file size and SVG safety checks run on every card. It ships four styles for the chat-title
+plugin (`sidebar`, `turns`, `stadium`, `scoreboard`), their circles in the colours Windows paints 🟡🔵🟣🟠🔴 with. The styles
+the owner turned down in three rounds are not shipped, and the skill now says why: few words, and the product itself, not a
+world invented around it. First run in a checkout: `npm install --prefix tools/skills/readme-art`.
+
 ## makarasty-tools 1.20.172 — 2026-12-16
 
 The separate chat-title plugin is named `stacklight` (own repo, `LiveProjects/stacklight`): the owner picked the name

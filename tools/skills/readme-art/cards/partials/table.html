@@ -1,0 +1,13 @@
+<div class="h2">{{title}}</div>
+{{#lead}}<div class="lead">{{lead}}</div>{{/lead}}
+<div class="cmp">
+  <div class="cmp-head"><div class="cmp-name"></div>{{#axes}}<div class="cmp-axis">{{.}}</div>{{/axes}}</div>
+  {{#rows}}<div class="cmp-row{{#ours}} ours{{/ours}}"><div class="cmp-name"><div class="cmp-tool">{{label}}</div>{{#sub}}<div class="cmp-sub">{{sub}}</div>{{/sub}}</div>{{#cells}}<div class="cmp-cell">{{#yes}}<div class="mk mk-yes"></div>{{/yes}}{{#half}}<div class="mk mk-half"></div>{{/half}}{{#no}}<div class="mk mk-no"></div>{{/no}}{{#unknown}}<div class="mk-q">?</div>{{/unknown}}{{#text}}<div class="cmp-text">{{text}}</div>{{/text}}</div>{{/cells}}</div>{{/rows}}
+</div>
+<div class="legend">
+  <div class="legend-i"><div class="mk mk-yes"></div><div>{{legend.yes}}</div></div>
+  <div class="legend-i"><div class="mk mk-half"></div><div>{{legend.half}}</div></div>
+  <div class="legend-i"><div class="mk mk-no"></div><div>{{legend.no}}</div></div>
+  <div class="legend-i"><div class="mk-q">?</div><div>{{legend.unknown}}</div></div>
+</div>
+<div class="caption">{{caption}}</div>

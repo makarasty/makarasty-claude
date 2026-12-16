@@ -1,0 +1,7 @@
+<div class="sb-wrap">
+  <div class="sb panel">
+    <div class="sb-head">{{head}}</div>
+    {{#chats}}<div class="sb-row s-{{state}}"><div class="dot"></div><div class="sb-name">{{name}}</div></div>{{/chats}}
+  </div>
+  <div class="sb-notes">{{#chats}}<div class="sb-note{{^note}} blank{{/note}} s-{{state}}"><div class="tick"></div>{{#note}}<div>{{note}}</div>{{/note}}</div>{{/chats}}</div>
+</div>

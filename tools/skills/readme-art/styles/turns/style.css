@@ -1,0 +1,13 @@
+/* The circles are the colours Windows paints 🟡🔵🟣🟠🔴 with (Segoe UI Emoji, sampled), so a reader sees the same thing after installing. */
+.card { --m-work: #fcd53f; --m-answer: #0074ba; --m-step: #8d65c5; --m-stopped: #ff6723; --m-error: #f8312f; }
+.tu { display: flex; flex-direction: row; gap: 16px; width: 1200px; height: 312px; }
+.tu-col { display: flex; flex-direction: column; width: 288px; }
+.tu-say { display: flex; flex-direction: column; height: 140px; justify-content: flex-end; padding-bottom: 22px; }
+.tu-b { font-size: 28px; line-height: 1.25; padding: 14px 20px; max-width: 250px; }
+.tu-b.you { align-self: flex-end; background: var(--you); border-radius: 20px 20px 4px 20px; }
+.tu-b.claude { align-self: flex-start; border: 2px solid var(--line); border-radius: 20px 20px 20px 4px; }
+.tu-row { display: flex; flex-direction: row; align-items: center; gap: 12px; height: 84px; padding: 0 14px; background: var(--surface); border: 2px solid var(--line); border-radius: 14px; }
+.tu-row .dot { width: 30px; height: 30px; border-radius: 15px; }
+.tu-name { font-size: 26px; font-weight: 500; white-space: nowrap; }
+.tu-cap { font-size: 30px; font-weight: 600; margin-top: 22px; padding-left: 4px; }
+.tu-col.s-done .tu-cap { color: var(--muted); }

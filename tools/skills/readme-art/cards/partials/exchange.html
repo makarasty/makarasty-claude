@@ -1,0 +1,8 @@
+<div class="ex">
+  <div class="ex-ask panel"><div class="ex-who">{{ask.who}}</div><div>{{ask.text}}</div></div>
+  <div class="ex-answer panel">
+    <div class="ex-pick"><div class="seal">{{answer.seal}}</div><div class="ex-pick-text">{{answer.pick}}</div></div>
+    {{#answer.parts}}<div class="ex-part"><div class="ex-k">{{k}}</div><div class="ex-v">{{v}}</div></div>{{/answer.parts}}
+  </div>
+  <div class="ex-reply"><div class="dot s-reply"></div><div>{{reply}}</div></div>
+</div>

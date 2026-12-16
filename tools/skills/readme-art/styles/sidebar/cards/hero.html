@@ -1,0 +1,9 @@
+<!-- card 1200x560 -->
+<div class="sd">
+  <div class="sd-win">
+    <div class="sd-top"><div class="sd-plus"><div class="p1"></div><div class="p2"></div></div><div class="sd-new">New session</div></div>
+    <div class="sd-head">Recents</div>
+    {{#hero.rows}}<div class="sd-row s-{{state}}">{{#mark}}<div class="dot"></div>{{/mark}}<div class="sd-name">{{name}}</div></div>{{/hero.rows}}
+  </div>
+  <div class="sd-notes">{{#hero.rows}}<div class="sd-note s-{{state}}"><div class="tick"></div><div>{{note}}</div></div>{{/hero.rows}}</div>
+</div>
