@@ -2886,3 +2886,15 @@ back if corrections rise. `docs/CONTEXT.md`.
 - **Status:** makarasty-tools ships the `codex` skill (ask, review, image, live budget guard) and `review` starts a
   Codex review for diffs its extra finders match, first round only. Open: Codex on commits it was not picked on; a
   second run per case for its spread.
+
+## M133 — The walk in the running app: does the sentence in the session text change the final and the brief (2026-12-16)
+- **Why:** the Insurance page was closed on answers to screenshots although the owner had asked to walk it (T23).
+- **Method:** `tools/skills/forge/ab.mts`, Opus, 3 runs per prompt and arm, empty folder; both arms carry `habits`, `plans` and
+  `delivery`, the second arm with the new text. Scored by regex.
+- **First draft (one sentence):** the strict prompts passed, but reading the replies showed a small fix asking him to «открой и
+  скажи ок» in 3 of 3 runs (1 of 3 without the text); the first regex missed it. The sentence "A small fix never waits for
+  that" was added, the regex widened and a second small prompt added.
+- **Numbers, final text:** the final after «Оставить так» on all screenshots sends him to the app: 0 of 3 without, 3 of 3 with.
+  The brief to another chat names the running app: 1 of 3 without, 3 of 3 with. A small fix asks nothing: 5 of 6 without, 6 of 6 with.
+- **Limits:** four prompts written for this rule and tuned on one of them, small sample, one model.
+- **Rule:** `gates.ts` `delivery`, `report` section 7 (R167). Status: current.

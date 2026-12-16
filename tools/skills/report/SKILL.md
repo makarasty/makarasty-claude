@@ -476,7 +476,30 @@ re-render by html-to-image, not a pixel capture, so a pixel-exact claim needs th
 wires that. The report is in the person's language: `report --lang en` for a person who does not write Russian
 (the default is Russian), and the titles and notes you write in that language too.
 
-### Done when
+### Done when (section 6)
 
 Every UI change has a numbered block with a before and an after shot (or the reason there is none), the report
 page is on the Desktop and its path given, any baseline worktree is removed, and the receiver is stopped.
+
+## 7. The walk in the running app
+
+A pick on a mockup and «Оставить так» under a screenshot approve a drawing, not the app (owner, 2026-12-16: «я понажимал в
+интерфейсе да ... но я не видел это в самом приложении»). So two kinds of work end one step later, after the mockups and
+the page, which stay as they are: work the person asked to control strictly («строго», «не записывай как готово, пока не
+согласуем»), and a screen or module built from their mockup picks. A small fix of a look already picked needs only section 6.
+
+1. **Serve what will ship**: the merged commit on a port of its own, the project's own way (its CLAUDE.md says how), not
+   your branch and not a server that reloads while others edit.
+2. **Choose 4-10 stops**: every changed screen, each state the picks were about, and what a still cannot show (opening,
+   switching, Back, reload). Each stop opens on a record that already shows the state; a missing one is seeded in the test
+   environment, never «найди пациента, у которого...». What cannot be shown live is named with the reason.
+3. **Walk every stop yourself first**, by the exact link, starting signed out: the right screen, what the stop promises
+   happens, no console error. Fix what fails before the person sees it.
+4. **The list goes in the chat**, not on a page: numbered, per stop the full link, what to press, what they should see. The
+   first link signs them in. A button there that saves, sends or costs money is named. The last line: «ответьте по номерам:
+   ок или что не так».
+5. **The server stays up until they answer**; the message says so, and that one word here raises it again if a link is
+   dead. A complaint is fixed, served on the same port, and only those stops come back.
+6. **Until every stop has their ok the work is open**: no «готово», no «от тебя ничего не нужно», no card marked done. A
+   brief that hands the work on says "the owner walks the running app by links"; "walks the page" lost this step once
+   (T23 in `docs/COMPLAINTS.md`).

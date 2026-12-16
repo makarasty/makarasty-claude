@@ -4708,7 +4708,44 @@
    }
   ],
   "measured": "2026-12-11: the owner's own words, three labels word for word in the tests; not measured on transcripts, so the false-positive rate of the hint is unknown."
- }
+ },
+  {
+   "id": "R167",
+   "rule": "Work the owner asked to control strictly, and a screen or module built from his mockup picks, stays open until he has walked it in the running app by the chat's links and said ok per stop; a brief that hands it on says so.",
+   "ru": "Строгая задача и экран по выбранным макетам не закончены, пока владелец не прошёл их по ссылкам в самом приложении и не сказал «ок» по пунктам; это же пишется в задании другому чату.",
+   "layer": "plugin",
+   "enforced": "text",
+   "enforcer": null,
+   "complaints": [
+    "T23"
+   ],
+   "complaintChats": 2,
+   "conflicts": [],
+   "status": "active",
+   "sources": [
+    {
+     "file": "tools/hooks/gates.ts",
+     "anchor": "delivery: A pick on a mockup or a screenshot approves a drawing",
+     "date": "2026-12-16"
+    },
+    {
+     "file": "tools/skills/report/SKILL.md",
+     "anchor": "7. The walk in the running app",
+     "date": "2026-12-16"
+    },
+    {
+     "file": "docs/COMPLAINTS.md",
+     "anchor": "T23",
+     "date": "2026-12-16"
+    }
+   ],
+   "inForce": [
+    {
+     "text": "gates:delivery",
+     "has": "walked it in the running app by your links and said ok"
+    }
+   ]
+  }
  ],
  "industry": [
   {

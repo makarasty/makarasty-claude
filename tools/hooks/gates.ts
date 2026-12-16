@@ -214,7 +214,10 @@ export const delivery =
   'help someone else read it, offer it in one line; a standing "files for me are HTML on my ' +
   'Desktop" says what a file looks like, not that one is made, and this holds over a tool\'s advice to publish a page. ' +
   'Work stays in the scope they named: one named file is that file, read where they said it is, not a search of every ' +
-  'folder; widen only when it is not there, and say so in one line.'
+  'folder; widen only when it is not there, and say so in one line. ' +
+  'A pick on a mockup or a screenshot approves a drawing: work they asked to control strictly, and a screen or module built from their mockup picks, stays open until they ' +
+  'have walked it in the running app by your links and said ok (the report skill, section 7); a brief that hands it on says that too. ' +
+  'A small fix never waits for that: you check it yourself and ask nothing.'
 
 const findingsOn = async ($: Dollar) => (await $.env.get('MAKARASTY_FINDINGS')) !== 'off'
 

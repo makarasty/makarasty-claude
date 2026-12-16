@@ -1,5 +1,12 @@
 # Changelog
 
+## makarasty-tools 1.20.178 — 2026-12-16
+
+`report` section 7, the walk in the running app: strict work, and a screen built from the owner's mockup picks, stays open until
+he has walked it by links in the app and said ok per stop (owner, 2026-12-16: he had pressed yes on the pictures of the Insurance
+page and never saw it live). Mockups and the before/after page stay as they are. Two sentences in the session
+text (`delivery`) and rule R167; a small fix still asks nothing. On four prompts, 6 of 12 runs passed without it and 12 of 12 with it [M133].
+
 ## makarasty-tools 1.20.177 — 2026-12-16
 
 `report`: the page of the day («✅ Сделано — <date>») is one page. Each chat's report used to sit in its own frame 916 px

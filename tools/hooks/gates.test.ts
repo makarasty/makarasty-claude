@@ -539,7 +539,10 @@ test('parallel: size from the code, shape picked unasked, long parts keep one ag
 test('delivery: chat answer with links, a file only on ask, scope as named', () => {
   for (const w of [/the first line is the verdict and what is needed from the person/u, /small table/u, /markdown link \[name\]\(path\)/u, /the one they named included/u, /transcript path/u, /only when the person asks for one/u, /cannot fit a chat answer/u,
     /says what a file looks like, not that one is made/u, /advice to publish a page/u, /one named file is that file/u, /not a search of every folder/u]) expect(delivery).toMatch(w)
-  expect(delivery.length).toBeLessThan(1350)
+  // 1350 -> 1800 on 2026-12-16: the walk in the running app after mockup picks (T23).
+  expect(delivery).toMatch(/walked it in the running app by your links and said ok/u)
+  expect(delivery).toMatch(/A small fix never waits for that/u)
+  expect(delivery.length).toBeLessThan(1800)
 })
 
 test('MAKARASTY_FINDINGS=off: no line in subagents, economy alone in a main session', async ($, on) => {
