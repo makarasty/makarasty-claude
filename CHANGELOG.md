@@ -1,5 +1,11 @@
 # Changelog
 
+## makarasty-tools 1.20.172 — 2026-12-16
+
+The separate chat-title plugin is named `stacklight` (own repo, `LiveProjects/stacklight`): the owner picked the name
+himself, `shingo` was a chat's choice. The comments, README and `docs/COMPLAINTS.md` name it that way, and the review
+bench's child env switches it off with `STACKLIGHT: 'off'` beside the older keys. No behaviour change.
+
 ## makarasty-tools 1.20.171 — 2026-12-15
 
 feat(codex): a new `codex` skill runs OpenAI's Codex headless for a second model's view of a plan, a diff or a result,

@@ -172,7 +172,7 @@ export function build(prev: Index, projects: string, now: number): Index {
   }
   for (const [id, c] of Object.entries(out.chats)) {
     if (c.lastAt < since) { delete out.chats[id]; continue }
-    // The shingo plugin puts a colour mark (🟡 🔵 🟣 🟠 🔴) before the title; the name is what follows it.
+    // The stacklight plugin puts a colour mark (🟡 🔵 🟣 🟠 🔴) before the title; the name is what follows it.
     c.title = c.title.replace(/^[^\p{L}\p{N}«"(]+/u, '')
     if (c.title === '') c.title = c.lastPrompt.slice(0, 60) || `chat ${id.slice(0, 8)}`
     c.edits = newest(c.edits, (e) => e.at, since, MAX_EDITS)

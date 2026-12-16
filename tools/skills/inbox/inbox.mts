@@ -57,7 +57,7 @@ import { REPORT_TTL_MS, TTL_MS, UNSEEN_REPORT_TTL_MS, clean, contextOf, expired,
 import type { Item, Report } from './core.mts'
 import { mdToTg, note, phoneKeyboard } from '../notify/render.mts'
 import { langOf, t } from '../notify/strings.mts'
-// The colour mark a chat's own hook puts before its title (the separate shingo plugin): the phone label, the "Инбокс"
+// The colour mark a chat's own hook puts before its title (the separate stacklight plugin): the phone label, the "Инбокс"
 // check and card matching read the bare title.
 import { STATUS_MARKS as STATUS_MARK } from '../../hooks/status-marks.mts'
 import { accountName } from '../history/profiles.mts'
