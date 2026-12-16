@@ -7,7 +7,7 @@
 import { readFileSync, writeFileSync, mkdtempSync, rmSync, existsSync, readdirSync, utimesSync, mkdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { homedir, tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { crc32, deflateSync } from 'node:zlib';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -623,6 +623,15 @@ else {
   writeFileSync(join(desk, '✅ Дело само.html'), build(doneMd).html);
   const badName = ckd(join(desk, 'Выбор без метки.html'), join(desk, '✅ Дело само.html'));
   check('check.mts: a Desktop page without the mark, and finished work as its own file, fail with a plain message', badName.status === 1 && /neither «✅ » nor «❓ »/u.test(badName.stdout) && /not a file of its own/u.test(badName.stdout), badName.stdout.slice(-1200));
+}
+if (videoPage !== '') {
+  // 2026-12-16: five options stack at 1280, and the options not shown read as moved and unpressed, so a good page failed.
+  const bdir = dirname(videoPage);
+  const names = ['Ряд', 'Столбец', 'Чипы', 'Список'];
+  const five = `${head}${F}ask\n? Как выбирать роль\nОдна строка контекста.\n![Сейчас](s1.png) ${names.map((n) => `![${n}](s2.png)`).join(' ')}\n${names.map((n, i) => `${i === 0 ? '*' : '-'} ${n} | Вид ${n}. | средняя: глазом\n  = Высота: ${40 + i} px`).join('\n')}\n- Оставить как сейчас | Плашки.\n  = Высота: 64 px\n${F}\n${PROOF}`;
+  writeFileSync(join(bdir, 'five.html'), build(five, bdir).html);
+  const ck = spawnSync(process.execPath, [fileURLToPath(new URL('check.mts', import.meta.url)), join(bdir, 'five.html'), '--widths', '1280x800'], { encoding: 'utf8', timeout: 600000 });
+  check('check.mts: a question with five options, stacked at 1280, passes', ck.status === 0 && ck.stdout.includes('all checks passed'), ck.stdout.slice(-1500) + ck.stderr.slice(-500));
 }
 rmSync(dir, { recursive: true, force: true });
 for (const d of keep) rmSync(d, { recursive: true, force: true });

@@ -294,9 +294,11 @@ const PROBE = String.raw`(() => {
   };
   const pending = () => (window.__r2keep || []).some((i) => !i.complete) || [...D.querySelectorAll('img')].some((i) => !i.complete);
   const STILL = ['.q', '.viewer', '.v-top', '.v-sides', '.v-canvas', '.cmp .c.head', '.cmp .lead', '.foot', '.note', '.sr'];
+  // An element that is not drawn has no place: its rect is 0,0 plus the scroll, which read as a move on every click of a
+  // stacked table (five options at 1280, 2026-12-16).
   const boxes = (sels) => {
     const out = {};
-    for (const s of sels || STILL) [...D.querySelectorAll(s)].forEach((e, i) => { const r = e.getBoundingClientRect(); out[s + '[' + i + ']'] = [r.x, r.y + scrollY, r.width, r.height]; });
+    for (const s of sels || STILL) [...D.querySelectorAll(s)].forEach((e, i) => { const r = e.getBoundingClientRect(); out[s + '[' + i + ']'] = r.width || r.height ? [r.x, r.y + scrollY, r.width, r.height] : [0, 0, 0, 0]; });
     return JSON.stringify(out);
   };
   const viewers = () => JSON.stringify([...D.querySelectorAll('.q')].map((q) => {
@@ -688,7 +690,8 @@ async function checkViewer(page: Pg, v: ViewerInfo, W: number, H: number, fails:
 
   if (v.picks > 0) {
     await step(fails, `${who} pick`, async () => {
-      const sel = `${q} .cmp .opt .pick`;
+      // A stacked table keeps its other options laid out but hidden; the click lands on the one shown.
+      const sel = `${q} .cmp[data-layout="grid"] .opt .pick, ${q} .cmp[data-layout="stack"] .opt.on .pick`;
       await stays(page, fails, `${who}: a pick`, () => page.click(`${sel} >> visible=true >> nth=0`, { timeout: 4000 }));
       if ((await attrOf(page, sel, 'aria-pressed')) !== 'true') f('a click on a pick does not show it pressed');
     });

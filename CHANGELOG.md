@@ -1,5 +1,11 @@
 # Changelog
 
+## makarasty-tools 1.20.175 — 2026-12-16
+
+fix(report): `check.mts` failed a good page whose question has five options: at 1280 the options stack, and the ones not
+shown read as moved and as not pressed. An element that is not drawn now has no place, and the pick check reads the
+option on screen. A self-test case holds it (fails on the old checker).
+
 ## makarasty-tools 1.20.174 — 2026-12-16
 
 The owner picked the README looks (fourth round): the sidebar for stacklight, her name alone for Kaguya, one big screen with
