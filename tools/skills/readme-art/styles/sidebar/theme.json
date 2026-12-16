@@ -4,6 +4,16 @@
   "body": "Geist",
   "fonts": [
     {
+      "family": "Selawik",
+      "file": "@fontsource/selawik/files/selawik-latin-400-normal.woff",
+      "weight": 400
+    },
+    {
+      "family": "Selawik",
+      "file": "@fontsource/selawik/files/selawik-latin-600-normal.woff",
+      "weight": 600
+    },
+    {
       "family": "Geist",
       "file": "@fontsource/geist-sans/files/geist-sans-latin-400-normal.woff",
       "weight": 400
@@ -42,12 +52,12 @@
   },
   "dark": {
     "bg": "#0d1117",
-    "surface": "#1f1e1d",
-    "fg": "#f2f1ec",
-    "muted": "#a8a69d",
-    "line": "#3a3936",
-    "hover": "#33322f",
-    "you": "#33322f",
+    "surface": "#1f1f1f",
+    "fg": "#f0f0f0",
+    "muted": "#a3a3a3",
+    "line": "#3a3a3a",
+    "hover": "#303030",
+    "you": "#303030",
     "accent": "#f2f1ec",
     "onAccent": "#1f1e1d"
   }

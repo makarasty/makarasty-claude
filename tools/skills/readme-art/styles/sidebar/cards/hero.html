@@ -1,9 +1,8 @@
-<!-- card 1200x560 -->
+<!-- card 1200x524 -->
 <div class="sd">
   <div class="sd-win">
-    <div class="sd-top"><div class="sd-plus"><div class="p1"></div><div class="p2"></div></div><div class="sd-new">New session</div></div>
-    <div class="sd-head">Recents</div>
-    {{#hero.rows}}<div class="sd-row s-{{state}}">{{#mark}}<div class="dot"></div>{{/mark}}<div class="sd-name">{{name}}</div></div>{{/hero.rows}}
+    <div class="sd-head"><div>{{hero.group}}</div><svg class="sd-chev" viewBox="0 0 22 22" width="22" height="22"><path d="M4 8l7 7 7-7" fill="none" stroke="var(--muted)" stroke-width="2.4"/></svg></div>
+    {{#hero.rows}}<div class="sd-row s-{{state}}">{{#mark}}<div class="dot"></div>{{/mark}}<div class="sd-name">{{name}}</div><div class="sd-app"></div></div>{{/hero.rows}}
   </div>
   <div class="sd-notes">{{#hero.rows}}<div class="sd-note s-{{state}}"><div class="tick"></div><div>{{note}}</div></div>{{/hero.rows}}</div>
 </div>

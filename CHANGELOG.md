@@ -1,5 +1,11 @@
 # Changelog
 
+## makarasty-tools 1.20.176 — 2026-12-16
+
+`readme-art`: the `sidebar` style is redrawn after the owner's screenshot of the app on Windows 11 (ground, group head, grey
+dot, shaded circles, the open Selawik font in place of Segoe UI). A PNG under 100 KB is no longer cut to 256 colours: that
+turned the shaded circles flat while its own check still passed.
+
 ## makarasty-tools 1.20.175 — 2026-12-16
 
 fix(report): `check.mts` failed a good page whose question has five options: at 1280 the options stack, and the ones not

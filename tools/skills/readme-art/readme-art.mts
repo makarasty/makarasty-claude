@@ -423,7 +423,8 @@ async function main() {
       const dpr = card === 'social' ? 1 : (theme.dpr ?? 2);
       // takumi's width and height are output pixels; devicePixelRatio scales the CSS layout into them
       const png = await tk.render(html, { ...opts, width: w * dpr, height: H * dpr, devicePixelRatio: dpr, format: 'png' });
-      const img = decodePng(png);
+      // a file already light is left as it is: five small shaded circles turned flat at 0.1 % moved pixels (2026-12-16)
+      const img = png.length > BUDGET.png / 3 ? decodePng(png) : undefined;
       const pal = img ? paletted(img) : undefined;
       // a palette that visibly moves more than 1 pixel in 1000 (a glow, a gradient, a texture) would band; keep 24-bit then
       const small = pal && pal.png.length < png.length && pal.moved <= 0.001 ? pal.png : png;
