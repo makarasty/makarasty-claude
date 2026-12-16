@@ -1,6 +1,25 @@
 # makarasty
 
-Two Claude Code plugins in one marketplace. Install one or both; they are versioned separately.
+Two plugins for Claude Code: a fleet of agents, and everyday tools with guards.
+
+<p>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/hero.dark.svg">
+  <img alt="Three screens. A report page with a cart before and after a fix and the buttons Revert and Keep it. A chat where git push --force is blocked by git-guard. A terminal with the fleet status: 1 of 5 done, 4 in flight." src="docs/readme/hero.light.svg" width="838">
+</picture>
+</p>
+
+| | Many agents, one job | No fix without a failing test | Real browser checks | Blocks dangerous commands |
+|---|:---:|:---:|:---:|:---:|
+| **makarasty** | ✅ | ✅ | ✅ | ✅ |
+| gstack | partly | partly | ✅ | ✅ |
+| Superpowers | partly | partly | ? | ❌ |
+| oh-my-claudecode | ✅ | partly | ? | ? |
+| Agent teams | ✅ | partly | ? | ❌ |
+
+<sub>? means their docs do not say. Checked 2026-12-15, [sources](docs/COMPARE.md).</sub>
+
+Install one or both; they are versioned separately.
 
 - **`makarasty`** (the fleet) runs one job across subagent workers from one chat: a test sweep of a live
   app, a fix run over a backlog, a refactor, a research sweep, a design pass. The coordinator keeps a task

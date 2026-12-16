@@ -1,0 +1,24 @@
+/* Real output of the plugins: the report page is a screenshot, the refusal and the fleet status are their own words, trimmed. */
+.cap { font-size: 32px; font-weight: 600; line-height: 1.25; margin-top: 16px; padding-left: 4px; }
+.chat { display: flex; flex-direction: column; background: var(--surface); border: 2px solid var(--line); border-radius: 16px; padding: 24px; }
+.g-you { align-self: flex-end; background: var(--you); border-radius: 18px 18px 4px 18px; padding: 10px 20px; font-size: 26px; }
+.g-cmd { display: flex; flex-direction: row; align-items: center; gap: 12px; font-family: var(--font-mono); font-size: 25px; font-weight: 700; margin-top: 20px; }
+.g-dot { width: 14px; height: 14px; border-radius: 7px; background: var(--bad); flex-shrink: 0; }
+.g-no { display: flex; flex-direction: column; margin-top: 12px; padding-left: 22px; border-left: 4px solid var(--bad); font-size: 25px; line-height: 1.32; color: var(--bad); }
+.g-h { font-weight: 700; }
+.term4 { display: flex; flex-direction: column; background: var(--term); border: 2px solid #33363d; border-radius: 16px; padding: 22px 24px; font-family: var(--font-mono); font-size: 24px; line-height: 1.5; color: var(--termFg); }
+.f-cmd { color: var(--termMuted); white-space: nowrap; }
+.f-eta { color: var(--termOk); font-weight: 700; white-space: nowrap; }
+.f-row { display: flex; flex-direction: row; justify-content: space-between; white-space: nowrap; }
+.f-c { color: var(--termMuted); }
+.ld { display: flex; flex-direction: column; width: 1200px; height: 1010px; }
+.ld-img { width: 1200px; height: 597px; border: 2px solid #33363d; border-radius: 16px; }
+.ld-two { display: flex; flex-direction: row; gap: 24px; margin-top: 34px; }
+.ld-col { display: flex; flex-direction: column; width: 588px; }
+.chat, .term4 { height: 270px; justify-content: center; }
+
+/* link preview: the name over the same report page, cut by the card's edge */
+.so { position: relative; display: flex; flex-direction: column; width: 1280px; height: 640px; overflow: hidden; padding: 44px 70px 0; }
+.so-name { font-size: 92px; font-weight: 700; letter-spacing: -4px; line-height: 1.1; }
+.so-line { font-size: 38px; color: var(--muted); margin-top: 4px; }
+.so-img { position: absolute; left: 70px; top: 238px; width: 1140px; height: 567px; border: 2px solid #33363d; border-radius: 16px; }

@@ -17,3 +17,11 @@
 .sd-note .tick { width: 56px; height: 4px; border-radius: 2px; background: var(--line); }
 .sd-note.s-work .tick { background: var(--m-work); } .sd-note.s-answer .tick { background: var(--m-answer); } .sd-note.s-step .tick { background: var(--m-step); }
 .sd-note.s-stopped .tick { background: var(--m-stopped); } .sd-note.s-error .tick { background: var(--m-error); }
+
+/* link preview: the name and the same chat list, readable when a messenger shrinks it */
+.so { display: flex; flex-direction: row; align-items: center; justify-content: space-between; width: 1280px; height: 640px; padding: 0 70px; }
+.so-l { display: flex; flex-direction: column; width: 560px; }
+.so-name { font-size: 104px; font-weight: 700; letter-spacing: -4px; line-height: 1.1; }
+.so-line { font-size: 44px; line-height: 1.25; color: var(--muted); margin-top: 16px; }
+.so-win { display: flex; flex-direction: column; width: 520px; background: var(--surface); border: 2px solid var(--line); border-radius: 22px; padding: 22px 18px; }
+.so-win .sd-row { height: 76px; } .so-win .sd-name { font-size: 36px; } .so-win .dot { width: 34px; height: 34px; border-radius: 17px; }

@@ -1,5 +1,12 @@
 # Changelog
 
+## makarasty-tools 1.20.174 — 2026-12-16
+
+The owner picked the README looks (fourth round): the sidebar for stacklight, her name alone for Kaguya, one big screen with
+two small ones for makarasty. `readme-art` keeps only the `sidebar` style and gains its social picture; `turns`, `stadium`
+and `scoreboard` are gone. Kaguya's and makarasty's styles live in their own repos under `docs/readme/style`. This README
+opens with the picture and a comparison table; every cell's source is in `docs/COMPARE.md`.
+
 ## makarasty-tools 1.20.173 — 2026-12-16
 
 New skill `readme-art`: README pictures from code (takumi-js, no browser), light and dark, as outlined SVG and PNG, with

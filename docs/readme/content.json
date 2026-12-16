@@ -1,0 +1,48 @@
+{
+  "name": "makarasty",
+  "style": "style",
+  "cards": [
+    "hero",
+    "social"
+  ],
+  "hero": {
+    "real": {
+      "guard": {
+        "you": "push my branch",
+        "cmd": "git push --force",
+        "head": "Blocked by makarasty-tools git-guard",
+        "why": "git push --force overwrites commits on the remote"
+      },
+      "fleet": {
+        "cmd": "fleet.sh status checkout-audit",
+        "eta": "1 of 5 done, 4 in flight, 0 left",
+        "rows": [
+          {
+            "t": "address-form",
+            "c": "chip 01"
+          },
+          {
+            "t": "coupon-rules",
+            "c": "chip 03"
+          },
+          {
+            "t": "order-emails",
+            "c": "chip 04"
+          },
+          {
+            "t": "payment-retry",
+            "c": "chip 02"
+          }
+        ]
+      },
+      "caps": {
+        "page": "You pick from before and after",
+        "guard": "Dangerous commands are refused",
+        "fleet": "Many agents share one job"
+      }
+    }
+  },
+  "social": {
+    "line": "A fleet of agents and everyday tools for Claude Code"
+  }
+}

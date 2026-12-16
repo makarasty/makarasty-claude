@@ -1,5 +1,5 @@
 {
-  "about": "Turns: one chat through one job, four moments left to right. The message on top, the same sidebar title under it with its circle changing.",
+  "about": "Lead: the report page the owner picks from, large; the guard and the fleet status small under it.",
   "display": "Geist",
   "body": "Geist",
   "fonts": [
@@ -24,21 +24,56 @@
       "weight": 700
     }
   ],
+  "images": {
+    "page": "art/full.jpg"
+  },
+  "contrast": [
+    [
+      "fg",
+      "bg"
+    ],
+    [
+      "muted",
+      "bg"
+    ],
+    [
+      "fg",
+      "surface"
+    ],
+    [
+      "muted",
+      "surface"
+    ],
+    [
+      "bad",
+      "surface"
+    ],
+    [
+      "termFg",
+      "term"
+    ],
+    [
+      "termMuted",
+      "term"
+    ]
+  ],
   "vars": {
-    "radius": "14px",
-    "pad": "0px",
-    "display-weight": "600"
+    "pad": "0px"
   },
   "light": {
     "bg": "#ffffff",
     "surface": "#faf9f5",
     "fg": "#1f1f1d",
     "muted": "#63625c",
-    "line": "#dedcd3",
-    "hover": "#eceae1",
+    "line": "#d5d3ca",
     "you": "#eceae1",
+    "bad": "#b3261e",
     "accent": "#1f1f1d",
-    "onAccent": "#ffffff"
+    "onAccent": "#ffffff",
+    "term": "#0c0d11",
+    "termFg": "#ededea",
+    "termMuted": "#a3a39c",
+    "termOk": "#b6f04a"
   },
   "dark": {
     "bg": "#0d1117",
@@ -46,9 +81,13 @@
     "fg": "#f2f1ec",
     "muted": "#a8a69d",
     "line": "#3a3936",
-    "hover": "#33322f",
     "you": "#33322f",
+    "bad": "#ff8a80",
     "accent": "#f2f1ec",
-    "onAccent": "#1f1e1d"
+    "onAccent": "#1f1e1d",
+    "term": "#0c0d11",
+    "termFg": "#ededea",
+    "termMuted": "#a3a39c",
+    "termOk": "#b6f04a"
   }
 }

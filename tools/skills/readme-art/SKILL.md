@@ -25,13 +25,12 @@ else is not done. Look at every PNG it wrote before showing it: the checks canno
 - `content.json`: the repo's words. `name`, `style`, `palette` (optional `{light:{..}, dark:{..}}` overrides: the
   re-colour), and one object per card: `hero` (`lead` plus one scene: `sidebar`, `exchange` or `pipeline`),
   `features`, `compare`, `flow`, `terminal`, `social`; an optional `guards` (same shape as `compare`) draws a second
-  table in the compare look, for rivals that meet yours on one axis only. The three in
-  `.cache/readme-art/*/content.json` of this repo show every field.
+  table in the compare look, for rivals that meet yours on one axis only. Live ones: `docs/readme/content.json` in this repo,
+  in stacklight and in Kaguya.
 - A style is a folder: `theme.json` (fonts as files, `light` and `dark` palettes, `vars` for shape) and optional
   `style.css`; a `cards/` or `cards/partials/` file there replaces the shared one in `${CLAUDE_SKILL_DIR}/cards/`.
-  Styles here: sidebar (the Claude desktop sidebar with its circles explained), turns (one chat in four moments), stadium and
-  scoreboard (LED boards). A repo keeps its own style folder and names its path: Kaguya's name, bubble and stamps and
-  makarasty's strip, lead and callouts live in `.cache/readme-art/<repo>/styles/` until the owner picks (2026-12-16).
+  Style here: sidebar (the Claude desktop sidebar with its circles explained; stacklight's). A repo keeps its own style folder
+  and names its path: `docs/readme/style` in Kaguya and in this repo, picked by the owner on 2026-12-16.
 - A picture (character art, a key visual): `"images": { "<key>": "art/file.jpg" }` in theme.json, named in a template as
   `<img src="<key>">`. Size and compress it for the card first (JPEG, or WebP with alpha): the SVG embeds the bytes.
 - Templates use only `var(--...)` for colour and `{{field}}`, `{{#list}}..{{/list}}`, `{{^x}}..{{/x}}`, `{{> partial}}`,
