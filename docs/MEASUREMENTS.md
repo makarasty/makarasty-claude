@@ -2946,4 +2946,5 @@ about in the box; his words asking for a separate session bring a note on that t
 - **Read with care:** one run per arm; the 7 cases were picked after the fact, and the packet's prompt names the kinds of defect M94
   drew from these same commits, which the native review does not get; point figures carry other chats' use and whole-number
   rounding. Terra, Luna and Astra on UI against Opus are not measured.
+- **Decision (the owner, 2026-12-17):** Astra runs the native review too, Sol is not used for now; a newer Sol goes through this bench first.
 - **Rule:** `codex` (defaults, table), `review` section 3. Status: current.

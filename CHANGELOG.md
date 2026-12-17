@@ -1,5 +1,10 @@
 # Changelog
 
+## makarasty-tools 1.20.182 — 2026-12-17
+
+- **`codex` runs Astra for every job, the native review included** (the owner, 2026-12-17). Sol, Terra and Luna run only when named with
+  `--model`; a newer Sol is measured on the review bench before it is offered.
+
 ## makarasty-tools 1.20.181 — 2026-12-17
 
 Astra (GPT-6.3 in Codex) is used more and for less of the limit (the owner, 2026-12-17: a strong model for analysis, review, UI,

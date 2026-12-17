@@ -101,7 +101,7 @@ diffs). One run per case and briefs written after a first look at the same cases
   treated as maybe-delivered; a failed read that wipes what it could not read; a branch that exits 0 with no
   record written.
 
-### Codex (Astra or Sol, another vendor's models) on every diff with code in it (not with `--quick`)
+### Codex (Astra, another vendor's model) on every diff with code in it (not with `--quick`)
 
 First round only, before your own pass, with `run_in_background`: `node "${CLAUDE_SKILL_DIR}/../codex/codex.mts" review` with
 - nothing named: `--base <default>` (it takes the uncommitted work too); one commit: `--commit <sha>`;

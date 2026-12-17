@@ -48,19 +48,17 @@ node "${CLAUDE_SKILL_DIR}/codex.mts" image <folder>/<name>.png --from <prompt fi
 
 ## Model and effort
 
-Leave both out: the script runs Astra at medium, and the native review on Sol at high. Of 9 known bugs, one run each [M135]:
+Leave both out: the script runs the newest Astra, at medium, and at high for the native review. Of 9 known bugs, one run each [M135]:
 
 | Run | Caught | Other findings real / wrong | Points of the 5-hour window |
 |---|---|---|---|
-| Sol high, native review | 7 | 36 / 1 | about 3 |
-| Astra high, native review | 7 | 34 / 1 | about 4.5 |
-| Astra high, packet | 6 | 50 / 7 | about 2.5 |
-| Astra medium, packet (8 bugs: one case not run) | 6 | 24 / 4 | about 1.5 |
-| Sol high, packet | 6 | 43 / 5 | about 1.5-2 |
+| Native review, high | 7 | 34 / 1 | about 4.5 |
+| Packet, high | 6 | 50 / 7 | about 2.5 |
+| Packet, medium (8 bugs: one case not run) | 6 | 24 / 4 | about 1.5 |
 
 `--effort high` for money, permissions, security, deletion, patient data, or a question you could not settle yourself.
-`--model astra` on a native review only for a contested or very costly change. Terra and Luna are cheaper and not measured here: `--model luna` for bulk
-sorting or extraction when Claude's own limit is the problem. Never a fast tier (the owner, 2026-12-17).
+`--model sol`, `terra` or `luna` only when the person names it: the owner wants Astra and not Sol for now (2026-12-17). When a newer
+Sol ships, run it on the review bench (`codex@sol@high`) and offer it with the numbers. Never a fast tier (the owner, 2026-12-17).
 
 ## Data
 

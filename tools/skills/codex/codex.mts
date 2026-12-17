@@ -11,7 +11,7 @@
 //                                            tools (packet.mts); --path narrows it, --from adds what the diff does not show,
 //                                            --head with --base reads a branch that is not checked out
 //   image  <out.png|.jpg|.webp> --from FILE  the picture FILE describes, copied to <out>
-//   common: --model M (default: the first model Codex's picker lists, Sol for the native review; astra, sol, terra or luna = the newest of that
+//   common: --model M (default: the newest Astra; astra, sol, terra or luna = the newest of that
 //           family) --effort minimal|low|medium|high|xhigh (default medium, the native review high, image low) --timeout MIN (ask/review 20, image 10; at most 120) --force (run past the budget)
 //           --private-ok (let Codex read a repo that keeps private data, or see its pictures; only on the person's word)
 //           --made-up (the attached pictures, sound or video show no real person's data: a mockup, seeded test data)
@@ -823,10 +823,10 @@ async function main(argv: readonly string[]): Promise<number> {
   if (leak !== undefined) return fail(2, `refused: ${leak}. Take it out of the prompt file and run again.`);
 
   const before = await readAll(cli, home);
-  // The native review runs on Sol: on 9 known bugs it found as much as Astra for about two thirds of the points [M135].
+  // Astra for every job: the owner does not want Sol for now (2026-12-17), though it measured as good on the native review [M135].
   const family = /^(astra|sol|terra|luna)$/u;
   if (o.model !== undefined && family.test(o.model) && pickModel(home, o.model) === undefined) return fail(4, `Codex lists no ${o.model} model now; leave --model out`);
-  const want = o.model ?? (verb === 'review' && !packet ? 'sol' : 'astra');
+  const want = o.model ?? 'astra';
   const model = family.test(want) ? (pickModel(home, want) ?? pickModel(home)) : want;
   const points = verb === 'ask' || packet ? promptPoints(prompt.length, model) : (COST[verb] ?? 1);
   const inflight = INFLIGHT();
