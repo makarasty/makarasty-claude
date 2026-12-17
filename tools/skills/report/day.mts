@@ -8,7 +8,7 @@ import { closeSync, existsSync, mkdirSync, openSync, readFileSync, renameSync, s
 import { homedir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { STATUS_MARKS } from '../../hooks/status-marks.mts';
-import { askTag, jsonIn, metaTag, pageHtml, partsOf, runtime, styles } from './shell.mts';
+import { allBetween, askTag, jsonIn, metaTag, pageHtml, partsOf, runtime, styles } from './shell.mts';
 import type { Parts } from './shell.mts';
 import { withPosters } from './poster.mts';
 
@@ -36,7 +36,20 @@ interface Section {
   readonly block: string;
 }
 
-const BLOCK = /<!--sec ([0-9a-f]+)-->\n([\s\S]*?)\n<!--\/sec-->/gu;
+/** Each section block whole, with its key; by index, as a lazy regex over a day page of 10+ MB overflowed the stack (2026-12-17). */
+const blocks = (html: string): { block: string; key: string }[] => {
+  const out: { block: string; key: string }[] = [];
+  for (let at = html.indexOf('<!--sec '); at >= 0; at = html.indexOf('<!--sec ', at + 1)) {
+    const head = /<!--sec ([0-9a-f]+)-->\n/uy;
+    head.lastIndex = at;
+    const key = head.exec(html)?.[1];
+    const end = key === undefined ? -1 : html.indexOf('\n<!--/sec-->', at);
+    if (key === undefined || end < 0) continue;
+    out.push({ block: html.slice(at, end + '\n<!--/sec-->'.length), key });
+    at = end;
+  }
+  return out;
+};
 const attr = (block: string, name: string): string => unesc(new RegExp(`^[^>]* data-${name}="([^"]*)"`, 'u').exec(block.slice(block.indexOf('<section')))?.[1] ?? '');
 
 /** What a person calls the project a chat works in: the first heading of its CLAUDE.md, else the folder's name. */
@@ -72,7 +85,7 @@ function pageOf(block: string): string {
   const old = / srcdoc="([^"]*)"/u.exec(block)?.[1];
   if (old !== undefined && !block.includes('class="sec-meta"')) return unesc(old);
   const from = block.indexOf('<div class="sec-rest">');
-  const meta = /<script type="application\/json" class="sec-meta">([\s\S]*?)<\/script>/u.exec(block)?.[1] ?? '{}';
+  const meta = allBetween(block, '<script type="application/json" class="sec-meta">', '</script>')[0] ?? '{}';
   return pageHtml({
     lang: 'ru',
     tab: `${/"title":"([^"]*)"/u.exec(meta)?.[1] ?? 'Report'}: ${esc(attr(block, 'title'))}`,
@@ -80,7 +93,7 @@ function pageOf(block: string): string {
     chat: esc(attr(block, 'chat')),
     account: esc(attr(block, 'account')),
     meta,
-    asks: [...block.slice(0, from).matchAll(/<script type="text\/plain" class="ask-src">([\s\S]*?)<\/script>/gu)].map((m) => m[1] ?? ''),
+    asks: allBetween(block.slice(0, from), '<script type="text/plain" class="ask-src">', '</script>'),
     rest: block.slice(from + '<div class="sec-rest">'.length, block.lastIndexOf('</div></section>')),
   });
 }
@@ -88,11 +101,10 @@ function pageOf(block: string): string {
 /** The sections of a day page; one written before 2026-12-16 held each chat's page in a frame and is converted here. */
 export function parse(html: string): Section[] {
   const day = /<body [^>]*data-day="([^"]*)"/u.exec(html)?.[1] ?? '';
-  return [...html.matchAll(BLOCK)].map((m) => {
-    const block = m[0];
+  return blocks(html).map(({ block, key }) => {
     const chat = attr(block, 'chat');
     const title = attr(block, 'title');
-    if (block.includes('class="sec-meta"')) return { key: m[1] ?? '', chat, title, block };
+    if (block.includes('class="sec-meta"')) return { key, chat, title, block };
     return section(chat, title, pageOf(block), `${day} ${/ · (\d\d:\d\d)<\/small>/u.exec(block)?.[1] ?? ''}`.trim(), '');
   });
 }
@@ -186,7 +198,7 @@ export function mergeDay(dir: string, chat: string, title: string, page: string,
 
 /** The chat pages inside a day page, as built (for the page check). */
 export const dayPages = (html: string): { chat: string; page: string }[] =>
-  [...html.matchAll(BLOCK)].map((m) => ({ chat: attr(m[0], 'chat'), page: pageOf(m[0]) }));
+  blocks(html).map(({ block }) => ({ chat: attr(block, 'chat'), page: pageOf(block) }));
 
 /** Why a page on the Desktop is named wrong, or '' when it is fine (or not one of this skill's pages). */
 export function nameProblem(file: string, html: string): string {

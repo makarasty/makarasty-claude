@@ -39,9 +39,21 @@ ${p.asks.map(askTag).join('\n')}
 ${runtime()}</body></html>
 `;
 
+/** Every text between `open` and the next `close`. Not a lazy regex: on a page of several MB of inlined media it overflowed the stack (2026-12-17). */
+export const allBetween = (text: string, open: string, close: string): string[] => {
+  const out: string[] = [];
+  for (let at = text.indexOf(open); at >= 0; at = text.indexOf(open, at)) {
+    const end = text.indexOf(close, at + open.length);
+    if (end < 0) break;
+    out.push(text.slice(at + open.length, end));
+    at = end + close.length;
+  }
+  return out;
+};
+
 /** The parts of a page pageHtml wrote, or null for any other HTML. */
 export function partsOf(html: string): Parts | null {
-  const meta = /<script type="application\/json" id="meta">([\s\S]*?)<\/script>/u.exec(html)?.[1];
+  const [meta] = allBetween(html, '<script type="application/json" id="meta">', '</script>');
   const from = html.indexOf('<div id="rest">');
   const to = html.indexOf('</div>\n<script>', from);
   if (meta === undefined || from < 0 || to < 0) return null;
@@ -53,7 +65,7 @@ export function partsOf(html: string): Parts | null {
     chat: /<body [^>]*data-chat="([^"]*)"/u.exec(head)?.[1] ?? '',
     account: /<body [^>]*data-account="([^"]*)"/u.exec(head)?.[1] ?? '',
     meta,
-    asks: [...head.matchAll(/<script type="text\/plain" class="ask-src">([\s\S]*?)<\/script>/gu)].map((m) => m[1] ?? ''),
+    asks: allBetween(head, '<script type="text/plain" class="ask-src">', '</script>'),
     rest: html.slice(from + '<div id="rest">'.length, to),
   };
 }

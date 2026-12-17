@@ -14,7 +14,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import type { BuildOptions, BuildResult } from './report.mts';
 import { build as rawBuild, chartSvg } from './report.mts';
 import { plan, parseClip } from './clipfit.mts';
-import { dayName, dayPages, isBusy, mergeDay, nameProblem, parse, render, retryBusy } from './day.mts';
+import { dayName, dayPages, isBusy, mergeDay, nameProblem, parse, render, retryBusy, section } from './day.mts';
 import { findFfmpeg } from './record.mts';
 import { mostDifferent, withPosters } from './poster.mts';
 import { encodeRaw } from './crop.mts';
@@ -387,6 +387,8 @@ const oldPage = `<body data-day="2026-12-11"><main>
 </main></body>`;
 const converted = render('2026-12-11', parse(oldPage));
 check('day: a page of the old kind (frames) is converted, its time kept', converted.includes('data-chat="Чат Я"') && converted.includes('data-at="2026-12-11 14:05"') && dayPages(converted)[0]?.page.includes('Добавлено потом') === true && !converted.includes('srcdoc="&lt;'), converted.slice(0, 300));
+const big = render('2026-12-17', [...parse(dayHtml), section('Чат В', 'Большой', ownPage.replace('<div id="rest">', `<div id="rest"><p>${'x'.repeat(12_000_000)}</p>`), '2026-12-17 12:00', '')]);
+check('day: a day page of 12 MB is read back section by section (a lazy regex overflowed the stack, 2026-12-17)', parse(big).length === 3 && dayPages(big)[2]?.page.includes('x'.repeat(1000)) === true);
 // Windows: a lock pending delete or a page held by Defender answers EPERM, EACCES or EBUSY.
 const busy = (code: string): Error => Object.assign(new Error(code), { code });
 let tries = 0;

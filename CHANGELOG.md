@@ -1,5 +1,11 @@
 # Changelog
 
+## makarasty-tools 1.20.179 — 2026-12-17
+
+`report`: a day page of 10+ MB is read again. A report with many inlined screens (about 10 MB) made the next write and
+`check.mts` fail with "Maximum call stack size exceeded": the lazy regexes that cut the page into sections, its meta and
+its asks recursed on that size. They are cut by index now (`shell.mts`, `day.mts`); a self-test case reads a 12 MB day page back.
+
 ## makarasty-tools 1.20.178 — 2026-12-16
 
 `report` section 7, the walk in the running app: strict work, and a screen built from the owner's mockup picks, stays open until
