@@ -2948,3 +2948,19 @@ about in the box; his words asking for a separate session bring a note on that t
   rounding. Terra, Luna and Astra on UI against Opus are not measured.
 - **Decision (the owner, 2026-12-17):** Astra runs the native review too, Sol is not used for now; a newer Sol goes through this bench first.
 - **Rule:** `codex` (defaults, table), `review` section 3. Status: current.
+
+## M136 — The council's first run, on its own skill (2026-12-17)
+- **Why:** the owner asked twice for a council of models from different makers (2026-11-20, 2026-12-17). The public skill it
+  follows asks three makers' flagships to score N/10 and loops until all reach N; M83 showed scoring loops do not converge,
+  so this one asks for a pick and evidence, with a second round only where seats split.
+- **Method:** one brief (question, material, the owner's settled decisions, read only) to Opus and Fable as Explore agents
+  at high effort and to Astra through `codex.mts ask --effort high`, started together.
+- **Result:** Astra's seat empty: refused before any model call, the 5-hour window at 71% against a stop of 70. Opus: SHIP
+  WITH CHANGES, 4 points, 105 s, 76K tokens; Fable: SHIP WITH CHANGES, 5 points, 201 s, 84K tokens. Both found, apart: the
+  seats were not told to stay read only, `--fix` spent one Astra ask per fix, routing beside redteam was untested, the
+  ledger cited a missing entry. Fable alone: say "only when asked"; read the limit before starting, and name an empty seat in
+  the decision line. Opus alone: none. All 9 checked in the files: 9 held, all fixed.
+- **Not measured:** the council against one judge (Kaguya, one Astra ask) on the same questions; a run with Astra's seat
+  filled; routing: `route.mts` on the council, redteam, review, codex and kaguya cases could not run, the headless account
+  was at its weekly limit (resets 2026-12-21).
+- **Rule:** `council`. Status: current.

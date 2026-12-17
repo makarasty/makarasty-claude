@@ -295,4 +295,11 @@
 {"id":"codex-neg-2","text":"сделай обложку для README","gold":"makarasty-tools:readme-art","lang":"ru","style":"near-miss"},
 {"id":"codex-neg-3","text":"сделай видео про наш плагин, нужна картинка на заставку","gold":"makarasty-tools:video","lang":"ru","style":"near-miss"},
 {"id":"codex-neg-4","text":"проверь ветку на баги","gold":"makarasty-tools:review","lang":"ru","style":"near-miss"},
-{"id":"codex-neg-5","text":"дай второе мнение по этому решению","gold":"kaguya:kaguya","lang":"ru","style":"near-miss"}]
+{"id":"codex-neg-5","text":"дай второе мнение по этому решению","gold":"kaguya:kaguya","lang":"ru","style":"near-miss"},
+{"id":"council-ru-1","text":"собери консилиум по этому плану","gold":"makarasty-tools:council","lang":"ru","style":"terse"},
+{"id":"council-ru-2","text":"пусть разные модели посмотрят этот экран и скажут, что думают, и астра тоже","gold":"makarasty-tools:council","lang":"ru","style":"goal"},
+{"id":"council-en-1","text":"run a council on this decision, all the models","gold":"makarasty-tools:council","lang":"en","style":"terse"},
+{"id":"council-neg-1","text":"спроси астру про этот план","gold":"makarasty-tools:codex","lang":"ru","style":"near-miss"},
+{"id":"council-ru-3","text":"хочу ревью с разных сторон, чтобы мы использовали мнение других моделей тоже","gold":"makarasty-tools:council","lang":"ru","style":"goal"},
+{"id":"council-neg-2","text":"пусть несколько агентов с разных сторон попробуют развалить мою схему","gold":"makarasty-tools:redteam","lang":"ru","style":"near-miss"},
+{"id":"council-neg-3","text":"проверь эту ветку на баги перед мержем","gold":"makarasty-tools:review","lang":"ru","style":"near-miss"}]

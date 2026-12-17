@@ -1,5 +1,12 @@
 # Changelog
 
+## makarasty-tools 1.20.183 — 2026-12-17
+
+- **New `council` skill** (the owner, 2026-11-20 and 2026-12-17, after the council skill in t3dotgg/tstack): Fable, Opus and Astra
+  answer the same question about a plan, decision, screen or finished work alone, each from its own side; this chat checks every
+  point at its source; a second round only where they split on something that changes the decision, no score loop [M83]. Astra's
+  window is read first, and an empty seat is named in the decision line. Only when asked [M136].
+
 ## makarasty-tools 1.20.182 — 2026-12-17
 
 - **`codex` runs Astra for every job, the native review included** (the owner, 2026-12-17). Sol, Terra and Luna run only when named with
