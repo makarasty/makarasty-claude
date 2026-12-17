@@ -1,6 +1,6 @@
 import { expect, mock, test } from 'claude-code/testing'
 import type { On } from 'claude-code'
-import { BOX, NOTE, PROPOSED } from './cards.ts'
+import { BOX, NOTE, PROPOSED, START_NOW } from './cards.ts'
 import { promptInput } from './test-events.ts'
 import { fieldsOf } from './narrow.mts'
 
@@ -65,10 +65,15 @@ test('a wrap_up that leaves an open card unasked is sent back once; one that ask
   expect((await $.tool.call(wrap())).deny).toBeUndefined()
   await $.tool.call(propose('Follow-up G'))
   const g = `task_c${n}`
-  expect((await $.tool.call({ ...wrap('Запустить новую сессию «Follow-up G»?'), recap: 'Карточка Follow-up G ждёт.' })).deny).toBeUndefined()
+  // an ask about the card is the same question twice: sent back; a recap that names it and asks nothing passes
+  expect((await $.tool.call({ ...wrap('Запустить новую сессию «Follow-up G»?'), recap: 'Карточка Follow-up G ждёт.' })).deny).toBe(BOX([[g, 'Follow-up G']]))
+  await $.tool.call(propose('Follow-up K'))
+  const k = `task_c${n}`
+  expect((await $.tool.call({ ...wrap(), recap: 'Карточка Follow-up K ждёт клика.' })).deny).toBeUndefined()
   await $.tool.call(propose('Follow-up H'))
   await $.tool.call({ tool: 'mcp__ccd_session__dismiss_task', task_id: `task_c${n}` })
   await $.tool.call({ tool: 'mcp__ccd_session__dismiss_task', task_id: g })
+  await $.tool.call({ tool: 'mcp__ccd_session__dismiss_task', task_id: k })
   expect((await $.tool.call(wrap())).deny).toBeUndefined()
 })
 
@@ -86,4 +91,14 @@ test('the reminder-only and plugin prompts are not his turn', async ($, on) => {
   await $.tool.call(propose('E'))
   expect((await $.prompt.submit(promptInput({ text: '<system-reminder>\nLinked sessions now: x\n</system-reminder>', origin: { kind: 'composer' } }))).context ?? []).toEqual([])
   expect((await $.prompt.submit(promptInput({ text: 'The inbox plugin sent a message: hi', origin: { kind: 'composer' } }))).context ?? []).toEqual([])
+})
+
+test('his words asking for a separate session bring the start-now note on that turn only', async ($, on) => {
+  app(on)
+  expect((await $.prompt.submit(typed('исправление запустить в отдельной сессии, если лимита не хватит'))).context?.at(-1)).toBe(START_NOW)
+  expect((await $.prompt.submit(typed('Run the fix in a separate session'))).context?.at(-1)).toBe(START_NOW)
+  expect((await $.prompt.submit(typed('Можно составить план, а исправление запустить отдельно'))).context?.at(-1)).toBe(START_NOW)
+  for (const t of ['сделай отдельный файл для отчёта', 'новая задача', 'в отдельном блоке'])
+    expect((await $.prompt.submit(typed(t))).context ?? []).not.toContain(START_NOW)
+  expect((await $.prompt.submit(promptInput({ text: '<task-notification>\nstart a separate session\n</task-notification>', origin: { kind: 'task-notification' } }))).context ?? []).not.toContain(START_NOW)
 })

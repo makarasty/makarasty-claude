@@ -13,24 +13,31 @@ export const NOTE = (cards: [string, string][]) =>
   'standing answer (2026-12-08): a needed card is started by you, not left for his click. For each one: still needed ' +
   'and no other chat has it → start_session with proposal_id and nothing else, now; stale or done → dismiss_task.'
 
-// A card proposed on a turn he did not begin waited in the transcript until he happened to type there: the Eligibility
-// relaunch card of 2026-12-09 was proposed on a subagent's hand-back, the chat then did the hub's next task itself and
-// left it, and he found it by chance («Я бы её никогда в жизни не нашёл ... лучше ... останавливаться и ждать меня»).
-// So the turn's wrap_up is sent back once while a card is open and its ask does not name it: dismiss it, start it, or
-// ask him in the end-of-turn box, which marks the chat as waiting on him; his answer there is his own message. A chat
-// the inbox watches is left alone: its card is already an inbox item on his phone, and an ask would be the same twice.
-const ask = (cards: [string, string][]) => cards.map(([, t]) => `«Запустить новую сессию «${t}»?»`).join(' / ')
+// A card proposed on a turn he did not begin cannot be started by the chat (the app refuses). The 2026-12-09 fix had the
+// chat ask about it in the end-of-turn box; owner, 2026-12-17: «спрашиваешь, запустить ли сессию ... хотя по факту я
+// запустил сессию», the card and the ask are one thing twice. Of 9 such asks since 12-09 he clicked the card in 6, and
+// in 2 his answer still could not start it [M134]. So the card is the question: proposed last, named in the recap and the
+// final line, never asked about. A chat the inbox watches is left alone: its card is already an inbox item on his phone.
+const named = (title: string) =>
+  `name it in the recap and in the final message's last line («карточка «${title}» прямо над этим сообщением»), and ask ` +
+  'nothing about it in wrap_up: the card is the question, and his click on it starts the session'
 export const PROPOSED = (title: string) =>
-  `This turn did not begin with the owner's own message, so the app will not start "${title}" now and the card only ` +
-  `waits in this transcript, where he does not look. End this turn with wrap_up blocked: true and the ask ${ask([['', title]])}, ` +
-  'buttons «Запусти» first and «Не надо», and a recap naming the card and what that session will do; then start it with ' +
-  'proposal_id when he says yes. If this chat does the work itself after all, or it goes stale, dismiss_task at once.'
+  `This turn did not begin with the owner's own message, so the app will not start "${title}" now. Make the card the ` +
+  `last thing of this turn and ${named(title)}. If this chat does the work itself after all, or it goes stale, ` +
+  'dismiss_task at once.'
 export const BOX = (cards: [string, string][]) =>
-  `Not finished: ${cards.map(([id, t]) => `"${t}" (${id})`).join(', ')} still wait${cards.length === 1 ? 's' : ''} for a click ` +
-  'on a card the owner does not see. Before wrap_up, for each: done here or no longer needed → dismiss_task; needed and ' +
-  "this turn began with his own message → start_session with proposal_id and nothing else; needed on any other turn (the app " +
-  `refuses a start there) → wrap_up with blocked: true, the ask ${ask(cards)}, buttons «Запусти» first and «Не надо», and a ` +
-  'recap naming the card and what that session will do.'
+  `Not finished: ${cards.map(([id, t]) => `"${t}" (${id})`).join(', ')} still wait${cards.length === 1 ? 's' : ''} for a click. ` +
+  'For each: done here or no longer needed → dismiss_task; needed and this turn began with his own message → ' +
+  'start_session with proposal_id and nothing else; needed on any other turn (the app refuses a start there) → ' +
+  named(cards.map(([, t]) => t).join('», «')) + '.'
+
+// His words asking for a separate session are the one turn the app lets a chat start it; on 2026-12-17 the chat put it
+// off to a turn a subagent began, the start was refused, and he had to click a card [M134].
+export const SEPARATE = /(отдельн|нов|окрем)\S*\s+(сесси|сесі|чат)|запуст\S*\s+(отдельно|окремо)|separate\s+(session|chat)|new\s+session|side\s+session/iu
+export const START_NOW =
+  'He asks here for work in a separate session. Start it on this turn (start_session, initiation "user_asked"), even ' +
+  "when it needs this chat's work first: its brief says what to wait for (a commit on a branch, a file) and polls for it in the " +
+  'background. A later turn a notice begins cannot start it, and a card left there costs him a click.'
 
 const pending = new Map<string, string>() // task_id → title, cards of this process not started or dismissed yet
 const boxed = new Set<string>() // cards whose wrap_up was already sent back once: never a loop
@@ -44,8 +51,9 @@ export const register: Register = (on) => {
     if (e.turnId !== undefined) return next(e) // delivered into a running turn: the turn keeps its origin
     const kind = e.origin?.kind
     typed = (kind === 'composer' || kind === 'bridge') && ownWords(e.text) !== '' && !PLUGIN_FRAME.test(e.text)
-    if (!typed || !pending.size || (await off($))) return next(e)
-    return next({ ...e, context: [...(e.context ?? []), NOTE([...pending])] })
+    if (!typed || (await off($))) return next(e)
+    const notes = [...(pending.size ? [NOTE([...pending])] : []), ...(SEPARATE.test(ownWords(e.text)) ? [START_NOW] : [])]
+    return notes.length ? next({ ...e, context: [...(e.context ?? []), ...notes] }) : next(e)
   }).catch((_$, e, next) => next(e))
 
   on('tool.call', { tool: /^mcp__ccd_session__(start_session|dismiss_task)$/u }, async ($, e, next) => {
@@ -64,8 +72,9 @@ export const register: Register = (on) => {
 
   on('tool.call', { tool: 'mcp__ccd_turn__wrap_up' }, async ($, e, next) => {
     if (e.agentId !== undefined || !pending.size) return next(e)
-    const said = asText(field(e, 'ask')).toLowerCase()
-    const open = [...pending].filter(([id, t]) => !boxed.has(id) && !(t && said.includes(t.toLowerCase())))
+    const asked = asText(field(e, 'ask')).toLowerCase()
+    const told = asText(field(e, 'recap')).toLowerCase()
+    const open = [...pending].filter(([id, t]) => !boxed.has(id) && t !== '' && (!told.includes(t.toLowerCase()) || asked.includes(t.toLowerCase())))
     if (!open.length || (await off($)) || (await filesCards($).catch(() => false))) return next(e)
     for (const [id] of open) boxed.add(id)
     return { deny: BOX(open) }

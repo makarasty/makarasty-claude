@@ -1,5 +1,15 @@
 # Changelog
 
+## makarasty-tools 1.20.180 — 2026-12-17
+
+- **A session card is its own question.** A chat that proposed a card on a turn it could not start it was told (1.20.119)
+  to also ask «Запустить новую сессию?» in the end-of-turn box; the owner clicked the card and then still faced the
+  question («спрашиваешь, запустить ли сессию ... по факту я запустил сессию»). Of 9 such asks since 12-09 he clicked the
+  card in 6, and in 2 his answer still could not start it [M134]. Now `cards.ts` has the chat propose the card last,
+  name it in the recap and the final line, and ask nothing about it; a wrap_up that asks about an open card, or does
+  not name it, is sent back once. His words asking for a separate session (Russian, Ukrainian,
+  English) bring a note on that turn only: start it now, its brief waiting for this chat's work. Docs: COMPLAINTS C58.
+
 ## makarasty-tools 1.20.179 — 2026-12-17
 
 `report`: a day page of 10+ MB is read again. A report with many inlined screens (about 10 MB) made the next write and

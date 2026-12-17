@@ -2898,3 +2898,17 @@ back if corrections rise. `docs/CONTEXT.md`.
   The brief to another chat names the running app: 1 of 3 without, 3 of 3 with. A small fix asks nothing: 5 of 6 without, 6 of 6 with.
 - **Limits:** four prompts written for this rule and tuned on one of them, small sample, one model.
 - **Rule:** `gates.ts` `delivery`, `report` section 7 (R167). Status: current.
+
+## M134 — Session cards asked about in the end-of-turn box (2026-12-17)
+- **Source:** main transcripts under `~/.claude/projects/*` changed since 2026-12-09 12:00 UTC (2,637 files); every
+  `start_session` with `initiation` "own_initiative" that got a task id, whether a later `wrap_up` ask named its title,
+  and its fate: clicked (the app's "started your proposal" note), started by the chat with `proposal_id`, dismissed, left.
+- **17 cards:** clicked 10, dismissed 3, started by the chat 1, start refused 3 (twice "this turn runs an automated
+  event", once the auto-mode classifier).
+- **The 9 asked about in the box (the 1.20.119 rule):** he clicked the card in 6; the chat started it on his answer in 1;
+  in 2 the chat's start on his answer was still refused as an automated turn.
+- **Owner, 2026-12-17:** the card and the question are one thing twice; he clicked the card, then had to answer the box.
+**Rule:** `cards.ts` makes the card the question: proposed last, named in the recap and the final line, never asked
+about in the box; his words asking for a separate session bring a note on that turn: start it now, even when it must wait.
+**Status:** hook tests; the scan is a one-off script, not kept.
+
