@@ -2912,3 +2912,38 @@ back if corrections rise. `docs/CONTEXT.md`.
 about in the box; his words asking for a separate session bring a note on that turn: start it now, even when it must wait.
 **Status:** hook tests; the scan is a one-off script, not kept.
 
+## M135 — Astra against Sol, repo access against the diff's text, sound and video, and what a point of the limit buys (2026-12-17)
+- **Why:** the owner wants Astra (GPT-6.3) used more, for review, analysis, UI, sound and video, with the most quality per
+  point, since the limit drains fast. In a repo whose CLAUDE.md speaks of private data the script refused every `review`, so
+  two days of use held asks only.
+- **Method:** M132's 7 commits and 9 bugs, `stack.mts --runs 1`, four new arms judged blind (one Opus per case) beside the
+  stored reports of M132 and M112. `packet` = the diff as text with 40 lines of context, no tools. codex-cli 0.178.0-alpha.5.
+
+| Arm | Known bugs caught | Other findings real / wrong | Credits a run (price list) | Minutes |
+|---|---|---|---|---|
+| gpt-6.3-astra high, native (M132's reports; c8's second run left out) | 7 | 34 / 1 | 19.6 | 2.1 |
+| gpt-6.2-sol high, native | 7 | 36 / 1 | 5.7 | 2.1 |
+| gpt-6.3-astra high, packet | 6 | 50 / 7 | 10.4 | 1 |
+| gpt-6.3-astra medium, packet (c8 refused by the budget: 6 cases, 8 bugs) | 6 | 24 / 4 | 6.1 | 0.3 |
+| gpt-6.2-sol high, packet | 6 | 43 / 5 | 3.4 | 1.8 |
+
+- The packet arms missed c8 K1, whose cause (an earlier check in `main`) lies outside the diff's context. Every arm
+  missed c5 K1 and got c3 K1 partly.
+- **Points are not credits.** Two runs alone: Sol 8.4 credits = 4 points, Astra 17.9 credits = 5 points. Over the whole day about
+  140 Astra and 72 Sol credits moved the window 71 points and the week 11. So a Sol credit takes about twice the window an Astra
+  credit does (OpenAI tripled Astra 6.3's included use), and the same work on Sol costs about half to two thirds, not a quarter.
+- **No tools:** with `shell_tool`, `unified_exec` and `code_mode_host` off, Codex asked to read a file by its full path with
+  every tool it had answered CANNOT READ; with only the first two off, `view_image` and the web stayed. Before, an ask
+  without `--cwd` read 1.27M tokens off the disk on its own (7 points).
+- **Sound and video:** through the app server (`localAudio`; `codex exec` takes pictures only) Astra at low gave the exact words of a
+  6-second recording and both beeps with their times and pitch; on a 6 s clip (12 frames and the sound) the 0.4 s flash, the
+  jump and the beep's match with the flash, for 14.6K input tokens, about 1 point.
+- **Review of the change (one Opus, high):** 12 defects, all fixed with tests but the `image` run's tools (written in the skill): an app-server
+  run still had the config's `node_repl` server (now off by name; `mcpServerStatus/list` shows no tool), a key in a removed line and
+  an untracked SQL dump went through, masks missed eight phone forms and merged distinct ids.
+- **In real use:** one commit of a private repo as a packet (73K characters, 41 s): 3 findings, read in the code: 1 real with a
+  wrong message to the user, 1 real and minor, 1 a narrow race.
+- **Read with care:** one run per arm; the 7 cases were picked after the fact, and the packet's prompt names the kinds of defect M94
+  drew from these same commits, which the native review does not get; point figures carry other chats' use and whole-number
+  rounding. Terra, Luna and Astra on UI against Opus are not measured.
+- **Rule:** `codex` (defaults, table), `review` section 3. Status: current.

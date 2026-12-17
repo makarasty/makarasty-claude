@@ -4,7 +4,7 @@ argument-hint: [what the video is about, languages]
 ---
 
 The person judges the result by eye and ear, rates it out of 10 and expects 8-9. You cannot listen or watch in
-real time, so every sound and layout defect you can measure is measured by a script before the MP4 reaches them,
+real time, and Astra can (the `codex` skill), so every sound and layout defect you can measure is measured by a script before the MP4 reaches them,
 and the report says plainly what was not checked by ear.
 
 Engine: `${CLAUDE_SKILL_DIR}/engine/make.ps1` runs one language end to end. Heavy parts (two Python venvs, model
@@ -41,7 +41,11 @@ is missing, set it up from `${CLAUDE_SKILL_DIR}/SETUP.md` first. Each video gets
    (`-Voice`, `-Seed`, `-Tempo 1.05` for a slow voice, `-SkipVoice` to reuse `<lang>-<seed>.wav`, `-PrepOnly` to stop
    before the render). Run it in the background, one language at a time: the render uses the GPU and 6 workers.
 7. **Check by eye.** `node HOME\node\node_modules\hyperframes\bin\hyperframes.mjs snapshot` at every beat, read the
-   contact sheet, and fix what you see before the person does. Then deliver and append one line to `HOME\looks.md`:
+   contact sheet, and fix what you see before the person does.
+   Then Astra watches the MP4 once with its sound: `node "${CLAUDE_SKILL_DIR}/../codex/codex.mts" ask --from <prompt>
+   --video <mp4> --made-up`, the script in the prompt, asking for wrong stress, an unnatural or shrill voice, sound that
+   misses its picture, and captions that differ from the words. With 2-4 voice takes she compares them first (`--audio`
+   per take). Check what she names at that second. Then deliver and append one line to `HOME\looks.md`:
    date, name, look in a few words, voice.
 
 ## Traps already paid for
@@ -73,5 +77,5 @@ Each of these reached the person once. The engine guards the sound ones; the pic
 
 ## Report
 
-The Desktop paths, the length of each MP4, the `dropcheck` line per language, and one line on what was not checked
-by ear (intonation, stress in names, timbre).
+The Desktop paths, the length of each MP4, the `dropcheck` line per language, what Astra heard and what was fixed, and one
+line on what nobody checked by ear.

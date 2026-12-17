@@ -64,7 +64,11 @@ SessionStart hook injects the pointer once per session (also after `/clear` and 
    go on; the install is `Getting impeccable` below.
 4. Filter: read `gate-hard.md`, check each item against what was built, fix every FAIL. Add `ui.md` for a whole
    screen, `layoutmobile.md` when the width matters, `human.md` for contrast, keys, focus and states.
-5. Finish with the plan's palette and bold element in one line, then the gate block below.
+5. A whole screen or page: one look by Astra, another vendor's model with a strong eye (`node
+   "${CLAUDE_PLUGIN_ROOT}/skills/codex/codex.mts" ask --from <prompt> --image <final screenshot>...`): the brief and the
+   kit's rules in the prompt, the three changes that would improve it most in the answer. Keep the ones that fit the
+   brief. In a project with private data add `--made-up`, only for a mockup or seeded data; else, or on a refusal, skip it.
+6. Finish with the plan's palette and bold element in one line, then the gate block below.
 
 ## Getting impeccable
 

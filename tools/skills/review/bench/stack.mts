@@ -5,8 +5,8 @@
 // both skills, report only, on commits of this repo whose bug a later commit fixed, and a blind Opus judge marks
 // each known bug caught, partial or missed per run.
 //
-//   node stack.mts [--runs 2] [--jobs 5] [--cases c1,c7] [--arms review,redteam,codex] [--with <earlier results.json,...>] [--dry]
-// `codex` is OpenAI's Codex through tools/skills/codex/codex.mts. --with puts an earlier run's reports (same cases) into
+//   node stack.mts [--runs 2] [--jobs 5] [--cases c1,c7] [--arms review,redteam,codex,codex+packet@sol@high] [--with <earlier results.json,...>] [--dry]
+// `codex` is OpenAI's Codex through tools/skills/codex/codex.mts: `codex[+packet][@model][@effort]`. --with puts an earlier run's reports (same cases) into
 // the blind judging, so a new arm is compared without re-running the old ones.
 //   node stack.mts --selftest
 //
@@ -96,17 +96,22 @@ export function resultOf(stream: string): { text: string; cost: number } | undef
 
 // The `codex` arm: OpenAI's Codex reviews the same diff through the codex skill's script. Its tokens come from the Codex
 // plan's own limit, so the cost column stays 0; a run the script refuses near that limit is an error, not a miss.
-function codexRun(c: Case, dir: string, i: number): Promise<Run> {
+export function codexFlags(arm: string): string[] {
+  const [kind, model, effort] = arm.split('@')
+  return [...(kind === 'codex+packet' ? ['--packet'] : []), ...(model === undefined ? [] : ['--model', model]), ...(effort === undefined ? [] : ['--effort', effort])]
+}
+
+function codexRun(c: Case, dir: string, i: number, arm: string): Promise<Run> {
   const t0 = Date.now()
   return new Promise((res) => {
-    const p = spawn(process.execPath, [join(TOOLS, 'skills', 'codex', 'codex.mts'), 'review', '--base', 'main', '--cwd', dir, '--timeout', '25'], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] })
+    const p = spawn(process.execPath, [join(TOOLS, 'skills', 'codex', 'codex.mts'), 'review', '--base', 'main', '--cwd', dir, '--timeout', '25', ...codexFlags(arm)], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] })
     let out = ''
     let err = ''
     p.stdout.on('data', (d: Buffer) => { out += d.toString() })
     p.stderr.on('data', (d: Buffer) => { err += d.toString() })
     p.on('close', (code) => {
-      console.error(`  ${c.id} codex#${i} exit ${code} ${Math.round((Date.now() - t0) / 60e3)} min`)
-      res({ case: c.id, arm: 'codex', i, report: out, cost: 0, ms: Date.now() - t0, error: code === 0 ? undefined : `exit ${code}: ${err.trim().split('\n').pop() ?? ''}` })
+      console.error(`  ${c.id} ${arm}#${i} exit ${code} ${Math.round((Date.now() - t0) / 60e3)} min`)
+      res({ case: c.id, arm, i, report: out, cost: 0, ms: Date.now() - t0, error: code === 0 ? undefined : `exit ${code}: ${err.trim().split('\n').pop() ?? ''}` })
     })
   })
 }
@@ -127,7 +132,7 @@ export function storedRuns(files: string[], ids: string[]): Run[] {
 }
 
 async function runOne(c: Case, dir: string, arm: string, i: number): Promise<Run> {
-  if (arm === 'codex') return codexRun(c, dir, i)
+  if (arm.startsWith('codex')) return codexRun(c, dir, i, arm)
   const t0 = Date.now()
   const args = ['-p', '--model', 'opus', '--output-format', 'stream-json', '--verbose', '--plugin-dir', TOOLS, '--setting-sources', 'project', '--no-session-persistence',
     '--allowedTools', 'Read,Glob,Grep,Agent,Skill,Bash(git:*),Bash(ls:*),Bash(wc:*),Bash(node:*)']
@@ -231,6 +236,8 @@ function selftest(): void {
   const s = '{"type":"assistant"}\n{"type":"result","result":"1. bug","total_cost_usd":1.5}\n'
   assert.deepEqual(resultOf(s), { text: '1. bug', cost: 1.5 })
   assert.equal(resultOf('{"type":"assistant"}'), undefined)
+  assert.deepEqual(codexFlags('codex'), [])
+  assert.deepEqual(codexFlags('codex+packet@sol@high'), ['--packet', '--model', 'sol', '--effort', 'high'])
   const runs: Run[] = [
     { case: 'c1', arm: 'review', i: 0, report: '', cost: 2, ms: 60e3 },
     { case: 'c1', arm: 'redteam', i: 0, report: '', cost: 4, ms: 120e3 },

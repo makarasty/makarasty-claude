@@ -8,7 +8,8 @@ import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { codexArgs, describe, findCli, limitsFromLine, limitsFromRpc, merge, newestImage, overBudget, parseArgs, parseEvents, pickModel, privateRepo, promptLeak, readLimits, reserved, sessionUsage } from './codex.mts';
+import { codexArgs, describe, findCli, limitsFromLine, limitsFromRpc, merge, newestImage, overBudget, parseArgs, parseEvents, pickModel, privateRepo, promptLeak, promptPoints, readLimits, reserved, runMedia, serversOff, sessionUsage } from './codex.mts';
+import { buildPacket, mask, sendable } from './packet.mts';
 
 const script = join(resolve(import.meta.dirname), 'codex.mts');
 const tmp = mkdtempSync(join(tmpdir(), 'codex-selftest-'));
@@ -106,6 +107,13 @@ try {
     writeFileSync(join(home, 'models_cache.json'), JSON.stringify({ models: [{ slug: 'secret', visibility: 'hide' }, { slug: 'gpt-x', visibility: 'list' }, { slug: 'gpt-y', visibility: 'list' }] }));
     assert.equal(pickModel(home), 'gpt-x');
     assert.equal(pickModel(join(tmp, 'none')), undefined);
+    assert.equal(pickModel(home, '-y'), 'gpt-y', 'a family name takes its first model');
+    assert.equal(pickModel(home, 'luna'), undefined);
+  });
+  check('a long prompt is booked by its length, a cheaper model for less', () => {
+    assert.equal(promptPoints(2000, 'gpt-x-astra'), 2);
+    assert.equal(promptPoints(400_000, 'gpt-x-astra'), 6);
+    assert.equal(promptPoints(400_000, 'gpt-x-sol'), 4);
   });
 
   const exe = process.platform === 'win32' ? 'codex.exe' : 'codex';
@@ -160,6 +168,9 @@ try {
     assert.equal(typeof parseArgs(['--timeout', '500']), 'string', 'over two hours is refused (setTimeout would overflow far later)');
     assert.equal(typeof parseArgs(['--cwd']), 'string', 'a flag with no value is refused, not ignored');
     assert.equal(typeof parseArgs(['--from', '--force']), 'string');
+    const v = opts(['--video', 'v.mp4', '--clip', '3.5-6', '--frames', '12', '--audio', 'a.mp3', '--path', 'src', '--packet', '--made-up']);
+    assert.deepEqual([v.video, v.clip, v.frames, v.audio, v.paths, v.packet, v.madeUp], ['v.mp4', [3.5, 6], 12, ['a.mp3'], ['src'], true, true]);
+    for (const bad of [['--video', 'v', '--clip', '6-3'], ['--video', 'v', '--frames', '61'], ['--frames', '3']]) assert.equal(typeof parseArgs(bad), 'string', bad.join(' '));
   });
   check('Codex arguments: read-only, no network for its commands, the prompt before the images', () => {
     const a = codexArgs('ask', opts(['--image', 'x.png']), 'gpt-x', 'high', 'last.md');
@@ -169,6 +180,12 @@ try {
     const r = codexArgs('review', opts(['--base', 'main']), undefined, 'high', 'last.md');
     assert.deepEqual(r.slice(r.indexOf('review')), ['review', '--base', 'main']);
     assert.ok(!r.includes('-'), 'review takes no prompt marker: it conflicts with --base');
+    assert.ok(!s.includes('code_mode_host'), 'an ask with --cwd keeps its tools');
+  });
+  check('a closed run has every tool off and sends the diff as a prompt, not as a native review', () => {
+    const a = codexArgs('review', opts(['--base', 'main']), 'gpt-x', 'high', 'last.md', true);
+    for (const f of ['shell_tool', 'unified_exec', 'code_mode_host']) assert.equal(a[a.indexOf(f) - 1], '--disable', f);
+    assert.ok(a.includes('-') && !a.includes('review'));
   });
 
   const repo = join(tmp, 'clinic');
@@ -181,6 +198,8 @@ try {
   check('a repo whose CLAUDE.md speaks of patient or personal data is private, from any folder inside it', () => {
     assert.match(privateRepo(join(repo, 'src')) ?? '', /patient data/u);
     assert.equal(privateRepo(plain), undefined);
+    mkdirSync(join(repo, 'tmp', 'other', '.git'), { recursive: true });
+    assert.match(privateRepo(join(repo, 'tmp', 'other')) ?? '', /patient data/u, 'a repo nested in a private one is private');
   });
   // Built at run time so this file holds no token-shaped literal for the secret guard to stop.
   const token = `ghp_${Array.from({ length: 36 }, (_, i) => 'Zq8Lr2Vt7Kp4Nw9Hs3Jd6Fb1Gm5Xc0QyWu'.charAt((i * 7) % 34)).join('')}`;
@@ -189,6 +208,66 @@ try {
     assert.equal(promptLeak('mail ann.lee@clinicmail.org about it', false), undefined);
     assert.match(promptLeak('mail ann.lee@clinicmail.org about it', true) ?? '', /e-mail address/u);
     assert.equal(promptLeak('see user@example.com and a@b.test', true), undefined, 'example addresses pass');
+  });
+
+  check('a packet: source files only, context, masks, untracked files; nothing from data folders', () => {
+    for (const [f, want] of [['server/src/a.ts', true], ['x/A.vue', true], ['db/1.sql', true], ['notes.md', false], ['a.json', false], ['p.csv', false], ['.env', false], ['test/fixtures/p.ts', false], ['tmp/a.ts', false]] as const) assert.equal(sendable(f), want, f);
+    const all = (text: string, diff = false): string => mask(text, diff).text.replace(/ \d+>/gu, '>');
+    assert.equal(all('ann.lee@clinicmail.org 123-45-6789 1EG4-TE5-MK73 user@example.com a@b.test 2026-12-17 1765990000000 v1.20.180'), '<email> <ssn> <medicare id> user@example.com a@b.test 2026-12-17 1765990000000 v1.20.180');
+    for (const p of ['415-555-0134', '(415) 555-0134', '+14155550134', '+1(415) 555-0134', '+1415-555-0134', '+1 4155550134', '1-415-555-0134', '415.555.0134']) assert.equal(all(`x ${p} y`), 'x <phone> y', p);
+    assert.equal(all("to: '4155550134', at: 4155550134, id: '1000000055'"), "to: '<phone>', at: 4155550134, id: '1000000055'", 'bare digits only inside quotes, with a real area code');
+    assert.equal(all(String.raw`"Call:\n415-555-0134"`), String.raw`"Call:\n<phone>"`);
+    assert.equal(all('1EG4 TE5 MK73 1eg4te5mk73'), '<medicare id> <medicare id>');
+    assert.equal(all('postgres://app:pa55@10.0.0.5/db'), 'postgres://<login>@10.0.0.5/db');
+    assert.equal(all('-415-555-0134\n-123-45-6789\n+@app.route("/x")', true), '-<phone>\n-<ssn>\n+@app.route("/x")', 'the sign of a diff line is no part of the value');
+    assert.equal(mask("same('1EG4TE5MK73', '1EG4TE5MK72', '1EG4TE5MK73')").text, "same('<medicare id 1>', '<medicare id 2>', '<medicare id 1>')", 'distinct values stay distinct');
+    const r = join(tmp, 'real');
+    mkdirSync(join(r, 'src'), { recursive: true });
+    const git = (...a: string[]): void => {
+      assert.equal(spawnSync('git', ['-C', r, '-c', 'user.name=t', '-c', 'user.email=t@localhost', '-c', 'core.autocrlf=false', ...a], { windowsHide: true }).status, 0, a.join(' '));
+    };
+    git('init', '-q', '-b', 'main');
+    const lines = Array.from({ length: 60 }, (_, i) => `const v${i} = ${i};`);
+    writeFileSync(join(r, 'CLAUDE.md'), 'patient data is kept\n');
+    writeFileSync(join(r, 'src', '[id].ts'), lines.join('\n'));
+    writeFileSync(join(r, 'people.csv'), 'a\n');
+    git('add', '-A');
+    git('commit', '-q', '-m', 'base');
+    lines[30] = "const owner = 'ann.lee@clinicmail.org';";
+    writeFileSync(join(r, 'src', '[id].ts'), lines.join('\n'));
+    writeFileSync(join(r, 'people.csv'), 'Ann Lee\n');
+    writeFileSync(join(r, 'src', 'fresh.ts'), 'export const fresh = 1;\n');
+    const un = buildPacket(join(r, 'src'), { paths: [] });
+    assert.deepEqual([un.files, un.skipped, un.masked], [['src/[id].ts', 'src/fresh.ts'], ['people.csv'], 1]);
+    assert.ok(un.text.includes('const v0 = 0;') && un.text.includes('fresh = 1') && un.text.includes("'<email 1>'"), un.text);
+    assert.ok(!un.text.includes('Ann Lee') && !un.text.includes('clinicmail'));
+    assert.deepEqual(buildPacket(r, { paths: ['src/fresh.ts'] }).files, ['src/fresh.ts']);
+    mkdirSync(join(r, 'lib'));
+    assert.deepEqual(buildPacket(join(r, 'lib'), { paths: [] }).files, un.files, 'untracked files count from the root, not from the folder');
+    assert.deepEqual(buildPacket(join(r, 'src'), { paths: ['fresh.ts'] }).files, ['src/fresh.ts'], '--path is read from the folder');
+    writeFileSync(join(r, 'dump.sql'), "insert into p values ('Ann Lee');\n");
+    writeFileSync(join(r, 'src', 'wide.ts'), Buffer.from("const a = 'ann.lee@clinicmail.org';", 'utf16le'));
+    assert.deepEqual([...buildPacket(r, { paths: [] }).skipped].sort(), ['dump.sql', 'people.csv', 'src/wide.ts'], 'an untracked dump and a UTF-16 file stay here');
+    rmSync(join(r, 'dump.sql'));
+    rmSync(join(r, 'src', 'wide.ts'));
+    const pem = [`-----BEGIN ${['RSA', 'PRIVATE', 'KEY'].join(' ')}-----`, 'MIIEowIBAAKCAQEAu1SU1LfVLPHCozMxH2Mo4lgOEePzNm0tRgeLezV6ffAt0gun', `-----END ${['RSA', 'PRIVATE', 'KEY'].join(' ')}-----`].join('\n');
+    writeFileSync(join(r, 'src', 'key.ts'), pem);
+    git('add', 'src/key.ts');
+    git('commit', '-q', '-m', 'key', '--only', 'src/key.ts');
+    rmSync(join(r, 'src', 'key.ts'));
+    assert.match(buildPacket(r, { paths: [] }).secret ?? '', /src\/key\.ts.*private key/u, 'a key in a removed line is found');
+    git('rm', '-q', 'src/key.ts');
+    git('commit', '-q', '-m', 'no key', '--only', 'src/key.ts');
+    git('checkout', '-q', '-b', 'change');
+    git('add', '-A');
+    git('commit', '-q', '-m', 'change');
+    assert.deepEqual(buildPacket(r, { base: 'main', paths: [] }).files, buildPacket(r, { commit: 'HEAD', paths: [] }).files);
+    assert.deepEqual(buildPacket(r, { base: 'main', paths: [] }).files, ['src/[id].ts', 'src/fresh.ts']);
+    git('tag', '-a', 'v1', '-m', 'told by Ann Lee');
+    assert.ok(!buildPacket(r, { commit: 'v1', paths: [] }).text.includes('Ann Lee'), 'a tag brings its commit, not its message');
+    git('checkout', '-q', 'main');
+    assert.deepEqual(buildPacket(r, { base: 'main', head: 'change', paths: [] }).files, ['src/[id].ts', 'src/fresh.ts'], 'a branch that is not checked out');
+    git('checkout', '-q', 'change');
   });
 
   const cli = (args: string[], env: Record<string, string>, cwd = tmp): { code: number | null; err: string } => {
@@ -207,19 +286,59 @@ try {
     assert.equal(cli(['image', 'src/app.ts', '--from', promptFile], fake).code, 4, 'an image never overwrites a non-image file');
   });
   check('private repos, secrets and the budget refuse with 2', () => {
-    const r = cli(['review', '--uncommitted'], fake, join(repo, 'src'));
-    assert.equal(r.code, 2);
-    assert.match(r.err, /patient data.*--private-ok/su);
-    assert.equal(cli(['ask', '--from', promptFile, '--cwd', repo], fake).code, 2);
-    const secret = join(tmp, 'secret.md');
-    writeFileSync(secret, `why does ${token} fail?`);
-    assert.equal(cli(['ask', '--from', secret], fake).code, 2);
     const full = join(tmp, 'full');
     mkdirSync(join(full, 'sessions', '2026', '12', '15'), { recursive: true });
     writeFileSync(join(full, 'sessions', '2026', '12', '15', 'rollout-x.jsonl'), `${rl(75, 10, new Date(now).toISOString())}\n`);
+    const r = cli(['ask', '--from', promptFile, '--cwd', repo], fake);
+    assert.equal(r.code, 2);
+    assert.match(r.err, /patient data.*--private-ok/su);
+    const shot = cli(['ask', '--from', promptFile, '--image', promptFile], fake, repo);
+    assert.equal(shot.code, 2);
+    assert.match(shot.err, /--made-up/u);
+    assert.equal(cli(['ask', '--from', promptFile, '--image', join(repo, 'CLAUDE.md')], fake, plain).code, 2, 'a picture from a private folder counts wherever the chat is');
+    const real = join(tmp, 'real');
+    const pk = cli(['review', '--base', 'main'], { ...fake, CODEX_HOME: join(tmp, 'full') }, real);
+    assert.match(pk.err, /packet: 2 files, .*1 contacts or ids masked; not sent: people\.csv/u, 'a review in a private repo goes as a packet, not refused');
+    assert.equal(cli(['review', '--base', 'main', '--path', 'src'], fake, plain).code, 4, 'the native review cannot be narrowed');
+    const secret = join(tmp, 'secret.md');
+    writeFileSync(secret, `why does ${token} fail?`);
+    assert.equal(cli(['ask', '--from', secret], fake).code, 2);
     const b = cli(['ask', '--from', promptFile], { CODEX_CLI: process.execPath, CODEX_HOME: full });
     assert.equal(b.code, 2);
     assert.match(b.err, /live reading failed.*refused: the 5-hour window is at 75%/su);
+  });
+
+  check('every MCP server of the config is switched off by name', () => {
+    const h = join(tmp, 'cfg');
+    mkdirSync(h);
+    writeFileSync(join(h, 'config.toml'), '[mcp_servers.node_repl]\ncommand = "x"\n[mcp_servers.node_repl.env]\nA = "1"\n# [mcp_servers.off]\n[mcp_servers."two words"]\n');
+    assert.deepEqual(serversOff(h), ['-c', 'mcp_servers.node_repl.enabled=false', '-c', 'mcp_servers."two words".enabled=false']);
+    assert.deepEqual(serversOff(join(tmp, 'none')), []);
+  });
+  // node runs the file named "app-server" in its folder, so this stands in for `codex app-server`.
+  const stub = join(tmp, 'stub');
+  mkdirSync(stub);
+  const media = (tools: string): ReturnType<typeof runMedia> => {
+    writeFileSync(join(stub, 'app-server'), `require('readline').createInterface({ input: process.stdin }).on('line', (l) => {
+      const m = JSON.parse(l); const say = (o) => console.log(JSON.stringify(o));
+      if (m.method === 'initialize') say({ id: m.id, result: {} });
+      if (m.method === 'thread/start') say({ id: m.id, result: { thread: { id: 't' } } });
+      if (m.method === 'mcpServerStatus/list') say({ id: m.id, result: { data: [{ name: 'node_repl', tools: ${tools} }] } });
+      if (m.method === 'turn/start') {
+        say({ id: m.id, result: {} });
+        say({ method: 'item/completed', params: { item: { type: 'agentMessage', text: 'heard ' + m.params.input.length + ' in ' + m.params.threadId } } });
+        say({ method: 'thread/tokenUsage/updated', params: { tokenUsage: { total: { inputTokens: 9, cachedInputTokens: 4, outputTokens: 2 } } } });
+        say({ method: 'turn/completed', params: { turn: { error: null } } });
+      }
+    });`);
+    return runMedia(process.execPath, [{ type: 'text', text: 'hi' }, { type: 'localAudio', path: 'a.mp3' }], 'm', 'low', stub, 20e3);
+  };
+  const heard = await media('{}');
+  const open = await media('{ js: {} }');
+  check('a run with sound sends only when no server offers a tool', () => {
+    assert.deepEqual([heard.code, heard.out, heard.usage], [0, 'heard 2 in t', { input: 9, cached: 4, output: 2 }]);
+    assert.equal(open.out, '');
+    assert.match(open.err, /stopped before sending.*node_repl/u);
   });
 
   if (process.argv.includes('--live')) {

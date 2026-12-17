@@ -289,6 +289,8 @@
 {"id":"codex-ru-2","text":"ну короче пусть GPT глянет этот план перед тем как мы начнем","gold":"makarasty-tools:codex","lang":"ru","style":"dictated"},
 {"id":"codex-ru-3","text":"нарисуй иконку для приложения, простую, синюю","gold":"makarasty-tools:codex","lang":"ru","style":"terse"},
 {"id":"codex-ru-4","text":"сделай картинку для фона сайта","gold":"makarasty-tools:codex","lang":"ru","style":"goal"},
+{"id":"codex-ru-5","text":"послушай этот звук, нормально ли он звучит","gold":"makarasty-tools:codex","lang":"ru","style":"goal"},
+{"id":"codex-ru-6","text":"спроси астру, что она думает про этот экран","gold":"makarasty-tools:codex","lang":"ru","style":"terse"},
 {"id":"codex-neg-1","text":"кагуя, как думаешь, это решение нормальное","gold":"kaguya:kaguya","lang":"ru","style":"near-miss"},
 {"id":"codex-neg-2","text":"сделай обложку для README","gold":"makarasty-tools:readme-art","lang":"ru","style":"near-miss"},
 {"id":"codex-neg-3","text":"сделай видео про наш плагин, нужна картинка на заставку","gold":"makarasty-tools:video","lang":"ru","style":"near-miss"},

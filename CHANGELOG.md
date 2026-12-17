@@ -1,5 +1,20 @@
 # Changelog
 
+## makarasty-tools 1.20.181 — 2026-12-17
+
+Astra (GPT-6.3 in Codex) is used more and for less of the limit (the owner, 2026-12-17: a strong model for analysis, review, UI,
+sound and video, and the limit runs out very fast) [M135].
+
+- **`codex`: a review in a repo with patient or customer data now runs.** It was refused, so one such repo got no review at all. The script sends the diff as text: source files only, e-mails, phones and ids masked, and Codex has no tools in that
+  run. `--packet` asks for the same short form anywhere, `--head` takes a branch that is not checked out, `--path` narrows it,
+  `--from` adds notes. Prompts and pictures are judged by the folder they come from, not only by `--cwd`.
+- **An `ask` without `--cwd` has no tools at all.** One had read 1.27M tokens off the disk on its own.
+- **`--audio` and `--video`:** Astra hears the recording and watches frames with the sound (`--clip`, `--frames`).
+- **Defaults by measurement:** Astra at medium; the native review on Sol, which caught the same 7 of 9 known bugs for about two
+  thirds of the points. `--model astra|sol|terra|luna` takes the newest of that family. `--made-up` lets mockups through in a private repo.
+- **`review`** asks Codex on every diff with code, not only on state and guard changes; **`video`** has Astra listen to and watch the MP4;
+  **`antislop`** takes one look by her at a finished screen.
+
 ## makarasty-tools 1.20.180 — 2026-12-17
 
 - **A session card is its own question.** A chat that proposed a card on a turn it could not start it was told (1.20.119)

@@ -101,10 +101,19 @@ diffs). One run per case and briefs written after a first look at the same cases
   treated as maybe-delivered; a failed read that wipes what it could not read; a branch that exits 0 with no
   record written.
 
-- **Codex**, another model, for a diff that matches either finder above, in the first round only: before your own pass,
-  start `node "${CLAUDE_SKILL_DIR}/../codex/codex.mts" review --base <base>` (`--commit <sha>` or `--uncommitted` to
-  match the target) with `run_in_background`. On these same 9 bugs, one Codex run caught 7
-  and part of an 8th [M132]. A refusal (its budget, a repo with private data, no Codex) skips it; say so in one line.
+### Codex (Astra or Sol, another vendor's models) on every diff with code in it (not with `--quick`)
+
+First round only, before your own pass, with `run_in_background`: `node "${CLAUDE_SKILL_DIR}/../codex/codex.mts" review` with
+- nothing named: `--base <default>` (it takes the uncommitted work too); one commit: `--commit <sha>`;
+- a branch or PR that is not checked out: `--packet --base <base> --head <ref>`, since without `--head` it reads this checkout;
+- and `--effort high` when the diff matches a finder above or touches money, permissions or patient data; for any other
+  `--packet`, a short run on the diff's text. Under about 20 changed lines skip it;
+- in a checkout other chats write to, `--packet --path <your file>` per file or folder: uncommitted work there is theirs too.
+
+On 9 known bugs one Codex review caught 7, on the diff's text alone 6; this skill's own pass 4.5 [M132][M135]. A repo with
+private data gets the text form by itself. Exit 2 (its budget, a key in the diff) or 3 (no Codex): go on without it and say so
+in one line. Exit 4 says what to change, as a split with `--path` for a large diff. On the text form about one finding in eight
+was wrong, so section 4 is not optional for them.
 
 Each returns finding lines in the same format, with the input or sequence that breaks it, and they go through
 section 4 like the rest. Codex's lines come in its own format; take each as a candidate.

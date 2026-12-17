@@ -2,20 +2,24 @@
 // codex.mts - runs OpenAI's Codex CLI headless for a second model's opinion or a picture, inside Codex's usage limit.
 //
 //   limits                                   the 5-hour and weekly use, and when each resets
-//   ask    --from FILE [--cwd DIR] [--image F]...
-//                                            the prompt in FILE; prints Codex's final answer. Without --cwd Codex starts in
-//                                            an empty folder; it can still read other files on the disk when told to
-//   review (--base BRANCH | --commit SHA | --uncommitted) [--cwd DIR]
-//                                            Codex's own code review of a git repo (default: the current folder)
+//   ask    --from FILE [--cwd DIR] [--image F]... [--audio F]... [--video F [--frames N] [--clip A-B]]
+//                                            the prompt in FILE; prints Codex's final answer. Without --cwd Codex gets no
+//                                            tools at all: it sees the prompt and the attached media, nothing on the disk
+//   review (--base BRANCH | --commit SHA | --uncommitted) [--cwd DIR] [--packet] [--head REF] [--path P]... [--from FILE]
+//                                            Codex's own code review of a git repo (default: the current folder). In a repo
+//                                            that keeps private data, or with --packet, Codex gets the diff as text and no
+//                                            tools (packet.mts); --path narrows it, --from adds what the diff does not show,
+//                                            --head with --base reads a branch that is not checked out
 //   image  <out.png|.jpg|.webp> --from FILE  the picture FILE describes, copied to <out>
-//   common: --model M (default: the first model Codex's picker lists) --effort minimal|low|medium|high|xhigh (default
-//           high, image low) --timeout MIN (ask/review 20, image 10; at most 120) --force (run past the budget)
-//           --private-ok (point review, --cwd or --image at a repo that keeps private data; only on the person's word)
+//   common: --model M (default: the first model Codex's picker lists, Sol for the native review; astra, sol, terra or luna = the newest of that
+//           family) --effort minimal|low|medium|high|xhigh (default medium, the native review high, image low) --timeout MIN (ask/review 20, image 10; at most 120) --force (run past the budget)
+//           --private-ok (let Codex read a repo that keeps private data, or see its pictures; only on the person's word)
+//           --made-up (the attached pictures, sound or video show no real person's data: a mockup, seeded test data)
 //
 // Exit 0 = done, 1 = Codex failed or timed out, 2 = refused (budget, a secret or private data), 3 = no Codex CLI,
 // 4 = bad arguments.
 //
-// What Codex can do in a run (measured 2026-12-15 [M132]): read any file on the disk, write none (read-only sandbox),
+// What Codex can do in a run with tools (--cwd, the native review, image; measured 2026-12-15 [M132]): read any file on the disk, write none (read-only sandbox),
 // reach the network from Codex itself only. Its shell commands get a dead proxy and a core environment, so node, curl
 // and git in them cannot connect and see no tokens from the environment; a program that ignores proxy settings still
 // can. The person's Codex config is ignored (its plugins, MCP servers and hooks cost start-up and tokens).
@@ -27,6 +31,8 @@ import { homedir, tmpdir } from 'node:os';
 import { delimiter, dirname, extname, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { find as findSecret } from '../../hooks/secrets.mts';
+import { findFfmpeg } from '../report/record.mts';
+import { buildPacket, mask, REVIEW_ASK } from './packet.mts';
 
 type Env = Readonly<Record<string, string | undefined>>;
 
@@ -62,6 +68,11 @@ export interface Events extends Usage {
 export const BUDGET = { short: 70, weekLead: 15, weekCap: 85 } as const;
 // Points of the 5-hour window per run: 7 native reviews moved it 31 points, the largest (1,523 lines) about 7 [M132].
 export const COST: Readonly<Record<string, number>> = { review: 6, ask: 1, image: 2 };
+// On the plan Sol is not four times cheaper, as its price list says, but about twice: OpenAI tripled Astra's share of
+// the window on 2026-12-11. Measured: Astra about 48 points a million fresh input tokens, Sol about 25 [M135].
+export const promptPoints = (chars: number, model: string | undefined): number => Math.ceil(1 + ((chars / 4) * (model?.includes('astra') === false ? 25 : 48)) / 1e6);
+// About 100K tokens, 4-5 points on Astra: past this a reviewer skims and the window drains, so the diff is split.
+export const PACKET_MAX = 400_000;
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const num = (v: unknown): number | undefined => (typeof v === 'number' && Number.isFinite(v) ? v : undefined);
@@ -103,12 +114,13 @@ export function findCli(env: Env = process.env): string | undefined {
 }
 
 // models_cache.json is what Codex's model picker shows, newest flagship first; a hidden model is never picked.
-export function pickModel(home: string): string | undefined {
+// A family name (sol) takes the first model of that family, which is its newest.
+export function pickModel(home: string, family = ''): string | undefined {
   try {
     const o: unknown = JSON.parse(readFileSync(join(home, 'models_cache.json'), 'utf8'));
     const list = isObj(o) && Array.isArray(o['models']) ? o['models'] : [];
     for (const m of list) {
-      if (isObj(m) && m['visibility'] === 'list' && typeof m['slug'] === 'string') return m['slug'];
+      if (isObj(m) && m['visibility'] === 'list' && typeof m['slug'] === 'string' && m['slug'].includes(family)) return m['slug'];
     }
   } catch {
     // no cache yet: Codex picks its own default
@@ -357,7 +369,8 @@ export function privateRepo(dir: string): string | undefined {
         // no such file here
       }
     }
-    if (existsSync(join(d, '.git')) || dirname(d) === d) return undefined;
+    // Past a .git too: a repo or worktree inside a private one holds that one's material.
+    if (dirname(d) === d) return undefined;
   }
 }
 
@@ -520,21 +533,31 @@ interface Opts {
   timeout?: number | undefined;
   base?: string | undefined;
   commit?: string | undefined;
+  head?: string | undefined;
   uncommitted: boolean;
   force: boolean;
   privateOk: boolean;
+  madeUp: boolean;
+  packet: boolean;
+  video?: string | undefined;
+  frames?: number | undefined;
+  clip?: readonly [number, number] | undefined;
   readonly images: string[];
+  readonly audio: string[];
+  readonly paths: string[];
   readonly rest: string[];
 }
 
-const VALUED = new Set(['--from', '--cwd', '--model', '--effort', '--base', '--commit', '--image', '--timeout']);
+const VALUED = new Set(['--from', '--cwd', '--model', '--effort', '--base', '--commit', '--image', '--timeout', '--audio', '--video', '--frames', '--clip', '--path', '--head']);
 export function parseArgs(argv: readonly string[]): Opts | string {
-  const o: Opts = { uncommitted: false, force: false, privateOk: false, images: [], rest: [] };
+  const o: Opts = { uncommitted: false, force: false, privateOk: false, madeUp: false, packet: false, images: [], audio: [], paths: [], rest: [] };
   for (let k = 0; k < argv.length; k++) {
     const a = argv[k] ?? '';
     if (a === '--force') o.force = true;
     else if (a === '--uncommitted') o.uncommitted = true;
     else if (a === '--private-ok') o.privateOk = true;
+    else if (a === '--made-up') o.madeUp = true;
+    else if (a === '--packet') o.packet = true;
     else if (VALUED.has(a)) {
       const v = argv[k + 1];
       if (v === undefined || v.startsWith('--')) return `${a} needs a value`;
@@ -545,23 +568,42 @@ export function parseArgs(argv: readonly string[]): Opts | string {
       else if (a === '--effort') o.effort = v;
       else if (a === '--base') o.base = v;
       else if (a === '--commit') o.commit = v;
+      else if (a === '--head') o.head = v;
       else if (a === '--image') o.images.push(v);
+      else if (a === '--audio') o.audio.push(v);
+      else if (a === '--path') o.paths.push(v);
+      else if (a === '--video') o.video = v;
+      else if (a === '--frames') o.frames = Number(v);
+      else if (a === '--clip') {
+        const m = /^([\d.]+)-([\d.]+)$/u.exec(v);
+        const [from, to] = [Number(m?.[1]), Number(m?.[2])];
+        if (!(to > from)) return '--clip takes seconds from-to, like 3.5-6';
+        o.clip = [from, to];
+      }
       else o.timeout = Number(v);
     } else if (a.startsWith('--')) return `unknown flag ${a}`;
     else o.rest.push(a);
   }
   if (o.effort !== undefined && !['minimal', 'low', 'medium', 'high', 'xhigh'].includes(o.effort)) return `--effort must be minimal, low, medium, high or xhigh, not ${o.effort}`;
   if (o.timeout !== undefined && !(o.timeout > 0 && o.timeout <= 120)) return '--timeout takes minutes, from above 0 to 120';
+  if (o.frames !== undefined && !(Number.isInteger(o.frames) && o.frames >= 1 && o.frames <= 60)) return '--frames takes 1 to 60';
+  if (o.head !== undefined && o.base === undefined) return '--head goes with --base';
+  if (o.video === undefined && (o.frames !== undefined || o.clip !== undefined)) return '--frames and --clip go with --video';
   return o;
 }
 
 // Instructions every run carries. The sandbox and the dead proxy are on purpose; a secret Codex reads on the way stays
 // out of its answer, which lands in a chat transcript.
 const RULES = 'You are consulted for a second opinion from another coding agent. Your sandbox is read-only and your shell commands have no network on purpose: do not try to get around either. Never quote secrets you come across (keys, tokens, passwords, .env values) in your answer.';
+const CLOSED = 'You are consulted for a second opinion from another coding agent. You have no tools in this run: answer from the message and its attachments, start no other agents, and say what is missing when the answer depends on it.';
 const IMAGE_ASK = 'Make exactly one picture with your image generation tool for the request below. Run no shell command: the caller copies the picture itself. Then reply with one line saying what the picture shows.\n\nRequest:\n';
 const DEAD = 'http://127.0.0.1:9';
 
-export function codexArgs(verb: string, o: Opts, model: string | undefined, effort: string, last: string): string[] {
+// With the code-mode host off Codex has no shell, file, picture or web tool; asked to read a file by its full path it
+// could not [M135]. This also ends runs like the ask that read 1.27M tokens off the disk on its own.
+const NO_TOOLS = ['--disable', 'shell_tool', '--disable', 'unified_exec', '--disable', 'code_mode_host'];
+
+export function codexArgs(verb: string, o: Opts, model: string | undefined, effort: string, last: string, closed = false): string[] {
   const proxy = ['HTTP_PROXY', 'HTTPS_PROXY', 'ALL_PROXY', 'http_proxy', 'https_proxy', 'all_proxy'].map((k) => `${k}="${DEAD}"`).join(',');
   const args = ['exec', '--json', '--ignore-user-config', '--skip-git-repo-check', '-s', 'read-only',
     '-c', `model_reasoning_effort="${effort}"`,
@@ -570,11 +612,11 @@ export function codexArgs(verb: string, o: Opts, model: string | undefined, effo
     '-c', 'mcp_servers={}',
     '-c', 'shell_environment_policy.inherit="core"',
     '-c', `shell_environment_policy.set={${proxy},NO_PROXY="",no_proxy="",NODE_USE_ENV_PROXY="1"}`,
-    '-c', `developer_instructions=${JSON.stringify(RULES)}`,
-    '--disable', 'plugins', '--disable', 'apps', '--disable', 'hooks', '-o', last];
+    '-c', `developer_instructions=${JSON.stringify(closed ? CLOSED : RULES)}`,
+    '--disable', 'plugins', '--disable', 'apps', '--disable', 'hooks', ...(closed ? NO_TOOLS : []), '-o', last];
   if (process.platform === 'win32') args.push('-c', 'windows.sandbox="unelevated"');
   if (model !== undefined) args.push('-m', model);
-  if (verb === 'review') {
+  if (verb === 'review' && !closed) {
     args.push('review');
     if (o.base !== undefined) args.push('--base', o.base);
     if (o.commit !== undefined) args.push('--commit', o.commit);
@@ -585,6 +627,128 @@ export function codexArgs(verb: string, o: Opts, model: string | undefined, effo
     for (const img of o.images) args.push('-i', resolve(img));
   }
   return args;
+}
+
+type Input = { readonly type: 'text'; readonly text: string } | { readonly type: 'localImage' | 'localAudio'; readonly path: string };
+
+// A video goes as still frames, each after a line with its time, and its sound track. The times let Codex match the two.
+function videoInputs(o: Opts, dir: string): Input[] | string {
+  const src = resolve(o.video ?? '');
+  const ffmpeg = findFfmpeg();
+  const ffprobe = findFfmpeg('ffprobe');
+  if (ffmpeg === null || ffprobe === null) return 'no ffmpeg: set FFMPEG, or put it on PATH';
+  const probe = spawnSync(ffprobe, ['-v', 'error', '-show_entries', 'format=duration:stream=codec_type', '-of', 'csv=p=0', src], { encoding: 'utf8', windowsHide: true });
+  const length = Number(/^[\d.]+$/mu.exec(probe.stdout)?.[0]);
+  if (!(length > 0)) return `cannot read ${src}: ${probe.stderr.trim()}`;
+  const [from, to] = [o.clip?.[0] ?? 0, Math.min(o.clip?.[1] ?? length, length)];
+  if (!(to > from)) return `the video is ${length} s long: --clip starts after its end`;
+  const count = o.frames ?? Math.min(24, Math.max(6, Math.ceil(to - from)));
+  const out: Input[] = [];
+  for (let k = 0; k < count; k++) {
+    const at = from + ((k + 0.5) * (to - from)) / count;
+    const path = join(dir, `f${k}.jpg`);
+    spawnSync(ffmpeg, ['-v', 'error', '-ss', at.toFixed(3), '-i', src, '-frames:v', '1', '-vf', "scale='min(1024,iw)':-2", '-q:v', '4', path], { windowsHide: true });
+    if (existsSync(path)) out.push({ type: 'text', text: `Frame at ${at.toFixed(2)} s:` }, { type: 'localImage', path });
+  }
+  if (out.length === 0) return `ffmpeg took no frame from ${src}`;
+  if (probe.stdout.includes('audio')) {
+    const path = join(dir, 'sound.mp3');
+    const r = spawnSync(ffmpeg, ['-v', 'error', '-ss', String(from), '-t', String(to - from), '-i', src, '-vn', '-ac', '1', '-b:a', '96k', path], { encoding: 'utf8', windowsHide: true });
+    if (r.status !== 0) return `the sound track failed: ${r.stderr.trim()}`;
+    out.push({ type: 'text', text: `The sound track; its 0 s is ${from} s of the video:` }, { type: 'localAudio', path });
+  }
+  return out;
+}
+
+// The app server reads the person's config, and an empty mcp_servers does not clear the servers named there: each is
+// switched off by name, and a run where one still offers a tool is refused before anything is sent.
+export function serversOff(home: string): string[] {
+  let toml = '';
+  try {
+    toml = readFileSync(join(home, 'config.toml'), 'utf8');
+  } catch {
+    // no config: no servers
+  }
+  const names = new Set([...toml.matchAll(/^\s*\[mcp_servers\.("[^"]+"|[\w-]+)/gmu)].map((m) => m[1] ?? ''));
+  return [...names].flatMap((n) => ['-c', `mcp_servers.${n}.enabled=false`]);
+}
+
+// codex exec takes pictures but no sound, so a run with sound talks to the app server. No tools, nothing kept on disk.
+export function runMedia(cli: string, input: readonly Input[], model: string | undefined, effort: string, cwd: string, timeoutMs: number): Promise<Ran & { usage: Usage }> {
+  const t0 = Date.now();
+  return new Promise((res) => {
+    const usage: Usage = { input: 0, cached: 0, output: 0 };
+    const p = spawn(cli, ['app-server', ...serversOff(codexHome()), '-c', 'notify=[]', '-c', 'service_tier="default"', '-c', 'skills.include_instructions=false', '-c', `developer_instructions=${JSON.stringify(CLOSED)}`, '--disable', 'plugins', '--disable', 'apps', '--disable', 'hooks', ...NO_TOOLS], { cwd, windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] });
+    current = p;
+    let out = '';
+    let buf = '';
+    let settled = false;
+    let threadId: unknown;
+    const done = (code: number, err = '', timedOut = false): void => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(t);
+      killTree(p);
+      current = undefined;
+      res({ out, err, code, timedOut, ms: Date.now() - t0, usage });
+    };
+    const t = setTimeout(() => {
+      done(1, '', true);
+    }, timeoutMs);
+    const send = (m: unknown): void => {
+      if (p.stdin.writable) p.stdin.write(`${JSON.stringify(m)}\n`);
+    };
+    p.stdin.on('error', () => undefined);
+    p.on('error', (e) => {
+      done(1, e.message);
+    });
+    p.on('close', () => {
+      done(1, 'the app server exited without an answer');
+    });
+    p.stdout.on('data', (d: Buffer) => {
+      buf += d.toString('utf8');
+      for (let k = buf.indexOf('\n'); k >= 0; k = buf.indexOf('\n')) {
+        const line = buf.slice(0, k);
+        buf = buf.slice(k + 1);
+        let m: unknown;
+        try {
+          m = JSON.parse(line);
+        } catch {
+          continue;
+        }
+        if (!isObj(m)) continue;
+        const params = isObj(m['params']) ? m['params'] : {};
+        if (m['method'] === undefined) {
+          const r = isObj(m['result']) ? m['result'] : undefined;
+          if (r === undefined) done(1, JSON.stringify(m['error'] ?? m).slice(0, 500));
+          else if (m['id'] === 0) {
+            send({ method: 'initialized' });
+            send({ id: 1, method: 'thread/start', params: { model, cwd, sandbox: 'read-only', approvalPolicy: 'never', ephemeral: true } });
+          } else if (m['id'] === 1) {
+            threadId = isObj(r['thread']) ? r['thread']['id'] : undefined;
+            send({ id: 2, method: 'mcpServerStatus/list', params: {} });
+          } else if (m['id'] === 2) {
+            const servers = Array.isArray(r['data']) ? r['data'].filter(isObj) : undefined;
+            const open = servers?.filter((x) => !isObj(x['tools']) || Object.keys(x['tools']).length > 0).map((x) => String(x['name']));
+            if (open?.length === 0) send({ id: 3, method: 'turn/start', params: { threadId, effort, input } });
+            else done(1, `stopped before sending: tools are still on (${open?.join(', ') ?? 'no server list'})`);
+          }
+        } else if (m['method'] === 'item/completed' && isObj(params['item']) && params['item']['type'] === 'agentMessage' && typeof params['item']['text'] === 'string') {
+          out = params['item']['text'];
+        } else if (m['method'] === 'thread/tokenUsage/updated' && isObj(params['tokenUsage']) && isObj(params['tokenUsage']['total'])) {
+          const u = params['tokenUsage']['total'];
+          usage.input = num(u['inputTokens']) ?? 0;
+          usage.cached = num(u['cachedInputTokens']) ?? 0;
+          usage.output = num(u['outputTokens']) ?? 0;
+        } else if (m['method'] === 'turn/completed' && isObj(params['turn'])) {
+          const e = params['turn']['error'];
+          if (isObj(e)) done(1, typeof e['message'] === 'string' ? e['message'] : JSON.stringify(e));
+          else done(0);
+        }
+      }
+    });
+    send({ id: 0, method: 'initialize', params: { clientInfo: { name: 'makarasty-codex', title: 'makarasty codex skill', version: '1' } } });
+  });
 }
 
 function fail(code: number, msg: string): number {
@@ -600,15 +764,19 @@ async function main(argv: readonly string[]): Promise<number> {
     console.log(describe(cli === undefined ? readLimits(home) : await readAll(cli, home)));
     return 0;
   }
-  if (!['ask', 'review', 'image'].includes(verb)) return fail(4, 'usage: codex.mts limits | ask --from FILE [--cwd DIR] [--image F] | review --base B|--commit SHA|--uncommitted [--cwd DIR] | image <out.png> --from FILE');
+  if (!['ask', 'review', 'image'].includes(verb)) return fail(4, 'usage: codex.mts limits | ask --from FILE [--cwd DIR] [--image F] [--audio F] [--video F] | review --base B|--commit SHA|--uncommitted [--cwd DIR] | image <out.png> --from FILE');
   const o = parseArgs(argv.slice(1));
   if (typeof o === 'string') return fail(4, o);
   if (cli === undefined) return fail(3, 'no Codex CLI: install the Codex desktop app, or set CODEX_CLI to a codex.exe (an npm install keeps one under node_modules/@openai/codex/vendor)');
-  if (verb === 'review' && [o.base, o.commit, o.uncommitted ? 'x' : undefined].filter((x) => x !== undefined).length !== 1) return fail(4, 'review needs exactly one of --base BRANCH, --commit SHA, --uncommitted (it takes no --from: steer a review with ask --cwd)');
+  if (verb === 'review' && [o.base, o.commit, o.uncommitted ? 'x' : undefined].filter((x) => x !== undefined).length !== 1) return fail(4, 'review needs exactly one of --base BRANCH, --commit SHA, --uncommitted');
   if (verb !== 'review' && o.from === undefined) return fail(4, `${verb} needs --from FILE with the prompt (write it with the Write tool: shell quoting breaks long text)`);
   if (o.cwd !== undefined && !existsSync(o.cwd)) return fail(4, `--cwd ${o.cwd} does not exist`);
   const out = verb === 'image' ? o.rest[0] : undefined;
   if (verb === 'image' && (out === undefined || !IMAGE.has(extname(out).toLowerCase()))) return fail(4, 'image needs the output path ending in .png, .jpg, .jpeg or .webp: codex.mts image <out.png> --from FILE');
+  const media = [...o.images, ...o.audio, ...(o.video === undefined ? [] : [o.video])];
+  if (verb !== 'ask' && media.length > 0) return fail(4, 'pictures, sound and video go with ask');
+  for (const m of media) if (!existsSync(m)) return fail(4, `${m} does not exist`);
+  if (o.cwd !== undefined && (o.audio.length > 0 || o.video !== undefined)) return fail(4, 'sound and video go without --cwd: put the code they need into the prompt');
   let prompt = '';
   if (o.from !== undefined) {
     try {
@@ -620,21 +788,53 @@ async function main(argv: readonly string[]): Promise<number> {
   }
   const where = o.cwd === undefined ? process.cwd() : resolve(o.cwd);
   const priv = privateRepo(where);
-  if (priv !== undefined && !o.privateOk && (verb === 'review' || o.cwd !== undefined || o.images.length > 0)) {
-    return fail(2, `refused: ${priv}. Codex would read this repo's files or a screenshot of its data. Send only the code the question needs with ask --from (no --cwd), or pass --private-ok when the person says so.`);
+  // The material can come from a private project while --cwd names another one.
+  const material = priv ?? [process.cwd(), ...[...(o.from === undefined ? [] : [o.from]), ...media].map((f) => dirname(resolve(f)))].map(privateRepo).find((x) => x !== undefined);
+  const packet = verb === 'review' && (o.packet || (priv !== undefined && !o.privateOk));
+  if (verb === 'review' && !packet && (o.from !== undefined || o.paths.length > 0 || o.head !== undefined)) return fail(4, '--from, --path and --head go with --packet: the native review reads the checked-out repo itself');
+  if (priv !== undefined && !o.privateOk && o.cwd !== undefined && !packet) {
+    return fail(2, `refused: ${priv}. Codex would read this repo's files. Send only the code the question needs with ask --from (no --cwd), or pass --private-ok when the person says so.`);
   }
-  const leak = promptLeak(prompt, priv !== undefined);
+  if (material !== undefined && !o.privateOk && !o.madeUp && media.length > 0) {
+    return fail(2, `refused: ${material}, and a picture, sound or video of it may show a real person. Pass --made-up when it is a mockup or seeded test data, or --private-ok when the person says so.`);
+  }
+  if (material !== undefined) {
+    const m = mask(prompt);
+    if (m.masked > 0) console.error(`${m.masked} contacts or ids masked in the prompt`);
+    prompt = m.text;
+  }
+  if (packet) {
+    let pk: ReturnType<typeof buildPacket>;
+    try {
+      pk = buildPacket(where, { base: o.base, head: o.head, commit: o.commit, paths: o.paths });
+    } catch (e) {
+      return fail(4, `git could not make the diff: ${e instanceof Error ? e.message : String(e)}`);
+    }
+    if (pk.files.length === 0) return fail(4, `no source file in this diff${pk.skipped.length > 0 ? ` (left out: ${pk.skipped.join(', ')})` : ''}`);
+    if (pk.secret !== undefined) return fail(2, `refused: ${pk.secret}. Review the other files with --path.`);
+    if (pk.text.length > PACKET_MAX) return fail(4, `the diff is ${Math.round(pk.text.length / 1000)}K characters, past ${PACKET_MAX / 1000}K. Review it in parts with --path.`);
+    console.error(`packet: ${pk.files.length} files, ${Math.round(pk.text.length / 1000)}K characters, ${pk.masked} contacts or ids masked${pk.skipped.length > 0 ? `; not sent: ${pk.skipped.join(', ')}` : ''}`);
+    const note = promptLeak(prompt, false);
+    if (note !== undefined) return fail(2, `refused: ${note}. Take it out of the notes and run again.`);
+    prompt = `${REVIEW_ASK}${prompt === '' ? '' : `\nWhat the diff does not show:\n${prompt}\n`}\nThe diff:\n${pk.text}`;
+  }
+  // A packet was searched file by file above, where a test's made-up key passes.
+  const leak = packet ? undefined : promptLeak(prompt, material !== undefined);
   if (leak !== undefined) return fail(2, `refused: ${leak}. Take it out of the prompt file and run again.`);
 
   const before = await readAll(cli, home);
-  const points = COST[verb] ?? 1;
+  // The native review runs on Sol: on 9 known bugs it found as much as Astra for about two thirds of the points [M135].
+  const family = /^(astra|sol|terra|luna)$/u;
+  if (o.model !== undefined && family.test(o.model) && pickModel(home, o.model) === undefined) return fail(4, `Codex lists no ${o.model} model now; leave --model out`);
+  const want = o.model ?? (verb === 'review' && !packet ? 'sol' : 'astra');
+  const model = family.test(want) ? (pickModel(home, want) ?? pickModel(home)) : want;
+  const points = verb === 'ask' || packet ? promptPoints(prompt.length, model) : (COST[verb] ?? 1);
   const inflight = INFLIGHT();
   const stop = overBudget(before, points, reserved(inflight, process.pid));
   if (stop !== undefined && !o.force) return fail(2, `refused: ${stop}. Carry on without Codex and say so in one line; --force only when the person asks.`);
   if (before === undefined) console.error('limits unknown: running without the budget check');
 
-  const model = o.model ?? pickModel(home);
-  const effort = o.effort ?? (verb === 'image' ? 'low' : 'high');
+  const effort = o.effort ?? (verb === 'image' ? 'low' : verb === 'review' && !packet ? 'high' : 'medium');
   const scratch = mkdtempSync(join(tmpdir(), 'codex-run-'));
   const mine = join(inflight, `${process.pid}.json`);
   const stopRun = (): void => {
@@ -649,12 +849,18 @@ async function main(argv: readonly string[]): Promise<number> {
   try {
     mkdirSync(inflight, { recursive: true });
     writeFileSync(mine, JSON.stringify({ verb, points, at: Date.now() }));
-    const cwd = verb === 'review' || o.cwd !== undefined ? where : scratch;
+    const closed = packet || (verb === 'ask' && o.cwd === undefined);
+    const cwd = closed || verb === 'image' ? scratch : where;
     const last = join(scratch, 'answer.md');
     const minutes = o.timeout ?? (verb === 'image' ? 10 : 20);
     const t0 = Date.now();
-    const r = await runCli(cli, codexArgs(verb, o, model, effort, last), verb === 'image' ? IMAGE_ASK + prompt : prompt, cwd, minutes * 60e3);
-    const ev = parseEvents(r.out);
+    const sound = o.audio.length > 0 || o.video !== undefined;
+    const clip = o.video === undefined ? [] : videoInputs(o, scratch);
+    if (typeof clip === 'string') return fail(1, clip);
+    const r: Ran & { usage?: Usage } = sound
+      ? await runMedia(cli, [{ type: 'text', text: prompt }, ...o.images.map((path) => ({ type: 'localImage' as const, path: resolve(path) })), ...clip, ...o.audio.map((path) => ({ type: 'localAudio' as const, path: resolve(path) }))], model, effort, cwd, minutes * 60e3)
+      : await runCli(cli, codexArgs(verb, o, model, effort, last, closed), verb === 'image' ? IMAGE_ASK + prompt : prompt, cwd, minutes * 60e3);
+    const ev: Events = r.usage === undefined ? parseEvents(r.out) : { ...r.usage, answer: r.out, errors: [] };
     const file = existsSync(last) ? readFileSync(last, 'utf8').trim() : '';
     const answer = file === '' ? (ev.answer ?? '').trim() : file;
     const after = merge((await liveLimits(cli)).limits, readLimits(home));
