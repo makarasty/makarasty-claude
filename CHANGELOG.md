@@ -1,5 +1,11 @@
 # Changelog
 
+## makarasty-tools 1.20.184 — 2026-12-18
+
+- **`codex`: Astra's limit is spent, not saved** (the owner, 2026-12-18: keep about 10% for pictures, a soft line). Asks and reviews
+  stop at 90% of the 5-hour window and of the week, a picture may use the rest, and the week no longer has a pace limit. A chat may
+  pass `--force` when an answer is worth more than that room, and says so.
+
 ## makarasty-tools 1.20.183 — 2026-12-17
 
 - **New `council` skill** (the owner, 2026-11-20 and 2026-12-17, after the council skill in t3dotgg/tstack): Fable, Opus and Astra

@@ -76,20 +76,20 @@ try {
     assert.equal(sessionUsage(home, 'aaa', now + 60e3), undefined, 'logs older than the run are skipped');
   });
 
-  check('the 5-hour stop counts this run and the runs in flight', () => {
-    assert.equal(overBudget(limitsFromLine(rl(60, 1)), 6, 0), undefined);
-    assert.match(overBudget(limitsFromLine(rl(65, 1)), 6, 0) ?? '', /5-hour window is at 65%.*about 6 more.*70%/u);
-    assert.match(overBudget(limitsFromLine(rl(60, 1)), 1, 12) ?? '', /12 points held by runs in other chats/u);
+  check('the 5-hour stop is 90%, counting this run and the runs in flight; a picture may use the rest', () => {
+    assert.equal(overBudget(limitsFromLine(rl(80, 1)), 6, 0), undefined);
+    assert.match(overBudget(limitsFromLine(rl(85, 1)), 6, 0) ?? '', /5-hour window is at 85%.*about 6 more.*90%/u);
+    assert.match(overBudget(limitsFromLine(rl(80, 1)), 1, 12) ?? '', /12 points held by runs in other chats/u);
+    assert.equal(overBudget(limitsFromLine(rl(92, 1)), 2, 0, true), undefined, 'the last 10% is for pictures');
+    assert.match(overBudget(limitsFromLine(rl(99, 1)), 2, 0, true) ?? '', /stop is 100%/u);
     assert.equal(overBudget(undefined, 6, 0), undefined, 'no reading at all is no reason to refuse');
   });
-  check('the week may run at most 15 points ahead of the share of it gone', () => {
-    const weekAt = (used: number, goneShare: number): string | undefined => {
-      const resets = Math.floor((now + (1 - goneShare) * 10080 * 60e3) / 1000);
-      return overBudget(limitsFromRpc({ rateLimits: { secondary: { usedPercent: used, windowDurationMins: 10080, resetsAt: resets } } }, now), 1, 0, now);
-    };
-    assert.equal(weekAt(20, 0.1), undefined);
-    assert.match(weekAt(26, 0.1) ?? '', /ahead of its pace \(25% at 10%/u);
-    assert.match(weekAt(85, 0.99) ?? '', /\(85% at 99%/u, 'never past 85');
+  check('the week stops at 90%, a picture at 100%', () => {
+    const weekAt = (used: number, image = false): string | undefined =>
+      overBudget(limitsFromRpc({ rateLimits: { secondary: { usedPercent: used, windowDurationMins: 10080, resetsAt: later } } }, now), 6, 0, image);
+    assert.equal(weekAt(80), undefined, 'no pace limit: early heavy use is fine');
+    assert.match(weekAt(90) ?? '', /week is at 90% and the stop is 90%/u);
+    assert.equal(weekAt(90, true), undefined);
   });
   check('runs in flight: live records count, dead or stale ones and this run do not', () => {
     const dir = join(tmp, 'inflight');
@@ -288,7 +288,7 @@ try {
   check('private repos, secrets and the budget refuse with 2', () => {
     const full = join(tmp, 'full');
     mkdirSync(join(full, 'sessions', '2026', '12', '15'), { recursive: true });
-    writeFileSync(join(full, 'sessions', '2026', '12', '15', 'rollout-x.jsonl'), `${rl(75, 10, new Date(now).toISOString())}\n`);
+    writeFileSync(join(full, 'sessions', '2026', '12', '15', 'rollout-x.jsonl'), `${rl(95, 10, new Date(now).toISOString())}\n`);
     const r = cli(['ask', '--from', promptFile, '--cwd', repo], fake);
     assert.equal(r.code, 2);
     assert.match(r.err, /patient data.*--private-ok/su);
@@ -305,7 +305,7 @@ try {
     assert.equal(cli(['ask', '--from', secret], fake).code, 2);
     const b = cli(['ask', '--from', promptFile], { CODEX_CLI: process.execPath, CODEX_HOME: full });
     assert.equal(b.code, 2);
-    assert.match(b.err, /live reading failed.*refused: the 5-hour window is at 75%/su);
+    assert.match(b.err, /live reading failed.*refused: the 5-hour window is at 95%.*kept for pictures.*--force/su);
   });
 
   check('every MCP server of the config is switched off by name', () => {

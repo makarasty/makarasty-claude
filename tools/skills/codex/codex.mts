@@ -12,7 +12,7 @@
 //                                            --head with --base reads a branch that is not checked out
 //   image  <out.png|.jpg|.webp> --from FILE  the picture FILE describes, copied to <out>
 //   common: --model M (default: the newest Astra; astra, sol, terra or luna = the newest of that
-//           family) --effort minimal|low|medium|high|xhigh (default medium, the native review high, image low) --timeout MIN (ask/review 20, image 10; at most 120) --force (run past the budget)
+//           family) --effort minimal|low|medium|high|xhigh (default medium, the native review high, image low) --timeout MIN (ask/review 20, image 10; at most 120) --force (run past the 90% stop)
 //           --private-ok (let Codex read a repo that keeps private data, or see its pictures; only on the person's word)
 //           --made-up (the attached pictures, sound or video show no real person's data: a mockup, seeded test data)
 //
@@ -62,10 +62,10 @@ export interface Events extends Usage {
   readonly errors: string[];
 }
 
-// The owner wants Codex's spare limit used, not his own Codex work starved (2026-12-15, «пока есть лимит ... экономно»).
-// A run is let in only when the 5-hour window stays under 70% with this run's estimate and the runs other chats have in
-// flight added, and the week is no further ahead than the share of the week gone plus 15 points.
-export const BUDGET = { short: 70, weekLead: 15, weekCap: 85 } as const;
+// The owner, 2026-12-18: spend Astra's limit freely, keep about 10% for pictures, and the line is soft («не строгие правила,
+// если надо можно больше»). So asks and reviews stop at 90% of the 5-hour window (this run and the runs other chats have in
+// flight added) and of the week; a picture may use the rest; --force passes the stop when an answer is worth it.
+export const BUDGET = { short: 90, week: 90, image: 100 } as const;
 // Points of the 5-hour window per run: 7 native reviews moved it 31 points, the largest (1,523 lines) about 7 [M132].
 export const COST: Readonly<Record<string, number>> = { review: 6, ask: 1, image: 2 };
 // On the plan Sol is not four times cheaper, as its price list says, but about twice: OpenAI tripled Astra's share of
@@ -290,16 +290,13 @@ export function reserved(dir: string, self: number, now = Date.now()): number {
   return sum;
 }
 
-export function overBudget(l: Limits | undefined, points: number, others: number, now = Date.now()): string | undefined {
-  if (l?.short !== undefined && l.short.used + others + points > BUDGET.short) {
-    return `the 5-hour window is at ${l.short.used}%${others > 0 ? ` with ${others} points held by runs in other chats` : ''}; this run needs about ${points} more and the stop is ${BUDGET.short}% (resets ${when(l.short.resetsAt)})`;
+export function overBudget(l: Limits | undefined, points: number, others: number, image = false): string | undefined {
+  const stop = image ? BUDGET.image : BUDGET.short;
+  if (l?.short !== undefined && l.short.used + others + points > stop) {
+    return `the 5-hour window is at ${l.short.used}%${others > 0 ? ` with ${others} points held by runs in other chats` : ''}; this run needs about ${points} more and the stop is ${stop}% (resets ${when(l.short.resetsAt)})`;
   }
-  if (l?.week !== undefined) {
-    const span = l.week.minutes * 60e3;
-    const gone = Math.min(1, Math.max(0, (now - (l.week.resetsAt * 1000 - span)) / span));
-    const cap = Math.min(BUDGET.weekCap, Math.round(gone * 100) + BUDGET.weekLead);
-    if (l.week.used >= cap) return `the week is at ${l.week.used}%, ahead of its pace (${cap}% at ${Math.round(gone * 100)}% of the week gone); resets ${when(l.week.resetsAt)}`;
-  }
+  const weekStop = image ? BUDGET.image : BUDGET.week;
+  if (l?.week !== undefined && l.week.used + points / 6 > weekStop) return `the week is at ${l.week.used}% and the stop is ${weekStop}%; resets ${when(l.week.resetsAt)}`;
   return undefined;
 }
 
@@ -830,8 +827,8 @@ async function main(argv: readonly string[]): Promise<number> {
   const model = family.test(want) ? (pickModel(home, want) ?? pickModel(home)) : want;
   const points = verb === 'ask' || packet ? promptPoints(prompt.length, model) : (COST[verb] ?? 1);
   const inflight = INFLIGHT();
-  const stop = overBudget(before, points, reserved(inflight, process.pid));
-  if (stop !== undefined && !o.force) return fail(2, `refused: ${stop}. Carry on without Codex and say so in one line; --force only when the person asks.`);
+  const stop = overBudget(before, points, reserved(inflight, process.pid), verb === 'image');
+  if (stop !== undefined && !o.force) return fail(2, `refused: ${stop}. The last 10% is kept for pictures: carry on without Codex and say so in one line, or pass --force when this answer matters more, and say that.`);
   if (before === undefined) console.error('limits unknown: running without the budget check');
 
   const effort = o.effort ?? (verb === 'image' ? 'low' : verb === 'review' && !packet ? 'high' : 'medium');

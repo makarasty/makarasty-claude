@@ -83,10 +83,11 @@ findings, and tell the person which came from Astra.
 
 ## Budget
 
-Before each run the script reads the live limit. It refuses when this run, plus runs in other chats, would push the
-5-hour window past 70%, or when the week is more than 15 points ahead of the share of it gone. That leaves the person
-room for their own Codex work. An ask costs about 1-2 points; a full window is about a sixth of the week. On a refusal,
-carry on without Codex and say so in one line; pass `--force` only when the person asks.
+Spend it: the owner wants Astra used, with about 10% kept for pictures, and the line is soft (2026-12-18). Before each run
+the script reads the live limit and refuses an ask or review that, with the runs in other chats, would push the 5-hour window
+or the week past 90%; a picture may use the rest. An ask costs about 1-2 points; a full window is about a sixth of the week.
+On a refusal, carry on without her and say so in one line, or pass `--force` when this answer matters more than spare room
+for pictures, and say that.
 
 ## Pictures
 
