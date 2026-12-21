@@ -1,5 +1,5 @@
 ---
-description: "Reads this project's recent chats and reports what each left open: unfinished work, uncommitted files, waiting questions. open tasks across chats / что не закрыто, что осталось в других чатах. Not passing work on (handoff), not chats read to commit (commit)."
+description: "Reads this project's recent chats and reports what each left open: unfinished work, uncommitted files, waiting questions. open tasks across chats / что не закрыто, что осталось в других чатах. Not passing work on (handoff), not chats read to commit (ship)."
 argument-hint: [days, default 7] [project path, default this one]
 ---
 

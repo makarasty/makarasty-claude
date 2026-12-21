@@ -1,5 +1,5 @@
 ---
-description: "Hands this chat's unfinished work to a fresh chat or a cloud session, takes over a named other chat's work, or starts tasks in the cloud. hand off, continue in the cloud / хенд-офф, передай другому чату, продолжи в новом чате, хендофф в облако, продолжи в облаке, давай работать в облаке, запусти в облаке, продовж у хмарі. All chats at once: unfinished. Chats read only to commit: commit."
+description: "Hands this chat's unfinished work to a fresh chat or a cloud session, takes over a named other chat's work, or starts tasks in the cloud. hand off, continue in the cloud / хенд-офф, передай другому чату, продолжи в новом чате, хендофф в облако, продолжи в облаке, давай работать в облаке, запусти в облаке, продовж у хмарі. All chats at once: unfinished. Chats read only to commit: ship."
 argument-hint: [what the next chat should focus on] | cloud [focus] | from "<chat title>" | from <session id> [what to do there]
 ---
 

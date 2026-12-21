@@ -1,5 +1,10 @@
 # Changelog
 
+## makarasty-tools 1.20.200 — 2026-12-21
+
+`handoff` and `unfinished` pointed "chats read only to commit" at the `commit` skill, which 1.20.188 folded into `ship`;
+both descriptions now name `ship`.
+
 ## makarasty-tools 1.20.199 — 2026-12-21
 
 - **Codex stays out of private repos it was not pointed at.** A Kaguya pilot's ask with `--cwd` set to an empty
