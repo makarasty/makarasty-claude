@@ -3,6 +3,7 @@ import { denial as gitDenial } from './git-guard.ts'
 import { denial as deleteDenial } from './delete-guard.ts'
 import { denial as killDenial } from './kill-guard.ts'
 import { denial as systemDenial } from './system-guard.ts'
+import { denial as pathDenial } from './path-guard.ts'
 
 // Commands from real sessions that once made a guard throw (and the hook then let the line through), and the shapes around them.
 const REAL = [
@@ -20,7 +21,7 @@ function threw(c: string): string[] {
   const out: string[] = []
   for (const tool of ['Bash', 'PowerShell']) {
     for (const [name, run] of [['git', () => gitDenial(c, false, tool, { cwd: ENV.cwd, tmp: [ENV.tmp] })], ['delete', () => deleteDenial(c, tool, ENV, [])],
-      ['kill', () => killDenial(c, false, tool)], ['system', () => systemDenial(c, false, tool)]] as const) {
+      ['kill', () => killDenial(c, false, tool)], ['system', () => systemDenial(c, false, tool)], ['path', () => pathDenial(c, false)]] as const) {
       try { run() } catch { out.push(`${name}/${tool}`) }
     }
   }

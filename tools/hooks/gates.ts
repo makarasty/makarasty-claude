@@ -9,6 +9,7 @@ import { register as staleLinks } from './stale-links.ts'
 import { holding, skillStop } from './skill-router.ts'
 import { must, filled, nodeEnv } from './narrow.mts'
 import { chatFacts } from './chat-facts.ts'
+import { findingsFile } from './findings-file.ts'
 
 // The owner, 2026-12-02: «отчёты о завершённых чатах без уведомления… коротко… название чата, аккаунт… и короткое описание».
 // Only his own chats, and only once the title hook has read the title (no app, no line).
@@ -130,12 +131,17 @@ export const economy =
 // brought the report back without unasked fixes [M53]. Main sessions and subagents; MAKARASTY_FINDINGS=off drops it.
 // Each finding gets one destination: "name it" alone was the one move every other rule allowed, so naming became the end and
 // items sat for days [M76]; tools/hooks/routes.ts refuses the end of a turn once over a line with none.
-export const findings =
+// `where` is the one file that applies (findings-file.ts); without it the generic wording stays.
+export const findingsAt = (where: string): string =>
   'Findings: every defect you notice or item you skip gets its destination in the same line: fixed (only what your change ' +
-  "broke or the task covers), asked (the turn's one question), recorded (docs/FINDINGS-OPEN.md, else " +
-  '~/.claude/makarasty/findings/<project>.md) or handed (which chat, card or person). Recorded is only for a defect outside the task: ' +
+  "broke or the task covers), asked (the turn's one question), recorded (" + where + ') or handed (which chat, card or person). Recorded is only for a defect outside the task: ' +
   'a task item is done now if small, else handed to an agent or session this chat starts. A one-minute check is run, not named. ' +
   'Never drop one to keep a reply short: the person trusts your report and does not re-check it.'
+export const findings = findingsAt('docs/FINDINGS-OPEN.md, else ~/.claude/makarasty/findings/<project>.md')
+const findingsFor = async ($: Dollar): Promise<string> => {
+  const file = await findingsFile($)
+  return file === undefined ? findings : findingsAt(file)
+}
 
 // Intent written as status ("отправляем" became "Sent by the owner") and another chat's word relayed as outside fact
 // ("файлы на рабочем столе" long deleted) [M76]. Main sessions and subagents, with the findings line.
@@ -319,7 +325,7 @@ async function profile($: Dollar): Promise<string[]> {
 }
 
 const withEconomy = async ($: Dollar, out: { additionalContext?: string[] }, more: string[] = []) => {
-  const rules = [...((await $.env.get('MAKARASTY_ECONOMY')) === 'off' ? [] : [economy, habits, asking, plans, parallel, delivery]), ...((await findingsOn($)) ? [findings, claims, literal, comments] : [])]
+  const rules = [...((await $.env.get('MAKARASTY_ECONOMY')) === 'off' ? [] : [economy, habits, asking, plans, parallel, delivery]), ...((await findingsOn($)) ? [await findingsFor($), claims, literal, comments] : [])]
   const all = [...(out.additionalContext ?? []), ...more, ...rules, ...(await profile($).catch(() => []))]
   return all.length ? { ...out, additionalContext: all } : out
 }
@@ -446,7 +452,7 @@ export const register: Register = (on, options) => {
   // SessionStart does not fire in subagents, and cheap subagents are where the dropped defects showed.
   on('classic.SubagentStart', async ($, e, next) => {
     const out = await next(e)
-    return (await findingsOn($)) ? { ...out, additionalContext: [...(out.additionalContext ?? []), findings, claims, plans, comments] } : out
+    return (await findingsOn($)) ? { ...out, additionalContext: [...(out.additionalContext ?? []), await findingsFor($), claims, plans, comments] } : out
   })
 
   // A session id that comes back (resume) is live again: drop the ended marker, whatever the source.

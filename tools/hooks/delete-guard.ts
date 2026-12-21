@@ -704,7 +704,7 @@ async function otherRepo($: { fs: { exists: (p: string) => Promise<boolean>; lis
 
 // The outermost folder holding .git from cwd up, below home and the drive root: a worktree under .claude/worktrees belongs
 // to the repository around it, so the projects beside that repository are the ones protected.
-async function projectRoot($: { fs: { exists: (p: string) => Promise<boolean> } }, cwd: string, home: string): Promise<string | undefined> {
+export async function projectRoot($: { fs: { exists: (p: string) => Promise<boolean> } }, cwd: string, home: string): Promise<string | undefined> {
   const k = (p: string): string => p.replace(/\\/gu, '/').replace(/\/+$/u, '').toLowerCase()
   let d = cwd.replace(/[\\/]+$/u, ''), root: string | undefined
   for (let i = 0; i < 16 && !/^([A-Za-z]:)?$/u.test(d) && k(d) !== k(home); i++) {

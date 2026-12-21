@@ -1,5 +1,17 @@
 # Changelog
 
+## makarasty-tools 1.20.185 — 2026-12-21
+
+Two failures that repeated in 14 days of the owner's chats (to 2026-12-21).
+
+- **The findings rule names the one file that applies.** It said "docs/FINDINGS-OPEN.md, else ~/.claude/makarasty/findings/<project>.md", and chats
+  read the first in repos that have none (141 failed Reads, 57 failed Greps). The session text now carries the project's own
+  `docs/FINDINGS-OPEN.md` when it exists, else the absolute `~/.claude/makarasty/findings/<folder name>.md`. The end-of-turn reminder
+  (`routes.ts`) keeps the generic wording: it has no project lookup, and the session text already named the file.
+- **New `path-guard`: an unquoted Windows path with backslashes is refused in Bash.** Git Bash drops the backslashes
+  (`cd C:\Users\mky\x` becomes `C:Usersmkyx`), part of 210 file-not-found failures. The refusal says to write it with forward slashes or in
+  single quotes; quoted paths, `\\`, comments and heredoc bodies pass. `MAKARASTY_PATH_GUARD=off` turns it off.
+
 ## makarasty-tools 1.20.184 — 2026-12-18
 
 - **`codex`: Astra's limit is spent, not saved** (the owner, 2026-12-18: keep about 10% for pictures, a soft line). Asks and reviews

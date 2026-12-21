@@ -1,6 +1,6 @@
 import { expect, mock, test } from 'claude-code/testing'
 import type { On } from 'claude-code'
-import { PROFILE_MAX, afterCompact, asking, claims, comments, asksForHandoff, delivery, economy, findings, habits, levelFor, literal, parallel, plans, reminder, standingRelaunch } from './gates.ts'
+import { PROFILE_MAX, afterCompact, asking, claims, comments, asksForHandoff, delivery, economy, findings, findingsAt, habits, levelFor, literal, parallel, plans, reminder, standingRelaunch } from './gates.ts'
 import { must } from './narrow.mts'
 import { parsed } from './test-events.ts'
 
@@ -425,6 +425,20 @@ test('token economy: once on startup, clear, resume and compact; MAKARASTY_ECONO
   // 2026-12-11: +1,500 characters over habits, asking, findings and delivery for the owner's picks on his complaints [M122].
   expect(habits.length).toBeLessThan(3950)
   expect(habits).toMatch(/run_in_background and a kill-after limit/u)
+})
+
+test('findings: the text names the one file of this project, found when the hook runs', async ($, on) => {
+  world(on, { exists: '/work/app/docs/FINDINGS-OPEN.md', env: { USERPROFILE: 'C:\\Users\\dev' } })
+  on('session.cwd', () => ({ value: '/work/app/' }))
+  expect((await $.classic.SubagentStart({ agent_id: 'a1', agent_type: 'Explore' })).additionalContext?.[0]).toBe(findingsAt('/work/app/docs/FINDINGS-OPEN.md'))
+})
+
+test('findings: with no FINDINGS-OPEN.md the text names the absolute file under the home folder, named by the project folder', async ($, on) => {
+  world(on, { env: { USERPROFILE: 'C:\\Users\\dev' } })
+  on('session.cwd', () => ({ value: 'C:\\Users\\dev\\Desktop\\app' }))
+  const text = String((await $.classic.SessionStart({ source: 'startup' })).additionalContext?.find((c) => c.startsWith('Findings:')))
+  expect(text).toBe(findingsAt('C:/Users/dev/.claude/makarasty/findings/app.md'))
+  expect(text).not.toContain('<project>')
 })
 
 test('habits: names each standing rule, under its budget', () => {
