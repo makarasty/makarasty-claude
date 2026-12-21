@@ -32,6 +32,8 @@ test('a card proposed on a turn a notice began is named at his next message, onc
   await $.prompt.submit(notice)
   const r = await $.tool.call(propose('Relaunch A'))
   expect(r.context?.at(-1)).toBe(PROPOSED('Relaunch A'))
+  // 2026-12-21: «на карточке … прямо над этим сообщением» never told him he must press it
+  expect(PROPOSED('Relaunch A')).toContain('Нажми «Start session» на карточке «Relaunch A»')
   const id = `task_c${n}`
   const next = await $.prompt.submit(typed('как дела?'))
   expect(next.context?.at(-1)).toBe(NOTE([[id, 'Relaunch A']]))

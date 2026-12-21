@@ -18,8 +18,12 @@ export const NOTE = (cards: [string, string][]) =>
 // запустил сессию», the card and the ask are one thing twice. Of 9 such asks since 12-09 he clicked the card in 6, and
 // in 2 his answer still could not start it [M134]. So the card is the question: proposed last, named in the recap and the
 // final line, never asked about. A chat the inbox watches is left alone: its card is already an inbox item on his phone.
+// 2026-12-21 «мне нечего не сказали что надо запустить»: the line read «на карточке … прямо над этим сообщением», not that
+// he must press it, and a Stop-hook follow-up became the last message without it; so the line says who presses what and
+// goes in whatever message ends the turn.
 const named = (title: string) =>
-  `name it in the recap and in the final message's last line («карточка «${title}» прямо над этим сообщением»), and ask ` +
+  'name it in the recap, and end the last message of this turn (a follow-up a Stop hook asks for included) with ' +
+  `«Нажми «Start session» на карточке «${title}» выше: этот чат не может запустить её сам, приложение не даёт.» Ask ` +
   'nothing about it in wrap_up: the card is the question, and his click on it starts the session'
 export const PROPOSED = (title: string) =>
   `This turn did not begin with the owner's own message, so the app will not start "${title}" now. Make the card the ` +

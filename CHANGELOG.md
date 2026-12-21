@@ -1,5 +1,13 @@
 # Changelog
 
+## makarasty-tools 1.20.193 — 2026-12-21
+
+- cards: a card the chat could not start (proposed on a turn a background notice began) now ends the turn with
+  «Нажми «Start session» на карточке «…» выше: этот чат не может запустить её сам», in whatever message ends the turn,
+  a Stop-hook follow-up included. On 2026-12-21 the line read «на карточке … прямо над этим сообщением», a follow-up
+  became the last message without it, and the owner started the card himself not knowing he had to (C60). The sidebar
+  mark for a waiting card is fixed in the stacklight plugin 1.0.6.
+
 ## makarasty-tools 1.20.192 — 2026-12-21
 
 - codex: the words of a recording are not Astra's job; speech to text runs locally by its row in the owner's stack list
