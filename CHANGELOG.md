@@ -6,6 +6,10 @@
   quota, most of them spawned at `high`; the owner picked `medium` from a page of options and keeps Opus for UI work. The
   session text `economy` now names «or Opus medium» beside the Sonnet coder, `docs/MODELS.md` says it for every
   economy row, and his profile's Effort line says the same.
+- **The relaunch at a context mark is off on the owner's machine.** A blind re-test on 4 real chats [M139] found that a
+  handoff at 300K keeps the person's asks worse than Claude Code's compaction at ~368K (71 against 90 of 100) and saves
+  no quota; he picked «Оставить только сжатие». `docs/CONTEXT.md` now says what runs on a 400K window and that the brief
+  quotes the request short rather than every message; the README context line cites [M139].
 
 ## makarasty-tools 1.20.196 — 2026-12-21
 

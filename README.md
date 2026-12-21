@@ -372,8 +372,9 @@ More hooks change behaviour without refusing:
 
 - **Context.** Past 500k tokens, and every 150k above, the chat saves its notes and, with your standing answer in
   `answers.md`, relaunches itself with a handoff. `MAKARASTY_HANDOFF_AT`, `MAKARASTY_HANDOFF_STEP`;
-  `MAKARASTY_HANDOFF_AT=0` turns it off. Why handoffs and not Claude Code's compaction near 400k, with the numbers:
-  `docs/CONTEXT.md` [M49] [M64] [M113].
+  `MAKARASTY_HANDOFF_AT=0` turns it off. On a 400k window (Opus 5.5) Claude Code compacts first, and a handoff at 300k
+  kept the person's asks no better than that compaction [M139]; when to keep which, with the numbers: `docs/CONTEXT.md`
+  [M49] [M64] [M113] [M139].
 - **Model router.** A subagent that Opus or Fable spawns without naming a model runs on Sonnet when its
   description starts with `[exec]` and on Haiku with `[mech]`. Untagged work and a named model are never
   changed; `Explore` and `fleet-reviewer` are never moved. `/router` shows what it changed;
