@@ -15,7 +15,7 @@
 
 import { spawn, spawnSync } from 'node:child_process';
 import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { pathToFileURL } from 'node:url';
 import { must, asText, field, isList, isRecord } from './narrow.mts';
@@ -898,56 +898,12 @@ check('a profile that says Язык: русский gets Russian', '· гото�
 check('and the setup hint keeps the phrase to type', '"настрой уведомления"', (writeFileSync(conf, '{}'), both(node([n, '--status']))));
 rmSync(profile, { force: true });
 
-section('his own unarmed chat: one silent finish line with what it did (owner, 2026-12-02)');
+section('an unarmed chat sends nothing at its finish, a titled one of his included (owner, 2026-12-21)');
 {
   writeFileSync(conf, confExcerpt);
-  writeFileSync(profile, 'Язык: русский');
   const before = lines();
-  const own = (extra: Record<string, unknown>) => hook(JSON.stringify({ hook_event_name: 'Stop', session_id: 's9', last_assistant_message: 'Готово.\nДетали ниже.', chat_title: 'Chats: status icon', recap: 'Значок в названии сделан, тесты зелёные; не закоммичено.', ...extra }));
-  own({});
-  count('a finish of his own chat sends one line', before + 1);
-  check('it names the chat and says done', '<b>Chats: status icon</b> · готово', last());
-  check('and carries the recap as the description', 'Значок в названии сделан, тесты зелёные; не закоммичено.', last());
-  own({ waits: '1' });
-  check('a turn that asked him says so', '· готово, есть вопрос к тебе', last());
-  own({ recap: '' });
-  check('with no recap, the first line of the last message', '· готово | Готово.', last()); // the dry-run sink writes a line break as « | »
-  const sent = lines();
-  own({ background_tasks: [{ id: 'b1' }] });
-  count('a turn that left a background job sends nothing: the later turn is the finish', sent);
-  hook('{"hook_event_name":"Stop","session_id":"s9","last_assistant_message":"done"}');
-  count('a Stop with no chat title (not his chat) sends nothing', sent);
-  writeFileSync(conf, JSON.stringify({ ...jsonOf(confExcerpt), finishes: false }));
-  own({});
-  count('"finishes": false in notify.json turns the lines off', sent);
-  writeFileSync(conf, confExcerpt);
-  // Quiet turns (2026-12-07): a hold list being collected, and a turn under two minutes that asks nothing.
-  const holdIndex = `${tmp}/makarasty/hold/s9/index.md`;
-  mkdirSync(dirname(holdIndex), { recursive: true });
-  writeFileSync(holdIndex, 'collecting хута');
-  const quiet = lines();
-  own({});
-  count('a chat that is collecting a hold list sends nothing', quiet);
-  writeFileSync(holdIndex, 'released хута');
-  own({});
-  count('the same chat once the list is released sends', quiet + 1);
-  writeFileSync(holdIndex, 'collecting хута');
-  ago(holdIndex, 90000);
-  own({});
-  count('a list untouched for a day no longer holds the line back', quiet + 2);
-  rmSync(dirname(holdIndex), { recursive: true, force: true });
-  own({ turn_ms: 30_000 });
-  count('a 30 s turn sends nothing', quiet + 2);
-  own({ turn_ms: 300_000 });
-  count('a 300 s turn sends', quiet + 3);
-  own({ turn_ms: 30_000, waits: '1' });
-  count('a 30 s turn that asked him sends', quiet + 4);
-  own({ turn_ms: 30_000, last_assistant_message: 'Готово. Удалить лог?' });
-  count('a 30 s turn that ends on a question sends', quiet + 5);
-  own({});
-  count('a turn of unknown length sends', quiet + 6);
-  writeFileSync(conf, confExcerpt);
-  rmSync(profile, { force: true });
+  hook(JSON.stringify({ hook_event_name: 'Stop', session_id: 's9', last_assistant_message: 'Готово. Удалить лог?', chat_title: 'Chats: status icon', recap: 'r', waits: '1', turn_ms: 300_000 }));
+  count('no line', before);
 }
 
 console.log('');

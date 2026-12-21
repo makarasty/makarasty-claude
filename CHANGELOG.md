@@ -1,5 +1,20 @@
 # Changelog
 
+## makarasty-tools 1.20.187 — 2026-12-21
+
+The phone gets only what waits on the owner. In the bot's log for 2026-12-14..21, 62 of 110 messages sent were the unasked
+"✅ <chat> · готово" line after a turn of his own chats; 35 of those said "есть вопрос к тебе" ahead of the same question,
+which then came again with buttons. The owner (2026-12-21): «в основном это не нужно, лишнее сообщение».
+
+- **No finish line for a chat nobody armed.** `gates.ts` starts `notify.mts` at a Stop only for an armed chat; `finishLine`,
+  the `"finishes"` key of `notify.json` and the `chat-facts.ts` hook that fed it (a `get_session` call on every turn) are gone.
+  What still reaches the phone: an inbox question with buttons, and for a chat armed with "напиши, когда закончишь" its
+  finish (silent), needs-you and error (with sound).
+- Silent sends were checked live: `disable_notification: true` reaches Telegram and is accepted. Silent means no sound;
+  Telegram still lists the message in the phone's notifications, so it was never invisible.
+- Tests: notify-selftest's unarmed section is now one case (a titled chat of his ending on a question sends nothing);
+  gates.test checks that no node starts for it.
+
 ## makarasty-tools 1.20.186 — 2026-12-21
 
 Guard refusals in 14 days of the owner's chats (to 2026-12-21), each replayed through today's guard code. Of 524 distinct refusals,

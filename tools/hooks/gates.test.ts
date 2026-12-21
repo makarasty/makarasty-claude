@@ -99,23 +99,12 @@ test('the texts are the ones context.mts printed', () => {
 
 // ---- notify ----
 
-// 2026-12-07: the Stop runs before turn.complete reports the turn's length, so every short turn went out as "length
-// unknown" and reached his phone; the length is now taken from the turn's start.
-test('his own chat: the finish line carries the turn length from its start, short or long', async ($, on) => {
-  const w = world(on, { env: { CLAUDE_CODE_HOST_SESSION_ID: 'local_me' } })
-  on('tool.call', (_$, e) => (e.tool === 'mcp__ccd_session_mgmt__get_session' ? { result: JSON.stringify({ sessionId: 'local_me', title: 'Rules: x' }) } : { result: 'Renamed this session' }))
+test('nothing armed: no node is started on any notify event, in his own titled desktop chat too', async ($, on) => {
+  const w = world(on, { markers: ['readme.txt'], env: { CLAUDE_CODE_HOST_SESSION_ID: 'local_me' } })
+  on('tool.call', (_$, e) => (e.tool === 'mcp__ccd_session_mgmt__get_session' ? { result: JSON.stringify({ sessionId: 'local_me', title: 'Rules: x' }) } : { result: 'ok' }))
   on('turn.start', (_$, e) => ({ turnId: e.turnId }))
   await $.turn.start({ text: 'Да, пушь', turnId: 't1' })
   for (let i = 0; i < 300; i++) await Promise.resolve()
-  await w.clock.advance(30_000)
-  await $.classic.Stop({ session_id: 's1', stop_hook_active: false })
-  for (let i = 0; i < 300; i++) await Promise.resolve()
-  const sent = w.runs.map(r => parsed(r.stdin ?? '{}')).filter(p => p['chat_title'] === 'Rules: x')
-  expect(sent.map(p => p['turn_ms'])).toEqual([30_000])
-})
-
-test('nothing armed: no node is started on any notify event', async ($, on) => {
-  const w = world(on, { markers: ['readme.txt'] })
   const s = { session_id: 's1' }
   await $.classic.UserPromptSubmit({ prompt: 'hi', ...s })
   await $.classic.Stop({ stop_hook_active: false, ...s })

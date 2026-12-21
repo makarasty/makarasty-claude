@@ -27,7 +27,6 @@ import { register as reviewLoop } from './review-loop.ts'
 import { register as pace } from './pace.ts'
 import { register as readBeforeEdit } from './read-before-edit.ts'
 import { register as paneGuard } from './pane-guard.ts'
-import { register as chatFacts } from './chat-facts.ts'
 
 // The engine loads one hooks module per plugin: this is it.
 export const register: Register = (on, options) => {
@@ -37,8 +36,6 @@ export const register: Register = (on, options) => {
   pushWave(on, options)
   // Right after it: notes every guard's refusal of a question, so the Stop hook can send back one the chat dropped.
   askLedger(on, options)
-  // Before the guards too: a refused ask or wrap_up must not mark the chat as waiting on the person.
-  chatFacts(on, options)
   // Before the guards: a call it sends back with a skill hint never reaches them.
   skillRouter(on, options)
   router(on, options)

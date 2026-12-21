@@ -8,12 +8,7 @@ import { register as leftovers } from './leftovers.ts'
 import { register as staleLinks } from './stale-links.ts'
 import { holding, skillStop } from './skill-router.ts'
 import { must, filled, nodeEnv } from './narrow.mts'
-import { chatFacts } from './chat-facts.ts'
 import { findingsFile } from './findings-file.ts'
-
-// The owner, 2026-12-02: «отчёты о завершённых чатах без уведомления… коротко… название чата, аккаунт… и короткое описание».
-// Only his own chats, and only once the title hook has read the title (no app, no line).
-const finishLines = (f: ReturnType<typeof chatFacts>): boolean => f.mine && f.title !== ''
 
 // Two features that are usually off, asked inside the engine instead of by a shell or node started on every prompt:
 //
@@ -408,13 +403,9 @@ export const register: Register = (on, options) => {
     askStopSeen(e)
     const block = (await stopBlock($, e).catch(() => undefined)) ?? (await researchStop($, e).catch(() => undefined)) ?? skill ?? (await askStop($, e).catch(() => undefined)) ?? (await waveStop($, e).catch(() => undefined)) ?? (await answerStop($, e).catch(() => undefined))
     if (block != null && block !== '') return { ...(await next(e)), block }
+    // Only a chat he armed: the line after every finished turn of his own chats went 2026-12-21 («в основном это не
+    // нужно, лишнее сообщение»; 62 of 110 phone messages in 7 days, 35 of them repeating a question that came anyway).
     if (await armed($, e.session_id)) void notify($, e, 20000).catch(() => {})
-    else if (finishLines(chatFacts())) {
-      // His own unarmed chat: one silent line on the phone with what it did (notify.mts finishLine).
-      const f = chatFacts()
-      const ms = f.ms ?? (f.startedAt === undefined ? undefined : (await $.clock.now().catch(() => f.startedAt ?? 0)) - f.startedAt)
-      void notify($, { ...e, chat_title: f.title, recap: f.recap, ...(f.waits ? { waits: '1' } : {}), ...(ms === undefined ? {} : { turn_ms: ms }) }, 20000).catch(() => {})
-    }
     return next(e)
   })
   on('classic.StopFailure', async ($, e, next) => {
