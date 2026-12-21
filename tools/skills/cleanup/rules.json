@@ -840,7 +840,7 @@
     "~\\.claude\\projects"
    ],
    "minMB": 500,
-   "lose": "old chats cannot be resumed and /makarasty-tools:selfreview loses its history; delete old ones by hand if at all"
+   "lose": "old chats cannot be resumed and the history skill loses them; delete old ones by hand if at all"
   }
  ]
 }

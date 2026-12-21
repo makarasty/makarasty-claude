@@ -273,7 +273,7 @@ const writeJSON = (file: string, o: unknown) => {
 // where a chat reads it and stored in the marker, so it passes here.
 // `[^\s<]`, not `\S`: in an HTML message a match must stop at the next tag.
 const redact = (s: unknown) => String(s).replace(/https?:\/\/[^\s<]+/giu, '<url>').replace(/\b\d{5,}:[\w-]{20,}/gu, '<token>');
-// The excerpt is free text: redact() plus the token shapes of the commit skill's secret scan and `key: value` pairs.
+// The excerpt is free text: redact() plus the token shapes of ship's commit secret scan and `key: value` pairs.
 const SECRET_SHAPES = [
   /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/gu,
   /discord(?:app)?\.com\/api\/webhooks\/\d+\/[\w-]{20,}/giu,

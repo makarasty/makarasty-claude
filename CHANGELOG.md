@@ -1,5 +1,19 @@
 # Changelog
 
+## makarasty-tools 1.20.188 — 2026-12-21
+
+Four skills nobody ran go, and `commit` lives inside `ship`. Counted over every transcript on this machine,
+2026-09-21..12-21: `docdrift`, `selfreview`, `tune` and `update` were never invoked, by the model or typed; `commit` ran 68
+times up to 11-12, after which commits went through `ship`. The owner agreed to this cut on 2026-12-21 («да давай сделаем
+все в лучшем виде») after a comparison with Anthropic's best-practice post of 2026-12-16 and the native features.
+
+- **Removed:** `tools/skills/{docdrift,selfreview,tune,update}` and the `doc-reader` agent only `docdrift` spawned. They stay
+  in git history; their ledger rows, README rows and routing cases went with them (the docdrift cases now expect no skill).
+- **`commit` merged into `ship`:** its rules are `tools/skills/ship/commit.md`, read before every commit as before. A request
+  that only asks to commit ("закоммить", "commit as me") is `ship mine --no-push`: this chat's files, no push, the subject
+  line as the reply. Ship's description carries the commit triggers; routing cases that expected `commit` expect `ship`.
+- Kept, though rare: `game` (3 uses, last 10-09) and `scrub` (2, last 11-20).
+
 ## makarasty-tools 1.20.187 — 2026-12-21
 
 The phone gets only what waits on the owner. In the bot's log for 2026-12-14..21, 62 of 110 messages sent were the unasked

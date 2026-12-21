@@ -1,5 +1,5 @@
 ---
-description: "Analyzes a finished fleet run from transcripts: where task time went, worker speed, tokens and cost. analyze the fleet, why so slow / проанализируй флит, почему флит медленный, сколько стоил. Not my own chats (selfreview)."
+description: "Analyzes a finished fleet run from transcripts: where task time went, worker speed, tokens and cost. analyze the fleet, why so slow / проанализируй флит, почему флит медленный, сколько стоил. Not my own chats."
 argument-hint: <run-id>
 allowed-tools: Bash, Read
 ---

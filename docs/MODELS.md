@@ -13,8 +13,7 @@ may carry a `long` tier: Haiku 5.5 bills a request whose prompt is over 100,000 
 Then re-measure the framing that is tuned per model, since a line that paid on one release can do nothing or
 cost tokens on the next: `node tools/skills/forge/rules/replays/plan-moment/run.mts 6` and
 `node tools/skills/forge/rules.mts --evals --rule R147` and `--rule R149` on the new model; a line whose
-on-arm no longer beats its off-arm is cut, with the run in `docs/MEASUREMENTS.md`. The `tune` skill
-re-checks which model each role should use.
+on-arm no longer beats its off-arm is cut, with the run in `docs/MEASUREMENTS.md`.
 
 | Alias | Model, ID | Fits |
 |---|---|---|

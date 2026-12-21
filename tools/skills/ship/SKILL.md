@@ -1,13 +1,17 @@
 ---
-description: "Ships the working tree: separate commits under your name, merges branches and fixes conflicts, pushes, tags; also fix the tests and push, or finish first (review, red team, fix, tests). commit and push, merge branches, finish this up / закоммить и запушь, стяни все ветки, залей, доведи до конца и запушь. No push asked: commit."
+description: "Commits this chat's work under your name (no AI trailer), or ships the tree: separate commits, merges branches and fixes conflicts, pushes, tags; also fix the tests and push, or finish first (review, red team, fix, tests). commit this, commit and push, merge branches / закоммить, сделай коммит от меня, закоммить и запушь, стяни все ветки, залей, доведи до конца и запушь."
 argument-hint: [branch ... | all] [mine] [tag [<name>]] [notes] [review] [--no-push] [--no-redteam] [--score]
 allowed-tools: Bash(git:*), Bash(gh:*), Bash(grep:*), Bash(awk:*), Monitor, Read, Grep, Glob, Edit, Agent, ToolSearch, mcp__ccd_session_mgmt__list_sessions, mcp__ccd_session_mgmt__list_events
 ---
 
 Ship does three things: commits the user's work as separate commits under their own name, merges the
-requested branches in, and pushes everything. Before the first commit, Read `${CLAUDE_PLUGIN_ROOT}/skills/commit/SKILL.md`
+requested branches in, and pushes everything. Before the first commit, Read `${CLAUDE_SKILL_DIR}/commit.md`
 and apply all of it to every commit: the state check, committing by path in the shared index, the secret
 scan, the message, identity and hook rules, and the check and amend rule for the commit just made.
+
+**Commit only.** A request that asks to commit and says nothing of a push or a merge ("закоммить", "commit as
+me", "закоммить только своё") is `mine --no-push`: step 1 for this chat's own files (or the paths named), no
+step 0, no push, and the reply commit.md gives.
 
 **Arguments.** `all`, `mine`, `review`, `tag`, `tag <name>` and `notes` are keywords only as separate words; every
 other word is a branch, with a remote prefix (`origin/x`, any name `git remote` lists) stripped. A word
@@ -108,7 +112,7 @@ in one question.
 3. Group the rest by intent: one logical change per commit (a fix, a feature, a doc update, a dependency
    bump), ordered so each commit leaves the tree working. A file that mixes two intents goes with its
    dominant one; say which in the reply.
-4. Commit each group per commit/SKILL.md, by path.
+4. Commit each group per commit.md, by path.
 
 Done when `git status --short` shows only the files step 0 and this step left out.
 
@@ -182,7 +186,7 @@ clean after.
   Commits by other authors stay out unless the user asks: the notes are about this user's work.
 - Format: when the repository has its own release how-to or update log (`git ls-files` names something
   like release, changelog or update log), follow it, and read the last two entries so the new one
-  repeats neither their wording nor their items. Write the entry and commit it per commit/SKILL.md.
+  repeats neither their wording nor their items. Write the entry and commit it per commit.md.
 - Notes: a few lines grouped as new / fixed / other, each a plain sentence a user of the software would
   understand, no commit prefixes or hashes. In Russian when the user writes in Russian.
 
@@ -193,7 +197,7 @@ default branch, one with no branch named, a tag or any other flag needs the pers
 turn: a typed "push" / "запушь", or a yes to a question that names the push. Invoking ship, even with no
 arguments, is not that word (the guard reads only what the person typed). So a request that said to push
 settles it; without one, ask once with AskUserQuestion (branch, remote, the commits it sends) before the
-first push to the default branch (commit/SKILL.md says how to find it). Name the remote and branch in the
+first push to the default branch (commit.md says how to find it). Name the remote and branch in the
 command: `git push origin <branch>`, with `-u` when there is no upstream. Read the output:
 
 - `! [rejected] ... (fetch first)` or `(non-fast-forward)`: the remote moved. `git fetch`, step 2's

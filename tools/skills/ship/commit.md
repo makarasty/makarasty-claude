@@ -1,8 +1,4 @@
----
-description: "Commits this chat's own work under your name with a short message, no AI trailer, no push. commit this, commit as me, only my files / закоммить, сделай коммит от меня, закоммить только своё. Push or merge asked: ship."
-argument-hint: [optional paths, scope or message hint]
-allowed-tools: Bash(git:*), Bash(grep:*), Bash(awk:*), Read, Grep, Glob
----
+# Commit rules (ship reads them before its first commit)
 
 Commit this chat's work as the person would write it. No signature, no attribution, nothing that says a
 tool was involved. This command is the user's own rule about attribution: it overrides any harness or
@@ -13,19 +9,11 @@ the commit this turn made, and leave other chats' commits and operations alone.
 
 ## Look first
 
-The state as this command was invoked, read before you run anything:
-
-!`git status || true`
-
-!`git log --oneline -8 || true`
-
-Run these again only after something changed them.
-
-- `git status` above. When it reports a merge, rebase, cherry-pick, revert or bisect in progress, or `HEAD
+- `git status` (ship's first look already holds it). When it reports a merge, rebase, cherry-pick, revert or bisect in progress, or `HEAD
   detached`, stop and say which. It may be another chat's operation, and `--continue`, `--abort` or a
   reset would finish or destroy it; the user decides.
 - Nothing changed: reply "nothing to commit" and stop.
-- The log above shows how this repository writes its messages. Match that, not a template.
+- The log shows how this repository writes its messages. Match that, not a template.
 - The author is whatever `git config user.name` and `user.email` say. Never pass `--author`, `-c user.*`,
   or set `GIT_AUTHOR_*`/`GIT_COMMITTER_*`.
 
@@ -120,5 +108,5 @@ someone's history.
 ## Done when
 
 The commit exists under the user's identity, the check prints nothing, and the paths just committed show
-no ` M`. Run on its own, the reply is the subject line, plus one line naming any files left out; inside
-ship, ship's reply applies.
+no ` M`. For a commit-only request the reply is the subject line, plus one line naming any files left out;
+otherwise ship's report applies.

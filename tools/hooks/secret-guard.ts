@@ -8,7 +8,7 @@ import { filled, fieldsOf, isList, isRecord } from './narrow.mts'
 // NotebookEdit new_source), no process. The person can still write the value themselves.
 //
 // Every pattern needs a real value body after its prefix, so the pattern text in docs and source does not match
-// itself (the commit skill's scan works the same way); a test runs this file and its test through `check`.
+// itself (ship's commit scan works the same way); a test runs this file and its test through `check`.
 //
 // Allowed on purpose:
 //  - any file outside the working directory tree: the config dir (notify keeps its real tokens in

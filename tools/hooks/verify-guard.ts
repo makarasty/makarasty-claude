@@ -53,7 +53,7 @@ export function claimLines(text: string): string[] {
   return text.replace(/```[\s\S]*?```/gu, '').split(/\n/u).map((l) => l.trim()).filter((l) => CLAIM.test(l) && !SOURCED.test(l) && !PROGRESS.test(l))
 }
 // A pass that checks what came back: by its skill, or a subagent sent to verify, recount or red-team.
-const VERIFY_SKILL = /(redteam|review|finish|selfreview)$/u
+const VERIFY_SKILL = /(redteam|review|finish)$/u
 const VERIFY_AGENT = /red.?team|verif|fact.?check|recount|пересч|перепровер|провер|ревью|review|audit the (claims|report)/iu
 export type Research = { producers: number; own: number; warned: boolean; recap: string }
 export const freshResearch = (): Research => ({ producers: 0, own: 0, warned: false, recap: '' })

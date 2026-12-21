@@ -171,7 +171,7 @@ const RULES: Rule[] = [
   [(s) => /^commit\b/u.test(s) && !new RegExp(`\\s${opt('dry-run')}`, 'u').test(s) && (new RegExp(`\\s${opt('all')}`, 'u').test(flagsOf(s)) || hasShort(s, 'a', 'mFCctU', 'uS')
     || wholeTree(operands(noValues(s, '-m', '--message', '-F', '--file', '-C', '--reuse-message', '-c', '--reedit-message', '-t', '--template', '--author', '--date', '--cleanup', '--trailer', '--fixup', '--squash')))),
     "git commit -a / commit . commits every session's modified files, not only yours: git add your own paths by name, then commit", 'tree'],
-  // --only or your own paths keep other sessions' STAGED files out of the amend; that HEAD is still your commit is the commit skill's check.
+  // --only or your own paths keep other sessions' STAGED files out of the amend; that HEAD is still your commit is the check in ship's commit rules.
   [(s) => /^commit\b/u.test(s) && new RegExp(`\\s${opt('amend')}`, 'u').test(flagsOf(s)) && ((t) => (!new RegExp(`\\s${opt('only')}`, 'u').test(flagsOf(s)) && !hasShort(s, 'o', 'mFCctU', 'uS') && t === null)
     || (t ?? []).some((p) => ALLPATH.test(p) || p === '*'))(/\s--\s+\S/u.test(s) ? s.split(/\s--\s+/u).slice(1).join(' ').split(' ') : null),
     "amend only with --only or your own paths, so other sessions' staged files stay out (git commit --amend --only -F -, or --amend -- <paths>, never . or :/); check HEAD is still your commit first", 'tree'],
