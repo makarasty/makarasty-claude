@@ -1,5 +1,12 @@
 # Changelog
 
+## makarasty-tools 1.20.195 — 2026-12-21
+
+- **report: the right row of option tabs stays reachable.** With six options at 1440 and 1280 px the Left/Right tab rows
+  overflowed, and `justify-content: flex-end` pushed the right row's first tabs past its left edge, where no scroll
+  reaches; `check.mts` failed on clicking them. `page.css` now uses `safe flex-end`. Found on the answer-length comparison
+  page (six ways to write one final answer); `check.mts` passes on it at every width, the report selftest passes.
+
 ## makarasty-tools 1.20.194 — 2026-12-21
 
 - report: check.mts fails a page where an option's own name starts with a letter other than its badge («A: Presets…»

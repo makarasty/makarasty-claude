@@ -165,12 +165,13 @@ a.sr:hover { background: var(--panel); }
 /* which screens: left and right are chosen apart, each row mirrors its side of the picture */
 .v-sides { display: grid; grid-template-columns: minmax(0, 1fr) auto auto minmax(0, 1fr); align-items: center; gap: 8px 12px; min-height: 56px; padding: 8px 12px; border-bottom: 1px solid var(--line); }
 .v-sides[data-mode="fixed"] { grid-template-columns: minmax(0, 1fr) auto auto minmax(0, 1fr); }
-.v-sides[data-mode="fixed"] .tabs[data-side="r"] { justify-content: flex-end; }
+.v-sides[data-mode="fixed"] .tabs[data-side="r"] { justify-content: safe flex-end; }
 .v-sides:not([data-mode="pair"]):not([data-mode="fixed"]) { grid-template-columns: minmax(0, 1fr); }
 .v-sides[data-mode="all"] { grid-template-columns: minmax(0, 1fr) auto; }
 .v-sides .hint { color: var(--dim); font-size: 14px; }
 .tabs { display: flex; align-items: center; gap: 6px; min-width: 0; overflow-x: auto; scrollbar-width: thin; }
-.tabs[data-side="r"] { justify-content: flex-end; }
+/* safe: six options at 1440 pushed the right row past its left edge, where no scroll reaches (2026-12-21) */
+.tabs[data-side="r"] { justify-content: safe flex-end; }
 .tabs .tl-l { flex: none; color: var(--dim); font-size: 13px; margin-right: 2px; }
 .tabs[data-side="l"] .tl-l { color: var(--cyan); }
 .tabs[data-side="r"] .tl-l { color: var(--amber); order: 99; margin: 0 0 0 2px; }
