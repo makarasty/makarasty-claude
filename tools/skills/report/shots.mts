@@ -474,7 +474,7 @@ export function upsertBlock(dir: string, o: BlockOpts): Block {
 // page handed to the person: chat bar, one question card per block, "Чем проверено" last.
 interface Words {
     title: string; before: string; after: string; block: string; accept: string; redo: string;
-    lead: (n: number) => string; acceptWhat: string; redoWhat: string;
+    lead: (n: number) => string; acceptWhat: string; redoWhat: string; redoSure: string;
     hi: string; mid: string; lo: string; pair: string; win: (v: string) => string; theme: (t: string) => string;
     noBefore: string; noAfter: string; noShots: string;
     proof: string; shotsBy: (v: string | undefined, t: string | undefined) => string;
@@ -483,7 +483,7 @@ interface Words {
 const WORDS_RU: Words = {
     title: 'Отчёт по UI', before: 'Было', after: 'Стало', block: 'Блок', accept: 'Оставить так', redo: 'Вернуть как было',
     lead: (n) => `Правок: ${n}. По каждой — оставить как стало или вернуть как было.`,
-    acceptWhat: 'Остаётся как стало.', redoWhat: 'Чат вернёт прежний вид.',
+    acceptWhat: 'Новый вид остаётся.', redoWhat: 'Чат вернёт прежний вид.', redoSure: 'прежний вид на снимке «было»',
     hi: 'высокая', mid: 'средняя', lo: 'низкая', pair: 'снимки до и после правки', win: (v) => ` в одном окне ${v}`, theme: (t) => `тема ${t}`,
     noBefore: 'снимка «до» нет', noAfter: 'снимка «после» нет', noShots: 'снимков нет',
     proof: 'Чем проверено', shotsBy: (v, t) => `снимки сделаны через html-to-image${nonEmpty(v) ? `, окно ${v}` : ''}${nonEmpty(t) ? `, тема ${t}` : ''}`,
@@ -494,7 +494,7 @@ const WORDS_RU: Words = {
 const WORDS_EN: Words = {
     title: 'UI report', before: 'Before', after: 'After', block: 'Block', accept: 'Keep it', redo: 'Revert',
     lead: (n) => `Changes: ${n}. For each, keep it as it is now or revert it.`,
-    acceptWhat: 'Stays as it is now.', redoWhat: 'The chat restores the old look.',
+    acceptWhat: 'The new look stays.', redoWhat: 'The chat restores the old look.', redoSure: 'the old look is the before shot',
     hi: 'high', mid: 'medium', lo: 'low', pair: 'before and after shots', win: (v) => ` in one window ${v}`, theme: (t) => `theme ${t}`,
     noBefore: 'no "before" shot', noAfter: 'no "after" shot', noShots: 'no shots',
     proof: 'How it was checked', shotsBy: (v, t) => `shots made with html-to-image${nonEmpty(v) ? `, window ${v}` : ''}${nonEmpty(t) ? `, theme ${t}` : ''}`,
@@ -653,7 +653,8 @@ export function buildReport(dirArg: string, { title, lead, out: outArg, chat, ac
         if (hasA && afterMd !== '') {
             ask.push(`  ${afterMd}`);
         }
-        ask.push(`- ${W.redo} | ${W.redoWhat}`, '');
+        // Both options are rated: a level on the kept change alone was refused (owner, 2026-12-21, report.mts EMPTY_WHY).
+        ask.push(`- ${W.redo} | ${W.redoWhat} | ${hasB ? `${W.hi}: ${W.redoSure}` : `${W.lo}: ${W.noBefore}`}`, '');
         proof.push(`- ${W.block} ${b.id}: ${[shotsBy, bad].filter(nonEmpty).join('; ')}.`);
     }
     const md = `# ${titleText(title) || W.title}\n\n${nonEmpty(lead) ? oneLine(lead) : W.lead(blocks.length)}\n\n\`\`\`ask\n${ask.join('\n')}\`\`\`\n\n## ${W.proof}\n\n${proof.join('\n')}\n- ${W.pixels}.\n`;

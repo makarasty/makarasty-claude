@@ -75,8 +75,9 @@ count of chats read is stated.
 When the waiting questions go to the person as a page (they ask for one, or there are more than a few), build it
 with the report skill (`/makarasty-tools:report`): one ```` ```ask <chat title exactly as the card shows it> ```` block
 per waiting chat, so each block carries its own «Скопировать ответы» for pasting into that chat. Each question as
-the chat asked it (`?` one answer, `?+` several, `?=` an order), its options and their facts as the chat gave them; a recommendation or confidence level the chat did not give is
-either left out (`вкус`) or marked as yours, and «Чем проверено» says which. A step outside the page (open a mockup
+the chat asked it (`?` one answer, `?+` several, `?=` an order), its options and their facts as the chat gave them; a confidence level the chat did not give is `низкая: <chat> не
+оценил` or your own marked as yours, every option of a `?` question carries one (report.mts refuses a gap), a missing
+recommendation is yours and marked so unless every option is a taste call, and «Чем проверено» says which. A step outside the page (open a mockup
 and pick there) is a card too, its outcomes as the options.
 
 Then one `AskUserQuestion`: continue one of them here (`/makarasty-tools:handoff from "<title>"`),

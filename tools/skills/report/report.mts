@@ -44,6 +44,10 @@ interface AskOpt {
   readonly label: string;
   readonly what: string;
   readonly sure: boolean;
+  readonly level: string;
+  readonly why: string;
+  /** The "= name: value" lines under the option. */
+  readonly facts: string[];
   /** Facts and own screens: what the card shows of this option without a click. */
   shown: number;
   /** "> " detail lines: folded under Details. */
@@ -104,6 +108,23 @@ const PLACEHOLDER = new RegExp(`${NUL}(\\d+)${NUL}`, 'gu');
 const IMG = /!\[([^\]]*)\]\(((?:[^()]|\([^()]*\))+?)(?:\s+"[^"]*")?\)/gu;
 // "level" or "level: why": the third part of an option says how sure the chat is.
 const SURE = /^(высокая|средняя|низкая|вкус|high|medium|low|taste)(?!\p{L})\s*(?::\s*(.*))?$/iu;
+const TASTE = /^(?:вкус|taste)$/iu;
+const tokens = (s: string): string[] => s.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((t) => t !== '');
+const setOf = (s: string): ReadonlySet<string> => new Set(s.split(' '));
+/* Words that name no source. Owner, 2026-12-21, of a page where only the recommendation was rated: «мне не нравится что
+   оценка дана не всему, это выглядит как лёгкий способ откосить от работы, нужно максимально убрать все такие лёгкие
+   способы». Every check below that cites this date closes one such way. */
+const EMPTY_WHY = setOf('уверен уверена уверены точно очевидно думаю кажется наверное вроде просто так ясно да ок ok yes sure obviously probably think guess clear высокая средняя низкая вкус high medium low taste');
+// What an option changes, made only of these and the label's own words, says nothing («Нет | как сейчас»).
+const EMPTY_WHAT = setOf('ничего не меняется меняет изменится изменений изменения без всё все остаётся остается останется как есть было сейчас так же то самое nothing no changes change stays remains as is it now same the');
+// A card for a step only the reader can do has its outcomes as options (SKILL.md section 2): no level to give there.
+const OUTCOME = /^(?:сделал[аи]?|сделано|готово|не вышло|не получилось|done|did it|failed|didn'?t work)$/iu;
+// Words that say a thing moves; a still cannot show it (owner, 2026-12-03: «Ты не записываешь видео и гифки»).
+const MOTION = /(?<![\p{L}])(?:прыга|прыжок|прыгн|дёрга|дерга|мига|мерца|анимаци|плавн|jump|flicker|animat)\p{L}*/iu;
+// A proof line made only of these is a verdict with nothing to check it by («проверено», «тест прошёл»).
+const VERDICT = setOf('проверено проверил проверила проверили проверен всё все работает работают работало ок ok да тест тесты прошёл прошли прошло сам сама лично вручную глазом checked verified works worked tested test tests passed pass by me myself manually all good done готово');
+// What a reader can re-run or open: a command or name in code, a link, a number, a file name.
+const CHECKABLE = /<code>|<a href=|\d|[\p{L}\w-]{2,}\.[a-z]{1,5}\b/u;
 const MIME: Readonly<Record<string, string>> = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp', '.svg': 'image/svg+xml', '.mp4': 'video/mp4', '.webm': 'video/webm' };
 const KINDS = 'png, jpg, gif, webp, svg, mp4 or webm';
 const video = (src: string): string => `<video controls muted loop playsinline preload="metadata" src="${src}"></video>`;
@@ -472,9 +493,10 @@ export function build(md: string, baseDir = '.', options: BuildOptions = {}): Bu
     const f = splitOutside(grp(m, 2), '|', false).map((s) => s.trim().replace(/\\\|/gu, '|'));
     if (f.length > 3) errors.push(`question ${n}, option "${f[0]}": write "label | what changes | level: why", a | inside text goes in \`code\``);
     const third = f[2] ?? '';
-    const sure = third !== '' && SURE.test(third);
+    const lv = SURE.exec(third);
+    const sure = third !== '' && lv !== null;
     if (third !== '' && !sure) errors.push(`question ${n}, option "${f[0]}": the third part says how sure: высокая / средняя / низкая (вкус when it is a taste call; high / medium / low / taste), then ": why"`);
-    return { rec: grp(m, 1) === '*', label: at(f, 0), what: f[1] ?? '', sure, shown: 0, folded: 0 };
+    return { rec: grp(m, 1) === '*', label: at(f, 0), what: f[1] ?? '', sure, level: lv === null ? '' : grp(lv, 1), why: lv === null ? '' : (lv[2] ?? '').trim(), facts: [], shown: 0, folded: 0 };
   };
 
   const norm = (s: string): string => s.replace(/[`*«»"]/gu, '').replace(/\s+/gu, ' ').trim().toLowerCase();
@@ -510,7 +532,10 @@ export function build(md: string, baseDir = '.', options: BuildOptions = {}): Bu
       const last = q.opts.at(-1);
       if (o && /^\s+=/u.test(raw)) {
         if (!/^\s+=\s*[^:]+:/u.test(raw)) errors.push(`question ${q.n}: the fact "${l}" needs "= name: value"`);
-        if (last !== undefined) last.shown++;
+        if (last !== undefined) {
+          last.shown++;
+          last.facts.push(l.replace(/^=\s*/u, ''));
+        }
         continue;
       }
       if (o && /^\s+>/u.test(raw)) {
@@ -563,8 +588,28 @@ export function build(md: string, baseDir = '.', options: BuildOptions = {}): Bu
       if (x.opts.length < 2) errors.push(`question ${x.n} "${x.text}": give at least two options to press`);
       if (x.opts.filter((y) => y.rec).length > 1) errors.push(`question ${x.n}: mark one recommended option (*), not several`);
       if (x.type !== 'one' && x.opts.some((y) => y.rec)) notes.push(`question ${x.n}: a * on a several-answers or ordering question recommends nothing; the page ignores it`);
-      if (x.type === 'one' && !x.opts.some((y) => y.sure)) errors.push(`question ${x.n}: say how sure you are on at least one option (| высокая: why), a taste call says so`);
-      for (const y of x.opts) if (y.what === '') errors.push(`question ${x.n}, option "${y.label}": say what changes if it is picked ("label | what changes | level: why")`);
+      const shown = x.refs.filter((r) => r.file.trim() !== '-');
+      if (look.test(said) && shown.length === 0) errors.push(`question ${x.n} "${x.text}": it is about a look and shows no screen: put a shot of the real screen (or a live .html scene) for today and for each variant, never a description in words (FORMS.md)`);
+      const moving = MOTION.exec(said);
+      if (moving !== null && !shown.some((r) => /\.(?:mp4|webm|gif|html?)$/iu.test(tryDecode(decodeURI, r.file.trim())))) errors.push(`question ${x.n} "${x.text}": its words say something moves («${moving[0]}») and it shows no clip: record before and after with record.mts and fit them with clipfit.mts, a still cannot show motion`);
+      // Every option is rated, today's state too (owner, 2026-12-21, see EMPTY_WHY); a step card's outcomes have nothing to rate.
+      const step = x.opts.length > 0 && x.opts.every((y) => OUTCOME.test(norm(y.label)));
+      if (x.type === 'one' && !step) {
+        for (const y of x.opts) {
+          if (!y.sure) errors.push(`question ${x.n}, option "${y.label}": say how sure you are on every option, today's state and the one you advise against included ("| высокая: what it rests on"; a taste call "| вкус: why"); a level on the recommendation alone is refused`);
+          else if (tokens(y.why).filter((t) => !EMPTY_WHY.has(t)).join('').length < 3) errors.push(`question ${x.n}, option "${y.label}": the level "${y.level}" needs its why after a colon, naming what it rests on (a measurement, the code read, a test run; for today's state a few words do)${y.why === '' ? '' : `; "${y.why}" names nothing`}`);
+        }
+        if (!x.opts.some((y) => y.rec) && !x.opts.every((y) => TASTE.test(y.level))) errors.push(`question ${x.n} "${x.text}": recommend one option (*) with its why; leave it out only when the pick is the reader's taste, and then every option says вкус with why`);
+      }
+      for (const y of x.opts) {
+        const fact = y.facts.find((v) => /\d/u.test(v));
+        if (TASTE.test(y.level) && fact !== undefined) errors.push(`question ${x.n}, option "${y.label}": marked вкус while it states a measured fact («${fact}»): say how sure you are of the fact (высокая / средняя / низкая: how it was measured) and put the taste in the why`);
+      }
+      for (const y of x.opts) {
+        const own = new Set(tokens(norm(y.label)));
+        if (y.what === '') errors.push(`question ${x.n}, option "${y.label}": say what changes if it is picked ("label | what changes | level: why")`);
+        else if (tokens(norm(y.what)).every((t) => own.has(t) || EMPTY_WHAT.has(t))) errors.push(`question ${x.n}, option "${y.label}": "${y.what}" only repeats the label: say what changes for the reader if it is picked, or for today's state what stays (the strip stays, the error goes on)`);
+      }
       /* Options whose visible words differ only by their names show nothing to choose between: the 2026-12-11 Kaguya cards
          had «Первый | Засчитаю первый совет лучшим» and «Второй | Засчитаю второй совет лучшим», both texts folded under
          Details (owner: «я там не вижу примеров ... Там просто вопросы, и я не вижу, с чего мне выбирать»). */
@@ -870,6 +915,7 @@ export function build(md: string, baseDir = '.', options: BuildOptions = {}): Bu
   if (pi !== undefined && pEnd !== undefined) {
     let good = 0;
     let bad = 0;
+    let checkable = 0;
     // Each item is judged by its own text only, up to its nested list, so a child line marks the child.
     const list = blocks(lines.slice(pi + 1, pEnd)).replace(/<li>((?:(?!<\/?li>|<[uo]l[ >])[\s\S])*)/gu, (m, own: string) => {
       if (UN.test(own)) {
@@ -877,9 +923,14 @@ export function build(md: string, baseDir = '.', options: BuildOptions = {}): Bu
         return `<li class="un" data-un="${UI.un}">${own}`;
       }
       good++;
+      const plain = own.replace(/<[^>]+>/gu, ' ');
+      if (CHECKABLE.test(own)) checkable++;
+      // Owner, 2026-12-21 (see EMPTY_WHY): a bare «проверено» is the same dodge as a level with no why.
+      if (tokens(plain).every((t) => VERDICT.has(t))) errors.push(`"## Чем проверено": the line «${plain.trim()}» says only that it was checked: name the command and its result, the file read, the page and width looked at, or the count`);
       return m;
     });
     if (good === 0 && bad === 0) errors.push('"## Чем проверено" has no list: one item per claim, how it was checked, «не доказано» where it was not');
+    if (good > 0 && checkable === 0) errors.push('"## Чем проверено": no line names anything the reader could re-run or open: give at least one command in `code`, a file, a link or a number (a count, a width, a date)');
     // Folded at the bottom; its line still says how much is unproven, in red (red team, round 4: only that count is red).
     proofHtml = `<details class="proof"><summary>${UI.proofTitle} · ${UI.proven}: ${good} · <span${bad > 0 ? ' class="un-n"' : ''}>${UI.notProven}: ${bad}</span></summary>${list}</details>`;
   }

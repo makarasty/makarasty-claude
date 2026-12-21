@@ -1060,7 +1060,10 @@ if (entry !== undefined && entry !== '' && import.meta.url === pathToFileURL(rea
     const i = args.indexOf(k);
     return i < 0 ? undefined : args.splice(i, 2)[1];
   };
-  const widths = (flag('--widths') ?? '2560x1440,1920x1080,1440x900,1280x800,390x844').split(',').map((w) => w.split('x').map(Number));
+  const all = '2560x1440,1920x1080,1440x900,1280x800,390x844';
+  const widths = (flag('--widths') ?? all).split(',').map((w) => w.split('x').map(Number));
+  // A run narrowed by --widths is fine while fixing, but its pass is not the pass a page is sent on (SKILL.md section 3).
+  const unchecked = all.split(',').filter((d) => !widths.some(([w]) => w === Number(d.split('x')[0])));
   const shots = flag('--shots') ?? '';
   if (args.length === 0) {
     console.error('usage: node check.mts <page.html>... [--widths 2560x1440,1920x1080,1440x900,1280x800,390x844] [--shots <dir>]');
@@ -1136,6 +1139,6 @@ if (entry !== undefined && entry !== '' && import.meta.url === pathToFileURL(rea
     await browser.close();
     rmSync(scratch, { recursive: true, force: true });
   }
-  console.log(failed === 0 ? 'all checks passed' : `${failed} failures`);
+  console.log(failed > 0 ? `${failed} failures` : unchecked.length === 0 ? 'all checks passed' : `passed at the asked widths only; not checked at ${unchecked.join(', ')}: run without --widths before sending`);
   process.exit(failed === 0 ? 0 : 1);
 }

@@ -154,7 +154,7 @@ first line after it                 context, shown
 ~ case caption                      a case of the same comparison
 ![Caption](file#box=x1,y1,x2,y2:label;...&dpr=2)   a screen
 * label | what it changes | level: why            the recommendation: at most one (a `*` on ?+ or ?= is a NOTE, ignored)
-- label | what it changes
+- label | what it changes | level: why            the level is required on every option of a `?` question
   = Fact: value                     one fact, same Fact name on every option
   > detail                          folded
   ![Caption](file)                  this option's screen
@@ -162,9 +162,14 @@ first line after it                 context, shown
 
 **Facts and text are two kinds of content.** Facts are short typed values every option has, so the table lines them up:
 `what it changes` at most 14 words, a fact value at most 6 words (`= Risk: low`, `= Time: 2 days`, `= Line length: 1 line`),
-the third part is `level` or `level: why`, the level being `высокая` / `средняя` / `низкая` (how sure you are of the
-facts behind it) or `вкус` (a taste call; `high` / `medium` / `low` / `taste` also read); a single-answer question has it
-on at least one option, and every question has at least two options. Text explains: the question's context, an option's detail. Long text is folded with
+the third part is `level: why`, the level being `высокая` / `средняя` / `низкая` (how sure you are of the
+facts behind it) or `вкус` (a taste call; `high` / `medium` / `low` / `taste` also read), the why naming what it rests on
+(a measurement, the code read, a test run). **A single-answer question rates every option**, today's state and the one
+you advise against included (owner, 2026-12-21, of a page where only the recommendation was rated: «выглядит как лёгкий
+способ откосить от работы»); for today's state a few words do (`высокая: так сейчас`). Only a step card whose options are
+its outcomes («Сделал» / «Не вышло») has no levels. A single-answer question recommends one option (`*`), unless every
+option is `вкус`. `вкус` is for what no measurement settles: an option with a measured fact (`= Height: 40 px`) says how sure
+you are of it and puts the taste in the why. Every question has at least two options. Text explains: the question's context, an option's detail. Long text is folded with
 `>`; never a paragraph where a fact fits. A row whose value is the same on every option is hidden (the page offers it).
 Media: png, jpg, webp; mp4, webm, gif; an `.html` file is a live scene (a mockup), `![Model](scene.html#w=640&h=360)`
 (size in CSS pixels), inlined in a sandboxed frame with no network. **A chart does not go in an `ask` block** (an
@@ -185,7 +190,14 @@ questions.
 line after an option; under an option anything but `= Fact: value`, `> detail` or a picture, all indented; a fact
 without a colon; a third option part that is not a level; a fourth part (a `|` inside text goes in `code`); a question
 with fewer than two options; more than one `*`; a chart; an unknown mark; options whose words differ only by their names
-(«Первый | Засчитаю первый лучшим», «Второй | Засчитаю второй лучшим») with no fact or screen of their own. Examples are
+(«Первый | Засчитаю первый лучшим», «Второй | Засчитаю второй лучшим») with no fact or screen of their own.
+**And the easy ways out** (owner, 2026-12-21: «нужно максимально убрать все такие лёгкие способы откосить от работы»): an
+option of a `?` question with no level, a level with no why or a why that names nothing («уверен»); no `*` on a `?`
+question where not every option is `вкус`; `вкус` on an option with a measured fact; a «what it changes» that only
+repeats the label or says «ничего не меняется» / «как сейчас» (say what stays: the strip stays, the error goes on); a
+question about a look with no screen; a question whose words say something moves («прыгает», «мигает», «анимация») with no
+clip; a «Чем проверено» line that only says «проверено» / «тест прошёл», or a «Чем проверено» where no line names a
+command in `code`, a file, a link or a number. Examples are
 English; write yours in the person's language.
 
 **The thing to choose between is on the card, never only under Details** (owner, 2026-12-11, of a page whose two texts
@@ -204,7 +216,7 @@ Now an empty 40 px strip sits above the month.
 * Month right under the edge | The strip goes, the grid is 40 px higher | высокая: before and after in one window
   = Grid height: +40 px
   ![Month right under the edge](a.png#box=226,42,746,88:no strip)
-- Keep as it is | The strip stays
+- Keep as it is | The strip stays | высокая: today's screen
 ```
 ````
 Several answers (`?+`, checkboxes; no recommendation):
@@ -212,7 +224,7 @@ Several answers (`?+`, checkboxes; no recommendation):
 ? Which fixes go into the release
 - Status in one word | New row in the check history
   ![Status in one word](q1-a.png)
-- Labelled facts | New top of an opened check | вкус
+- Labelled facts | New top of an opened check | вкус: both read well
 ````
 Ordering (`?=`; the reader puts the options in order; no recommendation):
 ````
@@ -226,7 +238,7 @@ Text only, with facts (no screens at all is fine):
 * 30 seconds | Error after 30 s of waiting | низкая: real wait time not measured
   = False errors: rare
   = Wait: up to 30 s
-- 10 seconds | Error after 10 s
+- 10 seconds | Error after 10 s | низкая: same unmeasured wait
   = False errors: often on a slow payer
   = Wait: up to 10 s
 ````
@@ -238,7 +250,7 @@ Cases (`~`: states of one comparison; each case holds a screen for every option,
 ~ Annual visit was recent
 ![Now](now-recent.png) ![Answer on top](o1-recent.png)
 * Answer on top | One line per visit: «Can be billed now» | средняя: wording from the code's rules
-- Keep as it is | Grey chips and a table with dashes
+- Keep as it is | Grey chips and a table with dashes | высокая: today's screen
 ````
 A report of done work (keep or go back; clips are fitted and one clock, see below):
 ````
@@ -246,7 +258,7 @@ A report of done work (keep or go back; clips are fitted and one clock, see belo
 The header grew 5 px on a tab switch and pushed everything down; the height is now constant.
 ![Before](hdr-before.mp4) ![After](hdr-after.mp4)
 * Keep it | The header stands still on every tab | высокая: measured on every frame, about 3,100 measurements
-- Revert | The header jumps 5 px again
+- Revert | The header jumps 5 px again | высокая: the before clip shows it
 ````
 A report option has no screen: «Было» is the question's first screen, «Стало» belongs to the recommendation. No before
 shot: one screen and `![why there is none](-)` on the question; the page says «Снимка «как было» нет». A report page
@@ -323,7 +335,8 @@ the window with no horizontal scroll, the comment one line under the choice.
 Before sending, the page passes `node ${CLAUDE_SKILL_DIR}/check.mts <page.html>... --shots <dir>` (widths
 2560x1440, 1920x1080, 1440x900, 1280x800 and 390x844 unless `--widths` says otherwise; Playwright from the project,
 `REPORT_PLAYWRIGHT=<folder with node_modules>` or `makarasty/walk-deps`; the browser as for record.mts). It prints `ok` or `FAIL` per page and width
-and ends with `all checks passed`; anything else is not sent. Look at every shot it writes. It fails on: horizontal
+and ends with `all checks passed`; anything else is not sent. A run narrowed by `--widths` ends with «passed at the asked
+widths only» instead: good while fixing, not for sending. Look at every shot it writes. It fails on: horizontal
 scroll or anything past the window edge, a console error, a picture or clip that does not load, a glyph off the centre
 of its badge or button, text over text, the chat name in the bar squeezed below 14 characters, option columns that do
 not line up, a mark off its picture or missing from the legend, a viewer mode that renders blank or is disabled without

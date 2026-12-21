@@ -60,7 +60,8 @@ not as a line of positions over time (owner, 2026-12-09: «зачем показ
 measurement still goes in «Чем проверено» as one line of words («высота шапки на каждом кадре: всегда 34,7 px»).
 
 Words on the page: the question (at most about 12 words), one line of context, one short line per option (what changes),
-the confidence. Everything else goes below the questions or into «Чем проверено».
+the confidence on every option with what it rests on, today's state included. Everything else goes below the questions or
+into «Чем проверено».
 
 ## Clips and their timing
 
@@ -76,7 +77,11 @@ the confidence. Everything else goes below the questions or into «Чем про
 
 ## The checks every page passes
 
-- report.mts ERRORs: a question without options or confidence, a mixed report and decision page, cases that compare
-  more than one pair, a pixel chart, a shot outside its picture's size.
-- check.mts (being rewritten) on the built page; the list of its checks is in SKILL.md section 3. Fix until it passes,
-  then look at every shot it wrote.
+- report.mts ERRORs: a question without options, an option of a one-answer question without a level and its why (today's
+  state too), a one-answer question with no recommendation unless all is taste, taste on a measured fact, a «what
+  changes» that repeats the label, a look with no screen, motion with no clip, a proof line that only says «проверено» or
+  a proof with nothing to re-run or open, a mixed report and decision page, cases that compare more than one pair, a
+  pixel chart, a shot outside its picture's size. The full list is in SKILL.md section 3.
+- check.mts on the built page; the list of its checks is in SKILL.md section 3. Fix until it ends with `all checks
+  passed`, which it prints only for a run at every default width (a `--widths` run says what it left out), then look at
+  every shot it wrote.

@@ -1,5 +1,24 @@
 # Changelog
 
+## makarasty-tools 1.20.191 — 2026-12-21
+
+The report skill refuses decision pages that let a chat skip work. On 2026-12-21 the owner answered a LifeLines decision
+page where only the recommended option carried a confidence level: «мне не нравится что оценка дана не всему, это
+выглядит как лёгкий способ откосить от работы, нужно максимально убрать все такие лёгкие способы откосить от работы».
+
+- **Every option is rated:** `report.mts` refuses a one-answer question where any option, today's state and the one
+  advised against included, lacks `level: why`; a why that names nothing («уверен», one letter) is refused too. A step
+  card whose options are its outcomes («Сделал» / «Не вышло») is the one exception.
+- **Other easy outs refused, each with what to add:** a one-answer question with no recommendation unless every option is
+  `вкус`; `вкус` on an option with a measured fact; a «what it changes» that only repeats the label or says «ничего не
+  меняется» / «как сейчас»; a question about a look with no screen; a question whose words say something moves with no
+  clip; a «Чем проверено» line that only says «проверено» / «тест прошёл»; a «Чем проверено» where no line names a
+  command, file, link or number.
+- **`check.mts`:** prints `all checks passed` only after a run at every default width; a `--widths` run ends with «passed at
+  the asked widths only» and the widths it left out.
+- `shots.mts` reports rate the revert option too; `record.mts` prints a level on it; SKILL.md, FORMS.md and the
+  `unfinished` skill state the new rules; `selftest.mts` has a case for each refusal and its passing counterpart.
+
 ## makarasty-tools 1.20.190 — 2026-12-21
 
 - budget-guard: a TypeScript language server (`tsc --lsp`) is no longer a live heavy run; one started by the tsgo-lsp plugin blocked every whole test run on the machine for hours.

@@ -378,7 +378,7 @@ async function main(argv: string[]): Promise<number> {
       `![${o.labelBefore}](before.${o.format})`,
       '* Оставить так | ... | высокая: ...',
       `  ![${o.labelAfter}](after.${o.format})`,
-      '- Вернуть как было | ...',
+      '- Вернуть как было | ... | высокая: ...',
     ];
     console.log(md.join('\n'));
     console.log(JSON.stringify({ before: clips.before, after: clips.after, gif: gifs, chart, seconds: o.seconds, size: o.viewport, bytes }));

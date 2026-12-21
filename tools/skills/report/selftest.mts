@@ -23,7 +23,7 @@ const started = Date.now();
 const example = readFileSync(new URL('example.md', import.meta.url), 'utf8');
 const head = '# Новость одной фразой\n\nВся история для того, кто ничего не знает.\n\n';
 // Every page names its chat and ends with how it was checked; cases about other rules get both.
-const PROOF = '\n\n## Чем проверено\n\n- проверено.\n';
+const PROOF = '\n\n## Чем проверено\n\n- `node selftest.mts`: 1 из 1.\n';
 // The text above the first heading or question rides in #meta (as lead, with "<" escaped); the cases about what the text renders to read it appended to the page.
 const build = (md: string, dir = '.', o: BuildOptions = { chat: 'Тестовый чат' }): BuildResult => {
   const r = rawBuild(/## Чем проверено/u.test(md) ? md : md + PROOF, dir, o);
@@ -123,19 +123,19 @@ for (const [name, md, re] of cases) {
 
 // ---------- the ask grammar: every line, read the way page.ts reads it; every ERROR and NOTE ----------
 const F = '```';
-const askMd = (body: string, info = ''): string => `${head}## Подробности\n\nниже.\n\n${F}ask${info}\n${body}\n${F}\n\n## Чем проверено\n\n- тест прошёл.\n- окно не открывал — не доказано.\n`;
-const good = '? Перенести?\n* Да | станет рядом | высокая: прочитал код\n- Нет | как сейчас';
+const askMd = (body: string, info = ''): string => `${head}## Подробности\n\nниже.\n\n${F}ask${info}\n${body}\n${F}\n\n## Чем проверено\n\n- \`npm test\`: 12 из 12 прошли.\n- окно не открывал — не доказано.\n`;
+const good = '? Перенести?\n* Да | станет рядом | высокая: прочитал код\n- Нет | останется внизу | высокая: так сейчас';
 const page = build(askMd(good, ' Hub: cards'));
 check('ask: builds, one question, its chat named', page.errors.length === 0 && page.questions === 1 && page.chats.join() === 'Hub: cards', page.errors.join(' | '));
 check('ask: a fence without a name uses the page chat', build(askMd(good)).chats.join() === 'Тестовый чат');
-check('ask: a taste call is a level too (вкус, taste) and "level" alone, without a reason, passes', ['вкус: x', 'taste', 'low', 'средняя', 'HIGH: why'].every((lv) => build(askMd(`? А?\n- Да | x | ${lv}\n- Нет | z`)).errors.length === 0));
+check('ask: every level with its why passes, a taste call included (вкус, taste)', ['вкус: на твоё усмотрение', 'taste: your call', 'low: not measured', 'средняя: глазом', 'HIGH: measured'].every((lv) => build(askMd(`? А?\n* Да | x | ${lv}\n- Нет | z | высокая: так сейчас`)).errors.length === 0));
 const pngDir = mkdtempSync(join(tmpdir(), 'report-shot-'));
 const png = Buffer.alloc(33);
 Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(png);
 png.writeUInt32BE(10, 16);
 png.writeUInt32BE(10, 20);
 writeFileSync(join(pngDir, 's.png'), png);
-const grammarOk = build(askMd('? Какая карточка?\nОдна строка.\n> Свёрнутая строка.\n> И ещё одна.\n~ Сверху\n![Сейчас](s.png#box=1,1,5,5:тут) ![Новая](s.png)\n~ Пролистан\n![Сейчас](s.png)\n* Новая | Одна строка. | высокая: смотрел код\n  = Высота: 40 px\n  = Цвет: тот же\n  > Подробность один.\n  ![Новая](s.png)\n- Оставить как сейчас | Плашки. | вкус: x\n  = Высота: 64 px\n?+ Что включить?\n- Первое | Это.\n- Второе | То.\n?= Какой порядок?\n- Альфа | первая\n- Бета | вторая'), pngDir);
+const grammarOk = build(askMd('? Какая карточка?\nОдна строка.\n> Свёрнутая строка.\n> И ещё одна.\n~ Сверху\n![Сейчас](s.png#box=1,1,5,5:тут) ![Новая](s.png)\n~ Пролистан\n![Сейчас](s.png)\n* Новая | Одна строка. | высокая: смотрел код\n  = Высота: 40 px\n  = Цвет: тот же\n  > Подробность один.\n  ![Новая](s.png)\n- Оставить как сейчас | Плашки. | высокая: так сейчас, замерено\n  = Высота: 64 px\n?+ Что включить?\n- Первое | Это.\n- Второе | Другое.\n?= Какой порядок?\n- Альфа | первая\n- Бета | вторая'), pngDir);
 check('grammar: a question line, folded > lines, ~ cases, = facts, an option\'s > detail and own screen, a ?+ and a ?= (no level needed on those) build clean', grammarOk.errors.length === 0 && grammarOk.questions === 3, grammarOk.errors.join(' | '));
 check('grammar: ?+ and ?= with no level on any option are not "how sure" errors, a ? one without one is', !/how sure/u.test(grammarOk.errors.join(' ')) && /how sure/u.test(errs(askMd('? А?\n- Да | x\n- Нет | z'))));
 
@@ -150,28 +150,52 @@ const askCases: [string, () => BuildResult, RegExp][] = [
   ['a third part that is not a level', () => build(askMd('? А?\n- Да | x | уверен: y\n- Нет | z')), /third part says how sure/u],
   ['a fourth part in an option', () => build(askMd('? А?\n- Да | x | высокая: y | лишнее\n- Нет | z')), /write "label \| what changes \| level: why"/u],
   ['text before the first question', () => build(askMd('Вступление\n' + good)), /stands before the first "\? " question/u],
-  ['a stray line after the options', () => build(askMd('? А?\n- Да | x | высокая: y\n- Нет | z\nхвост')), /the line "хвост" is not shown/u],
-  ['a second plain line under a question (one line, then > lines)', () => build(askMd('? А?\nодна\nвторая\n- Да | x | высокая: y\n- Нет | z')), /"вторая" is not shown/u],
+  ['a stray line after the options', () => build(askMd('? А?\n* Да | x | высокая: прочитал код\n- Нет | z | высокая: так сейчас\nхвост')), /the line "хвост" is not shown/u],
+  ['a second plain line under a question (one line, then > lines)', () => build(askMd('? А?\nодна\nвторая\n* Да | x | высокая: прочитал код\n- Нет | z | высокая: так сейчас')), /"вторая" is not shown/u],
   ['an unindented > after the options', () => build(askMd('? А?\n- Да | x | высокая: y\n> детали\n- Нет | z')), /"> детали" is not shown/u],
   ['an unindented = fact', () => build(askMd('? А?\n- Да | x | высокая: y\n= Цена: 1\n- Нет | z')), /"= Цена: 1" is not shown/u],
   ['a fact without a colon', () => build(askMd('? А?\n- Да | x | высокая: y\n  = Цена\n- Нет | z')), /the fact "= Цена" needs "= name: value"/u],
-  ['a chart in an ask block', () => build(askMd('? А?\n![Где](y.chart.json)\n- Да | x | высокая: y\n- Нет | z')), /is a chart: a chart goes in the text under the questions/u],
-  ['a box on a missing shot', () => build(askMd('? А?\n![до](nope.png#box=1,1,2,2)\n- Да | x | высокая: y\n- Нет | z')), /not found/u],
+  ['a chart in an ask block', () => build(askMd('? А?\n![Где](y.chart.json)\n* Да | x | высокая: прочитал код\n- Нет | z | высокая: так сейчас')), /is a chart: a chart goes in the text under the questions/u],
+  ['a box on a missing shot', () => build(askMd('? А?\n![до](nope.png#box=1,1,2,2)\n* Да | x | высокая: прочитал код\n- Нет | z | высокая: так сейчас')), /not found/u],
   ['options that differ only by their names, texts folded (the 2026-12-11 Kaguya cards)', () => build(askMd('? Какой совет лучше?\n- Первый | Засчитаю первый совет лучшим | вкус\n  > текст совета\n- Второй | Засчитаю второй совет лучшим | вкус\n  > другой текст')), /"Первый" and "Второй" differ only by their names \("засчитаю совет лучшим"\).*folded under Details/u],
 ];
 for (const [name, run, re] of askCases) {
   const e = run().errors.join(' | ');
   check(`ask error: ${name}`, re.test(e), e === '' ? '(no error)' : e);
 }
-check('ask error: the question number is the page\'s, through several blocks', /question 2: the line "хвост"/u.test(build(askMd(good, ' A') + `\n${F}ask B\n? Б?\n- Да | x | высокая: y\n- Нет | z\nхвост\n${F}\n`).errors.join(' ')));
+check('ask error: the question number is the page\'s, through several blocks', /question 2: the line "хвост"/u.test(build(askMd(good, ' A') + `\n${F}ask B\n? Б?\n* Да | x | высокая: прочитал код\n- Нет | z | высокая: так сейчас\nхвост\n${F}\n`).errors.join(' ')));
 const noteOf = (body: string): string => build(askMd(body), pngDir).notes.join(' | ');
 check('ask note: a * on a several-answers or an ordering question recommends nothing', /question 1: a \* on a several-answers or ordering question/u.test(noteOf('?+ А?\n* Да | x\n- Нет | z')) && /a \* on a several-answers or ordering question/u.test(noteOf('?= А?\n* Да | x\n- Нет | z')) && noteOf('?+ А?\n- Да | x\n- Нет | z') === '');
-check('ask note: a question over 22 words and a file path in a line', /is 23 words/u.test(noteOf(`? ${'слово '.repeat(23).trim()}\n- Да | x | высокая: y\n- Нет | z`)) && /names a file path/u.test(noteOf('? А?\nФайлы: `frontend/src/ui/DatePicker.vue`.\n- Да | x | высокая: y\n- Нет | z')));
+check('ask note: a question over 22 words and a file path in a line', /is 23 words/u.test(noteOf(`? ${'слово '.repeat(23).trim()}\n* Да | x | высокая: прочитал код\n- Нет | z | высокая: так сейчас`)) && /names a file path/u.test(noteOf('? А?\nФайлы: `frontend/src/ui/DatePicker.vue`.\n* Да | x | высокая: прочитал код\n- Нет | z | высокая: так сейчас')));
 check('ask: the star on ?+ is dropped from the doc but the page still builds (a note, not an error)', build(askMd('?+ А?\n* Да | x\n- Нет | z')).errors.length === 0);
-check('ask: name-only options pass once each shows its own fact or screen', build(askMd('? Какой совет лучше?\n- Первый | Засчитаю первый совет лучшим | вкус\n  = Суть: свой NPI каждой практике\n- Второй | Засчитаю второй совет лучшим | вкус\n  = Суть: один общий NPI')).errors.length === 0);
+check('ask: name-only options pass once each shows its own fact or screen', build(askMd('? Какой совет лучше?\n- Первый | Засчитаю первый совет лучшим | вкус: оба совета разумны\n  = Суть: свой NPI каждой практике\n- Второй | Засчитаю второй совет лучшим | вкус: оба совета разумны\n  = Суть: один общий NPI')).errors.length === 0);
+
+// Easy ways out of the work (owner, 2026-12-21, of a page where only the recommendation was rated: «это выглядит как лёгкий
+// способ откосить от работы, нужно максимально убрать все такие лёгкие способы»). Each is refused and says what to add.
+const outCases: [string, string, RegExp][] = [
+  ['a level on the recommendation only (the Appointments page)', '? Какой вид?\n* Список | строки по времени | высокая: снимки\n- Сетка | неделя целиком\n- Оставить как сейчас | карточки', /option "Сетка": say how sure you are on every option[\s\S]*option "Оставить как сейчас": say how sure/u],
+  ['a level without its why', '? А?\n* Да | x | высокая\n- Нет | z | высокая: так сейчас', /option "Да": the level "высокая" needs its why/u],
+  ['a why that names nothing', '? А?\n* Да | x | высокая: уверен\n- Нет | z | высокая: так сейчас', /"уверен" names nothing/u],
+  ['a one-letter why', '? А?\n* Да | x | высокая: y\n- Нет | z | высокая: так сейчас', /needs its why/u],
+  ['no recommendation where not all is taste', '? А?\n- Да | x | высокая: прочитал код\n- Нет | z | высокая: так сейчас', /recommend one option/u],
+  ['вкус on an option that states a measured fact', '? А?\n* Да | x | вкус: нравится\n  = Высота: 40 px\n- Нет | z | высокая: так сейчас', /marked вкус while it states a measured fact \(«Высота: 40 px»\)/u],
+  ['what changes only repeats the label', '? А?\n* Компактная | компактная | высокая: снимки\n- Нет | z | высокая: так сейчас', /"компактная" only repeats the label/u],
+  ['today\'s option that says only "as now"', '? А?\n* Да | x | высокая: снимки\n- Оставить как сейчас | ничего не меняется | высокая: так сейчас', /"ничего не меняется" only repeats the label/u],
+  ['a look question with no screen', '? Какой цвет у кнопки?\n* Синий | кнопка синяя | вкус: оба читаются\n- Серый | кнопка серая | вкус: оба читаются', /about a look and shows no screen/u],
+  ['a motion question shown in stills', '? Шапка больше не прыгает\n![Было](s.png)\n* Оставить так | шапка стоит | высокая: снимки\n- Вернуть как было | шапка снова скачет | высокая: старый код', /say something moves \(«прыгает»\) and it shows no clip/u],
+];
+for (const [name, body, re] of outCases) {
+  const e = build(askMd(body), pngDir).errors.join(' | ');
+  check(`easy out refused: ${name}`, re.test(e), e === '' ? '(no error)' : e);
+}
+check('easy out: all-taste options need no recommendation; a step card ("Сделал / Не вышло") needs no level; a motion question with a clip passes', build(askMd('? Какое имя?\n- Лента | экран зовётся лентой | вкус: оба понятны\n- Поток | экран зовётся потоком | вкус: оба понятны')).errors.length === 0 && build(askMd('? Открой настройки и включи синхронизацию\n- Сделал | синхронизация включена\n- Не вышло | напиши, что видишь')).errors.length === 0 && build(askMd('? Шапка больше не прыгает\n![Было](clip.webm)\n* Оставить так | шапка стоит | высокая: запись\n  ![Стало](clip.webm)\n- Вернуть как было | шапка снова скачет | высокая: старый код'), (writeFileSync(join(pngDir, 'clip.webm'), Buffer.from('1a45dfa3', 'hex')), pngDir)).errors.length === 0, build(askMd('? Открой настройки и включи синхронизацию\n- Сделал | синхронизация включена\n- Не вышло | напиши, что видишь')).errors.join(' | '));
+const proofErr = (items: string): string => rawBuild(`${head}текст\n\n## Чем проверено\n\n${items}\n`, '.', { chat: 'x' }).errors.join(' | ');
+check('easy out refused: a proof line that only says "checked"', /the line «проверено\.» says only that it was checked/u.test(proofErr('- проверено.\n- `npm test`: 3 из 3.')) && /«тест прошёл\.» says only/u.test(proofErr('- тест прошёл.\n- `npm test`: 3 из 3.')), proofErr('- проверено.\n- `npm test`: 3 из 3.'));
+check('easy out refused: a proof where no line names a command, file, link or number', /no line names anything the reader could re-run/u.test(proofErr('- открыл страницу и посмотрел.\n- сверил с макетом.')), proofErr('- открыл страницу и посмотрел.\n- сверил с макетом.'));
+check('easy out: a proof with one command, a file or a number passes, and unproven lines alone need none', ['- `npm test`: зелёный.', '- прочитал page.ts.', '- снимки на 1440.', '- [журнал](https://x.y/run).', '- ничего не проверено.'].every((it) => proofErr(it) === ''), ['- `npm test`: зелёный.', '- прочитал page.ts.', '- снимки на 1440.', '- [журнал](https://x.y/run).', '- ничего не проверено.'].map(proofErr).join(' || '));
 
 // Shots and their marks: the build reads the file, the page draws the marks.
-const shot = (frag: string, cap = 'до'): string => askMd(`? А?\n![${cap}](s.png${frag})\n- Да | x | высокая: y\n- Нет | z`);
+const shot = (frag: string, cap = 'до'): string => askMd(`? А?\n![${cap}](s.png${frag})\n* Да | x | высокая: прочитал код\n- Нет | z | высокая: так сейчас`);
 const markCases: [string, string, RegExp][] = [
   ['a #dim mark is not drawn any more', '#dim=8,3,8,7:16 px', /#dim= is not drawn on the page any more/u],
   ['a #pad mark is not drawn any more', '#pad=0,0,10,4', /#pad= is not drawn/u],
@@ -201,28 +225,28 @@ grey('g0.png', 0);
 grey('g-tiny.png', 100);
 // 2 %
 grey('g-big.png', 400);
-const pairErr = (a: string, b: string, opt = false): string => build(askMd(opt ? `? А?\n![Было](${a})\n* Оставить | x | высокая: y\n  ![Стало](${b})\n- Вернуть | z` : `? А?\n~ Визит\n![Было](${a}) ![Стало](${b})\n* Оставить | x | высокая: y\n- Вернуть | z`), pngDir).errors.join(' | ');
+const pairErr = (a: string, b: string, opt = false): string => build(askMd(opt ? `? А?\n![Было](${a})\n* Оставить | x | высокая: снимки\n  ![Стало](${b})\n- Вернуть | z | высокая: старый код` : `? А?\n~ Визит\n![Было](${a}) ![Стало](${b})\n* Оставить | x | высокая: снимки\n- Вернуть | z | высокая: старый код`), pngDir).errors.join(' | ');
 check('ask error: a pair under 1 % apart on one ~ line, and a question shot with its option shot', /differ in 0\.50 % of their pixels/u.test(pairErr('g0.png', 'g-tiny.png')) && /read as two same pictures/u.test(pairErr('g0.png', 'g-tiny.png', true)), pairErr('g0.png', 'g-tiny.png'));
 check('ask: a pair 2 % apart is clean', pairErr('g0.png', 'g-big.png') === '', pairErr('g0.png', 'g-big.png'));
 
 // meta.dpr: the density the build read from a file name or a PNG header; the page applies a #dpr= itself.
 writeFileSync(join(pngDir, 'r@2x.png'), png);
 writeFileSync(join(pngDir, 'p.png'), Buffer.concat([png.subarray(0, 8), u32(13), Buffer.from('IHDR'), u32(10), u32(10), Buffer.alloc(9), u32(9), Buffer.from('pHYs'), u32(5669), u32(5669), Buffer.from([1]), Buffer.alloc(4), Buffer.from('IDAT')]));
-const dens = metaOf(build(askMd('? А?\n![а](s.png) ![б](r@2x.png) ![в](p.png) ![г](s.png#dpr=3)\n- Да | x | высокая: y\n- Нет | z'), pngDir).html);
+const dens = metaOf(build(askMd('? А?\n![а](s.png) ![б](r@2x.png) ![в](p.png) ![г](s.png#dpr=3)\n* Да | x | высокая: прочитал код\n- Нет | z | высокая: так сейчас'), pngDir).html);
 check('meta.dpr: "@2x" in a file name and a 144 dpi pHYs mean 2x; a plain shot and a #dpr= hint are left to the page', JSON.stringify(field(dens, 'dpr')) === '{"r@2x.png":2,"p.png":2}', JSON.stringify(field(dens, 'dpr')));
 check('density: a page picture takes its CSS size too', build(`${head}![снимок](r@2x.png)\n`, pngDir).html.includes('width="5" height="5" alt="снимок"'));
 
 // The page contract: one style, the player then the page, #meta, ask-src verbatim, #rest with the prose then the proof.
-const spaced = build(askMd('? А?\n![до](s.png)\n![Screenshot](Screenshot 1 (2).png "t") ![после](Screenshot%201%20(2).png) ![нет](-)\n- Да | x | высокая: y\n- Нет | z'), (writeFileSync(join(pngDir, 'Screenshot 1 (2).png'), png), pngDir));
+const spaced = build(askMd('? А?\n![до](s.png)\n![Screenshot](Screenshot 1 (2).png "t") ![после](Screenshot%201%20(2).png) ![нет](-)\n* Да | x | высокая: прочитал код\n- Нет | z | высокая: так сейчас'), (writeFileSync(join(pngDir, 'Screenshot 1 (2).png'), png), pngDir));
 const spacedMedia = field(metaOf(spaced.html), 'media');
 check('meta.media: keyed by the name as written in the block (spaces, %20, a "title" dropped), a "-" shot has no entry', spaced.errors.length === 0 && isObj(spacedMedia) && Object.keys(spacedMedia).sort().join('|') === ['Screenshot 1 (2).png', 'Screenshot%201%20(2).png', 's.png'].sort().join('|') && Object.values(spacedMedia).every((v) => typeof v === 'string' && v.startsWith('data:image/png;base64,')), spaced.errors.join(' | ') + JSON.stringify(Object.keys(isObj(spacedMedia) ? spacedMedia : {})));
-const scene = build(askMd('? А?\n![Сцена](scene.html#w=640&h=400)\n- Да | x | высокая: y\n- Нет | z'), (writeFileSync(join(pngDir, 'scene.html'), '<p>x</p>'), pngDir));
+const scene = build(askMd('? А?\n![Сцена](scene.html#w=640&h=400)\n* Да | x | высокая: прочитал код\n- Нет | z | высокая: так сейчас'), (writeFileSync(join(pngDir, 'scene.html'), '<p>x</p>'), pngDir));
 const sceneUrl = field(field(metaOf(scene.html), 'media'), 'scene.html');
 check('meta.media: a scene is a data: page with a CSP that allows no network', scene.errors.length === 0 && typeof sceneUrl === 'string' && sceneUrl.startsWith('data:text/html;base64,') && Buffer.from(sceneUrl.slice(22), 'base64').toString('utf8').includes("default-src 'none'"), scene.errors.join(' | '));
-const clipMeta = field(field(metaOf(build(askMd('? А?\n![клип](clip.webm)\n- Да | x | высокая: y\n- Нет | z'), pngDir).html), 'media'), 'clip.webm');
+const clipMeta = field(field(metaOf(build(askMd('? А?\n![клип](clip.webm)\n* Да | x | высокая: прочитал код\n- Нет | z | высокая: так сейчас'), pngDir).html), 'media'), 'clip.webm');
 check('meta.media: a video is a data:video URI', typeof clipMeta === 'string' && clipMeta.startsWith('data:video/webm;base64,'));
 
-const trick = '? Как?\n* Да | x | высокая: y\n  > детали </script> и <!-- тут -->\n- Нет | z';
+const trick = '? Как?\n* Да | x | высокая: прочитал код\n  > детали </script> и <!-- тут -->\n- Нет | z | высокая: так сейчас';
 const full = build(askMd(trick, ' Hub | dev2'), '.', { chat: 'Тестовый чат', account: 'dev' });
 const fullMeta = metaOf(full.html);
 check('a page whose title is not Russian is <html lang="en">', build('# Checks\n\nText.\n').html.includes('<html lang="en">'));
@@ -252,16 +276,16 @@ check('proof: an empty proof section is refused', /has no list/u.test(rawBuild(`
 check('proof: two proof sections are refused', /two "## Чем проверено"/u.test(rawBuild(`${head}## Чем проверено\n\n- а\n\n## Как проверено ещё\n\n- б\n`, '.', { chat: 'x' }).errors.join(' ')));
 
 // Several chats on one page: one ask-src each, questions numbered through the page; two blocks of one chat become one.
-const acc = rawBuild(`${head}${F}ask Hub | dev2\n${good}\n${F}\n\n${F}ask Pulse\n${good}\n${F}\n\n${F}ask\n${good}\n${F}\n\n## Чем проверено\n\n- да.\n`, '.', { chat: 'Тестовый чат', account: 'dev', accountOf: (t) => (t === 'Pulse' ? 'main' : '') });
+const acc = rawBuild(`${head}${F}ask Hub | dev2\n${good}\n${F}\n\n${F}ask Pulse\n${good}\n${F}\n\n${F}ask\n${good}\n${F}\n\n## Чем проверено\n\n- \`npm test\`: 3 из 3.\n`, '.', { chat: 'Тестовый чат', account: 'dev', accountOf: (t) => (t === 'Pulse' ? 'main' : '') });
 check('chats: several ask blocks are several chats, each with its account (given, looked up, the page\'s own), one ask-src each', acc.chats.join() === 'Hub,Pulse,Тестовый чат' && acc.questions === 3 && asksOf(acc.html).map((s) => s.split('\n')[0]).join('|') === '```ask Hub | dev2|```ask Pulse | main|```ask Тестовый чат | dev', asksOf(acc.html).map((s) => s.split('\n')[0]).join('|'));
 const side = { chat: '🟡 Мой чат', titles: ['🟡 Мой чат', '🟠 Hub: cards'] };
-const sideOk = rawBuild(`${head}${F}ask\n${good}\n${F}\n\n${F}ask Hub: cards\n${good}\n${F}\n\n## Чем проверено\n\n- да.\n`, '.', side);
+const sideOk = rawBuild(`${head}${F}ask\n${good}\n${F}\n\n${F}ask Hub: cards\n${good}\n${F}\n\n## Чем проверено\n\n- \`npm test\`: 3 из 3.\n`, '.', side);
 check('chats: names that are sidebar titles build, the colour mark dropped', sideOk.errors.length === 0 && sideOk.chats.join() === 'Мой чат,Hub: cards', sideOk.errors.join(' | '));
 check('chats: an ask block naming a chat that is no sidebar title is refused', /no chat in the sidebar is called «Insurance: mockups and fixes»/u.test(rawBuild(askMd(good, ' Insurance: mockups and fixes'), '.', side).errors.join(' ')));
 check('chats: a --chat that is no sidebar title is refused', /no chat in the sidebar is called «Выдумка».*--chat-id/u.test(rawBuild(askMd(good), '.', { ...side, chat: 'Выдумка' }).errors.join(' ')));
 check('chats: without the sidebar list any name builds (no Desktop app)', rawBuild(askMd(good, ' Чужой'), '.', { chat: 'Выдумка' }).errors.length === 0);
 check('chats: an unknown account adds no " | "',asksOf(build(askMd(good, ' Чужой')).html)[0]?.startsWith('```ask Чужой\n') === true);
-const same = build(`${head}${F}ask X\n${good}\n${F}\n\nсередина\n\n${F}ask X\n? Ещё?\n- А | а | вкус: x\n- Б | б\n${F}\n\nпосле\n\n## Чем проверено\n\n- да.\n`);
+const same = build(`${head}${F}ask X\n${good}\n${F}\n\nсередина\n\n${F}ask X\n? Ещё?\n- А | а | вкус: x\n- Б | б\n${F}\n\nпосле\n\n## Чем проверено\n\n- \`npm test\`: 3 из 3.\n`);
 check('chats: two blocks of one chat become one ask-src holding both questions', same.chats.join() === 'X' && same.questions === 2 && asksOf(same.html).length === 1 && count(asksOf(same.html)[0] ?? '', /^\?/gmu) === 2, same.errors.join(' | '));
 check('chats: text between and after the blocks stays in #rest, in its place', restOf(same.html).includes('середина') && restOf(same.html).indexOf('середина') < restOf(same.html).indexOf('после'));
 
@@ -290,7 +314,7 @@ writeFileSync(join(pngDir, 'px.chart.json'), JSON.stringify({ kind: 'line', x: '
 // Owner, 2026-12-09: «зачем показывать разницу в пикселях графиком? ... Лучше показать на примере гифкой».
 check('chart: a chart in screen pixels is an error that sends to a clip', /screen pixels; a move is shown as a clip/u.test(build(`${head}![Где кнопка](px.chart.json)\n`, pngDir).errors.join(' ')));
 check('chart: a chart on its own line (the text under the questions) is a figure; bad JSON is an error', build(`${head}![Где кнопка](y.chart.json)\n`, pngDir).html.includes('<figure class="rp-chartfig">') && /not JSON/u.test(build(`${head}![x](bad.chart.json)\n`, pngDir).errors.join(' ')));
-check('chart: a chart in an ask block is refused even when its file is there', /is a chart/u.test(build(askMd('? А?\n![Где](y.chart.json)\n- Да | x | высокая: y\n- Нет | z'), pngDir).errors.join(' ')));
+check('chart: a chart in an ask block is refused even when its file is there', /is a chart/u.test(build(askMd('? А?\n![Где](y.chart.json)\n* Да | x | высокая: прочитал код\n- Нет | z | высокая: так сейчас'), pngDir).errors.join(' ')));
 const fits = plan([{ path: 'a', event: 1, duration: 10 }, { path: 'b', event: 3, duration: 9 }]);
 check('clipfit: the earlier event is held to the later one and every clip ends at one length', fits[0]?.head === 2 && fits[0].tail === 0 && fits[0].total === 12 && fits[1]?.head === 0 && fits[1].tail === 3 && JSON.stringify(parseClip('x.mp4@3.5')) === '{"path":"x.mp4","event":3.5}' && JSON.stringify(parseClip('y.webm')) === '{"path":"y.webm","event":0}', JSON.stringify(fits));
 
@@ -355,7 +379,7 @@ const runOn = (...args: string[]): { status: number | null; stdout: string; stde
 const today = new Date();
 const dayFile = join(desk, `✅ Сделано — ${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}.html`);
 const sectionsOf = (): string[] => [...readFileSync(dayFile, 'utf8').matchAll(/<section id="s-[0-9a-f]+" data-chat="([^"]*)"/gu)].map((m) => m[1] ?? '');
-const doneMd = askMd('? Шапка не прыгает\n* Оставить так | x | высокая: y\n- Вернуть как было | z');
+const doneMd = askMd('? Календарь без пустой полосы\n* Оставить так | полосы нет | высокая: снимки до и после\n- Вернуть как было | полоса вернётся | высокая: старый код в истории');
 writeFileSync(join(dir, 'open.md'), askMd(good));
 writeFileSync(join(dir, 'done1.md'), doneMd);
 writeFileSync(join(dir, 'done1b.md'), doneMd.replace('Вся история для того, кто ничего не знает.', 'Добавлено потом'));
@@ -487,17 +511,17 @@ else {
 
   // Page A: two chats, five questions: a one-answer one with cases, facts, folded text and an option's own screen; a several-answers
   // one; an ordering one; a video pair; a GIF pair. The prose after the questions ends in the proof.
-  const q1 = `? Какая карточка?\nОдна строка контекста.\n> Свёрнутая строка.\n~ Сверху\n![Сейчас](s1.png#box=10,10,200,100:тут;300,10,400,100:там) ![Компактная](s2.png)\n~ Пролистан\n![Сейчас](s1.png) ![Компактная](s2.png)\n* Компактная | Одна строка. | высокая: смотрел код\n  = Высота: 40 px\n  = Цвет: тот же\n  > Подробность </script> раз.\n- Оставить как сейчас | Плашки. | вкус: на твоё усмотрение\n  = Высота: 64 px\n  = Цвет: тот же\n- Строки | Таблица.\n  ![Строки](s3.png)`;
-  const q2 = '?+ Что включить?\n- Первое | Это.\n  = Цена: 1\n- Второе | То.\n- Третье | Ещё.';
+  const q1 = `? Какая карточка?\nОдна строка контекста.\n> Свёрнутая строка.\n~ Сверху\n![Сейчас](s1.png#box=10,10,200,100:тут;300,10,400,100:там) ![Компактная](s2.png)\n~ Пролистан\n![Сейчас](s1.png) ![Компактная](s2.png)\n* Компактная | Одна строка. | высокая: смотрел код\n  = Высота: 40 px\n  = Цвет: тот же\n  > Подробность </script> раз.\n- Оставить как сейчас | Плашки. | высокая: так сейчас, замерено\n  = Высота: 64 px\n  = Цвет: тот же\n- Строки | Таблица. | низкая: не проверял на телефоне\n  ![Строки](s3.png)`;
+  const q2 = '?+ Что включить?\n- Первое | Это.\n  = Цена: 1\n- Второе | Другое.\n- Третье | Ещё.';
   const q3 = '?= Какой порядок?\n- Альфа | первая\n- Бета | вторая\n- Гамма | третья';
-  const q4 = clips ? '? Загрузка без прыжка\n~ Видео\n![Сейчас](a.webm) ![Новая](b.webm)\n* Новая | Стоит. | высокая: запись\n- Оставить как сейчас | Прыгает.' : '? Загрузка без прыжка\n![Сейчас](s1.png) ![Новая](s2.png)\n* Новая | Стоит. | высокая: запись\n- Оставить как сейчас | Прыгает.';
-  const q5 = clips ? '? Анимация\n![Сейчас](a.gif) ![Новая](b.gif)\n* Новая | Плавнее. | средняя: глазом\n- Оставить как сейчас | Рывком.' : '? Анимация\n![Сейчас](s1.png) ![Новая](s2.png)\n* Новая | Плавнее. | средняя: глазом\n- Оставить как сейчас | Рывком.';
-  const mdA = `# Выбор оформления: пять вопросов в двух чатах\n\nВся история для того, кто ничего не знает.\n\n## Подробности\n\nПодробный текст ниже вопросов.\n\n${F}ask Hub: cards | dev\n${q1}\n${q2}\n${F}\n\nСередина.\n\n${F}ask Pulse | main\n${q3}\n${q4}\n${q5}\n${F}\n\n## Чем проверено\n\n- открыл страницу.\n- телефон не смотрел — не доказано.\n`;
+  const q4 = clips ? '? Загрузка без пустого экрана\n~ Видео\n![Сейчас](a.webm) ![Новая](b.webm)\n* Новая | Стоит. | высокая: запись\n- Оставить как сейчас | Пустой экран. | высокая: так сейчас' : '? Загрузка без пустого экрана\n![Сейчас](s1.png) ![Новая](s2.png)\n* Новая | Стоит. | высокая: запись\n- Оставить как сейчас | Пустой экран. | высокая: так сейчас';
+  const q5 = clips ? '? Значок загрузки\n![Сейчас](a.gif) ![Новая](b.gif)\n* Новая | Плавнее. | средняя: глазом\n- Оставить как сейчас | Рывком. | высокая: так сейчас' : '? Значок загрузки\n![Сейчас](s1.png) ![Новая](s2.png)\n* Новая | Плавнее. | средняя: глазом\n- Оставить как сейчас | Рывком. | высокая: так сейчас';
+  const mdA = `# Выбор оформления: пять вопросов в двух чатах\n\nВся история для того, кто ничего не знает.\n\n## Подробности\n\nПодробный текст ниже вопросов.\n\n${F}ask Hub: cards | dev\n${q1}\n${q2}\n${F}\n\nСередина.\n\n${F}ask Pulse | main\n${q3}\n${q4}\n${q5}\n${F}\n\n## Чем проверено\n\n- открыл страницу на 1440.\n- телефон не смотрел — не доказано.\n`;
   const pageA = build(mdA, bdir);
   check('browser: the five-question two-chat page builds', pageA.errors.length === 0 && pageA.questions === 5 && pageA.chats.join() === 'Hub: cards,Pulse', pageA.errors.join(' | '));
-  const mdB = `# Правки готовы: два изменения, нужно подтверждение\n\nВся история для того, кто ничего не знает.\n\n${F}ask\n? Календарь без пустой полосы\n![Было](s1.png#box=10,10,200,100:полоса)\n* Оставить так | Остаётся как стало. | высокая: снимки до и после\n  ![Стало](s2.png)\n- Вернуть как было | Правка откатится.\n? Шапка не прыгает\n![Before](s1.png) ![After](s2.png)\n* Keep | Стоит. | high: записал\n- Revert | Прыгает.\n? Протокол открывается кликом по строке\n~ Визит\n![Было](s1.png) ![Стало](s2.png)\n~ Счёт\n![Было](s2.png) ![Стало](s3.png)\n* Оставить | Клик открывает. | высокая: снимки\n- Вернуть | Три пути.\n${F}\n\n## Чем проверено\n\n- снимки до и после.\n`;
+  const mdB = `# Правки готовы: два изменения, нужно подтверждение\n\nВся история для того, кто ничего не знает.\n\n${F}ask\n? Календарь без пустой полосы\n![Было](s1.png#box=10,10,200,100:полоса)\n* Оставить так | Остаётся как стало. | высокая: снимки до и после\n  ![Стало](s2.png)\n- Вернуть как было | Правка откатится. | высокая: старый код в истории\n? Шапка в одну строку\n![Before](s1.png) ![After](s2.png)\n* Keep | Одна строка. | high: снимки\n- Revert | Две строки. | high: old code\n? Протокол открывается кликом по строке\n~ Визит\n![Было](s1.png) ![Стало](s2.png)\n~ Счёт\n![Было](s2.png) ![Стало](s3.png)\n* Оставить | Клик открывает. | высокая: снимки\n- Вернуть | Три пути. | высокая: старый код\n${F}\n\n## Чем проверено\n\n- снимки до и после на 1440.\n`;
   const pageB = build(mdB, bdir);
-  const mdC = `# Объяснение без вопросов\n\nВся история для того, кто ничего не знает.\n\n## Живой пример\n\n${F}html\n<div style="height:300px;background:#123">x</div>\n${F}\n\n${F}\nnpm test\n${F}\n\n## Чем проверено\n\n- открыл.\n`;
+  const mdC = `# Объяснение без вопросов\n\nВся история для того, кто ничего не знает.\n\n## Живой пример\n\n${F}html\n<div style="height:300px;background:#123">x</div>\n${F}\n\n${F}\nnpm test\n${F}\n\n## Чем проверено\n\n- открыл на 1440.\n`;
   const pageC = build(mdC, bdir);
   check('browser: the done-work page and the text page build', pageB.errors.length === 0 && pageC.errors.length === 0, `${pageB.errors.join(' | ')} || ${pageC.errors.join(' | ')}`);
   writeFileSync(join(bdir, 'a.html'), pageA.html);
@@ -506,7 +530,7 @@ else {
   if (clips) {
     // The page with only the video pair, for check.mts below.
     videoPage = join(bdir, 'v.html');
-    writeFileSync(videoPage, build(`${head}${F}ask Pulse | main\n${q4}\n${F}\n\n## Чем проверено\n\n- тест.\n`, bdir).html);
+    writeFileSync(videoPage, build(`${head}${F}ask Pulse | main\n${q4}\n${F}\n\n## Чем проверено\n\n- \`check.mts\` на 1440.\n`, bdir).html);
   }
   keep = [bdir];
 
@@ -535,7 +559,7 @@ else {
       const doc = await json(p, COLS);
       const d1 = list(doc)[0];
       const c1 = list(field(d1, 'cols'));
-      check(`browser ${w}: ? is a one-answer question: its line and folded line, two ~ cases, the star on one option, level and why split at the colon`, field(d1, 'type') === 'one' && field(d1, 'ctx') === 'Одна строка контекста.' && JSON.stringify(field(d1, 'more')) === '["Свёрнутая строка."]' && JSON.stringify(field(d1, 'cases')) === '["Сверху","Пролистан"]' && field(c1[1], 'rec') === true && field(c1[1], 'level') === 'высокая' && field(c1[1], 'why') === 'смотрел код' && field(c1[0], 'level') === 'вкус', JSON.stringify(d1));
+      check(`browser ${w}: ? is a one-answer question: its line and folded line, two ~ cases, the star on one option, level and why split at the colon`, field(d1, 'type') === 'one' && field(d1, 'ctx') === 'Одна строка контекста.' && JSON.stringify(field(d1, 'more')) === '["Свёрнутая строка."]' && JSON.stringify(field(d1, 'cases')) === '["Сверху","Пролистан"]' && field(c1[1], 'rec') === true && field(c1[1], 'level') === 'высокая' && field(c1[1], 'why') === 'смотрел код' && field(c1[0], 'level') === 'высокая', JSON.stringify(d1));
       check(`browser ${w}: = facts and an option's > detail are read; "</script>" in a detail comes back whole through the ask-src round trip`, JSON.stringify(field(c1[1], 'facts')) === '[["Высота","40 px"],["Цвет","тот же"]]' && JSON.stringify(field(c1[1], 'details')) === '["Подробность </script> раз."]', JSON.stringify(c1[1]));
       check(`browser ${w}: "Сейчас" binds to today's option (the one named "как сейчас") and shows as Now; the recommendation comes next; an option's own screen binds to it, case 0 only`, JSON.stringify(c1.map((c) => [field(c, 'label'), field(c, 'letter'), field(c, 'today'), field(c, 'title')])) === JSON.stringify([['Оставить как сейчас', 'A', true, 'Now'], ['Компактная', 'B', false, 'Компактная'], ['Строки', 'C', false, 'Строки']]) && JSON.stringify(c1.map((c) => field(c, 'shots'))) === JSON.stringify([['s1.png', 's1.png'], ['s2.png', 's2.png'], ['s3.png']]), JSON.stringify(c1.map((c) => [field(c, 'label'), field(c, 'today'), field(c, 'title'), field(c, 'shots')])));
       const kinds = await json(p, `[2, 3].map((n) => { const q = __r2.D.qs.find((x) => x.n === n); return [q.type, q.cols.map((o) => o.rec).join(), document.querySelectorAll('.qk[data-q="' + n + '"]').length, [...document.querySelectorAll('.qk[data-q="' + n + '"]')].map((b) => b.textContent).join('+')]; })`);
@@ -555,7 +579,7 @@ else {
       await p.evaluate(`${click('.cmp[data-q="1"] button.pick[data-i="0"]')}; ${click('.cmp[data-q="2"] button.pick[data-i="2"]')}; ${click('.cmp[data-q="2"] button.pick[data-i="0"]')}; ${click('.cmp[data-q="3"] button.pick[data-i="1"]')}; ${click('.cmp[data-q="3"] button.pick[data-i="0"]')}; ${click('.qk[data-q="4"][data-kind="skip"]')}`);
       await p.evaluate('(() => { const t = document.querySelector(\'textarea[aria-label="Comment on question 2"]\'); t.value = "мой комментарий"; t.dispatchEvent(new Event("input", { bubbles: true })); })()');
       const copy = String(await p.evaluate('__r2.answersText()'));
-      check(`browser ${w}: the copy text groups answers under each chat's name, name first, numbers through the page; a ranking says its places, a skip says skipped, a comment sits under its answer`, copy === 'Hub: cards\n1. Какая карточка?: Компактная\n2. Что включить?: Первое, Третье\n   Comment: мой комментарий\n\nPulse\n3. Какой порядок?: 1) Бета, 2) Альфа\n4. Загрузка без прыжка: skipped', JSON.stringify(copy));
+      check(`browser ${w}: the copy text groups answers under each chat's name, name first, numbers through the page; a ranking says its places, a skip says skipped, a comment sits under its answer`, copy === 'Hub: cards\n1. Какая карточка?: Компактная\n2. Что включить?: Первое, Третье\n   Comment: мой комментарий\n\nPulse\n3. Какой порядок?: 1) Бета, 2) Альфа\n4. Загрузка без пустого экрана: skipped', JSON.stringify(copy));
       check(`browser ${w}: the count reads "4 of 5", the copy button is ready, the strip row of a question shows its answer`, (await p.evaluate('document.querySelector("#count").textContent')) === '4 of 5' && (await p.evaluate('document.querySelector("#copy").classList.contains("ready")')) === true && (await p.evaluate('document.querySelector(".sr[data-q=\\"3\\"] .a .tx").textContent')) === '1) Бета, 2) Альфа');
       const stored = await json(p, `JSON.parse(localStorage.getItem('ask-page:decide:Выбор оформления: пять вопросов в двух чатах') ?? 'null')`);
       check(`browser ${w}: the answers are kept in localStorage under "ask-page:<kind>:<doc>"`, JSON.stringify(field(field(stored, 'pick'), '1')) === '[0]' && JSON.stringify(field(field(stored, 'pick'), '2')) === '[2,0]' && field(field(stored, 'note'), '2') === 'мой комментарий', JSON.stringify(stored));
@@ -629,12 +653,12 @@ if (chromiumOf() === null) console.log('skip check.mts on the Desktop pages: no 
 else {
   const ckd = (...files: string[]): { status: number | null; stdout: string; stderr: string } => spawnSync(process.execPath, [fileURLToPath(new URL('check.mts', import.meta.url)), ...files, '--widths', '1440x900'], { encoding: 'utf8', timeout: 600000, env: deskEnv });
   const good1 = ckd(dayFile);
-  check('check.mts: the page of the day passes (it and every chat page in it)', good1.status === 0 && good1.stdout.includes('all checks passed') && good1.stdout.includes('> Чат В'), good1.stdout.slice(-1200) + good1.stderr.slice(-300));
+  check('check.mts: the page of the day passes (it and every chat page in it)', good1.status === 0 && good1.stdout.includes('passed at the asked widths only; not checked at 2560x1440, 1920x1080, 1280x800, 390x844') && good1.stdout.includes('> Чат В'), good1.stdout.slice(-1200) + good1.stderr.slice(-300));
   // 2026-12-14: every section that asks nothing failed «answers: the page has no question», so no day page passed.
   writeFileSync(join(dir, 'text.md'), `${head}Сделано, вопросов нет.${PROOF}`);
   const textSection = runOn(join(dir, 'text.md'), join(desk, 'Итог.html'), '--chat', 'Чат Г');
   const good2 = ckd(dayFile);
-  check('check.mts: a day-page section that asks nothing passes (no answers to check)', textSection.status === 0 && good2.status === 0 && good2.stdout.includes('> Чат Г') && good2.stdout.includes('all checks passed'), textSection.stderr + good2.stdout.slice(-1200));
+  check('check.mts: a day-page section that asks nothing passes (no answers to check)', textSection.status === 0 && good2.status === 0 && good2.stdout.includes('> Чат Г') && good2.stdout.includes('passed at the asked widths only'), textSection.stderr + good2.stdout.slice(-1200));
   writeFileSync(join(desk, 'Выбор без метки.html'), readFileSync(join(desk, '❓ Выбор.html'), 'utf8'));
   writeFileSync(join(desk, '✅ Дело само.html'), build(doneMd).html);
   const badName = ckd(join(desk, 'Выбор без метки.html'), join(desk, '✅ Дело само.html'));
@@ -644,10 +668,10 @@ if (videoPage !== '') {
   // 2026-12-16: five options stack at 1280, and the options not shown read as moved and unpressed, so a good page failed.
   const bdir = dirname(videoPage);
   const names = ['Ряд', 'Столбец', 'Чипы', 'Список'];
-  const five = `${head}${F}ask\n? Как выбирать роль\nОдна строка контекста.\n![Сейчас](s1.png) ${names.map((n) => `![${n}](s2.png)`).join(' ')}\n${names.map((n, i) => `${i === 0 ? '*' : '-'} ${n} | Вид ${n}. | средняя: глазом\n  = Высота: ${40 + i} px`).join('\n')}\n- Оставить как сейчас | Плашки.\n  = Высота: 64 px\n${F}\n${PROOF}`;
+  const five = `${head}${F}ask\n? Как выбирать роль\nОдна строка контекста.\n![Сейчас](s1.png) ${names.map((n) => `![${n}](s2.png)`).join(' ')}\n${names.map((n, i) => `${i === 0 ? '*' : '-'} ${n} | Вид ${n}. | средняя: глазом\n  = Высота: ${40 + i} px`).join('\n')}\n- Оставить как сейчас | Плашки. | высокая: так сейчас\n  = Высота: 64 px\n${F}\n${PROOF}`;
   writeFileSync(join(bdir, 'five.html'), build(five, bdir).html);
   const ck = spawnSync(process.execPath, [fileURLToPath(new URL('check.mts', import.meta.url)), join(bdir, 'five.html'), '--widths', '1280x800'], { encoding: 'utf8', timeout: 600000 });
-  check('check.mts: a question with five options, stacked at 1280, passes', ck.status === 0 && ck.stdout.includes('all checks passed'), ck.stdout.slice(-1500) + ck.stderr.slice(-500));
+  check('check.mts: a question with five options, stacked at 1280, passes, and a run at one width is not called a full pass', ck.status === 0 && ck.stdout.includes('passed at the asked widths only') && !ck.stdout.includes('all checks passed'), ck.stdout.slice(-1500) + ck.stderr.slice(-500));
 }
 rmSync(dir, { recursive: true, force: true });
 for (const d of keep) rmSync(d, { recursive: true, force: true });
