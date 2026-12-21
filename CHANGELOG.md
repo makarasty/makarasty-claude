@@ -1,5 +1,12 @@
 # Changelog
 
+## makarasty-tools 1.20.197 — 2026-12-21
+
+- **An Opus coder runs at effort `medium`.** On 2026-12-21 coder subagents on Opus took about half of the day's weekly
+  quota, most of them spawned at `high`; the owner picked `medium` from a page of options and keeps Opus for UI work. The
+  session text `economy` now names «or Opus medium» beside the Sonnet coder, `docs/MODELS.md` says it for every
+  economy row, and his profile's Effort line says the same.
+
 ## makarasty-tools 1.20.196 — 2026-12-21
 
 - **A report of finished work is a dashboard.** The owner compared six ways to write the same three final answers (today's

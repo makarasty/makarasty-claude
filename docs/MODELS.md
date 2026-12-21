@@ -133,7 +133,10 @@ wave's default budget is replaced by the run's measured median once three tasks 
 |---|---|---|
 | Maximum (recommended) | Sonnet, effort `high`, never `max`, never `medium`; diagnosis, judgement and design go straight to Opus | Opus, effort `medium`, spawned on every code task; `high` when the diff is over about 400 changed lines or touches security, auth or permissions, money or data deletion |
 | Balanced | Sonnet, effort `high`; Opus on root and design | Opus, effort `high` |
-| Spend for speed | Opus, `high` | Opus, `high` |
+| Spend for speed | Opus, `medium` | Opus, `high` |
+
+An Opus coder runs at effort `medium` in every row and project, UI included (operator, 2026-12-21, picked from a page of
+options after Opus coders took half of a day's quota, mostly at `high`). `high` stays for judgement, not for building.
 
 | Speed against quality | Rounds |
 |---|---|
