@@ -1,0 +1,106 @@
+# Handoff to the cloud
+
+Read from `SKILL.md` when the person asks to go on in the cloud: «хендофф в облако», «продолжи в облаке»,
+«давай работать в облаке», «перенеси в облако», «запусти в облаке N задач», Ukrainian «продовж у хмарі»,
+«давай працювати в хмарі», «перенеси в хмару», English "continue in the cloud", "hand off to the cloud".
+The goal: he says the words and at most presses Start on one card; everything before that is this chat's job.
+
+## What a cloud session is
+
+A Claude Code session on an Anthropic VM (Ubuntu, about 4 vCPU, 16 GB RAM, 30 GB disk) that clones the
+repository from GitHub; this computer may sleep while it works. It costs the same plan usage as a local chat
+("cloud sessions share rate limits with all other Claude and Claude Code usage", parallel ones spend it
+proportionately; no separate VM charge): https://code.claude.com/docs/en/claude-code-on-the-web. The three
+LifeLines cloud sessions of 2026-12-11 stopped early when the weekly limit ran out. Say so when he expects free
+hardware. What it gains is this machine's RAM and CPU and a run that outlives the app, not quota.
+
+It sees only what is pushed: the branch that is on GitHub, the repo's `CLAUDE.md`, `.claude/skills|agents|commands`,
+repo `.claude/settings.json` hooks and deny rules. It does not get `~/.claude` (his CLAUDE.md, profile, answers,
+memory), user hooks, user-scope plugins (makarasty-tools among them, unless added to his claude.ai account at
+claude.ai/customize/plugins), local MCP servers, the handoff dir, transcripts or ignored files:
+https://code.claude.com/docs/en/cloud-environments#what-carries-over-from-your-setup. So the brief carries
+everything, as text.
+
+## 1. Push what the cloud must see
+
+`git status --short`. Commit this chat's own files only (`git commit -- <paths>`), never another chat's, and push
+the branch alone (`git -C <path> push origin <branch>`), then `git ls-remote origin <branch>` equals `git rev-parse HEAD`.
+Another chat's uncommitted file stays behind: name it in the brief as not there. A file the work needs that is
+git-ignored or only in the scratchpad: its text goes into the brief when short; otherwise say it is missing.
+A repository with no GitHub remote cannot go to the cloud: say so in one line and offer the local handoff.
+
+## 2. Pick the move
+
+- **This chat's own task** («продолжи в облаке», «хендофф в облако»): `mcp__ccd_session__move_to_cloud` (the
+  app's "Continue in cloud"). The app posts a summary of this conversation, so `summary` (at most 4000 characters)
+  holds what a summary drops: the brief below, cut to fit, the person's words first. Pass `skip_push: true`
+  after step 1's push: the app refuses a move while any file is uncommitted, and in a shared checkout other
+  chats' files usually are. It archives this chat when the turn ends; one line with the link, then end the turn.
+- **New work** («запусти в облаке …», several tasks, or a move the app refused): `mcp__ccd_session__start_session`
+  with `target: "cloud"`, `context: "fresh"`, `prompt` = the brief, `background` = one paragraph in the person's
+  language of why. The cloud starts from the repository's default branch (or this worktree's pushed branch): a
+  brief for another branch says `git fetch origin <branch> && git switch <branch>` first. `repository`
+  ("owner/name") only for a repository he named. `mcp__ccd_session__list_start_targets` first: its `cloud` part
+  says whether a start can work (`available`, the environments, or why not: `no_github_remote`, `not_on_screen`,
+  seen 2026-12-21 for a chat started by another chat, which then got no repository either; a card still went up).
+
+Who presses what: on a turn his own message started, `initiation: "user_asked"` starts it at once (his standing
+answer: a needed card is started, not left, 2026-12-08). On a turn a background notice or another session
+started, the app refuses a start ("Start sessions only on the user's own words to you here", seen 2026-12-21):
+propose with `"own_initiative"`, and he presses Start on the card. When he says «запусти» in chat instead, a
+cloud card cannot be started by `proposal_id`: `dismiss_task` it and call `start_session` anew with the same
+title, prompt and background, `"user_asked"`. When the app cannot start it (no environment, window not on
+screen) the task stays as a card for him.
+
+## 3. The brief
+
+In English, self-contained, under about 150 lines; a model reads it with nothing else:
+
+- **Owner's words**: every message of his that set the task, verbatim, dated. Never a paraphrase only.
+- **Goal and done-when**: his bar, not a smaller one.
+- **Done / Next / Decided / Traps**: as in a local handoff file (SKILL.md step 4), each Next step with its
+  done-when; Traps with the exact working command.
+- **Start**: repository, branch and HEAD sha it must see (`git log -1` checks it), what is not there (step 1).
+- **Branch and push**: `git fetch origin <base> && git switch -c cloud/<slug> origin/<base>`, one commit per item,
+  push the branch after each (an idle VM can be reclaimed and unpushed work is lost). It never pushes the default
+  or a production branch: a local chat reviews `origin/<base>...origin/cloud/<slug>` and merges (the LifeLines
+  runs of 2026-12-21 worked this way).
+- **What the VM lacks**: local secrets, sandbox logins, a running backend, the browser. A step that needs them
+  is left for a local chat and named in the report (a kit sync and a vendor-name screen stayed half done on
+  2026-12-21 for this reason). Pick cloud work that code and tests alone can finish.
+- **Rules**: the block in `cloud-rules.md` beside this file, pasted whole; it stands in for the hooks and the
+  owner's CLAUDE.md the cloud lacks. In this repository (makarasty-claude) add: "the makarasty-tools skills are
+  files here: read `tools/skills/<name>/SKILL.md` when a step needs one". Elsewhere, name only skills the cloud has.
+- **Report**: the last message is the final report in his language, the shape `cloud-rules.md` names; a local
+  chat relays it as it is.
+
+Check it for secrets as in SKILL.md step 5: a cloud brief leaves this machine.
+
+## 4. After the start
+
+`move_to_cloud` returns the cloud session's link: one line with it, end the turn. A `start_session` cloud result
+prints no session id; it comes in the app's note when the session's first turn ends (35 and 70 minutes on
+2026-12-21), while the app is open. For a new session this chat is its contact:
+
+- Read what it said with `mcp__claude-code-remote__list_events` (`session_id` from the note, `limit` 3 or 4: the
+  final report; 8 and more is mostly tool output). Later turns send no note unless this chat messaged it; read
+  them when the person asks or a branch watch fires. Never poll `list_events` in a loop.
+- A follow-up (review findings, a next item) goes with `SendMessage` (`to`: its `session_…` id). It is one-way:
+  the result says delivery is unconfirmed, yet it arrived and was acted on (2026-12-21); the cloud session
+  cannot answer by SendMessage, so read its answer with `list_events`. No Remote Control for this (his rule:
+  phone work goes through the Telegram bot).
+- To wake on its pushes without a note: a background loop with a time limit on `git ls-remote origin
+  cloud/<slug>` that ends when the head is still for 20 minutes.
+- Its pushed branch is checked before "done" is relayed: `git fetch origin`, `git log origin/<branch>`, the scoped
+  tests locally when the change is code.
+
+## Coordinator: several cloud tasks
+
+«запусти в облаке N задач»: one `start_session` per independent task, all in one message (one card each when
+the turn cannot start them), each with its own brief and branch `cloud/<slug>`; two tasks that touch the same
+files are one task. Track them in a short table in the chat (task, session link, state). Each note or his
+question: `list_events` on that session, relay its report in full, review its branch (`git diff
+origin/<base>...origin/cloud/<slug>`, an Opus reviewer for a large one), send findings back by `SendMessage`, and
+merge what passes as the repository's own rules allow (a repository where he lets chats push the default branch,
+like this one, needs no question; a production branch always does). Cloud sessions spend his plan usage in parallel: say the count before
+starting more than three.

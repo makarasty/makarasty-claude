@@ -1,6 +1,6 @@
 ---
-description: "Hands this chat's unfinished work to a fresh chat, or takes over a named other chat's work. hand off, continue in a new chat / хенд-офф, передай другому чату, продолжи в новом чате. All chats at once: unfinished. Chats read only to commit: commit."
-argument-hint: [what the next chat should focus on] | from "<chat title>" | from <session id> [what to do there]
+description: "Hands this chat's unfinished work to a fresh chat or a cloud session, takes over a named other chat's work, or starts tasks in the cloud. hand off, continue in the cloud / хенд-офф, передай другому чату, продолжи в новом чате, хендофф в облако, продолжи в облаке, давай работать в облаке, запусти в облаке, продовж у хмарі. All chats at once: unfinished. Chats read only to commit: commit."
+argument-hint: [what the next chat should focus on] | cloud [focus] | from "<chat title>" | from <session id> [what to do there]
 ---
 
 `$ARGUMENTS` starting with `from` followed by a quoted title or a session id (`local_...` or a uuid) is the
@@ -11,6 +11,11 @@ Paths: `~` and `${CLAUDE_CONFIG_DIR}` are shell syntax. The Read tool and a chip
 native path, so get the handoff dir once with
 `node -p "require('path').join(process.env.CLAUDE_CONFIG_DIR||require('os').homedir()+'/.claude','makarasty','handoff')"`
 and write it as `C:/Users/<name>/.claude/makarasty/handoff` from then on. Below it is `<handoff dir>`.
+
+## To the cloud
+
+Words that name the cloud («в облако», «в облаке», «у хмару», "cloud"), or `$ARGUMENTS` starting with `cloud`:
+read `${CLAUDE_SKILL_DIR}/cloud.md` and follow it instead of the steps below.
 
 ## A fleet coordinator does not hand off, it relaunches
 

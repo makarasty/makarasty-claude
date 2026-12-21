@@ -1,5 +1,17 @@
 # Changelog
 
+## makarasty-tools 1.20.198 — 2026-12-21
+
+- **A handoff can go to the cloud.** The owner asked that «хендофф в облако», «продолжи в облаке», «давай работать
+  в облаке» (and the Ukrainian forms) prepare everything so he only presses Start (2026-12-21). The `handoff` skill's
+  description carries those words, and its new `cloud.md` says how: push only this chat's files, then either the
+  app's "Continue in cloud" (`move_to_cloud`, this chat's own task) or a new cloud session (`start_session` with
+  `target: "cloud"`, new tasks and several at once) with a self-contained brief; the owner's rules go along as
+  `cloud-rules.md`, since a cloud VM gets none of `~/.claude` or the user hooks. It records what the two cloud
+  sessions of 2026-12-21 showed: a start on a turn another session began is refused and becomes a card he clicks,
+  the start result has no session id (the app's note brings it), `list_events` with limit 3-4 reads the report,
+  `SendMessage` reaches the cloud one-way. The docs say cloud sessions draw on the same plan limits as local ones.
+
 ## makarasty-tools 1.20.197 — 2026-12-21
 
 - **An Opus coder runs at effort `medium`.** On 2026-12-21 coder subagents on Opus took about half of the day's weekly
