@@ -2986,3 +2986,25 @@ about in the box; his words asking for a separate session bring a note on that t
   rolled back; the length choice went to the owner with the two versions of the Helium answer.
 - **Limits:** one run per arm and case, writers rewrote from a written-up answer rather than from a live chat, one judge.
 - **Rule:** `gates.ts` `FOLLOW_UP` on the routes, research and label refusals (C59). Status: current.
+
+## M138 — The report shape the owner picked: a dashboard (2026-12-21)
+- **Why:** after M137 the owner said fewer words is not the goal: «меньше символов не значит лучший ответ… люблю, когда это
+  показывается визуально, с графиками, с табличками», and asked for a comparison page with many variants, Astra and a bare
+  model among them.
+- **Round 1, six styles:** three real final answers (a browser audit, guard refusals, a branch merge), each rewritten from its
+  facts by Opus under: today's session text, no rules at all (bare `claude -p` with no plugin, CLAUDE.md or memory), a middle
+  length, a visual one (tables было → стало, bars), a one-screen one, and Astra (GPT). Average words 686 / 691 / 516 / 806 /
+  315 / 633: the bare model writes as long as today, so the length comes from the notes, not the rules. He picked the visual
+  one: «ещё варианты, мб меньше текста, структура».
+- **Round 2, six formats:** a research pass found 8 named formats with sources (BLUF, NN/g concise-scannable-objective,
+  status updates of PagerDuty and Linear, Google style tables, Smart Brevity, Minto, Keep a Changelog, Tufte/Few dashboards);
+  the top four plus Astra's own pick were written on the same three answers. Average words: visual 806, BLUF 242, status card
+  347, bullets 492, dashboard 485, Astra 662. He picked the dashboard, «B или E лучшие» (BLUF and dashboard).
+- **Held-out check:** the dashboard wording as the session text, five other real answers (550-850 words) rewritten by Opus,
+  paired blind with the same answers under today's text; pass bar set first: nothing he insists on lost in 4 of 5 and no more
+  lost than today. An Opus judge (high, his seven must-haves incl. "shows in a plain Markdown chat") picked the dashboard
+  5 of 5; it lost nothing he insists on, today's text lost two (a clash between his decisions and settings, a check result).
+  Words 84-103% of today: tables and bars hold as many words as prose did.
+- **Limits:** one run per case, writers rewrote from written-up answers, one judge; the judge saw his pick in the brief. Seen
+  but not fixed: numbers repeat between the numbers row, the tables and the bars; bar labels in a code block are not padded.
+- **Rule:** `gates.ts` `delivery` (R148). Status: current.

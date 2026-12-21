@@ -1,5 +1,15 @@
 # Changelog
 
+## makarasty-tools 1.20.196 — 2026-12-21
+
+- **A report of finished work is a dashboard.** The owner compared six ways to write the same three final answers (today's
+  rules, no rules at all, middle, visual, short, Astra), then six named formats (BLUF, status card, bullets, dashboard,
+  Astra's own) and picked the dashboard. The session text `delivery` now asks for it: verdict and his step first, the key
+  numbers in one table row, a table было → стало, bars of █ in a code block for a number that moved, open items as a table
+  with where each went, prose only for a why, «Чем проверено» as a table; a quick answer stays a line or two. On five
+  held-out answers a blind judge picked it 5 of 5 with nothing he insists on lost [M138]. The length bound of the text in
+  `gates.test.ts` goes from 1800 to 2150.
+
 ## makarasty-tools 1.20.195 — 2026-12-21
 
 - **report: the right row of option tabs stays reachable.** With six options at 1440 and 1280 px the Left/Right tab rows

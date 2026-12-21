@@ -3720,8 +3720,8 @@
   },
   {
    "id": "R148",
-   "rule": "Answers go in chat, written for someone who read none of it: the first line is the verdict and what is needed from him, then prose on why and the open nuances with one real example each, every term or label explained on first use (internal ones such as run numbers or measurement ids left out), nothing said twice, the check last, a small table for several facts, a clickable link to each file and chat the answer rests on. A file (HTML, PDF, document, artifact) only when he asks for one or the content cannot fit chat; a standing 'files are HTML on my Desktop' says what a file looks like, not that one is made.",
-   "ru": "Ответ в чате для того, кто ничего не читал: первая строка - вердикт и что нужно от меня; потом проза про «почему» и открытые нюансы с одним настоящим примером; термин или метка объяснены при первом упоминании (внутренние вроде номера прогона или M-номера не нужны); ничего дважды; «Чем проверено» в конце; маленькая таблица, если фактов несколько; ссылки на файлы и чаты. Файл (HTML, PDF, документ) только по моей просьбе или если в чат не влезает.",
+   "rule": "Answers go in chat, written for someone who read none of it; a report of finished work is the dashboard the owner picked (2026-12-21): the verdict and his step first, the key numbers in one table row, a table of what changed (было → стало), bars of █ in a code block for a number that moved, open items as a table with where each went, prose only for a why, «Чем проверено» last as a small table; a quick answer stays a line or two. Every term or label explained on first use (internal ones such as run numbers or measurement ids left out), nothing said twice, a clickable link to each file and chat the answer rests on. A file (HTML, PDF, document, artifact) only when he asks for one or the content cannot fit chat; a standing 'files are HTML on my Desktop' says what a file looks like, not that one is made.",
+   "ru": "Ответ в чате для того, кто ничего не читал; отчёт о сделанной работе — дашборд, выбранный мной 21.12: вердикт и мой шаг первыми, ключевые числа одной строкой таблицы, таблица «было → стало», полоски █ в блоке кода для сдвинувшихся чисел, открытое таблицей с тем, куда ушло, проза только для «почему», «Чем проверено» таблицей в конце; короткий ответ — строка-две. термин или метка объяснены при первом упоминании (внутренние вроде номера прогона или M-номера не нужны); ничего дважды; ссылки на файлы и чаты. Файл (HTML, PDF, документ) только по моей просьбе или если в чат не влезает.",
    "layer": "plugin",
    "enforced": "text",
    "enforcer": null,
@@ -3772,7 +3772,7 @@
     "since": "2026-11-23"
    },
    "eval": "evals/R148-delivery.json",
-   "measured": "2026-11-23 [M88]: 5/6 vs 1/6, judge 6:0 (Sonnet, 3 runs, plugin loaded in both arms): source-file link 6/6 vs 0/6, report page on «сделай отчёт» 3/3 vs 3/3, no file on «проанализируй» 3/3 vs 3/3 (ceiling), folder sweeps 1/6 vs 3/6; routing for report and proof unchanged. 2026-12-21 [M137]: a length line (one screen, ~200 words) halved answers but won 2 of 4 held-out cases blind and dropped checks; not shipped. The stop-hook refusals now ask for changed lines only (FOLLOW_UP in gates.ts): 59/182 words vs 848/898."
+   "measured": "2026-11-23 [M88]: 5/6 vs 1/6, judge 6:0 (Sonnet, 3 runs, plugin loaded in both arms): source-file link 6/6 vs 0/6, report page on «сделай отчёт» 3/3 vs 3/3, no file on «проанализируй» 3/3 vs 3/3 (ceiling), folder sweeps 1/6 vs 3/6; routing for report and proof unchanged. 2026-12-21 [M137]: a length line (one screen, ~200 words) halved answers but won 2 of 4 held-out cases blind and dropped checks; not shipped. The stop-hook refusals now ask for changed lines only (FOLLOW_UP in gates.ts): 59/182 words vs 848/898. 2026-12-21: the owner picked the dashboard of six formats in two rounds; held out, a blind judge picked it 5 of 5 with nothing lost [M138]."
   },
   {
    "id": "R149",

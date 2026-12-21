@@ -546,7 +546,9 @@ test('delivery: chat answer with links, a file only on ask, scope as named', () 
   // 1350 -> 1800 on 2026-12-16: the walk in the running app after mockup picks (T23).
   expect(delivery).toMatch(/walked it in the running app by your links and said ok/u)
   expect(delivery).toMatch(/A small fix never waits for that/u)
-  expect(delivery.length).toBeLessThan(1800)
+  // 1800 -> 2150 on 2026-12-21: the dashboard shape the owner picked from six formats [M138].
+  for (const w of [/one table row/u, /было → стало/u, /bars of █ in a code block/u, /open items as a table with where each went/u, /A quick answer stays a line or two/u]) expect(delivery).toMatch(w)
+  expect(delivery.length).toBeLessThan(2150)
 })
 
 test('MAKARASTY_FINDINGS=off: no line in subagents, economy alone in a main session', async ($, on) => {

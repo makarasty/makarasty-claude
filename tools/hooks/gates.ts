@@ -204,10 +204,15 @@ export const parallel =
 // The owner, 2026-11-23: chats make HTML or PDF reports he did not ask for, and one asked to analyse a file on his Desktop
 // searched every folder first. Desktop report files went from 18 chats in five months (all asked) to 19 in the week after a
 // "files for me are HTML on my Desktop" rule, half of them unasked [M88]. Main sessions only.
+// The report shape is the owner's pick of six formats on 2026-12-21; on 5 held-out answers a blind judge preferred it 5 of 5
+// with nothing he insists on lost [M138]. The bars are █ in a code block because the chat draws no chart.
 export const delivery =
-  'Answers go in the chat, written for someone who read none of it: the first line is the verdict and what is needed from the person; then ' +
-  'prose on why and the nuances still open, one real example each; every term or label explained on first use (internal ones like run ' +
-  'numbers or measurement ids left out); nothing said twice; «Чем проверено» last; a small table when there are several facts, and every file the answer ' +
+  'Answers go in the chat, written for someone who read none of it. A report of finished work has the shape the owner picked from six ' +
+  '(2026-12-21): the first line is the verdict and what is needed from the person; the 3-5 key numbers as one table row; what changed ' +
+  'as a table (было → стало, a few words a cell); each number that moved as bars of █ in a code block (the chat draws no charts); open ' +
+  'items as a table with where each went; prose only for a why a table cannot hold, three short sentences at most, one real example; ' +
+  '«Чем проверено» last as a small table (check, result), the unchecked marked. A quick answer stays a line or two. Every term or label ' +
+  'explained on first use (internal ones like run numbers or measurement ids left out); nothing said twice; every file the answer ' +
   'rests on, the one they named included, written as a markdown link [name](path) they can click, as is each chat it used ' +
   '(its session link, [title](#local_<id>), else its transcript path). A file (HTML, PDF, document, artifact) is made only ' +
   'when the person asks for one («сделай отчёт», a page, a PDF: then the file is made, with the chat answer beside it) or ' +
