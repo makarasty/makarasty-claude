@@ -22,13 +22,14 @@
 // What Codex can do in a run with tools (--cwd, the native review, image; measured 2026-12-15 [M132]): read any file on the disk, write none (read-only sandbox),
 // reach the network from Codex itself only. Its shell commands get a dead proxy and a core environment, so node, curl
 // and git in them cannot connect and see no tokens from the environment; a program that ignores proxy settings still
-// can. The person's Codex config is ignored (its plugins, MCP servers and hooks cost start-up and tokens).
+// can. Private repos elsewhere on the disk are kept out by words only (privateRoots: no sandbox setting works on
+// Windows): a prompt naming one is refused, and Codex is told never to open them. The person's Codex config is ignored (its plugins, MCP servers and hooks cost start-up and tokens).
 // The CLI: $CODEX_CLI, else codex.exe on PATH, else the newest one bundled with the Codex desktop app. Codex's data
 // folder: $CODEX_HOME, else ~/.codex. Self-check: node codex-selftest.mts
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
-import { delimiter, dirname, extname, isAbsolute, join, resolve } from 'node:path';
+import { basename, delimiter, dirname, extname, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { find as findSecret } from '../../hooks/secrets.mts';
 import { findFfmpeg } from '../report/record.mts';
@@ -356,19 +357,48 @@ export function newestImage(home: string, threadId: string): string | undefined 
 // A repo keeps private data when its CLAUDE.md or AGENTS.md says it holds patient or personal data. Codex reads what
 // it likes inside a folder it is pointed at, and a screenshot of such an app may show real records.
 const PRIVATE = /\b(PHI|HIPAA|GDPR)\b|patient (data|information|records)|personal data|customer data/iu;
+function saysPrivate(d: string): string | undefined {
+  for (const f of ['CLAUDE.md', 'AGENTS.md']) {
+    try {
+      const m = PRIVATE.exec(readFileSync(join(d, f), 'utf8'));
+      if (m) return `${join(d, f)} says "${m[0]}"`;
+    } catch {
+      // no such file here
+    }
+  }
+  return undefined;
+}
 export function privateRepo(dir: string): string | undefined {
   for (let d = resolve(dir); ; d = dirname(d)) {
-    for (const f of ['CLAUDE.md', 'AGENTS.md']) {
-      try {
-        const m = PRIVATE.exec(readFileSync(join(d, f), 'utf8'));
-        if (m) return `${join(d, f)} says "${m[0]}"`;
-      } catch {
-        // no such file here
-      }
-    }
+    const hit = saysPrivate(d);
+    if (hit !== undefined) return hit;
     // Past a .git too: a repo or worktree inside a private one holds that one's material.
     if (dirname(d) === d) return undefined;
   }
+}
+
+// The private repos elsewhere on the disk, which a run with tools could wander into: on 2026-12-21 an ask from an empty
+// folder read a patient-data repo's docs on its own. Codex's sandbox cannot fence them off on Windows (0.179): the
+// unelevated sandbox refuses any deny-read or workspace-only profile, and the elevated one rewrites folder permissions
+// in a setup that hung for minutes in our probe. Projects live on the Desktop and one folder below it here.
+export function privateRoots(top = join(homedir(), 'Desktop')): string[] {
+  const subdirs = (d: string): string[] => {
+    try {
+      return readdirSync(d, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => join(d, e.name));
+    } catch {
+      return [];
+    }
+  };
+  return subdirs(top).flatMap((d) => [d, ...subdirs(d)]).filter((d) => saysPrivate(d) !== undefined);
+}
+
+// A prompt that points a run with tools at a private repo, by its path or its folder name.
+export function namesPrivate(text: string, roots: readonly string[]): string | undefined {
+  const t = text.replaceAll('\\', '/').toLowerCase();
+  return roots.find((r) => {
+    const name = basename(r).toLowerCase();
+    return t.includes(r.replaceAll('\\', '/').toLowerCase()) || new RegExp(`(^|[^\\w-])${name.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&')}($|[^\\w-])`, 'u').test(t);
+  });
 }
 
 const EMAIL = /[\w.+-]+@([\w-]+\.)+[a-z]{2,}/giu;
@@ -600,7 +630,8 @@ const DEAD = 'http://127.0.0.1:9';
 // could not [M135]. This also ends runs like the ask that read 1.27M tokens off the disk on its own.
 const NO_TOOLS = ['--disable', 'shell_tool', '--disable', 'unified_exec', '--disable', 'code_mode_host'];
 
-export function codexArgs(verb: string, o: Opts, model: string | undefined, effort: string, last: string, closed = false): string[] {
+export function codexArgs(verb: string, o: Opts, model: string | undefined, effort: string, last: string, closed = false, deny: readonly string[] = []): string[] {
+  const rules = deny.length === 0 ? RULES : `${RULES} Never open, list or search these folders or anything inside them, whatever the question: they hold private patient or customer data that may not leave this computer. If the answer needs them, say so instead: ${deny.join('; ')}`;
   const proxy = ['HTTP_PROXY', 'HTTPS_PROXY', 'ALL_PROXY', 'http_proxy', 'https_proxy', 'all_proxy'].map((k) => `${k}="${DEAD}"`).join(',');
   const args = ['exec', '--json', '--ignore-user-config', '--skip-git-repo-check', '-s', 'read-only',
     '-c', `model_reasoning_effort="${effort}"`,
@@ -609,7 +640,7 @@ export function codexArgs(verb: string, o: Opts, model: string | undefined, effo
     '-c', 'mcp_servers={}',
     '-c', 'shell_environment_policy.inherit="core"',
     '-c', `shell_environment_policy.set={${proxy},NO_PROXY="",no_proxy="",NODE_USE_ENV_PROXY="1"}`,
-    '-c', `developer_instructions=${JSON.stringify(closed ? CLOSED : RULES)}`,
+    '-c', `developer_instructions=${JSON.stringify(closed ? CLOSED : rules)}`,
     '--disable', 'plugins', '--disable', 'apps', '--disable', 'hooks', ...(closed ? NO_TOOLS : []), '-o', last];
   if (process.platform === 'win32') args.push('-c', 'windows.sandbox="unelevated"');
   if (model !== undefined) args.push('-m', model);
@@ -792,6 +823,12 @@ async function main(argv: readonly string[]): Promise<number> {
   if (priv !== undefined && !o.privateOk && o.cwd !== undefined && !packet) {
     return fail(2, `refused: ${priv}. Codex would read this repo's files. Send only the code the question needs with ask --from (no --cwd), or pass --private-ok when the person says so.`);
   }
+  const closed = packet || (verb === 'ask' && o.cwd === undefined);
+  const deny = closed || o.privateOk ? [] : privateRoots();
+  const named = namesPrivate(prompt, deny);
+  if (named !== undefined) {
+    return fail(2, `refused: the prompt names ${named}, a repo with private data that Codex can read in a run with tools. Leave out --cwd and send only the code the question needs, or pass --private-ok when the person says so.`);
+  }
   if (material !== undefined && !o.privateOk && !o.madeUp && media.length > 0) {
     return fail(2, `refused: ${material}, and a picture, sound or video of it may show a real person. Pass --made-up when it is a mockup or seeded test data, or --private-ok when the person says so.`);
   }
@@ -846,7 +883,6 @@ async function main(argv: readonly string[]): Promise<number> {
   try {
     mkdirSync(inflight, { recursive: true });
     writeFileSync(mine, JSON.stringify({ verb, points, at: Date.now() }));
-    const closed = packet || (verb === 'ask' && o.cwd === undefined);
     const cwd = closed || verb === 'image' ? scratch : where;
     const last = join(scratch, 'answer.md');
     const minutes = o.timeout ?? (verb === 'image' ? 10 : 20);
@@ -856,7 +892,7 @@ async function main(argv: readonly string[]): Promise<number> {
     if (typeof clip === 'string') return fail(1, clip);
     const r: Ran & { usage?: Usage } = sound
       ? await runMedia(cli, [{ type: 'text', text: prompt }, ...o.images.map((path) => ({ type: 'localImage' as const, path: resolve(path) })), ...clip, ...o.audio.map((path) => ({ type: 'localAudio' as const, path: resolve(path) }))], model, effort, cwd, minutes * 60e3)
-      : await runCli(cli, codexArgs(verb, o, model, effort, last, closed), verb === 'image' ? IMAGE_ASK + prompt : prompt, cwd, minutes * 60e3);
+      : await runCli(cli, codexArgs(verb, o, model, effort, last, closed, deny), verb === 'image' ? IMAGE_ASK + prompt : prompt, cwd, minutes * 60e3);
     const ev: Events = r.usage === undefined ? parseEvents(r.out) : { ...r.usage, answer: r.out, errors: [] };
     const file = existsSync(last) ? readFileSync(last, 'utf8').trim() : '';
     const answer = file === '' ? (ev.answer ?? '').trim() : file;

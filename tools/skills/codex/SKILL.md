@@ -73,6 +73,11 @@ patient, personal or customer data the script:
 - refuses pictures, sound and video without `--made-up`. Pass that flag only when you know the material is a mockup or
   seeded test data. Never send a recording of a real call or a screen of production, whatever flag would let it through.
 
+Such a repo elsewhere on the disk (the Desktop and one folder below) is fenced by words only, since no sandbox setting
+keeps Codex out on Windows: a run with tools whose prompt names its path or folder is refused, and Codex is told never to
+open it. An ask with `--cwd` from an empty folder once read a patient-data repo's notes on its own (2026-12-21), so ask a question about such a project
+without `--cwd`.
+
 A live-looking key or token is refused everywhere. `--private-ok` only on the person's word. An `image` run keeps the tools of
 a `--cwd` run, so its prompt is the description of the picture and nothing from the project.
 

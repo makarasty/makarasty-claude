@@ -1,5 +1,16 @@
 # Changelog
 
+## makarasty-tools 1.20.199 — 2026-12-21
+
+- **Codex stays out of private repos it was not pointed at.** A Kaguya pilot's ask with `--cwd` set to an empty
+  folder answered by reading a patient-data repo's docs elsewhere on the disk: the private-repo refusal only looked at
+  the folders it was given. Codex 0.179's permission profiles have a deny-read entry, but on Windows the unelevated
+  sandbox refuses to run with it (and with a workspace-only read profile), and the elevated one's setup hung for
+  minutes rewriting folder permissions in a probe. So `codex.mts` now finds the private repos on the Desktop and one
+  folder below (CLAUDE.md or AGENTS.md naming patient, personal or customer data) and, for a run with tools without
+  `--private-ok`, refuses a prompt that names one by path or folder name and tells Codex in its instructions never to
+  open them. The second part is words, not a sandbox: a run that wanders anyway is not stopped. Selftest: 25 checks.
+
 ## makarasty-tools 1.20.198 — 2026-12-21
 
 - **A handoff can go to the cloud.** The owner asked that «хендофф в облако», «продолжи в облаке», «давай работать

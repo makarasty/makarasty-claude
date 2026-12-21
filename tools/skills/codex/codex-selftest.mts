@@ -8,7 +8,7 @@ import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { codexArgs, describe, findCli, limitsFromLine, limitsFromRpc, merge, newestImage, overBudget, parseArgs, parseEvents, pickModel, privateRepo, promptLeak, promptPoints, readLimits, reserved, runMedia, serversOff, sessionUsage } from './codex.mts';
+import { codexArgs, describe, findCli, limitsFromLine, limitsFromRpc, merge, namesPrivate, newestImage, overBudget, parseArgs, parseEvents, pickModel, privateRepo, privateRoots, promptLeak, promptPoints, readLimits, reserved, runMedia, serversOff, sessionUsage } from './codex.mts';
 import { buildPacket, mask, sendable } from './packet.mts';
 
 const script = join(resolve(import.meta.dirname), 'codex.mts');
@@ -201,6 +201,15 @@ try {
     mkdirSync(join(repo, 'tmp', 'other', '.git'), { recursive: true });
     assert.match(privateRepo(join(repo, 'tmp', 'other')) ?? '', /patient data/u, 'a repo nested in a private one is private');
   });
+  check('private repos elsewhere on the disk: a prompt naming one is caught, and Codex is told to stay out of them', () => {
+    assert.deepEqual(privateRoots(tmp), [repo]);
+    const win = repo.replaceAll('/', '\\');
+    for (const p of [`read ${win}\\docs\\a.md`, `read ${win.replaceAll('\\', '/').toUpperCase()}/a.md`, 'what does the clinic repo say?', 'see clinic/docs']) assert.equal(namesPrivate(p, [repo]), repo, p);
+    for (const p of ['a clinical question', 'the clinic-old folder', 'nothing here']) assert.equal(namesPrivate(p, [repo]), undefined, p);
+    const a = codexArgs('ask', opts(['--cwd', plain]), 'gpt-x', 'high', 'last.md', false, [repo]);
+    assert.ok(a.some((x) => x.startsWith('developer_instructions=') && x.includes('Never open, list or search') && x.includes(JSON.stringify(repo).slice(1, -1))));
+    assert.ok(!codexArgs('ask', opts([]), 'gpt-x', 'high', 'last.md', true, [repo]).join(' ').includes('Never open'), 'a run with no tools needs no fence');
+  });
   // Built at run time so this file holds no token-shaped literal for the secret guard to stop.
   const token = `ghp_${Array.from({ length: 36 }, (_, i) => 'Zq8Lr2Vt7Kp4Nw9Hs3Jd6Fb1Gm5Xc0QyWu'.charAt((i * 7) % 34)).join('')}`;
   check('a prompt with a live-looking secret is refused; an e-mail only in a private project', () => {
@@ -300,6 +309,19 @@ try {
     const pk = cli(['review', '--base', 'main'], { ...fake, CODEX_HOME: join(tmp, 'full') }, real);
     assert.match(pk.err, /packet: 2 files, .*1 contacts or ids masked; not sent: people\.csv/u, 'a review in a private repo goes as a packet, not refused');
     assert.equal(cli(['review', '--base', 'main', '--path', 'src'], fake, plain).code, 4, 'the native review cannot be narrowed');
+    // The scan reads the real Desktop, so this part runs only where a private repo sits there.
+    const there = privateRoots()[0];
+    if (there !== undefined) {
+      const probe = join(tmp, 'probe.md');
+      writeFileSync(probe, `Read ${join(there, 'package.json')} and quote its first line.`);
+      const empty = join(tmp, 'empty');
+      mkdirSync(empty);
+      const p = cli(['ask', '--cwd', empty, '--from', probe], fake, empty);
+      assert.equal(p.code, 2);
+      assert.match(p.err, /the prompt names .*--private-ok/su);
+      // Without --cwd Codex gets no tools, so naming the repo is no refusal; the full budget stops it before spending.
+      assert.match(cli(['ask', '--from', probe], { ...fake, CODEX_HOME: join(tmp, 'full') }, empty).err, /^(?![\s\S]*the prompt names)[\s\S]*5-hour window/u);
+    }
     const secret = join(tmp, 'secret.md');
     writeFileSync(secret, `why does ${token} fail?`);
     assert.equal(cli(['ask', '--from', secret], fake).code, 2);
