@@ -84,6 +84,8 @@ test('watchers, scoped runs, servers and unrelated processes are not a live heav
     'node C:\\p\\node_modules\\@playwright\\test\\lib\\common\\process.js', 'java -classpath x org.gradle.launcher.daemon.bootstrap.GradleDaemon 8.5', 'python script.py', 'bun.exe run dev',
     // command lines read from this machine (2026-10-20): a native tsc watcher, a scoped vitest, and a vitest worker
     '"node"   "C:\\p\\server\\node_modules\\.bin\\..\\@typescript\\native\\bin\\tsc" --watch',
+    // a language server started by the tsgo-lsp plugin (2026-12-21)
+    '"node"   "C:\\Users\\mky\\AppData\\Roaming\\npm\\\\node_modules\\typescript\\bin\\tsc" --lsp --stdio',
     '"C:\\Program Files\\nodejs\\node.exe" "C:\\p\\frontend\\node_modules\\vitest\\vitest.mjs" run --project frontend-dom',
     '"C:\\Program Files\\nodejs\\node.exe" --experimental-import-meta-resolve --require C:/p/frontend/node_modules/vitest/suppress-warnings.cjs --conditions node --conditions development --experimental-vm-modules C:\\p\\frontend\\node_modules\\vitest\\dist\\workers\\vmForks.js',
     'node C:\\Users\\mky\\.claude\\claude.js --print "run npm test"', 'node --test src/a.test.js', 'pytest tests/a.py',

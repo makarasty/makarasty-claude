@@ -1,5 +1,9 @@
 # Changelog
 
+## makarasty-tools 1.20.190 — 2026-12-21
+
+- budget-guard: a TypeScript language server (`tsc --lsp`) is no longer a live heavy run; one started by the tsgo-lsp plugin blocked every whole test run on the machine for hours.
+
 ## makarasty-tools 1.20.189 — 2026-12-21
 
 A refusal at the end of a turn no longer brings the whole answer back a second time. The owner, 2026-12-21: «огромный кусок

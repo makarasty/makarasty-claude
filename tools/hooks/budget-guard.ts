@@ -173,8 +173,9 @@ function heavyTool(t: string, args: string[], live: boolean): boolean {
       return !(flag(args, SCOPE) || rest.length || ps[0] === 'related')
     }
     case 'tsc': case 'vue-tsc': {
-      // `--noCheck` emits without typechecking: seconds, not gigabytes.
-      if (flag(args, /^(-w|--watch)$/iu) || flag(args, /^--noCheck$/iu)) return false
+      // `--noCheck` emits without typechecking: seconds, not gigabytes. `--lsp` is an editor's language server that lives
+      // as long as its chat, so counting it blocked every whole run on the machine (2026-12-21, tsgo-lsp held one for hours).
+      if (flag(args, /^(-w|--watch|--lsp)$/iu) || flag(args, /^--noCheck$/iu)) return false
       const p = project(args)
       return !(ps.length || (p !== undefined && !ROOT_PROJECT.test(p)))
     }
