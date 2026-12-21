@@ -78,7 +78,7 @@ into «Чем проверено».
 ## The checks every page passes
 
 - report.mts ERRORs: a question without options, an option of a one-answer question without a level and its why (today's
-  state too), a one-answer question with no recommendation unless all is taste, taste on a measured fact, a «what
+  state too), a level above the evidence its why names (a guess at most средняя, not measured низкая), a one-answer question with no recommendation unless all is taste, taste on a measured fact, a «what
   changes» that repeats the label, a look with no screen, motion with no clip, a proof line that only says «проверено» or
   a proof with nothing to re-run or open, a mixed report and decision page, cases that compare more than one pair, a
   pixel chart, a shot outside its picture's size. The full list is in SKILL.md section 3.

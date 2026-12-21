@@ -125,6 +125,36 @@ const MOTION = /(?<![\p{L}])(?:прыга|прыжок|прыгн|дёрга|д�
 const VERDICT = setOf('проверено проверил проверила проверили проверен всё все работает работают работало ок ok да тест тесты прошёл прошли прошло сам сама лично вручную глазом checked verified works worked tested test tests passed pass by me myself manually all good done готово');
 // What a reader can re-run or open: a command or name in code, a link, a number, a file name.
 const CHECKABLE = /<code>|<a href=|\d|[\p{L}\w-]{2,}\.[a-z]{1,5}\b/u;
+
+/* A level is earned from the kind of evidence its why names, never set by feel (owner, 2026-12-21, after every option
+   carried a level: «увереность считаеться ужастно»; the page said «средняя: прогноз, не измерено»). A kind that can carry
+   высокая: a measurement with its sample, code read in a named file, a run (a test, a server, shots, a recording, a log),
+   today's screen. Someone's words or a forecast carry at most средняя; anything not measured or not checked, низкая. */
+const RANK: Readonly<Record<string, number>> = { высокая: 3, high: 3, средняя: 2, medium: 2, низкая: 1, low: 1 };
+const RANK_NAME = ['', 'низкая', 'средняя', 'высокая'];
+const UNSEEN = /не\s+(?:измер|замер|провер|оцен|запуск)\p{L}*|unmeasured|not (?:measured|checked|run|rated)|unverified/giu;
+const MEASURED = /(?<!\p{L})(?:замер|измер|посчита|measur|timed|benchmark|counted)/iu;
+const IN_CODE = /[\p{L}\w-]{2,}\.[a-z]{1,5}\b|`[^`]+`/u;
+const RAN = /(?<!\p{L})(?:запуск|запусти|прогна|прогон|тест|снимк|снимок|снимки|скриншот|запис|клип|открыл|журнал|лог|ran|run|test|shot|screenshot|record|opened|log|clip)/iu;
+const TODAY = /(?<!\p{L})(?:так сейчас|сейчас|today|current)/iu;
+const HEARSAY = /(?<!\p{L})(?:со слов|по словам|according to|docs?|документац)|https?:/iu;
+const GUESS = /(?<!\p{L})(?:прогноз|догадк|предполож|на глаз|глазом|по опыту|оценк|guess|estimat|expect|assum|by eye)/iu;
+const KINDS_HINT = 'measured (how and on how many: «замер 20 загрузок»), read in code (the file: «page.ts:40»), ran (a test, a server, shots, a recording, a log), today\'s screen («так сейчас») carry up to высокая; someone\'s words («со слов …») or a forecast («прогноз») up to средняя; not measured or not checked, низкая';
+// What is wrong with a level for the evidence its why names, or '' when it is earned; a taste call is no level of sureness.
+export const levelProblem = (level: string, why: string): string => {
+  const rank = RANK[level.toLowerCase()];
+  if (rank === undefined) return '';
+  const caveat = new RegExp(UNSEEN.source, 'iu').test(why);
+  const pos = why.replace(UNSEEN, ' ');
+  const measured = MEASURED.test(pos);
+  const strong = (measured && /\d/u.test(pos)) || IN_CODE.test(pos) || RAN.test(pos) || TODAY.test(pos);
+  const weak = HEARSAY.test(pos) || GUESS.test(pos);
+  if (!strong && measured) return `a measurement says how and on how many (a number: «замер 20 загрузок»)`;
+  // A guess beside real evidence still caps it: «на глаз по снимкам» is a guess.
+  const cap = Math.min(strong ? (caveat ? 2 : 3) : weak ? (caveat ? 1 : 2) : caveat ? 1 : 0, GUESS.test(pos) ? 2 : 3);
+  if (cap === 0) return `the why «${why}» names no evidence: ${KINDS_HINT}`;
+  return rank > cap ? `«${level}: ${why}» claims more than its evidence: at most ${RANK_NAME[cap] ?? ''} (${KINDS_HINT})` : '';
+};
 const MIME: Readonly<Record<string, string>> = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp', '.svg': 'image/svg+xml', '.mp4': 'video/mp4', '.webm': 'video/webm' };
 const KINDS = 'png, jpg, gif, webp, svg, mp4 or webm';
 const video = (src: string): string => `<video controls muted loop playsinline preload="metadata" src="${src}"></video>`;
@@ -598,10 +628,12 @@ export function build(md: string, baseDir = '.', options: BuildOptions = {}): Bu
         for (const y of x.opts) {
           if (!y.sure) errors.push(`question ${x.n}, option "${y.label}": say how sure you are on every option, today's state and the one you advise against included ("| высокая: what it rests on"; a taste call "| вкус: why"); a level on the recommendation alone is refused`);
           else if (tokens(y.why).filter((t) => !EMPTY_WHY.has(t)).join('').length < 3) errors.push(`question ${x.n}, option "${y.label}": the level "${y.level}" needs its why after a colon, naming what it rests on (a measurement, the code read, a test run; for today's state a few words do)${y.why === '' ? '' : `; "${y.why}" names nothing`}`);
+          else if (levelProblem(y.level, y.why) !== '') errors.push(`question ${x.n}, option "${y.label}": ${levelProblem(y.level, y.why)}`);
         }
         if (!x.opts.some((y) => y.rec) && !x.opts.every((y) => TASTE.test(y.level))) errors.push(`question ${x.n} "${x.text}": recommend one option (*) with its why; leave it out only when the pick is the reader's taste, and then every option says вкус with why`);
       }
       for (const y of x.opts) {
+        if (x.type !== 'one' && y.sure && levelProblem(y.level, y.why) !== '') errors.push(`question ${x.n}, option "${y.label}": ${levelProblem(y.level, y.why)}`);
         const fact = y.facts.find((v) => /\d/u.test(v));
         if (TASTE.test(y.level) && fact !== undefined) errors.push(`question ${x.n}, option "${y.label}": marked вкус while it states a measured fact («${fact}»): say how sure you are of the fact (высокая / средняя / низкая: how it was measured) and put the taste in the why`);
       }

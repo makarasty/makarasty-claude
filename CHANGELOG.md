@@ -9,6 +9,11 @@ page where only the recommended option carried a confidence level: «мне не
 - **Every option is rated:** `report.mts` refuses a one-answer question where any option, today's state and the one
   advised against included, lacks `level: why`; a why that names nothing («уверен», one letter) is refused too. A step
   card whose options are its outcomes («Сделал» / «Не вышло») is the one exception.
+- **The level is earned, not felt** (owner, same day, after the re-asked page: «увереность считаеться ужастно»):
+  `levelProblem` reads the kind of evidence the why names. A measurement with its sample, a named file, a run (test,
+  server, shots, recording, log) or today's screen can carry высокая; someone's words or a forecast at most средняя;
+  «не измерено» / «не проверено» lowers one step, to низкая alone. A why with no kind, or a level above its kind, is
+  refused («средняя: прогноз, не измерено» must be низкая). Added in a second commit of this same task.
 - **Other easy outs refused, each with what to add:** a one-answer question with no recommendation unless every option is
   `вкус`; `вкус` on an option with a measured fact; a «what it changes» that only repeats the label or says «ничего не
   меняется» / «как сейчас»; a question about a look with no screen; a question whose words say something moves with no

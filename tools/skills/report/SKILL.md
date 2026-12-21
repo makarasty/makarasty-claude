@@ -167,7 +167,12 @@ facts behind it) or `вкус` (a taste call; `high` / `medium` / `low` / `taste
 (a measurement, the code read, a test run). **A single-answer question rates every option**, today's state and the one
 you advise against included (owner, 2026-12-21, of a page where only the recommendation was rated: «выглядит как лёгкий
 способ откосить от работы»); for today's state a few words do (`высокая: так сейчас`). Only a step card whose options are
-its outcomes («Сделал» / «Не вышло») has no levels. A single-answer question recommends one option (`*`), unless every
+its outcomes («Сделал» / «Не вышло») has no levels. **The level is earned from the kind of evidence the why names**
+(owner, 2026-12-21: «увереность считаеться ужастно»): a measurement with how and on how many («замер 20 загрузок»), code
+read in a named file («page.ts:40»), a run (a test, a server, shots, a recording, a log) or today's screen («так сейчас»)
+can carry `высокая`; someone's words («со слов …») or a forecast or guess («прогноз», «на глаз») at most `средняя`; a why
+that says «не измерено» / «не проверено» lowers it one step, to `низкая` when nothing stronger stands beside it. A why with
+none of these is refused, and so is a level above its evidence («средняя: прогноз, не измерено» must be `низкая`). A single-answer question recommends one option (`*`), unless every
 option is `вкус`. `вкус` is for what no measurement settles: an option with a measured fact (`= Height: 40 px`) says how sure
 you are of it and puts the taste in the why. Every question has at least two options. Text explains: the question's context, an option's detail. Long text is folded with
 `>`; never a paragraph where a fact fits. A row whose value is the same on every option is hidden (the page offers it).
@@ -192,7 +197,8 @@ without a colon; a third option part that is not a level; a fourth part (a `|` i
 with fewer than two options; more than one `*`; a chart; an unknown mark; options whose words differ only by their names
 («Первый | Засчитаю первый лучшим», «Второй | Засчитаю второй лучшим») with no fact or screen of their own.
 **And the easy ways out** (owner, 2026-12-21: «нужно максимально убрать все такие лёгкие способы откосить от работы»): an
-option of a `?` question with no level, a level with no why or a why that names nothing («уверен»); no `*` on a `?`
+option of a `?` question with no level, a level with no why or a why that names nothing («уверен»), a level above the
+evidence its why names; no `*` on a `?`
 question where not every option is `вкус`; `вкус` on an option with a measured fact; a «what it changes» that only
 repeats the label or says «ничего не меняется» / «как сейчас» (say what stays: the strip stays, the error goes on); a
 question about a look with no screen; a question whose words say something moves («прыгает», «мигает», «анимация») with no
@@ -213,7 +219,7 @@ One answer, screens with marks:
 Now an empty 40 px strip sits above the month.
 > The strip shows on every month and on both themes; it comes from the old header's reserved height.
 ![Now](now.png#box=226,82,746,128:empty strip)
-* Month right under the edge | The strip goes, the grid is 40 px higher | высокая: before and after in one window
+* Month right under the edge | The strip goes, the grid is 40 px higher | высокая: before and after shots in one window
   = Grid height: +40 px
   ![Month right under the edge](a.png#box=226,42,746,88:no strip)
 - Keep as it is | The strip stays | высокая: today's screen
@@ -249,7 +255,7 @@ Cases (`~`: states of one comparison; each case holds a screen for every option,
 ![Now](now-managed.png) ![Answer on top](o1-managed.png)
 ~ Annual visit was recent
 ![Now](now-recent.png) ![Answer on top](o1-recent.png)
-* Answer on top | One line per visit: «Can be billed now» | средняя: wording from the code's rules
+* Answer on top | One line per visit: «Can be billed now» | средняя: wording from rules.ts, not shown to a user
 - Keep as it is | Grey chips and a table with dashes | высокая: today's screen
 ````
 A report of done work (keep or go back; clips are fitted and one clock, see below):
