@@ -1,5 +1,11 @@
 # Changelog
 
+## makarasty-tools 1.20.194 — 2026-12-21
+
+- report: check.mts fails a page where an option's own name starts with a letter other than its badge («A: Presets…»
+  under badge B), and selftest covers it. On 2026-12-21 the owner answered «вариант В» meaning badge B, whose name began
+  «A:», so his answer pointed at the wrong option. Cyrillic А, В, С count as A, B, C.
+
 ## makarasty-tools 1.20.193 — 2026-12-21
 
 - cards: a card the chat could not start (proposed on a turn a background notice began) now ends the turn with

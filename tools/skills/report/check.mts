@@ -41,6 +41,8 @@ export interface Facts {
   readonly limits: { what: string; v: number; max: number }[];
   /** A defect found as is. */
   readonly flags: string[];
+  /** Each option's badge letter and its own title, as the tabs and picks show them. */
+  readonly labels: { badge: string; title: string }[];
 }
 
 export type Boxes = Record<string, number[]>;
@@ -64,8 +66,15 @@ export function judge(f: Facts): string[] {
   if (f.frameTabs > 0) out.push(`${f.frameTabs} Tab stops inside the pictured frames (Tab must go bar, switches, picks, comment)`);
   for (const l of f.limits) if (l.v > l.max) out.push(`${l.what}: ${fmt(l.v)} (at most ${fmt(l.max)})`);
   out.push(...f.flags);
+  for (const l of f.labels) {
+    const own = /^\s*([A-Za-zА-Яа-я])\s*[:.)]\s/u.exec(l.title)?.[1];
+    if (own !== undefined && latin(own) !== latin(l.badge.trim())) out.push(`option «${l.title}» carries its own letter ${own} under badge ${l.badge.trim()}: drop the letter from the option's name`);
+  }
   return out;
 }
+
+// Owner 2026-12-21: he answered «вариант В» for the option badged B whose own name began «A: …». Cyrillic А, В, С read as A, B, C.
+const latin = (c: string): string => ({ А: 'A', В: 'B', С: 'C', Е: 'E' } as Record<string, string>)[c.toUpperCase()] ?? c.toUpperCase();
 
 /** The boxes that moved between two measures, by more than tol px; sideways only counts when free() says no. */
 export function moved(a: Boxes, b: Boxes, tol = TOL, free: (k: string) => boolean = () => false): string[] {
@@ -105,6 +114,7 @@ export function toFacts(v: unknown): Facts {
     frameTabs: num(r['frameTabs']),
     limits: list(r['limits']).filter(isRec).map((g) => ({ what: str(g['what']), v: num(g['v']), max: num(g['max']) })),
     flags: strs(r['flags']),
+    labels: list(r['labels']).filter(isRec).map((g) => ({ badge: str(g['badge']), title: str(g['title']) })),
   };
 }
 const toBoxes = (v: unknown): Boxes => {
@@ -163,7 +173,7 @@ const PROBE = String.raw`(() => {
   };
   const facts = (scope) => {
     const root = scope ? D.querySelector(scope) : D;
-    const f = { scroll: [D.documentElement.scrollWidth, innerWidth], bar: scope ? null : bar(), glyphs: [], badges: [], overlaps: [], marks: [], twicePins: 0, frameTabs: 0, limits: [], flags: [] };
+    const f = { scroll: [D.documentElement.scrollWidth, innerWidth], bar: scope ? null : bar(), glyphs: [], badges: [], overlaps: [], marks: [], twicePins: 0, frameTabs: 0, limits: [], flags: [], labels: [] };
     const lim = (what, v, max) => f.limits.push({ what, v: Math.round(v * 100) / 100, max });
     const off = (what, dx, dy, mx) => { lim(what + ' off its middle (px)', Math.max(Math.abs(dy), mx === undefined ? 0 : Math.abs(dx)), OPT); };
     if (!root) return JSON.stringify(f);
@@ -239,6 +249,10 @@ const PROBE = String.raw`(() => {
         if (!t) continue;
         const r = badge.getBoundingClientRect();
         lim('badge ' + name(badge) + ' off the line of its label (px)', Math.abs(r.top + r.height / 2 - t.y), 2);
+      }
+      for (const [b, l] of [['.tab > .lt', '.tt'], ['.pick > .lt', '.pl-t']]) for (const badge of all(b)) {
+        const t = badge.parentElement.querySelector(':scope > ' + l);
+        if (t) f.labels.push({ badge: badge.textContent, title: t.textContent.trim() });
       }
       // Options of one question are one width, and the rows of the table line up across them.
       for (const g of all('.cmp[data-layout="grid"] > .grid')) {

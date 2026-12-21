@@ -354,6 +354,8 @@ else {
   check('check: a box that moves past half a pixel is reported, one within it is not', moved({ a: [0, 0, 10, 10], b: [5, 5, 1, 1] }, { a: [0, 0.4, 10, 10], b: [5, 6, 1, 1] }).length === 1 && moved({ a: [1, 1, 1, 1] }, {}).some((x) => x.includes('gone')));
   const limits = toFacts({ scroll: [1, 1], limits: [{ what: 'pin on words', v: 30, max: 4 }, { what: 'edge', v: 0.01, max: 0.04 }], flags: ['a dead control'] });
   check('check: a measure over its limit and a flagged defect fail, one within its limit does not', judge(limits).length === 2, judge(limits).join(' | '));
+  const clash = toFacts({ scroll: [1, 1], labels: [{ badge: 'B', title: 'A: Presets по группам' }, { badge: 'C', title: 'С: тема' }, { badge: 'A', title: 'Now' }, { badge: 'D', title: 'A1c: lab value' }] });
+  check('check: an option whose own name starts with a letter other than its badge fails; the same letter (Cyrillic С) and a plain name do not', judge(clash).length === 1 && judge(clash)[0]?.includes('badge B') === true, judge(clash).join(' | '));
   check('check: odd input from the page reads as empty, never throws', toFacts(null).glyphs.length === 0 && toFacts({ glyphs: [3, { what: 'x' }] }).glyphs.length === 1);
 }
 
