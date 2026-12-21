@@ -3008,3 +3008,54 @@ about in the box; his words asking for a separate session bring a note on that t
 - **Limits:** one run per case, writers rewrote from written-up answers, one judge; the judge saw his pick in the brief. Seen
   but not fixed: numbers repeat between the numbers row, the tables and the bars; bar labels in a code block are not padded.
 - **Rule:** `gates.ts` `delivery` (R148). Status: current.
+
+## M139 — Handoff at 300K against the auto compaction at ~368K, blind-graded on real chats (2026-12-21)
+- **Why:** the owner wants the chat handoff mark moved from 500K to 300K and asked for a re-test first («перетестируй это
+  важно»). Opus 5.5 now runs with `modelSettings.claude-opus-5-5.autoCompactWindow: 400000`, so its auto compaction fires
+  at ~368K and the 500K handoff never fires on Opus (in 7 days: 71 auto compactions at 330-430K, preTokens median 368.6K,
+  postTokens median 63.4K, in 19 chats).
+- **Sample:** 4 Opus chats from the last 7 days that crossed 300K and were auto compacted at 367-390K, picked for the
+  person's own asks: a hold-mode chat of 19 one-line screenshot complaints (LifeLines), a report-page redesign with 4
+  question cards (this repo), a client billing breakdown with corrections from recordings (LifeLines), an answer-length
+  task (this repo). Cut at the first turn end at or after 300K: 303K, 303K, 339K, 347K.
+- **Method ([M64]'s arms):** **a** the whole chain up to the cut, rendered as text (images, hook output and thinking left
+  out, so 60-150K tokens rather than 300K); **b** a handoff file written by Opus 5.5 high from that text with the handoff
+  skill's step 4, plus the person's messages, queued messages and card answers verbatim; **c** the app's real compaction
+  summary plus the messages it kept verbatim; **d** the handoff file alone. 50 questions written from the person's asks
+  before the cut (small asks, corrections, rejected card options). Subjects: `claude -p` Sonnet 5.5 high, no tools, one
+  arm's text each, "UNKNOWN" allowed. Scoring: one Opus 5.5 medium judge per case on shuffled set letters, 2 / 1 / 0 / -1
+  (confidently wrong); Astra (medium) re-scored the two cases with no patient data blind, names masked.
+- **Results** (points of max; -1 count):
+
+  | Case | a full | b brief + words | c compaction | d brief alone |
+  |---|---|---|---|---|
+  | hold, 18 q | 36/36 | 33/36 | 36/36 | 26/36 |
+  | report pages, 14 q | 28/28 | 27/28 | 26/28 | 19/28 |
+  | billing, 10 q | 20/20 | 17/20 | 18/20 | 17/20 |
+  | answer length, 8 q | 16/16 | 16/16 | 10/16 | 9/16 (1 wrong) |
+  | **all, 50 q** | **100/100** | **93/100** | **90/100** | **71/100 (1 wrong)** |
+
+  Astra on the two repo cases: a 43/44, b 42/44, c 33/44, d 23/44 (1 wrong, the same one). b against c is within one run's
+  noise; d is clearly worse. The only confident error: the brief alone said the done-when set no length bar. Compaction
+  lost the person's liked «›» progress lines and a card answer in the answer-length case; it ran 20-65K later than the cut
+  and knew later facts, so it is not a strict like-for-like.
+- **What today's handoff carries:** `tools/skills/handoff/SKILL.md` writes the brief only (Goal quotes the request
+  short); the person's messages verbatim go only into a fleet relaunch (`operator-words.md`). So a 300K chat handoff today
+  is arm **d**: 71 against compaction's 90.
+- **When it would fire:** the reminder runs on UserPromptSubmit. Of the 71 compactions, 12 (10 chats) had a typed prompt
+  at 300K or more before the compaction, at median 336K; the rest were long autonomous turns that hit the compaction
+  first. Even at any turn end (an upper bound) only 27 of 71, at median 312K.
+- **Cost (7 days, cache reads):** 300K to the compaction: median 47 API calls per event, 512.6M reads in all. A handoff at
+  the first prompt at 300K+ would move median 11 calls into a fresh chat, saving median 2.7M reads per event, 51.7M in
+  all (10% of that window); at any turn end, 6.3M per event, 164M in all. Against it: a real handoff turn (98 in 30 days)
+  takes median 8 calls reading 7.9 times the context, about 2.4M reads at 300K, plus 7.7K output, plus a compaction of the
+  old chat (`compact-old.mts`); the new chat sits at 105K by its 5th call (n 91) against 63K after a compaction, so it
+  reads about 42K more on every later call. About break-even per event, worse afterwards.
+- **Not measured:** one run per arm and one brief per case; questions written by the measurer from the transcript; arm a
+  is a text rendering, not a resumed fork (copying a transcript into the app's projects folder is the app's alone); the
+  answer-length case had 2 person messages; work quality after the event (only recall); whether task notifications fire
+  UserPromptSubmit; other models' windows.
+**Rule:** keep the ~368K compaction for Opus; do not move the handoff mark to 300K while the chat handoff carries the
+brief alone. If handoffs are wanted, first give the chat handoff the person's words verbatim (arm b), then re-measure.
+**Status:** scripts in the scratchpad of this session (`scan.mts`, `build.mts`, `run.mts`, `cost.mts`, `hocost.mts`),
+not kept.
