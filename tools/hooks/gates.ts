@@ -220,6 +220,8 @@ export const delivery =
   'have walked it in the running app by your links and said ok (the report skill, section 7); a brief that hands it on says that too. ' +
   'A small fix never waits for that: you check it yourself and ask nothing.'
 
+export const FOLLOW_UP = '\n\nHe already sees the answer above: write only the changed lines as a short follow-up, never the whole answer again.'
+
 const findingsOn = async ($: Dollar) => (await $.env.get('MAKARASTY_FINDINGS')) !== 'off'
 
 // Habits that each cost hours in measured runs (Edit failures [M25] [M31], polling and waiting on questions [M52],
@@ -401,7 +403,10 @@ export const register: Register = (on, options) => {
     // The skill router's turn ends on every Stop, so it runs first.
     const skill = await skillStop($, e).catch(() => undefined)
     askStopSeen(e)
-    const block = (await stopBlock($, e).catch(() => undefined)) ?? (await researchStop($, e).catch(() => undefined)) ?? skill ?? (await askStop($, e).catch(() => undefined)) ?? (await waveStop($, e).catch(() => undefined)) ?? (await answerStop($, e).catch(() => undefined))
+    // The person already reads the answer these send back: over 7 days to 2026-12-21, 37 label refusals drew the whole
+    // answer again (444 words, then 514), so they ask for the changed lines only: 59 and 182 words against 848 and 898 [M137].
+    const once = (b: string | undefined): string | undefined => (b ? b + FOLLOW_UP : b)
+    const block = once(await stopBlock($, e).catch(() => undefined)) ?? once(await researchStop($, e).catch(() => undefined)) ?? skill ?? (await askStop($, e).catch(() => undefined)) ?? (await waveStop($, e).catch(() => undefined)) ?? once(await answerStop($, e).catch(() => undefined))
     if (block != null && block !== '') return { ...(await next(e)), block }
     // Only a chat he armed: the line after every finished turn of his own chats went 2026-12-21 («в основном это не
     // нужно, лишнее сообщение»; 62 of 110 phone messages in 7 days, 35 of them repeating a question that came anyway).

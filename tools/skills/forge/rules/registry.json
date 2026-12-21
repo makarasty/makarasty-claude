@@ -3772,7 +3772,7 @@
     "since": "2026-11-23"
    },
    "eval": "evals/R148-delivery.json",
-   "measured": "2026-11-23 [M88]: 5/6 vs 1/6, judge 6:0 (Sonnet, 3 runs, plugin loaded in both arms): source-file link 6/6 vs 0/6, report page on «сделай отчёт» 3/3 vs 3/3, no file on «проанализируй» 3/3 vs 3/3 (ceiling), folder sweeps 1/6 vs 3/6; routing for report and proof unchanged"
+   "measured": "2026-11-23 [M88]: 5/6 vs 1/6, judge 6:0 (Sonnet, 3 runs, plugin loaded in both arms): source-file link 6/6 vs 0/6, report page on «сделай отчёт» 3/3 vs 3/3, no file on «проанализируй» 3/3 vs 3/3 (ceiling), folder sweeps 1/6 vs 3/6; routing for report and proof unchanged. 2026-12-21 [M137]: a length line (one screen, ~200 words) halved answers but won 2 of 4 held-out cases blind and dropped checks; not shipped. The stop-hook refusals now ask for changed lines only (FOLLOW_UP in gates.ts): 59/182 words vs 848/898."
   },
   {
    "id": "R149",

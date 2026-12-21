@@ -1,6 +1,7 @@
 import { expect, mock, test } from 'claude-code/testing'
 import type { On } from 'claude-code'
 import { LICENSE, MAIN, SUB, briefDeny, briefLacksDone, briefLicensesAsk, unrouted } from './routes.ts'
+import { FOLLOW_UP } from './gates.ts'
 
 // The plugin's hooks module (gates.ts registers routes.ts and calls it from its one Stop hook) runs above these stubs.
 function world(on: On, env: Record<string, string> = {}) {
@@ -31,7 +32,10 @@ test('a named finding with no destination is caught; a routed one, a status line
 test('Stop: a done reply with an unrouted finding is refused once; an ask, a findings write or stop_hook_active lets it end', async ($, on) => {
   world(on)
   const last = 'Все 10 пунктов закрыты.\nЭто ошибка не из этой работы, я её не трогал.'
-  expect(String((await $.classic.Stop({ stop_hook_active: false, last_assistant_message: last })).block)).toContain(MAIN)
+  const sent = String((await $.classic.Stop({ stop_hook_active: false, last_assistant_message: last })).block)
+  expect(sent).toContain(MAIN)
+  // The answer is already on screen: the refusal asks for the changed lines, not the whole answer again.
+  expect(sent).toContain(FOLLOW_UP)
   expect((await $.classic.Stop({ stop_hook_active: true, last_assistant_message: last })).block).toBeUndefined()
   await $.tool.call({ tool: 'mcp__ccd_turn__wrap_up', recap: 'r', ask: 'Чинить тест inboxes.page?' })
   expect((await $.classic.Stop({ stop_hook_active: false, last_assistant_message: last })).block).toBeUndefined()

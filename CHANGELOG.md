@@ -1,5 +1,20 @@
 # Changelog
 
+## makarasty-tools 1.20.189 — 2026-12-21
+
+A refusal at the end of a turn no longer brings the whole answer back a second time. The owner, 2026-12-21: «огромный кусок
+текста… много воды… дублируется информация несколько раз», about the Helium audit answer, which he got twice: answer-guard
+sent it back for one measurement id and the chat rewrote all ~850 words. Over 7 days, 37 label refusals drew the whole answer
+again (444 words before, 514 after) [M137].
+
+- **Changed lines only:** `gates.ts` adds `FOLLOW_UP` to the findings (routes), research (verify-guard) and label
+  (answer-guard) refusals: he already sees the answer, write only the changed lines as a short follow-up. The label
+  refusal no longer says «Rewrite it: open with the verdict…». A/B on two real answers: 848 and 898 words before, 59 and 182
+  after [M137]. Test: `routes.test.ts` checks the line rides on the refusal.
+- **Not shipped:** a "one screen, about 200 words" line in the session text halved answers on the tune set but won only 2 of 4
+  held-out cases in a blind judgement and dropped checks the owner asks for; rolled back, the length is his pick [M137].
+- `docs/COMPLAINTS.md` C59.
+
 ## makarasty-tools 1.20.188 — 2026-12-21
 
 Four skills nobody ran go, and `commit` lives inside `ship`. Counted over every transcript on this machine,

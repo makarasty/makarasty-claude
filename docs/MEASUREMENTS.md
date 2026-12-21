@@ -2964,3 +2964,25 @@ about in the box; his words asking for a separate session bring a note on that t
   filled; routing: `route.mts` on the council, redteam, review, codex and kaguya cases could not run, the headless account
   was at its weekly limit (resets 2026-12-21).
 - **Rule:** `council`. Status: current.
+
+## M137 — Long final answers: the stop-hook re-post and a length line in the session text (2026-12-21)
+- **Why:** the owner, 2026-12-21: «огромный кусок текста… много воды… дублируется информация несколько раз», after the
+  Helium audit answer (~850 words), which reached him twice: answer-guard sent it back for one measurement id and the chat
+  wrote it all again.
+- **Field scan:** main transcripts of 7 days to 2026-12-21, 240 stop-hook refusals. Label refusals (answer-guard): 37, the
+  answer before 444 words on average, the text after it 514, i.e. the whole answer again. Findings refusals (routes): 52,
+  455 then 128. Research refusals (verify-guard): 8, 398 then 247.
+- **Re-post A/B:** Opus, 1 run per case, two real answers (the Helium audit, a rules analysis) with their label refusal.
+  Old refusal text («Rewrite it: open with the verdict…»): 848 and 898 words, the whole answer rewritten. New text (say what
+  each label stands for; he already sees the answer, write only the changed lines): 59 and 182 words, a correction only.
+- **Length line, two rounds:** 8 real final answers of 2026-12-15..21 (550-850 words), 4 to tune on, 4 held out. Writers
+  (Opus, one per arm and set) rewrote each from its facts under the old or the new session text; pass bar set first: new
+  at most about 55% of old words, a blind judge (Opus, high, the owner's must-haves as checklist) prefers it in 3 of 4
+  held-out cases with nothing he insists on lost; limit 2 rounds. Round 1 (each fact once, checks without retelling the fix,
+  question once, story of the work one sentence): 85-104% of old, failed. Round 2 (plus "one screen, about 200 words"): 36-57%
+  on the tune set, 57-60% held out; judge 3 of 4 on the tune set but 2 of 4 held out, and short answers dropped checks
+  (a check result, "speed not comparable from the logs") the owner asks for. A third arm with the owner's CLAUDE.md lines
+  reworded (checks one line each, length one screen) came out longer than round 2 (389-629 words). Both text changes were
+  rolled back; the length choice went to the owner with the two versions of the Helium answer.
+- **Limits:** one run per arm and case, writers rewrote from a written-up answer rather than from a live chat, one judge.
+- **Rule:** `gates.ts` `FOLLOW_UP` on the routes, research and label refusals (C59). Status: current.

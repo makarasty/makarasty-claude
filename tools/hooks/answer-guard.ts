@@ -85,9 +85,8 @@ export function giveUp(text: string, tried: boolean): string | undefined {
 export const LABELS =
   'Not finished: this answer leans on labels the person never saw: '
 export const LABELS_TAIL =
-  '. He reads an answer like a book, not line by line, and he did not watch the work, so these are noise to him. Rewrite it: open with the verdict and ' +
-  'what you need from him (one line each), say each thing in plain words (not the label but what was measured and what came out), and keep only a term ' +
-  'he used himself or one you explain where it stands. Files go as links and commands in code, not as the story.'
+  '. He reads an answer like a book, not line by line, and he did not watch the work, so these are noise to him. Say in plain words what each ' +
+  'stands for (not the label but what was measured and what came out); a term he used himself stays.'
 export const GAVE_UP =
   'Not finished: this answer hands the job back («{p}») and nothing else was tried this turn: no agent, no ToolSearch, no web search. ' +
   'Look for another way first: ToolSearch for a deferred tool that does it, local access (a file, a CLI, a logged-in browser), a research agent on how others get ' +
