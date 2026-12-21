@@ -1,5 +1,12 @@
 # Changelog
 
+## makarasty-tools 1.20.192 — 2026-12-21
+
+- codex: the words of a recording are not Astra's job; speech to text runs locally by its row in the owner's stack list
+  (his own whisper.cpp app on the GPU). On 2026-12-21 a chat sent a voice memo to the skill, was refused by auto mode,
+  then pip-installed faster-whisper and downloaded a 1.6 GB model already on disk; the local app did the same 300 s file
+  in 7 s.
+
 ## makarasty-tools 1.20.191 — 2026-12-21
 
 The report skill refuses decision pages that let a chat skip work. On 2026-12-21 the owner answered a LifeLines decision

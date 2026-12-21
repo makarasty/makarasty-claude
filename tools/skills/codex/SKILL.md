@@ -18,7 +18,8 @@ Claude's. The owner wants her used often, for the calls where a strong second ju
 | An analysis that is costly when wrong: an incident's cause, a migration, a contested finding | `ask --effort high` |
 | A raster picture: icon, illustration, background, texture | `image` |
 
-Not for what a test, a grep or one read of the code settles, nor for building. README cards are drawn from code by
+Not for what a test, a grep or one read of the code settles, nor for building. The words of a recording (a voice memo, a
+call) are not hers: speech to text runs locally, by its row in `~/.claude/makarasty/stack.md`. README cards are drawn from code by
 `readme-art`; screenshots of the app come from the browser.
 
 ## How
