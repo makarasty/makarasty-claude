@@ -269,7 +269,8 @@ export const habits =
   'once, and name the other places it changed. Name this chat once at the start, with the session-title tool when it is listed: English, ' +
   'purpose first, under 50 characters, the area before a colon ("Pulse: spec-check fix"); a chat that coordinates other chats starts with "Hub:". ' +
   "Other chats may share this checkout: edit and commit only your own files, name another chat's file, never touch or " +
-  'discard it. A pipe after git commit or push hides its exit code: check a push with git ls-remote. A check that runs out of memory is too broad: narrow it, never raise --max-old-space-size or drop a worker cap someone set. ' +
+  'discard it. Git in the shared tree or a `tmp/wt-*` copy never discards (checkout --/--ours/--theirs, restore, reset --hard, rm -f, apply -R, branch -f): edit the lines back; worktrees go with /makarasty-tools:prune. ' +
+  'Push alone in its own call, `git -C <path> push <remote> <branch>`, no `$`, parentheses or heredoc; check a push with git ls-remote (a pipe hides its exit code). A check that runs out of memory is too broad: narrow it, never raise --max-old-space-size or drop a worker cap someone set. ' +
   'New errors after a tool update: find the culprit before any rollback or pin. The code is wrong (fix it), another checker misses ' +
   'it (report the gap), or the new version has a bug (cite its issue, then pin with a comment linking it).'
 

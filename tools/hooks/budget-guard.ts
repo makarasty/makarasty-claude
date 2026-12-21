@@ -326,9 +326,13 @@ export function check(command: string, tool: string, input: { run_in_background?
   // A run of unknown age counts, as before the age was read.
   const old = live.filter((p) => p.age !== undefined && p.age > STALE_SECONDS), fresh = live.filter((p) => !old.includes(p))
   if (fresh.length) {
+    // 2026-12-21: 76 refusals in 14 days, 55 of them a second hit in the same session: a retry on a guess, not a wait that ends with the run.
+    const pids = fresh.map((p) => p.pid)
     why.push(`another heavy verify run is live on this machine: ${list(fresh)}. ` +
-      'Sessions on this machine share its RAM and a whole-repo typecheck or suite costs gigabytes each. Wait for it (its result is yours to read) or scope your run to one file or project ' +
-      '(`vitest run src/x.test.ts`, `tsc --noEmit -p packages/a`, `-t`, `--related`). If it looks hung, tell the user; do not end it yourself')
+      'Sessions on this machine share its RAM and a whole-repo typecheck or suite costs gigabytes each. Scope your run to one file or project ' +
+      '(`vitest run src/x.test.ts`, `tsc --noEmit -p packages/a`, `-t`, `--related`), or wait for it with one background call that ends when it does, then run yours: ' +
+      (tool === 'PowerShell' ? `\`Wait-Process -Id ${pids.join(',')} -Timeout 1800\`` : `\`timeout 1800 sh -c 'while tasklist | grep -qwE "${pids.join('|')}"; do sleep 20; done'\``) +
+      ' with run_in_background, not a retry. If it looks hung, tell the user; do not end it yourself')
   }
   const loose = tool === 'Monitor' ? undefined : runs.find((r) => (r.bg || input.run_in_background === true) && !r.timeout) // a Monitor ends at its own timeout_ms
   if (loose) {

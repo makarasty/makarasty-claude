@@ -423,7 +423,8 @@ test('token economy: once on startup, clear, resume and compact; MAKARASTY_ECONO
   expect(habits).toMatch(/Another chat's red test does not hold your push/u)
   // 2900 -> 3200 on 2026-12-09 for the background-run sentence (about 65 tokens a session) [M111].
   // 2026-12-11: +1,500 characters over habits, asking, findings and delivery for the owner's picks on his complaints [M122].
-  expect(habits.length).toBeLessThan(3950)
+  // 2026-12-21: +215 for git discards, prune and a lone push: 126 guard refusals in 14 days a chat could not see coming.
+  expect(habits.length).toBeLessThan(4200)
   expect(habits).toMatch(/run_in_background and a kill-after limit/u)
 })
 

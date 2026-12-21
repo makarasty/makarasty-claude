@@ -68,8 +68,10 @@ const notTask = (line: string): boolean => {
 // The brief says where it ends: "done when" or a success line anywhere, or a "Return/Report/Output ..." sentence outside the
 // list items (inside an item it is a clause of the task: "1. Make parse() tolerant. Return null on bad input."). The finish
 // lines real briefs use came from 85 refused briefs, 84 of which pass now [M91].
-const FINISH_ANY = /(?:done|finished|completed?|ready) when|definition of done|success(?: criteria)?\s*:|acceptance|(?:готово|сделано|закончено),? когда|критери[йи] готовности|успех:/iu
-const FINISH_LINE = /return (?:at most|up to|no more than)|(?:^|[.!?:]\s+)[*_`>]*\s*(?:return|report|deliver|output|contract|send back|write (?:up )?(?:the |your |full )?(?:findings|results?|report|answer|verdict)|your final message|верни|вернуть|сообщи|отчитайся|выдай|результат:)(?![a-zа-яё])/imu
+const FINISH_ANY = /(?:done|finished|completed?|ready) when|definition of done|success(?: criteria)?\s*:|acceptance|(?:готово|сделано|закончено),? когда|критери[йи] готовности|успех:|(?:max(?:imum)?|at most|under|до) ~?\d+ (?:words|lines|слов|строк)|(?:your )?last message|последнее сообщение|ответ мне/iu
+// 2026-12-21: 66 briefs refused in 14 days closed with "When done, reply with ...", "and return a summary", "Final message: ...",
+// "Hand back ...", "Max 1200 words": an output line as plain as "Return ...", so those count too.
+const FINISH_LINE = /return (?:at most|up to|no more than)|(?:^|[.!?:;]\s+|\b(?:and|then|when (?:you are |you're )?(?:done|finished),?)\s+)[*_`>]*\s*(?:return|report|deliver|output|contract|send back|hand back|reply with|respond with|write (?:up )?(?:the |your |full )?(?:findings|results?|report|answer|verdict)|(?:your )?final (?:message|answer|reply)|верни|вернуть|сообщи|отчитайся|выдай|результат:)(?![a-zа-яё])|когда закончишь|в конце (?:верни|напиши|дай)/imu
 // "Answer ..." opening the brief is the task; further down it is the output instruction.
 const ANSWER = /(?:^|[.!?:]\s+)[*_`>]*\s*(?:answer|reply|respond|ответь|отвечай)(?![a-zа-яё])/imu
 const outsideItems = (prompt: string): string => prompt.replace(/```[\s\S]*?```/gu, '').replace(ITEM, '')

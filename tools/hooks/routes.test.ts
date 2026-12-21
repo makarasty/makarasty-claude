@@ -78,6 +78,11 @@ test('briefs that already say where they end, or list files and questions, are n
   for (const line of ['Finished when: all three read.', 'Success: a verdict each.', 'Deliver: a table.', 'Готово, когда: все три проверены.', 'Верни список с причинами.'])
     expect([line, briefLacksDone('Check:\n1. a thing\n2. b thing\n3. c thing\n' + line)]).toEqual([line, false])
   expect(briefLacksDone('Fix these:\n- `src/a.ts`\n- `src/b.ts`\n- `src/c.ts`')).toBe(false)
+  // Finish lines of briefs refused 2026-12-07..21 that said where they end all the same.
+  for (const line of ['When done, reply with a 10-line summary and the path of the file.', 'Write it to x.md and return a summary.', 'FINAL MESSAGE (short): files changed.',
+    'Hand back: per part done or not done.', 'Read-only. Max 1200 words, strongest first.', 'Ответ мне (последнее сообщение) — до 40 строк.'])
+    expect([line, briefLacksDone('Check:\n1. a thing\n2. b thing\n3. c thing\n' + line)]).toEqual([line, false])
+  expect(briefLacksDone('Check:\n1. a thing\n2. b thing\n3. c thing\nDo not edit any file.')).toBe(true)
   const msg = briefDeny(STILL_REFUSED)
   expect(msg).toContain('Done when: Review plugin alpha for hooks; Review plugin beta for hooks; Review plugin gamma for hooks - each done')
   const ran = world(on)

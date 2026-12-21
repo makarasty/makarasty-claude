@@ -51,7 +51,10 @@ test('kill by name is refused, in Bash and PowerShell, direct or through a neste
 test('taskkill /T (tree kill) is refused even with a PID, in any case and dash form', () => {
   expect(TREE_BLOCK.filter((c) => (check(c) ?? '') === '')).toEqual([])
   expect(check('taskkill /PID 4242 /T', 'PowerShell')).toContain('whole child tree')
-  expect(denial('taskkill /PID 4242 /T /F', false)).toContain('taskkill /PID n /F')
+  // The way out the refusal names runs.
+  expect(check('taskkill /PID 4242 /T', 'PowerShell')).toContain('ParentProcessId=<n>')
+  expect([check('taskkill //PID 4242 //PID 4243 //F'), check('taskkill /PID 4242 /PID 4243 /F', 'PowerShell'), check('Stop-Process -Id 4242,4243', 'PowerShell')]).toEqual([null, null, null])
+  expect(denial('taskkill /PID 4242 /T /F', false)).toContain('taskkill /PID <n> /PID <child> /F')
   expect(denial('taskkill /PID 4242 /T /F', true)).toBeNull()
 })
 

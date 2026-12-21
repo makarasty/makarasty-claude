@@ -14,7 +14,10 @@ import { failClosed, flat, head as joined, heredocs, isWrapper, psStart, splitIf
 // Not read: wmic/CIM Terminate, `.Kill()` on a Get-Process object, and a variable or foreach loop that holds the name
 // (`$p = Get-Process node; Stop-Process -Id $p.Id`); widen if one bites.
 const WHY = 'it kills every process of that name, other sessions\' and the person\'s own included. Find the PID first (`Get-CimInstance Win32_Process`, `netstat -ano`, `ps`), check it is yours, then kill that PID: `taskkill /PID <n> /F` (from Git Bash `taskkill //PID <n> //F`: it rewrites `/PID` into a path), `Stop-Process -Id <n>`, `kill <n>`'
-const TREE = 'taskkill /T kills the whole child tree, which can include other sessions\' processes: kill the one PID (`taskkill /PID n /F`; from Git Bash `taskkill //PID n //F`), then each child you own by its PID'
+// 2026-12-21: 53 refusals in 14 days, mostly a chat stopping its own check server; the retry killed the parent alone and left its children on the port.
+const TREE = 'taskkill /T kills the whole child tree, which can include other sessions\' processes. List the children first: ' +
+  '`Get-CimInstance Win32_Process -Filter "ParentProcessId=<n>" | Select ProcessId,CommandLine`; then kill the parent and each child you own by PID in one call: ' +
+  '`taskkill /PID <n> /PID <child> /F` (from Git Bash `taskkill //PID <n> //PID <child> //F`: it rewrites `/PID` into a path), or `Stop-Process -Id <n>,<child>`'
 // The lexer swaps each quoted word for this mark and its index.
 const LIT = '\u0001'
 const LIT_REF = new RegExp(`${LIT}(\\d+)${LIT}`, 'gu')

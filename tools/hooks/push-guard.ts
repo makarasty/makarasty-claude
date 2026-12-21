@@ -64,7 +64,8 @@ export const SEED_MESSAGE =
 const TRANSCRIPT = /[\\/]projects[\\/][^\\/\s"']+[\\/][^\\/\s"']*\.jsonl/iu
 const WRITES = /(?<![=-])>|\btee\b|\bsed\s+(?:-\S+\s+)*-\w*i|\b(?:cp|mv|dd|truncate|install|ln)\b|Set-Content|Add-Content|Out-File|Copy-Item|Move-Item|WriteAllText|writeFile|appendFile/iu
 export const TRANSCRIPT_MESSAGE =
-  'Blocked by makarasty-tools push-guard: a session transcript (projects/<folder>/<session>.jsonl) is written by the app only; the person\'s push yes is read from it. Reading it is fine.'
+  'Blocked by makarasty-tools push-guard: a session transcript (projects/<folder>/<session>.jsonl) is written by the app only; the person\'s push yes is read from it. ' +
+  'This line names one and also writes (>, tee, cp, mv, sed -i, writeFile, Out-File...). Reading it is fine: read in a call of its own that prints to the screen, and write what you need in a separate call.'
 const touchesRecord = (text: string): boolean => REPOS.test(text.replace(REPOS_SOURCE, ''))
 const writesTranscript = (cmd: string): boolean => TRANSCRIPT.test(cmd) && WRITES.test(cmd.replace(/\d*>&\d+|\d*>\s*(?:\/dev\/null|nul\b)/giu, ' '))
 export const REPOS_MESSAGE =

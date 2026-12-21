@@ -1,5 +1,23 @@
 # Changelog
 
+## makarasty-tools 1.20.186 — 2026-12-21
+
+Guard refusals in 14 days of the owner's chats (to 2026-12-21), each replayed through today's guard code. Of 524 distinct refusals,
+171 no longer happen (git commit/push piped into tail, the old brief wording, the old push wording: fixed in 1.20.144 and since);
+the rest were read for what the chat could not know before the first one.
+
+- **Briefs that say where they end are sent.** 34 of 60 still-refused briefs closed with "When done, reply with ...", "and return a
+  summary", "FINAL MESSAGE", "Hand back", "Max 1200 words" or «Ответ мне (последнее сообщение)»; `routes.ts` reads those as a finish line.
+  A list of tasks with no output line at all is still refused.
+- **budget-guard names the wait.** 76 refusals, 55 of them a second hit in the same session: the refusal now gives one background
+  call that ends with the live run (`Wait-Process -Id <pid>` in PowerShell, a `tasklist` loop in Bash) instead of "wait for it".
+- **kill-guard's `taskkill /T` refusal says how to find the children.** 53 refusals, mostly a chat stopping its own check server, whose
+  retry killed the parent alone and left the port busy. Still refused; the message gives the `ParentProcessId` lookup and the multi-PID kill.
+- **push-guard's transcript refusal says why a read was refused** (a line that names a transcript and also writes), and how to read.
+- **Session rule:** in the shared tree or a `tmp/wt-*` copy git never discards (55 refusals: checkout --, --ours/--theirs, restore, rm -f,
+  apply -R, branch -f), a worktree goes with prune (16), and a push runs alone in its own call (about 70 push refusals were the
+  line's shape, not the target).
+
 ## makarasty-tools 1.20.185 — 2026-12-21
 
 Two failures that repeated in 14 days of the owner's chats (to 2026-12-21).
