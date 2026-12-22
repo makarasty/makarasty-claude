@@ -7,7 +7,7 @@ How the operator's chats deal with a growing context, and the measurements behin
 
 | Context | What happens | Where | Setting |
 |---|---|---|---|
-| ~368K on Opus 5.5 | Claude Code's own auto-compaction (window 400K, compacts at 92 %). | `~/.claude/settings.json` | `modelSettings.claude-opus-5-5.autoCompactWindow: 400000` |
+| ~368K on Opus 5.5 and 5.6 | Claude Code's own auto-compaction (window 400K, compacts at 92 %). A new model id needs its own entry, else it gets the 1M row below. | `~/.claude/settings.json` | `modelSettings.<model id>.autoCompactWindow: 400000` |
 | ~967K on other 1M models | Claude Code's own auto-compaction. | `~/.claude/settings.json` | `"autoCompactWindow": 1000000` |
 | idle ~1 h at 200K+ | Claude Code's idle compaction (its default, left on). | Claude Code | `idleCompaction` |
 | after any compaction | The chat is told where the full conversation is on disk, to search it instead of guessing. | `gates.ts` `afterCompact` | — |
