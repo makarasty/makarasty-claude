@@ -11,6 +11,7 @@ import { STATUS_MARKS } from '../../hooks/status-marks.mts';
 import { allBetween, askTag, jsonIn, metaTag, pageHtml, partsOf, runtime, styles } from './shell.mts';
 import type { Parts } from './shell.mts';
 import { withPosters } from './poster.mts';
+import type { Voice } from './voice.mts';
 
 export const DONE = '✅ ';
 export const ASK = '❓ ';
@@ -109,14 +110,14 @@ export function parse(html: string): Section[] {
   });
 }
 
-export function render(date: string, secs: readonly Section[]): string {
+export function render(date: string, secs: readonly Section[], voice: Voice | null = null): string {
   const doc = `Сделано — ${date}`;
   return `<!doctype html>
 <html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="dark">
 <title>${DONE}${esc(doc)}</title><style>${styles('day.css')}</style></head>
 <body data-day="${esc(date)}" data-kind="day">
 <div id="app"><p class="boot">Loading</p></div>
-${metaTag(jsonIn({ kind: 'day', title: 'Done', doc }))}
+${metaTag(jsonIn({ kind: 'day', title: 'Done', doc, ...(voice === null ? {} : { voice }) }))}
 ${secs.map((s) => s.block).join('\n')}
 ${runtime()}</body></html>
 `;
@@ -174,7 +175,7 @@ async function locked<T>(file: string, work: () => Promise<T>): Promise<T> {
 }
 
 /** Puts this chat's finished page into the day page, replacing only its own section. A missing page starts a new one. */
-export function mergeDay(dir: string, chat: string, title: string, page: string, now = new Date(), project = ''): Promise<string> {
+export function mergeDay(dir: string, chat: string, title: string, page: string, now = new Date(), project = '', voice: Voice | null = null): Promise<string> {
   const file = join(dir, dayName(now));
   mkdirSync(dir, { recursive: true });
   // Decoding clips takes seconds: done before the lock, which other chats wait on for 5 s.
@@ -186,7 +187,7 @@ export function mergeDay(dir: string, chat: string, title: string, page: string,
     const ours = (s: Section): boolean => s.key === mine.key || (s.title === mine.title && s.chat.replace(STATUS_MARKS, '').trim() === mine.chat);
     const secs = old.some(ours) ? old.map((s) => (ours(s) ? mine : s)) : [...old, mine];
     const tmp = `${file}.${process.pid}.tmp`;
-    writeFileSync(tmp, render(dayDate(now), secs));
+    writeFileSync(tmp, render(dayDate(now), secs, voice));
     try {
       await retryBusy(() => { renameSync(tmp, file); });
     } finally {

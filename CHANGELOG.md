@@ -1,5 +1,16 @@
 # Changelog
 
+## makarasty-tools 1.20.203 — 2026-12-22
+
+- **Comments on a choice page can be spoken** (owner: «добавь к мокапам голосовой ввод, чтоб я вводил голосом а транскриптил
+  например OxiYapper»). A microphone button beside every comment field: press, speak, press again, and the words stand at the
+  cursor, saved and copied like typed ones; Esc drops the recording. OxiYapper writes them down on this machine with its own
+  model, language and dictionary settings (replace.txt is not applied: its `bench` command does not read it). When the helper is
+  not running, the page says what to double-click and typing works; a recording whose words did not come is kept for the next press.
+- `voice.mts` is the helper: 127.0.0.1 only, a key the page carries, only pages opened from a file, 20 MB at most, one job at a
+  time, ends after 8 idle hours. report.mts starts it for a page with questions; `REPORT_VOICE=off` turns it off, and without
+  OxiYapper pages are as before. Check: `node tools/skills/report/voice-selftest.mts`.
+
 ## makarasty-tools 1.20.202 — 2026-12-22
 
 Harness audit for Opus 5.6 (Anthropic's prompt-audit and harness-audit guides, a scan of real chats, [M140]).

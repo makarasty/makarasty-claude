@@ -408,7 +408,7 @@ interface Br { newContext(options: NewContext): Promise<Ctx>; close(): Promise<v
 interface Pw { chromium: { executablePath(): string; launch(options: LaunchOptions): Promise<Br> } }
 const isPw = (m: unknown): m is Pw => isRec(m) && isRec(m['chromium']) && typeof m['chromium']['launch'] === 'function' && typeof m['chromium']['executablePath'] === 'function';
 
-function findPlaywright(): Pw | null {
+export function findPlaywright(): Pw | null {
   const project = process.cwd();
   const roots = [project];
   try {
@@ -434,7 +434,7 @@ function findPlaywright(): Pw | null {
 }
 
 /** A browser that starts: REPORT_CHROMIUM, the agents' browser, else the newest headless shell in the cache, else the newest Chromium, else Playwright's own. */
-function chromiumPath(pw: Pw): string {
+export function chromiumPath(pw: Pw): string {
   const given = process.env['REPORT_CHROMIUM'];
   if (given !== undefined && given !== '') return given;
   // The one browser every agent on the owner's machine uses (owner, 2026-12-14), so no Playwright download is needed.

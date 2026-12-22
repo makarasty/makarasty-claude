@@ -20,6 +20,8 @@ import { mostDifferent, withPosters } from './poster.mts';
 import { encodeRaw } from './crop.mts';
 
 const started = Date.now();
+// The pages built here must not start the voice helper (voice-selftest.mts checks it).
+process.env['REPORT_VOICE'] = 'off';
 const example = readFileSync(new URL('example.md', import.meta.url), 'utf8');
 const head = '# Новость одной фразой\n\nВся история для того, кто ничего не знает.\n\n';
 // Every page names its chat and ends with how it was checked; cases about other rules get both.

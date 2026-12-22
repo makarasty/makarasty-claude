@@ -93,6 +93,7 @@
         plus: '<path d="M3.5 8h9M8 3.5v9"/>',
         back: '<path d="M6.5 3.5L3 7l3.5 3.5M3.5 7h6a3.2 3.2 0 010 6.4H7"/>',
         note: '<path d="M3 4h10M3 8h10M3 12h6"/>',
+        mic: '<rect x="5.8" y="1.8" width="4.4" height="7.6" rx="2.2"/><path d="M3.2 7.6a4.8 4.8 0 009.6 0M8 12.4v2"/>',
     };
     const icon = (n, cls = '') => {
         const s = h('span', { class: 'ico ' + cls, 'aria-hidden': 'true' });
@@ -103,10 +104,11 @@
     const elOf = (t) => (t instanceof Element ? t : null);
     /* ---------- the contract ---------- */
     const BASE = document.body.dataset['media'] ?? '';
+    const readVoice = (v) => (isRec(v) && str(v['key']) !== '' ? { port: num(v['port'], 0), key: str(v['key']), start: str(v['start']) } : null);
     const readMeta = (el) => {
         const raw = JSON.parse(el?.textContent ?? '{}');
         const m = isRec(raw) ? raw : {};
-        return { kind: str(m['kind']), title: str(m['title']), doc: str(m['doc']), lead: str(m['lead']), notes: strMap(m['notes']), poster: numMap(m['poster']), dpr: numMap(m['dpr']), media: strMap(m['media']) };
+        return { kind: str(m['kind']), title: str(m['title']), doc: str(m['doc']), lead: str(m['lead']), notes: strMap(m['notes']), poster: numMap(m['poster']), dpr: numMap(m['dpr']), media: strMap(m['media']), voice: readVoice(m['voice']) };
     };
     const META = readMeta(document.getElementById('meta'));
     const REPORT = META.kind === 'report';
@@ -1134,7 +1136,7 @@
         ta.addEventListener('input', () => { S.note[q.n] = ta.value; save(); refresh(); });
         ta.value = S.note[q.n] ?? '';
         const qb = (kind, label) => h('button', { class: 'qk', type: 'button', 'data-q': q.n, 'data-kind': kind, 'aria-pressed': 'false', onclick: () => { quick(q, kind); } }, label);
-        const foot = h('div', { class: 'foot' }, ta, q.type === 'multi' ? qb('all', 'Take all') : null, q.type === 'rank' ? qb('any', 'Any order') : null, qb('skip', 'Skip'), same.length > 0 ? popBtn(`Same for all (${same.length})`, () => [h('dl', { class: 'same' }, same.map(([n, v]) => [h('dt', {}, n), h('dd', {}, v)]))]) : null, DAY ? navEl() : null);
+        const foot = h('div', { class: 'foot' }, META.voice === null ? ta : withMic(ta, META.voice, q), q.type === 'multi' ? qb('all', 'Take all') : null, q.type === 'rank' ? qb('any', 'Any order') : null, qb('skip', 'Skip'), same.length > 0 ? popBtn(`Same for all (${same.length})`, () => [h('dl', { class: 'same' }, same.map(([n, v]) => [h('dt', {}, n), h('dd', {}, v)]))]) : null, DAY ? navEl() : null);
         cmp.append(bar, grid);
         const recs = q.cols.filter((o) => o.rec && !o.ref);
         const whys = recs.filter((o) => o.why !== '').map((o) => o.why);
@@ -1406,9 +1408,201 @@
         }
         return Math.max(0, VIEWS.findIndex((v) => v.id === id));
     }
+    /* ---------- voice: a microphone beside each comment (voice.mts writes the words down with OxiYapper, on this machine) ---------- */
+    /** Ten minutes: the most voice.mts takes. */
+    const MAX_TALK = 600000;
+    /** Esc drops what the last pressed microphone is doing; null when none is at work. */
+    let dropVoice = null;
+    /** Ends the recording that is on, so its words go to its own field. */
+    let endTalk = null;
+    /** A running time beside what the microphone does; `each` runs with it, `end` stops it. */
+    function timer(each = () => undefined) {
+        const el = h('b', { class: 'num', 'aria-hidden': 'true' }, '0:00');
+        const from = Date.now();
+        const id = window.setInterval(() => {
+            const ms = Date.now() - from;
+            el.textContent = `${Math.floor(ms / 60000)}:${String(Math.floor(ms / 1000) % 60).padStart(2, '0')}`;
+            each(ms);
+        }, 200);
+        return { el, end: () => { window.clearInterval(id); } };
+    }
+    /** 16 kHz mono 16-bit WAV of what the browser recorded: the one format OxiYapper reads without another tool. */
+    async function wavOf(rec) {
+        const RATE = 16000;
+        const a = await new OfflineAudioContext(1, 1, RATE).decodeAudioData(await rec.arrayBuffer());
+        const chans = Array.from({ length: a.numberOfChannels }, (_, c) => a.getChannelData(c));
+        const v = new DataView(new ArrayBuffer(44 + a.length * 2));
+        const word = (at, s) => { for (let i = 0; i < s.length; i++)
+            v.setUint8(at + i, s.charCodeAt(i)); };
+        word(0, 'RIFF');
+        v.setUint32(4, 36 + a.length * 2, true);
+        word(8, 'WAVEfmt ');
+        v.setUint32(16, 16, true);
+        v.setUint16(20, 1, true);
+        v.setUint16(22, 1, true);
+        v.setUint32(24, RATE, true);
+        v.setUint32(28, RATE * 2, true);
+        v.setUint16(32, 2, true);
+        v.setUint16(34, 16, true);
+        word(36, 'data');
+        v.setUint32(40, a.length * 2, true);
+        for (let i = 0; i < a.length; i++)
+            v.setInt16(44 + i * 2, clamp(chans.reduce((sum, ch) => sum + (ch[i] ?? 0), 0) / chans.length, -1, 1) * 32767, true);
+        return new Blob([v.buffer], { type: 'audio/wav' });
+    }
+    function withMic(ta, voice, q) {
+        const OFF = `Voice is off. Double-click ${voice.start} and press the microphone again. Typing works as always.`;
+        const btn = h('button', { class: 'mic', type: 'button', 'aria-label': `Dictate the comment on question ${q.num}`, title: 'Dictate', onclick: () => { press(); } }, icon('mic'), icon('square', 'stop'));
+        const line = h('div', { class: 'mic-say', role: 'status', hidden: true });
+        const box = h('div', { class: 'say', 'data-voice': 'idle' }, ta, btn, line);
+        // A recording whose words did not come: the next press sends it again.
+        let kept = null;
+        // A new press or Esc makes every answer of the turn before it late.
+        let turn = 0;
+        let stop = () => undefined;
+        const show = (s, ...say) => {
+            box.dataset['voice'] = s;
+            btn.title = s === 'rec' ? 'Stop and write it down' : s === 'busy' ? 'Writing it down' : kept === null ? 'Dictate' : 'Send the recording again';
+            line.replaceChildren();
+            kidsOf(line, say);
+            line.hidden = say.length === 0;
+            if (s === 'idle' && kept === null) {
+                if (dropVoice === drop)
+                    dropVoice = null;
+            }
+            else
+                dropVoice = drop;
+        };
+        const drop = () => { turn++; stop(); kept = null; show('idle'); };
+        ta.addEventListener('input', () => { if (box.dataset['voice'] === 'idle')
+            show('idle'); });
+        const put = (text) => {
+            const at = ta.selectionEnd;
+            const before = ta.value.slice(0, at);
+            const after = ta.value.slice(at);
+            ta.setRangeText(`${before === '' || /\s$/u.test(before) ? '' : ' '}${text}${after === '' || /^\s/u.test(after) ? '' : ' '}`, at, at, 'end');
+            ta.dispatchEvent(new Event('input'));
+            // The words are edited next, unless the person is already somewhere else.
+            if (document.activeElement === btn || document.activeElement === document.body)
+                ta.focus({ preventScroll: true });
+            ta.scrollTop = ta.scrollHeight;
+        };
+        const ask = (body, signal) => fetch(`http://127.0.0.1:${voice.port}/${body === null ? 'ahead' : ''}`, { method: body === null ? 'GET' : 'POST', headers: { 'X-Voice-Key': voice.key }, body, signal });
+        async function send(rec) {
+            const mine = ++turn;
+            const ctl = new AbortController();
+            stop = () => { ctl.abort(); };
+            kept = rec;
+            const time = timer();
+            show('busy', 'Writing it down ', time.el, '. Esc cancels.');
+            let fail = OFF;
+            try {
+                const wav = await wavOf(rec).catch(() => null);
+                if (mine !== turn)
+                    return;
+                if (wav === null) {
+                    kept = null;
+                    show('idle', 'The microphone recorded nothing.');
+                    return;
+                }
+                const r = await ask(wav, AbortSignal.any([ctl.signal, AbortSignal.timeout(600000)]));
+                const text = await r.text();
+                if (mine !== turn)
+                    return;
+                if (r.ok) {
+                    kept = null;
+                    show('idle', ...(text === '' ? ['Nothing was heard.'] : []));
+                    if (text !== '')
+                        put(text);
+                    return;
+                }
+                fail = `No text: ${text}.`;
+            }
+            catch {
+                // The helper went to sleep or was closed: OFF says how to wake it.
+            }
+            finally {
+                time.end();
+            }
+            if (mine === turn)
+                show('idle', fail, ' The recording is kept: the next press sends it again, Esc drops it.');
+        }
+        async function talk() {
+            const mine = ++turn;
+            stop = () => undefined;
+            show('ask', 'Allow the microphone if the browser asks.');
+            try {
+                // Asked before the microphone, so nobody speaks to a helper that is not there.
+                if (!(await ask(null, AbortSignal.timeout(3000))).ok)
+                    throw new Error('wrong key');
+            }
+            catch {
+                if (mine === turn)
+                    show('idle', OFF);
+                return;
+            }
+            if (mine !== turn)
+                return;
+            let mic;
+            try {
+                mic = await navigator.mediaDevices.getUserMedia({ audio: true });
+            }
+            catch {
+                if (mine === turn)
+                    show('idle', 'The browser gave no microphone: allow it for this page and press again.');
+                return;
+            }
+            const off = () => { for (const t of mic.getTracks())
+                t.stop(); };
+            if (mine !== turn) {
+                off();
+                return;
+            }
+            const rec = new MediaRecorder(mic);
+            const parts = [];
+            const end = () => { if (rec.state !== 'inactive')
+                rec.stop(); };
+            // Turning to another change on the day page hides the button: a recording nobody sees must not go on.
+            const time = timer((ms) => { if (ms >= MAX_TALK || !btn.checkVisibility())
+                end(); });
+            rec.addEventListener('dataavailable', (e) => { parts.push(e.data); });
+            rec.addEventListener('stop', () => {
+                time.end();
+                off();
+                if (endTalk === end)
+                    endTalk = null;
+                if (mine === turn)
+                    void send(new Blob(parts, { type: rec.mimeType }));
+            });
+            stop = end;
+            endTalk = end;
+            rec.start();
+            show('rec', h('span', { class: 'dot', 'aria-hidden': 'true' }), 'Recording ', time.el, '. Press again to write it down, Esc cancels.');
+        }
+        function press() {
+            const s = box.dataset['voice'];
+            if (s === 'rec') {
+                stop();
+                return;
+            }
+            if (s !== 'idle')
+                return;
+            endTalk?.();
+            if (kept === null)
+                void talk();
+            else
+                void send(kept);
+        }
+        return box;
+    }
     /* ---------- keys ---------- */
     document.addEventListener('keydown', (e) => {
         if (e.key === 'Escape') {
+            if (dropVoice !== null) {
+                dropVoice();
+                e.preventDefault();
+                return;
+            }
             if (pop !== null) {
                 closePop();
                 e.preventDefault();

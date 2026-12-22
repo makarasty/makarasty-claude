@@ -12,6 +12,8 @@ import { pathToFileURL } from 'node:url';
 import { decodeRaw, type Raw8 } from './crop.mts';
 import { ASK, mergeDay, onDesktop, projectOf } from './day.mts';
 import { jsonIn, pageHtml } from './shell.mts';
+import { startVoice } from './voice.mts';
+import type { Voice } from './voice.mts';
 import { STATUS_MARKS } from '../../hooks/status-marks.mts';
 
 export interface BuildOptions {
@@ -19,6 +21,8 @@ export interface BuildOptions {
   readonly account?: string | undefined;
   readonly accountOf?: ((title: string) => string) | undefined;
   readonly titles?: readonly string[] | undefined;
+  /** How the page reaches the voice helper (voice.mts); without it the comment fields get no microphone. */
+  readonly voice?: Voice | null | undefined;
 }
 
 export interface BuildResult {
@@ -988,7 +992,7 @@ export function build(md: string, baseDir = '.', options: BuildOptions = {}): Bu
   const kind = qn === 0 ? 'text' : kinds.open.length === 0 ? 'report' : 'decide';
   const label = kind === 'decide' ? 'Decide' : kind === 'report' ? 'Done' : 'Report';
   const doc = title.replace(/`/gu, '');
-  const meta = { kind, title: label, doc, lead: leadHtml, notes: {}, poster: {}, dpr: Object.fromEntries(density), media: Object.fromEntries(media) };
+  const meta = { kind, title: label, doc, lead: leadHtml, notes: {}, poster: {}, dpr: Object.fromEntries(density), media: Object.fromEntries(media), ...(qn > 0 && options.voice ? { voice: options.voice } : {}) };
   // Inside a <script> the text must not hold "</" or "<!--": the page reads "<\/" and "<\!" back as the two characters.
   const inScript = (s: string): string => s.replace(/<([/!])/gu, '<\\$1');
   const html = pageHtml({
@@ -1076,7 +1080,8 @@ if (entry !== undefined && entry !== '' && import.meta.url === pathToFileURL(rea
     console.error('ERROR the report skill changed: it now takes a Markdown explanation, not JSON. Re-read the skill\'s SKILL.md and write the text again from the facts.');
     process.exit(1);
   }
-  const r = build(source, dirname(resolve(src)), { chat, account, accountOf, titles: sessions.map((s) => s.title) });
+  const voice = await startVoice();
+  const r = build(source, dirname(resolve(src)), { chat, account, accountOf, titles: sessions.map((s) => s.title), voice });
   for (const n of r.notes) console.error(`NOTE ${n}`);
   if (r.errors.length > 0) {
     for (const e of r.errors) console.error(`ERROR ${e}`);
@@ -1087,7 +1092,7 @@ if (entry !== undefined && entry !== '' && import.meta.url === pathToFileURL(rea
   // On the Desktop a page that waits on a choice is «❓ <topic>»; finished work joins the chat's section of the day page (day.mts).
   const desk = onDesktop(out);
   if (desk && r.kind !== 'decide') {
-    const day = await mergeDay(dir, chat, r.title, r.html, new Date(), projectOf(process.cwd()));
+    const day = await mergeDay(dir, chat, r.title, r.html, new Date(), projectOf(process.cwd()), voice);
     console.log(`wrote ${day} (section of ${chat}; ${r.words} words, about ${Math.max(1, Math.round(r.words / 180))} min to read)`);
     process.exit(0);
   }

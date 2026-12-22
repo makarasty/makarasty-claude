@@ -62,7 +62,7 @@ button:is(.ri, .rt)[aria-current] { background: var(--panel2); color: var(--ink)
 .stage .c.head, .stage .opt[data-side] .c.head { padding: 0 0 8px; box-shadow: none; }
 .stage .lead { color: var(--mute); font-size: 14.5px; line-height: 1.4; }
 .stage .q .foot { padding-top: 4px; border-top: 0; }
-.stage .note { max-width: none; }
+.stage :is(.note, .say) { max-width: none; }
 .nav { display: flex; gap: 8px; margin-left: auto; }
 .nav .btn { min-width: 92px; min-height: 40px; }
 .nav .next { border-color: var(--ink); }
