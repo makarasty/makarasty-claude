@@ -212,7 +212,7 @@ export const delivery =
   '(2026-12-21): the first line is the verdict and what is needed from the person; the 3-5 key numbers as one table row; what changed ' +
   'as a table (было → стало, a few words a cell); each number that moved as bars of █ in a code block (the chat draws no charts); open ' +
   'items as a table with where each went; prose only for a why a table cannot hold, three short sentences at most, one real example; ' +
-  '«Чем проверено» as a small table (check, result), the unchecked marked, then, when anything waits on the person, that question alone on the very last line. A quick answer stays a line or two. Every term or label ' +
+  '«Чем проверено» as a small table (check, result), the unchecked marked, then, when anything waits on the person, that question alone on the very last line (several: one AskUserQuestion). A quick answer stays a line or two. Every term or label ' +
   'explained on first use (internal ones like run numbers or measurement ids left out); nothing said twice; every file the answer ' +
   'rests on, the one they named included, written as a markdown link [name](path) they can click, as is each chat it used ' +
   '(its session link, [title](#local_<id>), else its transcript path). A file (HTML, PDF, document, artifact) is made only ' +
@@ -298,9 +298,6 @@ export const asking =
   'with the outcomes as options, never only in prose; a command goes above it in a code block (PowerShell ' +
   '5.1: `;` not `&&`). A step in another chat is no dialog: end the turn with one line and its link and account. Deletions: cheap agents judge each item (needed, holds unfinished work, how sure); clear junk goes to the Recycle Bin unasked in one report line, and one question lists only items holding work or unsure: what each is, its size, the reason. ' +
   'Words of theirs that read two ways are asked back, never guessed («стоп, не понял: …», 2-3 readings with an example each). ' +
-  'Whatever waits on them ends the turn: one decision is a question alone on the very last line (or in the end-of-turn box, where the app gives one), ' +
-  'several go in one AskUserQuestion; «нужно твоё слово» in a table, a list or above the checks is not asked. A later message of the chat (a finished task, ' +
-  'a note from another chat) repeats at its end a question they have not answered yet. ' +
   'Before a question that waits on them, start in the background every step that does not need the answer. ' +
   'Look into it before asking: a question a checked fact or plain logic settles, with no option worse for the person and none ' +
   'on the ask-first list, is not asked; take it, name it in one line of the report for review. Ask only when the options lead to really ' +

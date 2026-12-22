@@ -54,7 +54,7 @@ export const unboxed = (t: string): string => t
   .replace(/(?:, then|\.? (?:Then )?)\s?[Cc]all wrap_up again(?: without the ask)?\./gu, '.')
   .replace(/ in wrap_up(?=:)/gu, '').replace(/\bthe recap\b/gu, 'the answer')
 
-type Dollar = Pick<EngineInterface, 'env' | 'fs' | 'process' | 'plugin' | 'session' | 'clock'>
+type Dollar = Pick<EngineInterface, 'env' | 'fs' | 'process' | 'plugin' | 'session' | 'clock' | 'model' | 'prompt' | 'http'>
 type Stop = { stop_hook_active?: boolean; last_assistant_message?: string }
 
 let turn = { boxed: false, asked: false }

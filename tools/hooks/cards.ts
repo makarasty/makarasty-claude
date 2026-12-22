@@ -56,7 +56,8 @@ const pending = new Map<string, string>() // task_id → title, cards of this pr
 const boxed = new Set<string>() // cards whose wrap_up was already sent back once: never a loop
 let typed = false // the current turn began with the person's own message
 
-const off = async ($: Pick<EngineInterface, 'env'>) => (await $.env.get('MAKARASTY_CARDS')) === 'off'
+// A declaration, not a const: past an import the engine follows `$` only into one, and turn-end.ts imports from here.
+async function off($: Pick<EngineInterface, 'env'>): Promise<boolean> { return (await $.env.get('MAKARASTY_CARDS')) === 'off' }
 
 // Open cards this end of a turn does not name (or asks about), once per card: `told` is the box's recap, or the last
 // message in a chat without the box (turn-end.ts).

@@ -963,6 +963,8 @@ function openInApp(profName: string, sid: string): true | string {
   if (back !== undefined && back.focused > 0) launch(prof, `claude://claude.ai/epitaxy/${back.host}`)
   return profileOf(`local_${sid}`)?.name === profName || 'not imported in 30 s'
 }
+// His phone gets only the job's last message: a follow-up asked for by turn-end.ts would replace the answer itself.
+const ANSWER_ONCE = '{"env":{"MAKARASTY_TURN_END":"off"}}'
 function jobRun(id: string): number {
   const f = join(root, 'jobs', `${id}.json`)
   const j = readRec(f)
@@ -981,7 +983,7 @@ function jobRun(id: string): number {
   // a .mjs: the selftest's fake CLI
   const [bin = exe, ...pre] = /\.m[jt]s$/u.test(exe) ? [process.execPath, exe] : [exe]
   const cli = (a: string[]): string => spawnSync(bin, [...pre, ...a], { cwd: folder, encoding: 'utf8', timeout: 60e3, windowsHide: true }).stdout
-  const bg = /backgrounded\W+([0-9a-f]{8})\b/u.exec(cli(['--bg', '--name', str(j['name']), '--model', str(j['model']), ...(effort === '' ? [] : ['--effort', effort]), '--permission-mode', 'auto', prompt]))?.[1]
+  const bg = /backgrounded\W+([0-9a-f]{8})\b/u.exec(cli(['--bg', '--name', str(j['name']), '--model', str(j['model']), ...(effort === '' ? [] : ['--effort', effort]), '--permission-mode', 'auto', '--settings', ANSWER_ONCE, prompt]))?.[1]
   let row: Rec | undefined
   // The 3 h cap as before: its state from the built-in list until the turn is done, then `claude stop` ends the idle process.
   if (bg !== undefined) {

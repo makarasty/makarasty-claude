@@ -204,12 +204,13 @@ function argsFor(sid: string, resume: boolean, tools: string): string[] {
     '-p', '--output-format', 'json', '--model', process.env['INBOX_TG_MODEL'] ?? 'sonnet', '--permission-mode', 'auto',
     // User settings carry the owner's deny rules and the plugin guard hooks; a turn with Bash and PowerShell needs both. His CLAUDE.md
     // files stay out (CLAUDE_CODE_DISABLE_CLAUDE_MDS, below: 5k tokens a call), and the poller does not start inside the turn (MAKARASTY_TG_TURN).
+    // His phone gets only the last message of the turn: a follow-up asked for by turn-end.ts would replace the answer itself.
     '--setting-sources', 'user', '--strict-mcp-config', '--disable-slash-commands', '--system-prompt', systemPrompt(pluginRoot), '--tools', tools,
     ...(resume ? ['--resume', sid] : ['--session-id', sid, '-n', 'Telegram inbox']),
   ]
 }
 const runClaude = (account: Account, args: readonly string[], prompt: string, timeoutMs: number): Promise<Ran> =>
-  exec(mainCli(), args, { cwd: homedir(), env: { ...accountEnv(account), CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: '1', CLAUDE_CODE_DISABLE_CLAUDE_MDS: '1', CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1', MAKARASTY_TG_TURN: '1' }, stdin: prompt, timeoutMs })
+  exec(mainCli(), args, { cwd: homedir(), env: { ...accountEnv(account), CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: '1', CLAUDE_CODE_DISABLE_CLAUDE_MDS: '1', CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1', MAKARASTY_TG_TURN: '1', MAKARASTY_TURN_END: 'off' }, stdin: prompt, timeoutMs })
 
 /** The memory a full session leaves for the next: a short note written by the session itself. */
 async function summarize(account: Account, sid: string, deadline: number): Promise<string | undefined> {

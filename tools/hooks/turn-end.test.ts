@@ -48,8 +48,9 @@ test('a need in a table cell or above the checks is sent back once, as a short f
 })
 
 test('a need asked at the end passes: a question, a step on the last lines, a dialog in the turn', async ($, on) => {
-  world(on)
+  world(on, { env: { MAKARASTY_SCREEN: 'off' } }) // the dialog's own wording checks are ask-guard's
   expect(await stop($, `${IN_A_CELL}\n\nСчитать 0 попыток запретом звонить?`)).toBe('')
+  await $.prompt.submit(his('ок'))
   expect(await stop($, 'Карточка готова, от тебя нужен клик.\n\nНажми «Start session» на карточке выше.')).toBe('')
   await $.tool.call({ tool: 'AskUserQuestion', questions: [{ question: 'Считать 0 запретом?', header: 'Обзвон', multiSelect: false, options: [{ label: 'Да', description: 'Не звонить' }, { label: 'Нет', description: 'Без лимита' }] }] })
   expect(await stop($, IN_A_CELL)).toBe('')

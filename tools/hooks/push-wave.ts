@@ -116,7 +116,8 @@ const committed = new Set<string>()
 // Sessions this hook sent to push: their push question is the wave's one question, so it is asked even while others work
 // (the 2 h way out on master, the only branch some repos have: Kaguya review of 2d304e7c, 2026-12-07).
 const waved = new Set<string>()
-const sentToPush = async ($: Dollar): Promise<boolean> => waved.has(await $.session.id().catch(() => ''))
+// A declaration, not a const: past an import the engine follows `$` only into one, and turn-end.ts imports from here.
+async function sentToPush($: Dollar): Promise<boolean> { return waved.has(await $.session.id().catch(() => '')) }
 const COMMIT = /(?:^|[;&|]\s*|\s)git(?:\s+-C\s+\S+)?\s+commit\b/u
 
 // At a Stop of a chat that committed: the push note when it is the last one, once per wave (the wave file in .git holds the

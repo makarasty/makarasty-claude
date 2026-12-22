@@ -3107,4 +3107,4 @@ not kept.
 - **The unseen-name check** on 122 last-line questions flagged 15, mostly PDF, Excel and his own projects' names, so on a last line only a name in backticks counts.
 - **Limits:** a phrase list, one reader, not blind; finals include test and subagent-like chats, so rates per real chat differ. Whether
   the app draws buttons under a last-line question was not checked.
-- **Rule:** `turn-end.ts`; `gates.ts` `delivery`, `asking` (R035, R148). Status: current.
+- **Rule:** `turn-end.ts`; `gates.ts` `delivery` (R035, R148). Status: current.

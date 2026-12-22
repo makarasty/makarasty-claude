@@ -310,7 +310,10 @@ export function unseenTerms(ask: string, seen: string): string[] {
   return [...new Set([...ticked, ...bare])].filter((t) => t !== '' && !hay.includes(t.toLowerCase()))
 }
 
-const shapeOn = async ($: { env: { get(k: string): Promise<string | undefined> } }): Promise<boolean> => (await $.env.get('MAKARASTY_ASK_SHAPE')) !== 'off' && (await $.env.get('MAKARASTY_SCREEN')) !== 'off'
+// A declaration, not a const: past an import the engine follows `$` only into one, and turn-end.ts imports from here.
+async function shapeOn($: { env: { get(k: string): Promise<string | undefined> } }): Promise<boolean> {
+  return (await $.env.get('MAKARASTY_ASK_SHAPE')) !== 'off' && (await $.env.get('MAKARASTY_SCREEN')) !== 'off'
+}
 
 // A free-text answer to a stake question: the person typed something that is none of the options and does not say yes or
 // no ("про WARP: убери его логи"). The chat must say what it understood and ask again before it acts; a chat that
@@ -588,7 +591,7 @@ export const register: Register = (on) => {
     const deny = await boxRefusal($, str(i['ask']), i['actions'] ?? [], str(i['recap']))
     if (deny !== undefined) return { deny }
     // The buttons are options too: a bare «сам» or «я» on one leaves the person guessing who acts.
-    const actor = (await $.env.get('MAKARASTY_ASK_GUARD')) !== 'off' && (await shapeOn($)) ? actorHint(actsOf(i['actions'])) : undefined
+    const actor = (await $.env.get('MAKARASTY_ASK_GUARD')) !== 'off' && (await shapeOn($)) ? actorHint(actsOf(i['actions'])) : ''
     const r = await next(e)
     return actor && r.deny === undefined && r.isError !== true ? { ...r, context: [...(r.context ?? []), actor] } : r
   }).catch((_$, e, next) => next(e))
