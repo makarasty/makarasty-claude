@@ -11,7 +11,7 @@ import { asList, asRec, isRec, num, parse, str } from '../../../../lib/json.mts'
 import type { Rec } from '../../../../lib/json.mts';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-const MODELS: Readonly<Record<string, string>> = { sonnet: 'claude-sonnet-5-5', haiku: 'claude-haiku-5-5', opus: 'claude-opus-5-5' };
+const MODELS: Readonly<Record<string, string>> = { sonnet: 'claude-sonnet-5-6', haiku: 'claude-haiku-5-5', opus: 'claude-opus-5-6' };
 
 interface TaskDef {
     readonly fixture: string;

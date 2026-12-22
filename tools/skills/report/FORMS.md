@@ -47,7 +47,7 @@ that wraps them. A choice between variants of one part of a screen (a row, a hea
 | What the owner must judge | Form | Why |
 |---|---|---|
 | A look: layout, words, colour, a mark that moved | stills of the real screen, one per option, marks boxed (`#box`) | the eye compares pictures, not descriptions |
-| A small difference between two same-size screens | the Curtain viewer mode (the default), or Overlay, or Difference | the line shows the change in place |
+| A small difference between two same-size screens | the Curtain viewer mode, or Overlay, or Difference (one click from Side by side, the default) | the line shows the change in place |
 | Motion, a jump, a move, what happens after a click | a before/after clip pair (mp4/webm, or GIF) on the real screen, fitted with `clipfit.mts` | he sees it happen; a still cannot show a jump |
 | Amounts, money, durations, counts the decision is about | a bar chart (`kind: bars`) | one glance, the unit on the axis |
 | Several facts per option (price, risk, what breaks) | a table, one row per option | a paragraph per option is not read |

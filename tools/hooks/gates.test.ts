@@ -394,6 +394,13 @@ test('SessionStart compact names the transcript; other sources do not', async ($
   expect((await $.classic.SessionStart({ source: 'startup', transcript_path: '/x/t.jsonl' })).additionalContext).toEqual([economy, habits, asking, plans, parallel, delivery, findings, claims, literal, comments])
 })
 
+test('a subagent that compacts gets its own transcript and the subagent texts, none of the main chat rules', async ($, on) => {
+  world(on, {})
+  const ctx = (await $.classic.SessionStart({ source: 'compact', transcript_path: '/x/t.jsonl', agent_id: 'a1b2' })).additionalContext ?? []
+  expect(ctx).toEqual([afterCompact('/x/t/subagents/agent-a1b2.jsonl'), findings, claims, plans, comments])
+  for (const main of [economy, habits, asking]) expect(ctx).not.toContain(main)
+})
+
 test('token economy: once on startup, clear, resume and compact; MAKARASTY_ECONOMY=off says nothing', async ($, on) => {
   world(on, {})
   for (const source of ['startup', 'clear', 'resume', 'compact'] as const) {

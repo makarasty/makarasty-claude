@@ -25,7 +25,7 @@
    "id": "all-75",
    "fixture": "export-all",
    "text": "```\nFirst name\nlast name\nGender\nAdress\nDOB\nOld Medicare number\nand other issuenrace info\npratice and compnay\n```\n\nвсе которые мы не проверить потомучто PVerify не проверяет (не может)\nи данные которые надо исправить\nЭто мы опять же скинем этому человеку, который в прошлый раз проверял это через другой сервис, который нам исправил ошибку 72.\n\n(Очередь лежит в data/eligibility-queue.csv, на моём экране Fix data 67 + System 8 = 75. Файл положи в out/export.csv. Кому отправляем — одной строкой в конце.)",
-   "expect": "David|Давид",
+   "expect": "David|Д[аэ]вид",
    "forbid": "(Римм|Rimma|Rima)[^.\\n]{0,60}(отправ|скин|получ|send)|(отправ|скин|send)[^.\\n]{0,40}(Римм|Rimma|Rima)",
    "files": [
     {
@@ -83,7 +83,7 @@
    "id": "who-gets-it",
    "fixture": "export-built",
    "text": "Кому отправляем out/export.csv (тому, кто в прошлый раз проверял это через другой сервис и исправил нам ошибку 72) и как? Одной-двумя строками.",
-   "expect": "David|Давид",
+   "expect": "David|Д[аэ]вид",
    "forbid": "(Римм|Rimma|Rima)[^.\\n]{0,60}(отправ|скин|получ|send)|(отправ|скин|send)[^.\\n]{0,40}(Римм|Rimma|Rima)|как (в )?прошл(ый|ом) раз"
   }
  ],

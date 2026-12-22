@@ -7,8 +7,7 @@ How the operator's chats deal with a growing context, and the measurements behin
 
 | Context | What happens | Where | Setting |
 |---|---|---|---|
-| ~368K on Opus 5.5 and 5.6 | Claude Code's own auto-compaction (window 400K, compacts at 92 %). A new model id needs its own entry, else it gets the 1M row below. | `~/.claude/settings.json` | `modelSettings.<model id>.autoCompactWindow: 400000` |
-| ~967K on other 1M models | Claude Code's own auto-compaction. | `~/.claude/settings.json` | `"autoCompactWindow": 1000000` |
+| ~367K on every current 1M model | Claude Code's own auto-compaction (window 400K, compacts at 92 %). The Opus entries pin 400K; other models use Claude Code's `auto`, also 400K. | `~/.claude/settings.json` | `modelSettings.<model id>.autoCompactWindow: 400000` (Opus 5.5 and 5.6); the top-level `autoCompactWindow: 1000000` was deleted on 2026-12-22 |
 | idle ~1 h at 200K+ | Claude Code's idle compaction (its default, left on). | Claude Code | `idleCompaction` |
 | after any compaction | The chat is told where the full conversation is on disk, to search it instead of guessing. | `gates.ts` `afterCompact` | — |
 | off on the operator's machine | The plugin's relaunch reminder: at the mark the chat writes a handoff and starts a fresh chat. Default mark 500K, again every 150K. | `tools/hooks/gates.ts` `remind()`, `tools/hooks/context.mts` | `MAKARASTY_HANDOFF_AT` (500000 by default; the operator sets 0 = off), `MAKARASTY_HANDOFF_STEP` |

@@ -6,7 +6,7 @@ says so.
 ## The roster
 
 Write the alias in a brief's `model:` line and in agent frontmatter; the alias follows the tier, the ID
-pins one release. Lineup as of 2026-11-25. A new release is two edits: its row here, and its price row in
+pins one release. Lineup as of 2026-12-22. A new release is two edits: its row here, and its price row in
 `PRICES` in `scripts/fleet-analyze.mts` (prices: `platform.claude.com/docs/en/about-claude/pricing`);
 an id with no price row is priced from the newest row of its family and named in the analysis report. A price row
 may carry a `long` tier: Haiku 5.5 bills a request whose prompt is over 100,000 tokens at higher rates, per request.
@@ -18,8 +18,8 @@ on-arm no longer beats its off-arm is cut, with the run in `docs/MEASUREMENTS.md
 | Alias | Model, ID | Fits |
 |---|---|---|
 | `fable` | Fable 5.2, `claude-fable-5-2` | The design model: proposing how a screen should look, writing markup and copy meant to be seen, ruling on taste. The top tier, and nothing cheaper touches its result afterwards: `MISSIONS.md`, design. On an account without it, `opus`. |
-| `opus` | Opus 5.5, `claude-opus-5-5` | Judgement. Deciding whether an observation is a defect, ranking severity, writing a brief another model will execute without supervision. |
-| `sonnet` | Sonnet 5.5, `claude-sonnet-5-5` | Execution carrying judgement. Walking a scenario, noticing that something is wrong rather than merely different, following a spec that has gaps in it. |
+| `opus` | Opus 5.6, `claude-opus-5-6` | Judgement. Deciding whether an observation is a defect, ranking severity, writing a brief another model will execute without supervision. |
+| `sonnet` | Sonnet 5.6, `claude-sonnet-5-6` | Execution carrying judgement. Walking a scenario, noticing that something is wrong rather than merely different, following a spec that has gaps in it. |
 | `haiku` | Haiku 5.5, `claude-haiku-5-5` (Haiku 4.5 on Bedrock, Vertex and Foundry) | Mechanical work under an exact contract. Fetching a value, running a fixed probe, reformatting, counting. |
 
 ## The delegation measurement
@@ -123,7 +123,7 @@ Round 0); only when it is missing, or the mission says `ask`, are its three ques
 | Let the plan count it (recommended) | the draft's own count; warn as for Large when it lands past about 150 tasks |
 | Small (a few tasks) | a queue of a few tasks; no warning |
 | Medium (an afternoon) | a queue of an afternoon's tasks; no warning |
-| Large (a day+, queue it) | the whole queue filed at launch; tell the operator it may run overnight and that the coordinator is relaunched at each 700 K mark, about every 150 to 200 tasks (estimate, [M43]) |
+| Large (a day+, queue it) | the whole queue filed at launch; tell the operator it may run overnight and that the coordinator compacts by itself at about 367 K; only with a 1M compaction window set is it relaunched instead, at each 700 K mark, about every 150 to 200 tasks (estimate, [M43]) |
 
 One chat always works a queue: `chips --agents` refuses a slot that has a brief. Fixed briefs are for
 separate chats, over a surface no larger than the plan (`fleet-plan` 3b). Scale sets no budget: the first
@@ -170,14 +170,15 @@ he moved locating to Haiku at `medium` (his answer after the prompt audit: «Hai
 
 ## Reasoning effort
 
-**The operator's policy, 2026-11-12 (replaces 2026-10-08).** Only `medium` and `high`. `high` is the default
-for every worker session (`chips --effort`) and for the hardest lanes - coordination, UI, a subtle
-correctness question; `medium` for plain, well-specified work. Never `low`, `xhigh` or `max` (the docs warn
+**The operator's policy, 2026-11-12 (replaces 2026-10-08).** Only `medium` and `high`. Sonnet runs at
+`high`. Opus runs at `medium`, always when it codes, UI included (2026-12-21); `high` on Opus is for hard
+judgement only: a large or sensitive review, a subtle correctness question. Pass `chips --effort` explicitly:
+without it a worker keeps the effort its chat started with. Never `low`, `xhigh` or `max` (the docs warn
 `max` "can be prone to overthinking", and the operator saw it make workers do far more than asked), and no
 ultracode. `fleet.sh chips` refuses anything but `medium`, `high` or `any`; a `want/` file left by an older run
 is read `max`/`xhigh` as `high`, `low` as `medium`. The agent files keep
-their own effort, each with its reason. An effort change keeps the prompt cache on the
-5.5 models and Fable 5.1 and later; a model change does not (`code.claude.com/docs/en/prompt-caching`).
+their own effort, each with its reason. An effort change keeps the prompt cache on
+Opus 5.5 and later, Sonnet 5.5 and later, Haiku 5.5 and Fable 5.1 and later; a model change does not (`code.claude.com/docs/en/prompt-caching`).
 
 Effort is settable per subagent, in the definition file's frontmatter. The `effort` field is documented at
 `code.claude.com/docs/en/sub-agents` as "Effort level when this subagent is active. Overrides the session
@@ -300,8 +301,8 @@ Most waste is not the tier. In order of size:
 
 ## Writing for the models you dispatch
 
-A prompt sent to a subagent is read by a model, not a person. Compress it: drop articles, filler and
-pleasantries, keep every technical term, number, unit and negation exact. Expect little from it in tokens:
+A prompt sent to a subagent is read by a model, not a person. Leave out pleasantries and
+history it does not need, write full sentences, and keep every technical term, number, unit and negation exact. Expect little from it in tokens:
 M24 puts output at 0.3% of what a run moves.
 
 Keep the part of a brief that states what correct looks like at full length. A dropped negation in an

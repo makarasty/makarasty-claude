@@ -42,7 +42,7 @@ its chip (`start_session`), and the model in that new session is what invokes `f
    (`fleet-naive-user`) check.
 2. `/makarasty:fleet-wait <run-id> <slot count>` watches for what a task notification does not bring:
    the coordinator's own context, a service down, a stall. Only the coordinator can near its context limit
-   (700K, asked again at 800K; auto-compaction starts a little past 900K): it asks you once, then offers one
+   (700K, asked again at 800K, only where you set a 1M compaction window; else Claude Code compacts at about 367K first): it asks you once, then offers one
    fresh coordinator chip.
 3. `/makarasty:fleet-collect <run-id>` commits as the pace chose, merges the findings into
    `.fleet/<run-id>/backlog.md`, and lands the run with `landed <run> <slot count>`.

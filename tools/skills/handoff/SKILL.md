@@ -72,7 +72,7 @@ without touching the real index:
 ```bash
 p="<handoff dir>/<name>.patch"; i="${p%.patch}.index"; big="${p%.patch}.untracked-big.txt"; mkdir -p "$(dirname "$p")" &&
 GIT_INDEX_FILE="$i" git read-tree HEAD && GIT_INDEX_FILE="$i" git add -A &&
-git ls-files -z --others --exclude-standard | xargs -0 -r stat -c '%s %n' | awk '$1>1048576{sub(/^[0-9]+ /,"");print}' > "$big" &&
+git ls-files -z --others --exclude-standard | xargs -0 -r stat -c '%s %n' | awk '\$1>1048576{sub(/^[0-9]+ /,"");print}' > "$big" &&
 { [ ! -s "$big" ] || tr '\n' '\0' < "$big" | GIT_INDEX_FILE="$i" xargs -0 git rm -q --cached --; } &&
 GIT_INDEX_FILE="$i" git diff --cached --binary HEAD > "$p"; rm -f "$i"; [ -s "$p" ] || rm -f "$p"; [ -s "$big" ] || rm -f "$big"
 ```
@@ -146,15 +146,14 @@ State: the next chat then works only from the checkout path.
 
 ### 6. Offer the chip
 
-To hand this chat's own unfinished task over, prefer `mcp__ccd_session__hand_off_to_session` (`title`,
-`remaining_plan`): it moves the task to a new session forked from this conversation, so the receiver prompt
-below is not needed. Keep `mcp__ccd_session__start_session` for a chip the receiver should start from the
-handoff file (a fresh context, a fleet coordinator, `from <chat>`). A card you started and no longer want:
+Use `mcp__ccd_session__start_session` with the receiver prompt below: a fresh context that reads the handoff
+file. `mcp__ccd_session__hand_off_to_session` (`title`, `remaining_plan`) forks this whole conversation, so the
+new chat starts as long as this one: only when a new request interrupts a task in the middle. A card you started and no longer want:
 `mcp__ccd_session__dismiss_task`.
 
 `mcp__ccd_session__start_session`, with `context` "fresh", `use_worktree` false (the prompt below moves
 to the checkout itself), `initiation` "user_asked" on any turn the person's own message started (his standing
-answers: relaunch at 500K «Да, все чаты», 2026-11-12, mark moved from 700K on 2026-12-09; a needed card is started, not left, 2026-12-08), else
+answer: a needed card is started, not left, 2026-12-08; there is no automatic relaunch at a context mark since 2026-12-21), else
 "own_initiative" (the app refuses a start on a turn a background notice or another session started; the tools hook
 `cards.ts` names the card again at his next message, and you start it then with `proposal_id`):
 

@@ -31,7 +31,7 @@ Cyrillic or spaced file name prints as itself, not as octal escapes `git add` ca
 
 The default branch is `git symbolic-ref -q --short refs/remotes/origin/HEAD` without its `origin/`, or
 `main`/`master` when that prints nothing. A local commit there needs no question: it leaves the machine
-only with a push, and the push is what stays asked. A person who wants a branch first says so (in the
+only with a push, and the push guard decides whether that needs the person's word. A person who wants a branch first says so (in the
 request, an earlier answer or their profile), and then the commit goes on a new branch.
 
 ## The message

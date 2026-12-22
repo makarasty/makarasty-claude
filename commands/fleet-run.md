@@ -23,7 +23,7 @@ from a worktree, and the wake loop below would never wake.
 context for every turn of the run, the named sections under half. One section:
 
 ```bash
-awk -v h='## <heading>' 'index($0,h)==1{p=1;print;next} p&&/^## /{p=0} p' "${CLAUDE_PLUGIN_ROOT}/docs/<FILE>.md"
+awk -v h='## <heading>' 'index(\$0,h)==1{p=1;print;next} p&&/^## /{p=0} p' "${CLAUDE_PLUGIN_ROOT}/docs/<FILE>.md"
 ```
 
 ## Missing prerequisites are work, not a refusal
@@ -55,8 +55,9 @@ mostly written for an ordinary chat with a person in it. Split them in two:
 - **How a fleet worker talks and hands work back: this command wins.** A rule like "ask the owner with
   `AskUserQuestion`", "offer a chip for the rest" or "hand off to a fresh chat near the context limit"
   changes how your work travels, and in a fleet it travels through `ask/`, findings, claims and `.done`.
-  Never stop for context on your own: the window is a million tokens, at 700 K the coordinator
-  replaces a queue worker at its next claim, or asks the operator about a brief worker, and either reaches
+  Never stop for context on your own: Claude Code compacts by itself (at about 367 K)
+  and you carry on. Only where the person has set a 1M compaction window: the coordinator replaces a queue
+  worker at 700 K at its next claim, or asks the operator about a brief worker, and either reaches
   you as "retired" (1c). A reminder's number, or a broadcast retire order naming
   other chips, is not yours (2026-10-06: worker 20 quit at 420 K on one meant for 01-05). Only past 850 K
   finish or hand the task back. Project extras that change none of this (a board card) you do at first claim.
@@ -268,9 +269,9 @@ vendor call that costs money, a message to a real person: no answer makes those 
 step as unreached with the reason and take the next one (2026-08-27: a worker held a claim 4m26s to ask
 about a band it could not have written to either way).
 
-**Edit with what you read with.** In the auto permission mode you read with `cat` and `sed -n`, and `Edit`
-then refuses that file ("File has not been read yet"): three round trips, on every run so far [M31]. A file
-the shell read is changed with `sed -i`, a heredoc or a script; `Edit` is for a file this session `Read`.
+**Read with what you edit with.** `Edit` refuses a file only the shell has read ("File has not been read
+yet"): three round trips, on every run so far [M31]. Open the lines you will change with `Read` (offset, limit),
+then `Edit`. Not `sed -i` or a heredoc: the write guards (compiled scripts, secrets) check Edit and Write only.
 
 **Read in batches.** A turn costs a median 3.6-5.0 s of model time whatever it carries, 87-89% of a measured
 run's turns made one tool call, and 46% were a single `sed`, `grep` or `cat` [M36]. Put every read that does not depend on the

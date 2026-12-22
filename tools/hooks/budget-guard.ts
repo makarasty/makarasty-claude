@@ -129,7 +129,8 @@ const SCOPE = /^(-t|-g|-k|--grep|--testnamepattern|--testpathpattern|--test-name
 const WATCH = /^(--watch|--watchall|--watch=true|--ui|--continuous)$/iu
 // The package scripts that are surely the whole suite or the whole typecheck. Any other `test:<x>` (`test:changed`, `test:dom`,
 // `test:rules`) is a project's own scoped or small script, and `check` means lint in one repo and everything in the next.
-const SCRIPT = /^(t|tst|tests?|typecheck|type-check|test:all|test:ci)$/iu
+// `verify` is LifeLines' full typecheck, lint and suite in one; it started beside a live run until 2026-12-22.
+const SCRIPT = /^(t|tst|tests?|typecheck|type-check|test:all|test:ci|verify)$/iu
 const TARGET = /^(test|typecheck|type-check)$/iu
 // `command` and `builtin` are not wrappers: `command -v tsc` looks a tool up, it does not run it.
 const WRAP = new Set(['time', 'nice', 'nohup', 'env', 'cross-env', 'npx', 'bunx', 'pnpx', 'exec', 'sudo', 'stdbuf', 'call', 'xvfb-run', 'dotenv'])
@@ -270,7 +271,7 @@ function analyze(W: string[], live: boolean, ps: boolean, depth = 0, timeout = f
 // PowerShell has no `timeout` prefix; these are the ways to wait on a process or job with a limit.
 const PS_LIMIT = /\b(Wait-Process|Wait-Job|Receive-Job)\b[^\n;|]*-Timeout|\.WaitForExit\(\s*\d|-TimeoutSec/iu
 // Cheap first look: the words a heavy run is made of, so the lexer and the process listing never run for `git status`.
-const MAYBE = /\b(vitest|jest|mocha|ava|playwright|tsc|vue-tsc|pytest|run-many|turbo|gradlew?|cargo|fleet-selftest|tests?|tst|typecheck|type-check|check|check-types)\b|--test\b|\b(npm|pnpm|yarn|bun)\s+t\b/iu
+const MAYBE = /\b(vitest|jest|mocha|ava|playwright|tsc|vue-tsc|pytest|run-many|turbo|gradlew?|cargo|fleet-selftest|tests?|tst|typecheck|type-check|check|check-types|verify)\b|--test\b|\b(npm|pnpm|yarn|bun)\s+t\b/iu
 
 // The files a command writes by heredoc (`> f <<EOF`, `<<EOF > f`) that are test files, with where in the line they are written.
 const HEREDOC_TARGET = /(?<!<)>>?[ \t]*(\S+)[ \t]*<<-?[ \t]*['"]?\w+|(?<!<)<<-?[ \t]*['"]?\w+['"]?[ \t]*>>?[ \t]*([^\s&]+)/gu

@@ -114,7 +114,7 @@ export const afterCompact = (transcript: string): string =>
   `request, an error string, a decision - search that file for it (the Grep tool, or a short node script over ` +
   `the user and assistant lines) rather than guessing or asking again. Never read it whole.`
 
-// Token economy rules, once per main session (SessionStart does not fire in subagents). MAKARASTY_ECONOMY=off drops it.
+// Token economy rules, once per main session (in a subagent SessionStart fires only at its compaction, which leaves them out). MAKARASTY_ECONOMY=off drops it.
 export const economy =
   'Token economy: spawn the narrowest agent (Explore for read-only search; makarasty:fleet-coder for edits and makarasty:fleet-reviewer for review if installed, ' +
   'else general-purpose) and set model and effort on every spawn: a finder Haiku medium, a coder Sonnet high (never medium) or Opus medium, reviewer Opus medium (high for diffs over ~400 lines or ' +
@@ -444,6 +444,12 @@ export const register: Register = (on, options) => {
   // After a compaction the summary drops detail; the conversation is still on disk.
   on('classic.SessionStart', { source: 'compact' }, async ($, e, next) => {
     const out = await next(e)
+    // A subagent's own compaction fires this too, with the parent's transcript_path (85 of 85 seen, 2026-12-22).
+    if (e.agent_id !== undefined) {
+      const own = `${e.transcript_path.replace(/\.jsonl$/u, '')}/subagents/agent-${e.agent_id}.jsonl`
+      const texts = (await findingsOn($)) ? [await findingsFor($), claims, plans, comments] : []
+      return { ...out, additionalContext: [...(out.additionalContext ?? []), afterCompact(own), ...texts] }
+    }
     return withEconomy($, out, e.transcript_path ? [afterCompact(e.transcript_path)] : [])
   })
 
@@ -451,7 +457,7 @@ export const register: Register = (on, options) => {
     on('classic.SessionStart', { source }, async ($, e, next) => withEconomy($, await next(e)))
   }
 
-  // SessionStart does not fire in subagents, and cheap subagents are where the dropped defects showed.
+  // SessionStart fires in a subagent only at its compaction, and cheap subagents are where the dropped defects showed.
   on('classic.SubagentStart', async ($, e, next) => {
     const out = await next(e)
     return (await findingsOn($)) ? { ...out, additionalContext: [...(out.additionalContext ?? []), await findingsFor($), claims, plans, comments] } : out

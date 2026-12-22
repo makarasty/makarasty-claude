@@ -1036,6 +1036,9 @@ async function deliverAnswers($: D, a: { dir: string; root: string; session: str
 
 // The last answer to "is a notify channel configured?" and when it was asked (tick keeps it 10 min).
 let chan = { at: -Infinity, yes: true }
+// An explanation that used up its tokens ends mid-sentence. The item is remembered, or every 15 s tick would ask for it again.
+const EXPLAIN_TOKENS = 600
+const explainCut = new Set<string>()
 export async function tick($: D): Promise<void> {
   const me = await inboxSelf($)
   if (me) {
@@ -1050,10 +1053,12 @@ export async function tick($: D): Promise<void> {
   await deliverOnce($, a).catch(() => undefined)
   for (const it of await openItems($, a)) {
     if (now - it.at < PUSH_AFTER_MS || !(await pushDue($, a.root, it.id, now))) continue
-    if (!has(it.explain)) {
-      const r = await $.model.complete({ model: 'haiku', prompt: explainPrompt(it), maxTokens: 600, timeoutMs: 60000 }).catch(() => undefined)
+    if (!has(it.explain) && !explainCut.has(it.id)) {
+      const r = await $.model.complete({ model: 'haiku', prompt: explainPrompt(it), maxTokens: EXPLAIN_TOKENS, timeoutMs: 60000 }).catch(() => undefined)
+      const cut = r?.isAnswered === true && r.usage.output_tokens >= EXPLAIN_TOKENS
+      if (cut) explainCut.add(it.id)
       // Re-read after the model's wait (up to 60 s): `list` may have renamed the chat meanwhile, and an old copy would undo it.
-      const explain = r?.isAnswered === true ? r.text.trim() : ''
+      const explain = r?.isAnswered === true && !cut ? r.text.trim() : ''
       const cur = explain ? await readItem($, `${a.root}/items/${it.id}.json`) : undefined
       if (cur) await $.fs.write(`${a.root}/items/${it.id}.json`, JSON.stringify({ ...cur, explain }))
     }

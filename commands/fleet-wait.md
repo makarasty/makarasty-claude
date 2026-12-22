@@ -85,8 +85,8 @@ coordinator), a worker's once it crosses `worker_relaunch_k` in `calibration.jso
 nothing (a worker that calls `next` gets exit 13 and a wait loop that ends on `draining-over`). Start no new task;
 let the agents in flight finish and review their reports, because a relaunch stops every subagent, and a fresh
 coordinator cannot adopt one. The loop prints `DRAINED: no task in flight, relaunch by card now, no question` once,
-when no claim is open and work is left: no agent is stopped, so do not ask: update `STATE.md`, relaunch as `docs/RELAUNCH.md` says (call 1 and 2, the coordinator card as `own_initiative`, one notice, a second after 30 minutes unstarted); the click is the consent [M56]. At the next step (`coordinator_handoff_step_k`, 800 by
-default) with claims still open the line says the drain ran out: ask now, with `AskUserQuestion`, and say that the relaunch stops those
+when no claim is open and work is left: no agent is stopped, so do not ask: update `STATE.md`, relaunch as `docs/RELAUNCH.md` says (call 1 and 2, the coordinator card as `own_initiative`, one notice, a second after 30 minutes unstarted); the click is the consent [M56]. At the next step (800 K by
+default: the mark plus `coordinator_handoff_step_k`) with claims still open the line says the drain ran out: ask now, with `AskUserQuestion`, and say that the relaunch stops those
 agents. A `DRAIN TIMED OUT` line (a claim open past `drain_cap_min`, 60 minutes [M57]) is the same ask, now. After a "no", run `fleet.sh undrain <run>`.
 **Your own line, and a brief worker's, you never act on alone**: you do not hand off by chip and you do not
 relaunch without the operator's consent (the click on a coordinator card at `DRAINED`, an answer otherwise). Do what `fleet-plan` section 8b says at that line: at `DRAINED` the card; otherwise `PushNotification`, one `AskUserQuestion` with the numbers and the options (a fourth, "Replace

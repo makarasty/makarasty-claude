@@ -33,9 +33,17 @@ const plan = (n: number, tool: 'TodoWrite' | 'mcp__ccd_turn__update_plan' = 'mcp
   ? { tool, todos: steps(n).map((s) => ({ ...s, activeForm: s.content })) }
   : { tool, items: steps(n), scope: 'first_task' })
 
-test('a plan of three or more steps, in the app or the CLI, carries the shape note', async ($, on) => {
+test('the first plan of three or more steps in a prompt, in the app or the CLI, carries the shape note; a later one does not; a subagent has its own first', async ($, on) => {
+  let turn = 1
   app(on)
+  on('session.turns', () => ({ value: turn }))
+  expect(ctx(await $.tool.call(plan(2)))).not.toContain(PLAN)
   expect(ctx(await $.tool.call(plan(5))).at(-1)).toBe(PLAN)
+  expect(ctx(await $.tool.call(plan(3, 'TodoWrite')))).not.toContain(PLAN)
+  const sub = { ...plan(3, 'TodoWrite'), agentId: 'a1' }
+  expect(ctx(await $.tool.call(sub)).at(-1)).toBe(PLAN)
+  expect(ctx(await $.tool.call(sub))).not.toContain(PLAN)
+  turn = 2
   expect(ctx(await $.tool.call(plan(3, 'TodoWrite'))).at(-1)).toBe(PLAN)
 })
 

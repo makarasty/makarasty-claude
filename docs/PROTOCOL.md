@@ -413,8 +413,8 @@ holds none; `next` refuses a second claim (exit 2, naming the held one), except 
 paused until someone resumes it.
 `fleet.sh contexts <run>` lists every session's context size and marks the ones over `coordinator_handoff_k`
 (the coordinator) or `worker_relaunch_k` (a worker) with `OVER`; both are 700 (K) as shipped, the operator's
-choice: auto-compaction starts a little past 900K, and the ask at 700K, repeated every
-`coordinator_handoff_step_k` (100), leaves room to write state and stop workers. `fleet.sh ctx` prints a
+choice for a 1M compaction window (without one Claude Code compacts at about 367K first): the ask at 700K, repeated
+every `coordinator_handoff_step_k` (100), leaves room to write state and stop workers. `fleet.sh ctx` prints a
 line when one crosses a mark, once per mark per session.
 
 ## Brief format

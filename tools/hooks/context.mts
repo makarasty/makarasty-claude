@@ -9,7 +9,7 @@
 // Context, not quota, is the limit people hit: over 2026-09, 208 of 533 chats passed 400k tokens and 94
 // passed 600k. At 400k the reminder came too often for the operator's taste on 1M-context models, so since
 // makarasty-tools 1.5.5 it fired at 600k, since 1.5.6 at 700k, and since 1.20.116 at 500k (owner, 2026-12-09) [M113];
-// auto-compaction starts a little past 900k.
+// auto-compaction runs at about 367k on the default 400k window, so these marks fire only with a larger window set.
 //
 // The size is the last main-chain assistant turn's input + cache read + cache creation tokens, read from
 // the tail of the transcript. The first reminder fires at MAKARASTY_HANDOFF_AT (default 500000), again

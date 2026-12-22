@@ -303,7 +303,7 @@ review; then report the commit sha.
 
 | Step | Maximum economy (default) | Balanced | Spend for speed |
 |---|---|---|---|
-| Coder | Sonnet, effort `high`, never `max` or `medium`; diagnosis, judgement, design: Opus | Sonnet `high`; Opus on root, design | Opus `high` |
+| Coder | Sonnet, effort `high`, never `max` or `medium`; diagnosis, judgement, design: Opus | Sonnet `high`; Opus `medium` on root, design | Opus `medium` |
 | Reviewer, the verdict | Opus `medium` on every code task; `high` when the diff is over about 400 changed lines or touches security, auth or permissions, money or data deletion [M51] | Opus `high` | Opus `high` |
 | Commit, `STATE.md` update, reading a log or a large file | Haiku `[mech]` | Haiku `[mech]` | Haiku `[mech]` |
 | Merge (worktrees, opt-in only) | Sonnet `[exec]` | Sonnet `[exec]` | Sonnet `[exec]` |
@@ -380,7 +380,7 @@ slot with `sh "$f" paused "$r" NN`. The hooks hold every subagent of yours while
    `owns:` are its predecessor's to continue.
 3. Re-arm the watch. No messages to send: there are no worker chats.
 
-**Relaunch at the 700 K mark.** Only you cross it; every subagent starts fresh. `COORDINATOR CONTEXT` starts a drain: spawn nothing and let the agents in flight finish.
+**Relaunch at the 700 K mark**, only where the person has set a 1M compaction window; else Claude Code compacts at about 367 K first and you carry on. Only you cross it; every subagent starts fresh. `COORDINATOR CONTEXT` starts a drain: spawn nothing and let the agents in flight finish.
 At `DRAINED` (nothing in flight, work left) do not ask: run `fleet.sh relaunch` **naming no chips** (it pauses) yourself,
 update `STATE.md` (the pause holds every subagent), offer the one coordinator card (`own_initiative`) and notify the
 operator once; the click is the consent [M56], and a card not started in 30 minutes gets one more notice. Ask once,

@@ -1,7 +1,7 @@
 ---
 description: "Strips AI tics from writing so it reads as a person wrote it; also an on/off reply mode. unslop, de-AI, humanize this / очеловечь, убери нейростиль, сделай живее, без воды. Not UI look (antislop) or English for others (say)."
 argument-hint: on | off | status | <text, file path, or nothing to rewrite the last reply>
-allowed-tools: Bash(node:*), Bash(cat:*)
+allowed-tools: Bash(node:*), Bash(cat:*), Write
 ---
 
 The core rules live in `${CLAUDE_PLUGIN_ROOT}/hooks/unslop.txt`. The mode's hook and this command both
@@ -31,9 +31,10 @@ of the README, not the toggle.
 1. Read `${CLAUDE_PLUGIN_ROOT}/hooks/unslop.txt` (the core rules) and
    `${CLAUDE_PLUGIN_ROOT}/hooks/unslop-catalog.md` (the full tell list, the guard, the technical carve-out).
    Only this rewrite reads the catalog.
-2. Pasted text or the last reply: save the original first, so the scanner can read it. Run
-   `cat > "${TMPDIR:-/tmp}/unslop-${CLAUDE_CODE_SESSION_ID:-x}-orig.md" <<'UNSLOP_EOF'`, the text, then `UNSLOP_EOF` on its own line (the session id keeps two chats apart). Save the
-   rewrite to `unslop-<id>-new.md` the same way.
+2. Pasted text or the last reply: save the original first, so the scanner can read it: with the Write tool, to
+   `unslop-<session id>-orig.md` in the session's scratchpad or the system temp dir (the id keeps two chats
+   apart; a shell heredoc can eat backslashes, and the fact-lock would compare against a damaged text). Save
+   the rewrite to `unslop-<session id>-new.md` the same way.
 3. Run `node "${CLAUDE_PLUGIN_ROOT}/hooks/unslop-scan.mts" <file>` to mark the tells; add `--outward` when the text leaves the machine (a letter, an issue, a post), which also marks a closing summary, a named feeling and an even rhythm. If node says it cannot
    find that script, the scanner is absent: mark the tells by hand from the catalog, skip the scanner steps,
    and say in one line that it did not run.

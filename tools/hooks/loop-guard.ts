@@ -8,6 +8,9 @@ import { must } from './narrow.mts'
 // lost hooks worker starts it empty, which only delays a note.
 export const NOTE_A = 'This exact command failed 3 times with the same output. Stop retrying it: read the error, change the approach, or ask the user.'
 export const NOTE_B = 'These two commands keep taking turns and both fail with the same output each time (3 rounds). Stop alternating between them: read the errors, change the approach, or ask the user.'
+// The guards' refusals are written for the main chat; in a subagent there is no one to answer the question they ask for.
+export const ALONE = 'You are a subagent: nobody can answer you here. Leave out only this step, finish the rest, and name it in your report.'
+const ASKS = /\bask\b|`!`/iu
 
 const KEEP = 10 // calls remembered per loop
 const SESSIONS = 50 // loops remembered; the least recently used one goes first
@@ -103,7 +106,8 @@ export const register: Register = on => {
     if (ran.deny !== undefined) {
       // A refusal by a guard is a failing outcome, its text the output. It carries no context: the note rides on the text.
       const note = observe(stateFor(id), call, { isError: true, text: ran.deny }, at)
-      return note != null && note !== '' ? { ...ran, deny: ran.deny + '\n' + note } : ran
+      const deny = note != null && note !== '' ? ran.deny + '\n' + note : ran.deny
+      return { ...ran, deny: e.agentId !== undefined && ASKS.test(deny) ? deny + '\n' + ALONE : deny }
     }
     const note = observe(stateFor(id), call, { isError: ran.isError === true, text: ran.text ?? '' }, at)
     return note != null && note !== '' ? { ...ran, context: [...(ran.context ?? []), note] } : ran

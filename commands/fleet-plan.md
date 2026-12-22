@@ -15,8 +15,7 @@ and a brief naming a screen the project does not have becomes a question in `ask
 Stop for exactly two things, because neither can be produced by working harder: a **credential or account
 only the operator can provide**, and a **reserved control** that would cost money or reach a real person.
 
-A person reads this chat and only this chat, so write for them, not for a parser. If the
-`makarasty-tools` plugin is installed, `/makarasty-tools:unslop on` does it for you.
+A person reads this chat and only this chat, so write for them, not for a parser.
 
 Split the mission in `$ARGUMENTS` into a queue, then run it from this chat by `docs/ONECHAT.md`: one fresh
 background subagent per task, in the main checkout. That is the default. Separate worker chats, one chip
@@ -531,7 +530,7 @@ You are the one session the whole run depends on, and the one nothing restarts. 
   resolution included**, exist only with opt-in worktrees (the agent merges the branch into the
   integration branch, resolves what conflicts, runs the scoped checks and returns one verdict line and the
   resulting commit): pass `model: "sonnet"` and start the description with `[exec]`: a merge on Opus cost
-  $8.29 and 62 calls against $1.69 and 28 on Sonnet [M39]. A review keeps the task's `verdict-model`, or
+  \$8.29 and 62 calls against \$1.69 and 28 on Sonnet [M39]. A review keeps the task's `verdict-model`, or
   the `pace:` line's, as above. Keep the verdicts, the decisions and the status lines. Read
   `fleet.sh status` and `fleet.sh contexts` output, the reviewer's verdict and the `ask/` files, never a
   diff, a log or a findings file. Every tool result you read stays in your context for the rest of the run,

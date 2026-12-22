@@ -177,8 +177,9 @@ else, which is what makes a reply one turn.
 ### Setup
 
 Read `call/CALL.md`, every `call/facts/*.md`, and `call/log.md` if it exists. Nothing else - not the
-script, not the project's source. Turn on `/makarasty-tools:unslop on` when that plugin is installed, and
-hold its rules either way: no opening, no summary, no hedge stacked on hedge. Then say, in both
+script, not the project's source. Then read `<plugin>/tools/hooks/unslop.txt` when it exists and
+follow it in this chat (not `/makarasty-tools:unslop on`, which switches the mode on for every chat): no opening, no
+summary, no hedge stacked on hedge. Then say, in both
 languages, that you are ready, and name the answers to bring home.
 
 ### The reply

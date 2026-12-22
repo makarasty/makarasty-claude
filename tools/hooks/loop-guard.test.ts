@@ -1,5 +1,5 @@
-import { expect, test } from 'claude-code/testing'
-import { NOTE_A, NOTE_B, callOf, fresh, normalize, observe, stateFor, type Call } from './loop-guard.ts'
+import { expect, mock, test } from 'claude-code/testing'
+import { ALONE, NOTE_A, NOTE_B, callOf, fresh, normalize, observe, stateFor, type Call } from './loop-guard.ts'
 
 const sh = (input: string): Call => ({ tool: 'Bash', input })
 const fail = (text: string) => ({ isError: true, text })
@@ -47,6 +47,21 @@ test('a number that matters, or a difference past the first 2 KB, is a different
 test('a call a guard refuses three times in a row counts as failing, the note rides on the refusal', () => {
   const t = sh('git stash')
   expect(run([[t, fail('Blocked by git-guard')], [t, fail('Blocked by git-guard')], [t, fail('Blocked by git-guard')]])).toEqual([null, null, NOTE_A])
+})
+
+test('hook: a refusal that says to ask tells a subagent nobody can answer; the main chat and a refusal without "ask" stay as they are', async ($, on) => {
+  let deny = 'Blocked: ask the person to run it.'
+  mock.env(on, {})
+  mock.clock(on, { now: 1_000_000 })
+  on('session.id', () => ({ value: 'alone' }))
+  on('tool.call', () => ({ deny }))
+  const main = { tool: 'Bash' as const, command: 'ls' }, sub = { ...main, agentId: 'a1' }
+  expect(await $.tool.call(main)).toEqual({ deny })
+  expect(await $.tool.call(sub)).toEqual({ deny: `${deny}\n${ALONE}` })
+  deny = 'Blocked: run it as `!` in the prompt.'
+  expect(await $.tool.call(sub)).toEqual({ deny: `${deny}\n${ALONE}` })
+  deny = 'Blocked: the task is masked.'
+  expect(await $.tool.call(sub)).toEqual({ deny })
 })
 
 test('a different error text is a different outcome', () => {

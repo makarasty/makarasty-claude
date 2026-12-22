@@ -807,7 +807,7 @@ appendFileSync(log, JSON.stringify(a) + '\\n')
 if (a[0] === '--bg') { const d = ${JSON.stringify(join(tmp, 'projects', 'C--fake'))}; mkdirSync(d, { recursive: true })
   writeFileSync(d + '/${bgSid}.jsonl', [{ type: 'assistant', message: { content: [{ type: 'text', text: 'Working on it' }] } }, { type: 'assistant', isSidechain: true, message: { content: [{ type: 'text', text: 'a subagent' }] } }, { type: 'assistant', message: { content: [{ type: 'text', text: 'Video ready: C:/out/kitty.mp4' }] } }].map((e) => JSON.stringify(e)).join('\\n') + '\\n')
   console.error('Starting background service…'); console.log('backgrounded · abcd1234 · ' + a[a.indexOf('--name') + 1]) }
-else if (a[0] === 'agents') { const first = !existsSync(polls); writeFileSync(polls, 'x'); console.log(JSON.stringify([{ id: 'abcd1234', sessionId: '${bgSid}', kind: 'background', state: first ? 'working' : 'done', status: first ? 'busy' : 'idle' }])) }
+else if (a[0] === 'agents') { const first = !existsSync(polls); writeFileSync(polls, 'x'); console.log(JSON.stringify([{ id: 'abcd1234', sessionId: '${bgSid}', kind: 'background', state: first ? 'working' : (process.env.FAKE_STATE ?? 'done'), status: first ? 'busy' : 'idle' }])) }
 `)
   appendFileSync(join(root, 'said.jsonl'), `${JSON.stringify({ at: Date.now(), session: 'telegram', via: 'telegram', text: 'сделай ролик про рыжего кота для шортс' })}\n`)
   rmSync(join(root, 'jobs'), { recursive: true, force: true })
@@ -820,6 +820,14 @@ else if (a[0] === 'agents') { const first = !existsSync(polls); writeFileSync(po
   check('its final message (the last main-thread text of its transcript) goes to his Telegram; the job keeps the session id', jobFile()?.['state'] === 'done' && jobFile()?.['sid'] === bgSid && jobFile()?.['bg'] === 'abcd1234' && readFileSync(sink, 'utf8').includes('<b>cat short</b> | Video ready:') && readFileSync(sink, 'utf8').includes('kitty.mp4') && !readFileSync(sink, 'utf8').includes('a subagent'), JSON.stringify(jobFile()) + readFileSync(sink, 'utf8').slice(-300))
   const bo = spawnSync(process.execPath, [cli, 'job-open', str(jobFile()?.['id'])], { env: benv, encoding: 'utf8' })
   check('job-open of a finished background job opens its session id (here: no app window, exit 1)', bo.status === 1 && bo.stdout.includes('no running app window'), bo.stdout + bo.stderr)
+  for (const [state, name, said] of [['failed', 'dog short', 'ролик про весёлую собаку для шортс'], ['stopped', 'owl short', 'ролик про сонную сову для шортс']] as const) {
+    appendFileSync(join(root, 'said.jsonl'), `${JSON.stringify({ at: Date.now(), session: 'telegram', via: 'telegram', text: said })}\n`)
+    rmSync(join(root, 'jobs'), { recursive: true, force: true })
+    const fj = spawnSync(process.execPath, [cli, 'job', tmp, name, '--said', said], { env: { ...benv, FAKE_STATE: state }, encoding: 'utf8' })
+    for (let i = 0; i < 80 && jobFile()?.['state'] === 'running'; i++) await new Promise((done) => { setTimeout(done, 250) })
+    const got = readFileSync(sink, 'utf8')
+    check(`a job whose session ended ${state} is reported as failed, its half-way message not sent as the result`, fj.status === 0 && jobFile()?.['state'] === 'failed' && got.includes(`<b>${name}</b>`) && !got.includes(`<b>${name}</b> | Video ready:`), fj.stdout + fj.stderr + JSON.stringify(jobFile()) + got.slice(-300))
+  }
 } finally {
   rmSync(tmp, { recursive: true, force: true })
 }

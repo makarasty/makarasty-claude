@@ -354,7 +354,7 @@ Cyrillic in the page's own labels.
 
 ## 4. Blind reader (acceptance)
 
-A page is done when a reader without your context understands it. Give one fresh agent (Sonnet) the `.md` path and
+A page is done when a reader without your context understands it. Give one fresh agent (`model: "sonnet"`, `effort: "high"`) the `.md` path and
 nothing about your work. If it needs to know who the reader is, give it a card written only from the person's own
 messages and profile (their company, people, products), never from this work and never a term the page explains [M84].
 Ask, in the page's language:
@@ -413,7 +413,7 @@ folder under the system temp dir for this task (it holds the PNGs, `blocks.jsonl
      `javascript_tool` BEFORE you edit. No selector: the visible viewport (the body clipped to
      innerWidth x innerHeight, scroll undone). With a selector: that whole element, however tall.
    - Edit. Wait on the condition that means rendered (a selector present, a flag flipped), not on a sleep.
-   - The before-shot comes before the edit. If the edit is already made (a caller such as `finish`, or "покажи
+   - The before-shot comes before the edit. If the edit is already made (a caller such as `ship`, or "покажи
      скриншотами" after the fact), the baseline is still required: build the old state and shoot it there (see
      "The baseline" below). Never skip it because the edit came first.
    - Run `snippet ... NN-after` the same way, in the same viewport and theme.
@@ -429,7 +429,7 @@ folder under the system temp dir for this task (it holds the PNGs, `blocks.jsonl
      `getBoundingClientRect`, and multiply every coordinate by the shot scale.
      `--files` stays in `blocks.jsonl` for the chat and never reaches the page; keep paths out of `--title`, `--what` and
      `--note` too (the report shell warns when a question names one). The page shows each block's two shots in its viewer,
-     «Было» left and «Стало» right, as a curtain by default, and a click opens them full screen.
+     «Было» left and «Стало» right, side by side by default with Curtain one click away, and a click opens them full screen.
    - Readable shots: `report` crops both shots of a block to the same rectangle, the `--box` marks plus 64 px
      of context (at least 480x270, inside the shot), and moves the marks to the crop (`crop-<N>-before.png`,
      `crop-<N>-after.png` in `<dir>`; the full shots stay in `<dir>`). A whole 1440-wide
@@ -491,7 +491,7 @@ re-render by html-to-image, not a pixel capture, so a pixel-exact claim needs th
 
 ### Related
 
-`/makarasty-tools:hold` (step 7), `blindtest` and `finish` can call this skill for UI changes; the caller
+`/makarasty-tools:hold` (step 7), `blindtest` and `ship` can call this skill for UI changes; the caller
 wires that. The report is in the person's language: `report --lang en` for a person who does not write Russian
 (the default is Russian), and the titles and notes you write in that language too.
 

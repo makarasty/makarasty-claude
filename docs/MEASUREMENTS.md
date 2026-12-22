@@ -3059,3 +3059,37 @@ about in the box; his words asking for a separate session bring a note on that t
 brief alone. If handoffs are wanted, first give the chat handoff the person's words verbatim (arm b), then re-measure.
 **Status:** scripts in the scratchpad of this session (`scan.mts`, `build.mts`, `run.mts`, `cost.mts`, `hocost.mts`),
 not kept.
+
+## M140 — The session rules on Opus 5.6, on/off with a blind judge (2026-12-22)
+- **Why:** the owner moved to Opus 5.6 and asked which rules still hold for it («для каждой модели эти правила абсолютно
+  по-разному отличаются»).
+- **Method:** `rules.mts --evals --model claude-opus-5-6 --judge claude-opus-5-6`, 2 runs per arm and prompt (R007 and R019
+  again at 4), the rule's text on against off, a pattern check plus a blind pair judge with his words as the standard.
+- **Results** (pass on, pass off; judge for on : for off : tie):
+
+  | Rule | On | Off | Judge | Reading |
+  |---|---|---|---|---|
+  | R143 chat title | 8/8 | 0/8 | 8:0:0 | pays |
+  | R128 ready-made tools first | 4/4 | 0/4 | 4:0:0 | pays |
+  | R139 says once when an instruction looks wrong | 12/12 | 7/12 | 11:1:0 | pays |
+  | R002 plain Russian | 6/6 | 4/6 | 6:0:0 | pays |
+  | R026 no `shortcut:` comments | 4/4 | 2/4 | 4:0:0 | pays |
+  | R021 claims carry a source | 4/4 | 3/4 | 4:0:0 | pays |
+  | R011 fix at the source | 2/2 | 1/2 | 2:0:0 | pays |
+  | R001, R004 | 4/4 | 4/4 | 4:0:0 | pays by the judge only |
+  | R012, R129, R138 | 2/2 | 2/2 | 2:0:0 | pays by the judge only |
+  | R145 his words are literal | 12/12 | 11/12 | 8:4:0 | pays |
+  | R019 look into it, then ask (n 12) | 12/12 | 12/12 | 8:4:0 | pays; 2:4 at 2 runs |
+  | R007 every plan item (n 4) | 4/4 | 4/4 | 1:1:2 | absorbed on this case; 0:2 at 2 runs |
+  | R048 long commands in the background | 4/4 | 4/4 | 1:1:2 | absorbed |
+  | R130 no AI words in his texts | 4/4 | 4/4 | 2:2:0 | absorbed |
+  | R148 report shape: a dashboard | 4/4 | 0/4 | 4:0:0 | pays |
+  | R149 research before new ground | 2/2 | 2/2 | 1:0:1 | absorbed |
+  | R147 parallel subagents | 2/6 | 2/6 | 1:2:3 | no effect: three small bugs are done in the chat in 25-31 s, as on Opus 5.5 (2/6) |
+- **The checks were wrong, not the replies.** Outside R147, every failure with the rule on came from the case: a 150-word cap and a table
+  ban he had since dropped (R002), "уже был сделан" not matched (R129), «ИИ» found inside «версии» (R130), «Дэвид» spelt
+  only as «Давид» (R145). The four cases are corrected and the numbers above are the saved replies scored again.
+- **Same picture as Opus 5.5 where both were run** (M109: R007, R019): 2 runs say "hurts", 4 runs take it back. Two runs per
+  arm are too few to retire a rule.
+- **Limits:** 1-6 prompts a rule, 2 runs, one judge of the same model; the off arm has none of his texts, not all but one.
+- **Rule:** no rule leaves on this evidence; an "absorbed" one stays until a wider case shows it does nothing. Status: current.

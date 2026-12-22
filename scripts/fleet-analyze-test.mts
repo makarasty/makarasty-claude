@@ -427,7 +427,20 @@ const rn = caseRun('advisor with no model', jsonl([
 ]));
 if (rn) {
   check('null model: both counted', [rn.tokens.workers_parent.msgs, rn.tokens.workers_parent.out], [2, 117]);
-  check('null model: named, priced from the fallback row', rn.prices.price_assumed_from, { '(no model id)': 'claude-opus-5-5' });
+  check('null model: named, priced from the fallback row', rn.prices.price_assumed_from, { '(no model id)': 'claude-opus-5-6' });
+}
+
+// Opus 5.6 and Sonnet 5.6 have rows of their own: nothing is assumed for them.
+const r56 = caseRun('5.6 rows', jsonl([
+  user(T(0), 'go'),
+  asst(T(1), 'v1', 'claude-opus-5-6', { output_tokens: 1000, cache_read_input_tokens: 1000 }, ok({}), 'end_turn'),
+  asst(T(2), 'v2', 'claude-sonnet-5-6', { output_tokens: 1000, cache_read_input_tokens: 1000 }, ok({}), 'end_turn'),
+]));
+if (r56) {
+  check('5.6: priced', r56.tokens.workers_parent.cost, (1000 * 20 + 1000 * 0.2 + 1000 * 10 + 1000 * 0.1) / 1e6, 1e-9);
+  check('5.6: priced from their own rows', r56.prices.price_assumed_from, {});
+  const t56 = spawnSync(process.execPath, [script, join(root, '.fleet', `case${caseN}`)], { encoding: 'utf8', env });
+  check('5.6: the report guesses no price', [t56.status, t56.stdout.includes('PRICE GUESSED')], [0, false]);
 }
 
 // #2084: the 5m/1h split of a cache write covered only the first part of an advisor turn; the advisor's own write was lost.

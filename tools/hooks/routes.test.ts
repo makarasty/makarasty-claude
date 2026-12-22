@@ -87,6 +87,9 @@ test('briefs that already say where they end, or list files and questions, are n
     'Hand back: per part done or not done.', 'Read-only. Max 1200 words, strongest first.', 'Ответ мне (последнее сообщение) — до 40 строк.'])
     expect([line, briefLacksDone('Check:\n1. a thing\n2. b thing\n3. c thing\n' + line)]).toEqual([line, false])
   expect(briefLacksDone('Check:\n1. a thing\n2. b thing\n3. c thing\nDo not edit any file.')).toBe(true)
+  // Seven session briefs of 2026-12-22 closed inside their last bullet; the same verb about the work itself is no end.
+  expect(briefLacksDone('Rules:\n- Fix the login form.\n- Add a test for it.\n- Commit on your branch. Finish with a report in Russian: what was done item by item.')).toBe(false)
+  expect(briefLacksDone('Rules:\n- Fix the login form.\n- Add a test for it.\n- Finish the report page and close the dialog with a button.')).toBe(true)
   const msg = briefDeny(STILL_REFUSED)
   expect(msg).toContain('Done when: Review plugin alpha for hooks; Review plugin beta for hooks; Review plugin gamma for hooks - each done')
   const ran = world(on)

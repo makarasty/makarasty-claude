@@ -7,7 +7,8 @@ coordinators' transcripts (no summary) at call 1 of step 3 and again at call 2.
 
 ## One chat
 
-Only the coordinator crosses the 700 K mark: every subagent starts fresh per task, so there is no
+The 700 K mark is reached only where the person has set a 1M compaction window; else Claude Code compacts at about 367 K first.
+Only the coordinator crosses it: every subagent starts fresh per task, so there is no
 `WORKER CONTEXT` line and no worker to replace. `COORDINATOR CONTEXT` starts a drain (`fleet.sh next` and `dispatch` hand out nothing; let the agents in flight
 finish). **At `DRAINED` (nothing in flight, work left) you do not ask**: no agent is stopped, so steps 2 to 4 run at once and the click on the coordinator card is the consent [M56]. **Ask** (step 1) only at `DRAIN TIMED OUT` (a claim open past `drain_cap_min`, 60 minutes [M57]) or when
 the drain ran out at the next step: both stop agents. When the operator asks for a relaunch, that is the consent too.
@@ -45,7 +46,7 @@ directory.
 2. Ask **one** `AskUserQuestion`, in the operator's language, with the numbers in it. Say what you
    propose: pause the run; a fresh coordinator; fresh workers for the chips over the mark, named; the
    other workers keep running after the resume. For example: "Coordinator at 720K, worker 03 at 710K;
-   auto-compaction starts a little past 900K. Relaunch: pause the run, a fresh coordinator and fresh
+   auto-compaction comes at about 967K. Relaunch: pause the run, a fresh coordinator and fresh
    workers 03 and 05, the rest keep running." Options: **"Relaunch now (recommended)"**, **"Only the
    coordinator"**, **"Not now"**. **When only workers are over their mark, add a fourth, "Replace workers
    NN only"** (name them), and recommend that one: the coordinator keeps its seat and context. On "Not

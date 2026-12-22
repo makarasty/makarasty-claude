@@ -19,7 +19,10 @@ thing it owes.
 
 ## Input
 
-Every `*.jsonl` in the run directory you were given, plus every `*.blocked`, `*.done` and `*.notes.md`.
+Every numbered `NN.jsonl` in the run directory you were given, plus every `*.blocked`, `*.done` and
+`*.notes.md`. `backlog.jsonl`, `skipped.jsonl` and `unreached.jsonl` are not input findings: the merge script
+wrote them from the same ones. When `backlog.jsonl` exists its groups are the dedupe: annotate and rank them,
+do not regroup.
 
 A worker with findings but neither `.done` nor `.blocked` is still running: list it as outstanding and do
 not merge its file, because a JSONL read mid-append gives a torn last line.

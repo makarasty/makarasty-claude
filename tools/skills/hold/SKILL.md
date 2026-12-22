@@ -94,7 +94,8 @@ worktree", "без вопросов") decide the route and are not asked again.
 5. **Reuse what the project has**: its own button, popup, table, skeleton and spacing primitives; no new
    global style overrides.
 6. **Fan out**: one subagent per group (groups sharing a file run in one agent), `model: "sonnet"`,
-   `effort: "high"`. Its prompt is the paths of the verbatim `NN.md` files and their `img/` screenshots,
+   `effort: "high"` (a group that changes UI: `model: "opus"`, `effort: "medium"` where the project's rules say
+   Opus builds UI). Its prompt is the paths of the verbatim `NN.md` files and their `img/` screenshots,
    never your paraphrase, plus the shared piece and the done-when.
 7. **Review each item against its own record**: a reviewer (`model: "sonnet"`, `effort: "high"`) gets the
    same verbatim text and screenshot, checks that the named cause, files and tests exist, and for a visual

@@ -11,7 +11,7 @@ import { asList, asRec, errMsg, isRec, num, parse, str } from '../../../../lib/j
 import type { Rec } from '../../../../lib/json.mts';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-const SONNET = 'claude-sonnet-5-5';
+const SONNET = 'claude-sonnet-5-6';
 const OPUS = 'opus';
 const REQUEST = 'Add recurring tasks (daily, weekly on given weekdays, monthly on a day) and per-user reminders before the due time. Keep existing behaviour. The interface is specified in README.md.';
 const ARCH = 'First, as a senior software architect, design this change for this codebase (modules, data model, interfaces, edge cases, how it fits the existing structure) and write the design to DESIGN.md. Then implement it. ';

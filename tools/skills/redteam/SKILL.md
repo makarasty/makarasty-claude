@@ -35,7 +35,8 @@ OS (their profile, `<config dir>/makarasty/profile.md`, or a machine file it nam
   is dropped. A code defect needs the input that breaks it.
 - Effort, time and migration cost are not findings: agents do the work. Judge by whether it works, what
   it breaks, what it costs at run time, and safety. No style or naming preferences.
-- Attackers stay read-only and run no command. No whole-repo typecheck and no whole test suite: the judge
+- Attackers stay read-only: they may run commands that only read (a count, a grep, `git log`), never one
+  that changes anything. No whole-repo typecheck and no whole test suite: the judge
   may do at most one scoped run, after checking that no other test or typecheck is live on the machine,
   with a hard timeout of about twice its normal time; a timeout is reported, never retried.
 

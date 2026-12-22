@@ -20,8 +20,8 @@ process with a live parent.
 
 ## Relaunch at the mark, by asking once, not at the wall and not on your own
 **Relaunch at the mark, by asking once, not at the wall and not on your own.** The marks are the
-operator's, set 2026-10-06: auto-compaction starts a little past 900 K, so you are asked at 700 K, and
-again at 800 K, which leaves room to write the state and stop the workers. The watch prints
+operator's, set 2026-10-06 for a 1M compaction window (without one Claude Code compacts at about 367 K first and
+no mark is reached): you are asked at 700 K, and again at 800 K, which leaves room to write the state and stop the workers. The watch prints
 `COORDINATOR CONTEXT <n>K` when your context crosses `coordinator_handoff_k` in `calibration.json` (700 as
 shipped, repeating every `coordinator_handoff_step_k`, 100, so the second line comes at 800), and a
 `WORKER CONTEXT NN` line when a worker crosses `worker_relaunch_k` (700); `fleet.sh contexts <run>` lists

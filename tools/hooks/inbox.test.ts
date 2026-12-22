@@ -13,7 +13,7 @@ const plain = (p: string): string => p.replace(/^[A-Za-z]:/u, '').replaceAll('\\
 const Q = 'Какую базу взять для отчётов?'
 const QUESTIONS = [{ question: Q, header: 'База', multiSelect: false, options: [{ label: 'Postgres', description: 'та, что уже в проекте' }, { label: 'SQLite', description: 'файл рядом с отчётом' }] }]
 
-function world(on: On, o: { on?: boolean; session?: string; self?: string; children?: string[]; now?: number; noChannel?: boolean; watched?: boolean; env?: Record<string, string>; failWrite?: (path: string) => boolean; dropPrompt?: () => boolean } = {}) {
+function world(on: On, o: { on?: boolean; session?: string; self?: string; children?: string[]; now?: number; noChannel?: boolean; watched?: boolean; env?: Record<string, string>; failWrite?: (path: string) => boolean; dropPrompt?: () => boolean; explained?: () => number } = {}) {
   const disk = new Map<string, string>()
   if (o.on !== false) disk.set('/cfg/makarasty/inbox.on', 'x')
   if (o.watched !== false) disk.set('/cfg/makarasty/inbox/reports/on/local_aaaa', '2026-11-18T00:00:00Z') // he named it (follow); his own chats are not watched
@@ -73,7 +73,7 @@ function world(on: On, o: { on?: boolean; session?: string; self?: string; child
   })
   const contexts: string[] = [] // what the hook added to a prompt the person typed
   on('prompt.submit', (_$, e) => { submitted.push(e.text); contexts.push(...((e as { context?: readonly string[] }).context ?? [])); return o.dropPrompt?.() === true ? { drop: 'refused' } : { text: e.text } })
-  on('model.complete', () => ({ value: { isAnswered: true as const, text: 'Чат делает выгрузку и спрашивает, какую базу взять.', usage: { input_tokens: 1, output_tokens: 1, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 } } }))
+  on('model.complete', () => ({ value: { isAnswered: true as const, text: 'Чат делает выгрузку и спрашивает, какую базу взять.', usage: { input_tokens: 1, output_tokens: o.explained?.() ?? 1, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 } } }))
   const items = () => [...disk.keys()].filter((k) => k.startsWith('/cfg/makarasty/inbox/items/')).map((k) => itemOf(must(disk.get(k))))
   // The inbox chat's `inbox.mts answer`: the first answer file wins.
   const inboxAnswers = (id: string, body: object) => { disk.set(`/cfg/makarasty/inbox/answers/${id}.json`, JSON.stringify({ id, at: 1, by: 'inbox', ...body })); wake?.() }
@@ -162,6 +162,18 @@ test('after 2 minutes an open item gets a plain explanation and one push', async
   await w.until(() => w.cli.some((c) => c[0] === 'push'), 'push')
   expect(must(w.items()[0]).explain).toContain('спрашивает')
   expect(w.cli.filter((c) => c[0] === 'push')).toEqual([['push', 'chatA~toolu_4']])
+})
+
+test('an explanation cut at the token cap is dropped and not asked for again', async ($, on) => {
+  let asked = 0
+  const w = world(on, { noChannel: true, explained: () => { asked++; return 600 } }) // no channel: the item stays due on every tick
+  await $.tool.call({ tool: 'mcp__ccd_turn__wrap_up', recap: 'r', ask: 'Удалить старые отчёты?', actions: [{ label: 'Да' }], tool_use_id: 'toolu_cut' })
+  await w.clock.advance(3 * 60e3)
+  await w.until(() => w.cli.some((c) => c[0] === 'channels'), 'channels asked')
+  await w.clock.advance(60e3)
+  await new Promise((r) => { setTimeout(r, 50) })
+  expect(must(w.items()[0]).explain).toBeUndefined()
+  expect(asked).toBe(1)
 })
 
 // His Telegram messages go to the headless inbox (telegram.ts), never into the inbox chat: a working Opus chat paid a turn

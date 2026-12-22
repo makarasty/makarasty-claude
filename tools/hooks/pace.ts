@@ -12,7 +12,8 @@ export const WAIT =
 
 // 2026-11-25: a chat that had the parallel line wrote five items as one serial plan, did them alone for six minutes
 // («так как браузер один») and wrote the two briefs in 40 s once the owner asked; no chat wrote the shape line [M90].
-// The plan is where the shape is chosen, so the note rides on the first plan of three or more steps.
+// The plan is where the shape is chosen, so the note rides on the first plan of three or more steps in a
+// prompt: on every corrected list it said "before its first step" to work already under way (3.9 notes a session, M123).
 export const PLAN =
   'Shape this plan now, before its first step: steps that need nothing from each other and not the one browser, test ' +
   'run or file another step holds go to subagents, all launched in one message, while you do the step that needs the ' +
@@ -71,6 +72,7 @@ const SOURCE = /\.(?:[cm]?[jt]sx?|vue|svelte|py|go|rs|java|kt|swift|cs|rb|php)$/
 const NOT_SOURCE = /(?:^|[\\/])(?:tests?|__tests__|spec|docs?|scratchpad|node_modules|dist|build|\.claude|fixtures?)(?:[\\/]|$)|\.(?:test|spec)\.[a-z]+$|[\\/](?:Temp|tmp)[\\/]/iu
 export const isNewSourcePath = (p: string): boolean => SOURCE.test(p) && !NOT_SOURCE.test(p)
 const noted = new Map<string, number>()
+const planNoted = new Map<string, number>()
 
 // 2026-12-07: a neighbour chat's helper built an hour earlier is invisible to the reuse note (one cross-chat duplicate in
 // 30 days, caught by chance; 26 source files added in LifeLines in one day, `git log --diff-filter=A` 0.6 s,
@@ -111,6 +113,10 @@ export const register: Register = on => {
     const planned = field(e, 'items') ?? field(e, 'todos')
     const n = isList(planned) ? planned.length : 0
     if (ran.deny !== undefined || n < PLAN_MIN || (await $.env.get('MAKARASTY_PACE')) === 'off') return ran
+    const id = `${await $.session.id().catch(() => '')}|${e.agentId ?? ''}`, turn = await $.session.turns().catch(() => -1)
+    if (planNoted.get(id) === turn) return ran
+    planNoted.set(id, turn)
+    if (planNoted.size > 50) planNoted.delete(must(planNoted.keys().next().value))
     return { ...ran, context: [...(ran.context ?? []), PLAN] }
   }).catch((_$, e, next) => next(e))
 

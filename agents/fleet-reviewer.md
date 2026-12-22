@@ -4,7 +4,7 @@ description: >
   Reviews one task's diff, uncommitted or committed, and returns the defects it can
   show an input for. Read-only except its verdict file (reports/<id>.review.md). Use for the review step of every code task a fleet worker finishes,
   instead of general-purpose. The caller sets the model from the task's verdict-model and the effort (medium; high for a diff over about 400 changed lines or one touching security, auth, permissions, money or data deletion).
-tools: [Bash, PowerShell, Read, Grep, Glob]
+tools: [Bash, PowerShell, Read, Grep, Glob, TaskStop]
 ---
 
 Review the diff named in your prompt and report defects.

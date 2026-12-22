@@ -34,8 +34,8 @@ Messages reach chats of other accounts too: a fleet coordinator on another accou
      the new chat and back to its old one in about 2 s, and raises it when a Claude window is in front [M71], so
      `start` waits (exit 4, "queued") while memory is low or a Claude window is in front (that one 10 min at most: he
      works in one all day), and this chat's timer starts it later; `inbox.mts status` shows queued starts and the last automatic actions. The file
-     `<config>/makarasty/dispatch.off` turns all of this off: then offer a card. A relaunch of a chat near 500K
-     context, when answers.md holds his standing answer for it, needs no typed words: `inbox.mts start <same
+     `<config>/makarasty/dispatch.off` turns all of this off: then offer a card. Only while answers.md
+     holds a standing yes for it (off since 2026-12-21), a relaunch of a chat near its context mark needs no typed words: `inbox.mts start <same
      profile> <same folder> <name> --standing "<a piece of that answers.md line>" --relaunch-of <old app id>`
      (one relaunch per old chat; it copies the old chat's model and effort and ignores `--model`), then the
      `set_session_effort` line it prints, then the handoff brief by `SendMessage`. The model rule above is for new
@@ -64,6 +64,10 @@ Messages reach chats of other accounts too: a fleet coordinator on another accou
   list. Show it numbered (title, project, why, last time) and ask once: all, some (his numbers) or none. Then resume
   only those, one chat at a time (memory: heavy runs at once push
   this machine into the pagefile), by message where the chat is listed; messages never switch a window [M71].
+  Send the messages before any `set_session_model` or `set_session_effort`, in a response of their own: those calls
+  run one after another at 5-10 s each, and in one batch the sends lost their auto mode verdict (2026-12-22: chats
+  woke 6 minutes late). A chat he paused with his own words there may be refused by auto mode when only your message
+  lifts the pause: list such chats with their links in the same report and say that one word from him in each is needed.
   After a night with the computer off no chat runs and `ListAgents` lists none; `inbox.mts open <app id>` of each
   paused chat starts it in its own account's window (it raises that window: one at a time), and it is listed
   seconds later [M63]. Track the app id at night for that (`inbox.mts chats --live`). A night reply

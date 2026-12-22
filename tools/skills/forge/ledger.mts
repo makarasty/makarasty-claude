@@ -4,7 +4,8 @@
 //   node ledger.mts             check (exit 1 on a failure): every tool on disk has one row and every row a tool, every
 //                               proof names an entry that exists, a useful or noisy status rests on a measurement, and the
 //                               README tables are what docs/LEDGER.json renders to; rows whose tool changed after the row
-//                               was last checked are listed to re-judge (a warning, not a failure)
+//                               was last checked are listed to re-judge (a warning, not a failure); a command or SKILL.md
+//                               with an unescaped `$` before a digit fails too
 //   node ledger.mts --write     rewrite the README tables from docs/LEDGER.json, then check
 //   node ledger.mts --selftest
 //
@@ -186,6 +187,13 @@ export function splice(readme: string, table: string): string | undefined {
     return b < 0 || e < b ? undefined : readme.slice(0, b) + table + readme.slice(e + END.length);
 }
 
+// Claude Code puts the command's first arguments in place of `$0`, `$1` ... in a command or skill text, `$8.29` included
+// (2026-11-13: a handoff's awk got a word of the request for `$1`). One backslash keeps the literal, two do not. An
+// argument that is meant stands alone in a code span: `$1`.
+export function bareArgs(text: string): number[] {
+    return text.split('\n').flatMap((line, i) => (/(?<!(?<!\\)\\)\$\d/u.test(line.replace(/`\$\d`/gu, '')) ? [i + 1] : []));
+}
+
 // Rows whose tool has a commit dated after the row's checked date.
 function stale(l: Ledger, tools: ReadonlyMap<string, readonly string[]>): string[] {
     const since = l.tools.map((r) => r.checked).filter((d) => d !== '').sort()[0];
@@ -226,6 +234,10 @@ function main(argv: readonly string[]): number {
     const bad = problems(l, tools, known());
     const now = readFileSync(readmePath, 'utf8');
     if (splice(now, table) !== now) bad.push(`README.md tables differ from ${LEDGER}: run node tools/skills/forge/ledger.mts --write`);
+    for (const [id, [p = '']] of tools) {
+        const f = id.startsWith('skill:') ? `${p}SKILL.md` : id.startsWith('cmd:') ? p : '';
+        if (f !== '') for (const n of bareArgs(readFileSync(join(REPO, f), 'utf8'))) bad.push(`${f}:${n}: an unescaped $ before a digit is replaced by the command's argument; write \\$`);
+    }
     const old = stale(l, tools);
     if (old.length > 0) console.log(`ledger: ${old.length} row(s) whose tool changed after the row was checked; re-judge them and update checked:\n  ${old.join('\n  ')}`);
     if (bad.length > 0) {
@@ -250,6 +262,9 @@ function selftest(): void {
     assert.ok(t.includes('a \\| b') && t.includes('| ❔ | `x` |') && t.includes('| не доказано |'), 'pipes escaped, empty proof says не доказано');
     assert.equal(splice(`a\n${BEGIN} x -->\nold\n${END}\nb`, 'T'), 'a\nT\nb');
     assert.equal(splice('no markers', 'T'), undefined);
+    assert.deepEqual(bareArgs("ok\nawk '$1>5'\ncost $8.29\ntwo \\\\$1"), [2, 3, 4], 'a bare $ before a digit is caught, a doubled backslash too');
+    assert.deepEqual(bareArgs("awk '\\$1>5' costs \\$8.29, $ARGUMENTS and ${X}"), [], 'an escaped one passes');
+    assert.deepEqual(bareArgs('Migrate the `$0` component to `$1`.'), [], 'a real argument, alone in a code span, passes');
     console.log('ledger.mts selftest done');
 }
 

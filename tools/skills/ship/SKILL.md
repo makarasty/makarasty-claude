@@ -15,7 +15,7 @@ step 0, no push, and the reply commit.md gives.
 
 **Arguments.** `all`, `mine`, `review`, `tag`, `tag <name>` and `notes` are keywords only as separate words; every
 other word is a branch, with a remote prefix (`origin/x`, any name `git remote` lists) stripped. A word
-that is both a keyword and an existing branch: ask which. Nothing given: commit, then push a work branch; the default branch is asked once (step 4). A request that
+that is both a keyword and an existing branch: ask which. Nothing given: commit, then push; the default branch too, unless the push guard asks (step 4). A request that
 only says to push ("запушь", "залей") skips step 1 unless the uncommitted files are this chat's own.
 
 **Guardrails.** Pushes are fast-forward only (never `--force`, `--force-with-lease` or `+refspec`) and every
@@ -192,12 +192,12 @@ clean after.
 
 ## 4. Push
 
-The push guard lets a plain `git push <remote> <branch>` of a work branch run on its own. A push to the
-default branch, one with no branch named, a tag or any other flag needs the person's own word in this
-turn: a typed "push" / "запушь", or a yes to a question that names the push. Invoking ship, even with no
-arguments, is not that word (the guard reads only what the person typed). So a request that said to push
-settles it; without one, ask once with AskUserQuestion (branch, remote, the commits it sends) before the
-first push to the default branch (commit.md says how to find it). Name the remote and branch in the
+The push guard lets a plain `git push <remote> <branch>` run on its own: a work branch always, the default
+branch when the person has already allowed pushes to that repository. So do not ask first: run it. When the
+guard blocks it (a repository not allowed yet, a tag, no branch named, another flag) and the request did not
+say to push, ask once with AskUserQuestion (branch, remote, the commits it sends); the yes lets it run and is
+remembered for the repository. Invoking ship is not that word: the guard reads only what the person typed.
+A request not to push wins. Name the remote and branch in the
 command: `git push origin <branch>`, with `-u` when there is no upstream. Read the output:
 
 - `! [rejected] ... (fetch first)` or `(non-fast-forward)`: the remote moved. `git fetch`, step 2's
@@ -223,7 +223,7 @@ Done when `git status -sb` shows neither `ahead` nor `behind`, and the CI runs o
   <reason>" and finish; that is not a failure of this step.
 - Find the runs of the pushed commit, not the branch's latest: `gh run list --commit <sha> --json
   databaseId,name,status,conclusion`. Right after a push the list is often empty, so wait for it without a turn per look and
-  without a foreground `sleep` (the harness blocks one): start a Monitor (or a `run_in_background` Bash command) on an
+  without a foreground `sleep` (it holds the chat): start a Monitor (or a `run_in_background` Bash command) on an
   until-loop that runs that `gh run list --commit <sha>` every 10 s and prints the list when it is not `[]`, giving up
   after 60 s. Still empty: "no CI run appeared for this commit (CI not visible or not configured)"; that is never
   "green".
@@ -234,12 +234,12 @@ Done when `git status -sb` shows neither `ahead` nor `behind`, and the CI runs o
   end, and the reply is not written, before every run has finished or timed out.
 - Report each run's name and conclusion. A red run is fixed in the same task: `gh run view <id> --log-failed`, fix,
   commit, push, look again, at most 3 rounds; then report the run still red with its failing lines. A fix push
-  follows the rule above: a work branch pushes, the default branch needs the person's word.
+  follows the rule above: a work branch pushes, the default branch too, unless the guard asks.
 
 ## 5. Tag
 
 Only with `tag`, after the push: `git tag -a <name> -F -` with the notes as the message, then
-`git push origin <name>`. A tag push needs the person's word like any other (step 4); if the guard refuses it,
+`git push origin <name>`. A tag push always needs the person's word (step 4); if the guard refuses it,
 ask once.
 
 After a merge of branches, one line offers `/makarasty-tools:prune` for the local branches and worktrees that are now merged; it never touches the remote.

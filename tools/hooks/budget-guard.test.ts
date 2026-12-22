@@ -15,7 +15,7 @@ const HEAVY = ['vitest run', 'vitest', 'npx vitest run', 'npx --yes vitest run -
   'node scripts/fleet-selftest.mts', 'node scripts/fleet-selftest.mts --jobs 2', 'cd app && npm test', 'git status; npm test', 'env CI=1 npm test',
   'vitest --changed', 'vitest run --changed', 'vitest --changed HEAD~1', 'vitest run --changed main', 'npx vitest run --changed origin/main', 'npm test -- --changed origin/main', 'npm test -- --changed HEAD~1', 'npx vitest --changed', 'npx vitest run --changed=HEAD~1', 'npm test -- --changed', 'npm run test -- --changed', 'pnpm test --changed',
   'timeout 900 npm test', 'FOO=1 vitest run', 'bash -c "npm test"', 'sh -lc "cd x && vitest run"', 'cmd /c "npm test"', 'echo $(npm test)', '(npm test)', 'time npm run typecheck',
-  'if true; then npm test; fi', 'tsc --noEmit 2>&1 | tail -5', 'npm test | tee out.log']
+  'if true; then npm test; fi', 'tsc --noEmit 2>&1 | tail -5', 'npm test | tee out.log', 'npm run verify', 'cd app && npm run verify 2>&1 | tail -5']
 
 // Scoped, informational or not a verify run at all.
 const SCOPED = ['vitest run src/x.test.ts', 'vitest run auth', 'vitest related src/a.ts', 'vitest run --changed src/a.test.ts', 'vitest --changed a.spec.ts', 'vitest run --changed HEAD~1 src/a.test.ts', 'vitest run --changed src/', 'npm run test:changed', 'vitest run -t "login works"', 'vitest run --project unit', 'npx vitest run packages/a',
@@ -27,7 +27,7 @@ const SCOPED = ['vitest run src/x.test.ts', 'vitest run auth', 'vitest related s
   'turbo run test --filter=web', 'turbo run build', 'nx run-many -t test --projects=a', 'nx run web:test', 'nx affected -t test', './gradlew :app:test', './gradlew test --tests FooTest', './gradlew tasks',
   'cargo test -p core', 'cargo test my_test', 'cargo test --lib', 'cargo build', 'cargo --version', 'pytest tests/test_a.py', 'pytest -k login', 'pytest tests/', 'pytest --co', 'python -m pytest tests/a.py',
   'node --test src/a.test.js', 'node --test --test-name-pattern=login', 'node x.js', 'node scripts/fleet-selftest.mts --help', 'node -e "console.log(1)"',
-  'git status', 'git commit -m "fix: test the check"', 'echo "npm test"', 'ls -la', 'npm install', 'npm ci', 'pnpm install', 'npm run dev', 'npm run build', 'npm run lint', 'npm run start',
+  'git verify-commit HEAD', 'npm run verify:docs', 'echo "npm run verify"', 'git status', 'git commit -m "fix: test the check"', 'echo "npm test"', 'ls -la', 'npm install', 'npm ci', 'pnpm install', 'npm run dev', 'npm run build', 'npm run lint', 'npm run start',
   'yarn build', 'bun install', 'bun run dev', 'cat tsconfig.json', 'grep -r tsc src', 'python script.py', 'cargo run', 'gradlew assemble', 'timeout 60 node server.js']
 
 test('heavy: finds every whole-repo run, wherever it hides in the line', () => {

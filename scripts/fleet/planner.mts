@@ -560,7 +560,7 @@ function chips(c: Ctx, args: string[]): number {
   // The id the app's model menu uses, as `get_session` prints it. A tier alias never equals what a worker
   // reports, so every `whoami` would stop on it.
   if (wmodel && wmodel !== 'none' && !wmodel.startsWith('claude-')) {
-    err(`--model '${wmodel}' is not a model id: pass it as get_session prints it (claude-opus-5-5), or none to drop the wish\n`); return 2;
+    err(`--model '${wmodel}' is not a model id: pass it as get_session prints it (claude-opus-5-6), or none to drop the wish\n`); return 2;
   }
   // Only medium or high: the operator's rule of 2026-11-12 (docs/MODELS.md, Reasoning effort).
   if (weffort === 'any') weffort = '';

@@ -116,8 +116,8 @@ interface Price extends Rates { long?: Rates & { over: number } }
 
 // THE model table: the next model release is one new row here and one line in docs/MODELS.md.
 // List prices in $ per million tokens, from https://platform.claude.com/docs/en/about-claude/pricing
-// (read 2026-11-30). Cache writes are 1.25x (5 minute) and 2x (1 hour) of input; cache read is 0.1x of input
-// except Fable 5.1 and later (0.025x) and Opus 5.5 / Sonnet 5.5 (0.05x). ESTIMATES: what the tokens would
+// (read 2026-12-22). Cache writes are 1.25x (5 minute) and 2x (1 hour) of input; cache read is 0.1x of input
+// except Fable 5.1 and later (0.025x) and Opus and Sonnet 5.5 and 5.6 (0.05x). ESTIMATES: what the tokens would
 // cost on the API at list price, not what a subscription is billed. Override with --prices, a JSON object
 // of the same shape keyed by model-id prefix. A row may carry a `long` tier for requests over a prompt length (Haiku 5.5). An id with no row is priced from the newest row of its family
 // (claude-<family>-...) and named in the report, see priceOf.
@@ -125,6 +125,7 @@ const PRICES: Record<string, Price> = {
   'claude-fable-5-2': { in: 8, out: 40, cr: 0.2, w5m: 10, w1h: 16 },
   'claude-fable-5-1': { in: 10, out: 50, cr: 0.25, w5m: 12.5, w1h: 20 },
   'claude-fable-5': { in: 10, out: 50, cr: 1, w5m: 12.5, w1h: 20 },
+  'claude-opus-5-6': { in: 4, out: 20, cr: 0.2, w5m: 5, w1h: 8 },
   'claude-opus-5-5': { in: 4, out: 20, cr: 0.2, w5m: 5, w1h: 8 },
   'claude-opus-5': { in: 5, out: 25, cr: 0.5, w5m: 6.25, w1h: 10 },
   'claude-opus-4-8': { in: 5, out: 25, cr: 0.5, w5m: 6.25, w1h: 10 },
@@ -133,6 +134,7 @@ const PRICES: Record<string, Price> = {
   'claude-opus-4-5': { in: 5, out: 25, cr: 0.5, w5m: 6.25, w1h: 10 },
   'claude-opus-4-1': { in: 15, out: 75, cr: 1.5, w5m: 18.75, w1h: 30 },
   'claude-opus-4': { in: 15, out: 75, cr: 1.5, w5m: 18.75, w1h: 30 },
+  'claude-sonnet-5-6': { in: 2, out: 10, cr: 0.1, w5m: 2.5, w1h: 4 },
   'claude-sonnet-5-5': { in: 2, out: 10, cr: 0.1, w5m: 2.5, w1h: 4 },
   'claude-sonnet-5': { in: 2, out: 10, cr: 0.2, w5m: 2.5, w1h: 4 },
   'claude-sonnet-4-6': { in: 3, out: 15, cr: 0.3, w5m: 3.75, w1h: 6 },
@@ -144,7 +146,7 @@ const PRICES: Record<string, Price> = {
     long: { over: 100000, in: 0.5, out: 2.5, cr: 0.05, w5m: 0.625, w1h: 1 } },
   'claude-haiku-4-5': { in: 1, out: 5, cr: 0.1, w5m: 1.25, w1h: 2 },
 };
-const FALLBACK_MODEL = 'claude-opus-5-5'; // a family with no row at all
+const FALLBACK_MODEL = 'claude-opus-5-6'; // a family with no row at all
 const unpriced = new Map<string, string>(); // model id -> the row its price was assumed from
 const NO_MODEL = '(no model id)'; // a record whose model is null or missing is counted, and named as unpriced
 
@@ -1161,7 +1163,7 @@ async function main(): Promise<void> {
   }
   if (report.recommendations.length) { L.push('recommendations:'); for (const r of report.recommendations) L.push(`  - ${r}`); }
   const assume = [`prices are list-price estimates from the table in fleet-analyze (docs/MODELS.md), cache writes 1.25x/2x input`];
-  if (unpriced.size) assume.push(`PRICE GUESSED, no row for these models (the newest row of the family, else Opus 5.5): ${[...unpriced].map(([m, row]) => `${m} -> ${row}`).join(', ')}`);
+  if (unpriced.size) assume.push(`PRICE GUESSED, no row for these models (the newest row of the family, else ${FALLBACK_MODEL}): ${[...unpriced].map(([m, row]) => `${m} -> ${row}`).join(', ')}`);
   if (badLines) assume.push(`${badLines} unreadable lines skipped`);
   L.push(`note: ${assume.join('; ')}; subagent output tokens partly estimated (chars/4)`);
   process.stdout.write(L.join('\n') + '\n');

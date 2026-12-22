@@ -110,8 +110,8 @@ sees what the last letter or the last call got wrong.
 
 Then run the gate yourself, `node ${CLAUDE_PLUGIN_ROOT}/scripts/fleet-call.mts check .fleet/<run-id> --stale <days>`,
 and put the page in front of the operator: `SendUserFile` with `display: render` on
-`.fleet/<run-id>/call/script.html`. Publish it with the `Artifact` tool only when Q6 said so; the page
-carries the project's numbers and identifiers, and that decision stays the operator's.
+`.fleet/<run-id>/call/script.html`. Publish it with the `Artifact` tool only when the operator chose the
+artifact in the round (where the page goes); the page carries the project's numbers and identifiers, and that decision stays the operator's.
 
 Report, in this order: the page's path or link, the questions by block with the facts each cites, the
 traps, the measured facts the gate listed as stale, and one sentence about what comes next: open a fresh
@@ -123,7 +123,8 @@ The run's `call/` directory is the whole context. Do exactly what `docs/CALL.md`
 says, and nothing it does not say:
 
 1. Read `call/CALL.md`, every `call/facts/*.md`, and `call/log.md` if it exists. Read nothing else.
-2. `/makarasty-tools:unslop on` when that plugin is installed. Its rules hold either way.
+2. Read `${CLAUDE_PLUGIN_ROOT}/tools/hooks/unslop.txt` when it exists and follow it in this chat. Do not run
+   `/makarasty-tools:unslop on`: it switches the mode on for every chat.
 3. Say you are ready, in both languages, and name the answers to bring home. Then wait.
 4. Every message from the operator gets the two-block reply from `docs/CALL.md`: the read language on
    top with the source tag, the speak language below, one sentence per line, numbers as words. Nothing

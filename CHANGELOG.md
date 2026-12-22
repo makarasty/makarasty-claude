@@ -1,5 +1,34 @@
 # Changelog
 
+## makarasty-tools 1.20.201 — 2026-12-22
+
+Harness audit for Opus 5.6 (Anthropic's prompt-audit and harness-audit guides, a scan of real chats, [M140]).
+
+- **A subagent that compacts is told so as a subagent.** It got the main chat's rules (commit, push, ask the person) and the
+  parent's transcript path, 85 of 85 seen since 2026-12-11. Now: its own transcript and the findings, claims, plans and
+  comments texts only.
+- **Guards know when nobody can answer.** A refusal that says "ask the person" tells a subagent to leave out that step and name
+  it in the report.
+- **The plan-shape note comes once per prompt**, not on every list update (453 notes in 117 sessions, [M123]).
+- budget-guard counts `npm run verify` as a heavy run. An inbox explanation cut at its token cap is dropped. A Telegram job
+  whose session ended failed or stopped is reported as failed. A brief that says "Finish with a report" says where it ends.
+- **A literal `$1` in a skill or command survives.** Claude Code replaced it with the command's arguments, which broke handoff's
+  filter for untracked files over 1 MB. All are escaped, and `ledger.mts` fails on a new one.
+- Skill texts follow the owner's current rules: ship pushes without asking unless the push guard blocks it, handoff starts a
+  fresh chat rather than a fork, the 500K relaunch is marked off everywhere, report names Side by side as the default view.
+- Inbox morning resume: messages go before model and effort switches; chats he paused himself are listed for one word from him.
+- Rule bench: a locked temp folder no longer loses the whole run; four cases whose checks were wrong are corrected
+  (R002, R129, R130, R145); R020 retired, R163 looks where its text lives now.
+
+## makarasty 1.18.35 — 2026-12-22
+
+- Opus 5.6 and Sonnet 5.6 have their roster and price rows, so `fleet-analyze` prints no PRICE GUESSED for them.
+- Opus coders run at `medium` in every table. Compaction at about 367K is named for all current models; the 700K and 850K marks
+  apply only where a 1M compaction window is set.
+- `fleet-run`: the doc reader's `$0` is escaped (it became the brief's path and awk failed); workers open with Read what they
+  change with Edit. Triage reads only numbered findings, the reviewer can stop its own background runs, and fleet-plan and
+  fleet-call no longer switch unslop on for every chat.
+
 ## makarasty-tools 1.20.200 — 2026-12-21
 
 `handoff` and `unfinished` pointed "chats read only to commit" at the `commit` skill, which 1.20.188 folded into `ship`;

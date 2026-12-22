@@ -1,5 +1,5 @@
 ---
-description: "Agents with no code access try plain tasks on the live screen or mockups like a first-time user; re-run after fixes. blind test the UI, is it clear / слепой тест, глазами новичка, понятен ли экран. Not for screenshots (proof)."
+description: "Agents with no code access try plain tasks on the live screen or mockups like a first-time user; re-run after fixes. blind test the UI, is it clear / слепой тест, глазами новичка, понятен ли экран. Not for screenshots (report)."
 argument-hint: [screen or route] [tasks in plain words] [--fix]
 ---
 

@@ -687,6 +687,15 @@ function gitIn(dir: string, args: readonly string[]): Promise<void> {
     });
 }
 
+// A child of the finished run can still hold its folder on Windows: on 2026-12-22 one EPERM here lost 40 minutes of results.
+function dropTemp(dir: string): void {
+    try {
+        rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
+    } catch (e) {
+        console.error(`  left behind: ${dir} (${e instanceof Error ? e.message : String(e)})`);
+    }
+}
+
 async function runOne(c: EvalCase, p: Prompt, armName: ArmName, i: number, o: Opts): Promise<RunRow> {
     const arm = c.arms[armName];
     const cwd = mkdtempSync(join(tmpdir(), 'rules-run-'));
@@ -718,8 +727,8 @@ async function runOne(c: EvalCase, p: Prompt, armName: ArmName, i: number, o: Op
         console.error(`  [${c.id}/${p.id}] ${armName}#${i} ${sc.pass ? 'pass' : `FAIL ${sc.why.join(',')}`} ${Math.round(row.ms / 1000)}s`);
         return row;
     } finally {
-        rmSync(cwd, { recursive: true, force: true });
-        rmSync(`${cwd}-args`, { recursive: true, force: true });
+        dropTemp(cwd);
+        dropTemp(`${cwd}-args`);
     }
 }
 
@@ -744,7 +753,7 @@ async function judge(c: EvalCase, p: Prompt, on: RunRow, off: RunRow, o: Opts): 
         if (b === 'TIE') return { winner: 'tie', why };
         return { winner: (b === 'X') === flip ? 'off' : 'on', why };
     } finally {
-        rmSync(cwd, { recursive: true, force: true });
+        dropTemp(cwd);
     }
 }
 

@@ -1010,7 +1010,9 @@ function jobRun(id: string): number {
   } catch {
     // no transcript tree
   }
-  const ok = row !== undefined && (row['state'] !== 'working' || row['status'] === 'waiting') && out.trim() !== ''
+  // The states are working, blocked, done, failed and stopped (code.claude.com/docs/en/agent-view, 2026-12-22); a failed or stopped
+  // job left a half-way message, not a result.
+  const ok = row !== undefined && !/^(?:failed|stopped)$/u.test(str(row['state'])) && (row['state'] !== 'working' || row['status'] === 'waiting') && out.trim() !== ''
   const opened = prof !== undefined && bg !== undefined ? openInApp(prof, sid) === true : false
   const head = `<b>${escHtml(str(j['name']))}</b>\n`
   const tail = opened ? `\n${note(t(lang(), 'jobOpened'))}` : ''

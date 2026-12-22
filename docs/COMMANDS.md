@@ -1,6 +1,6 @@
 # Writing this plugin's commands
 
-Every fleet command here is a file in `commands/` (the tools plugin's `commit` and `say` below are skills under `tools/skills/`, which follow the same rules), which Claude Code reads with the same frontmatter as a skill.
+Every fleet command here is a file in `commands/` (the tools plugin's `ship` and `say` below are skills under `tools/skills/`, which follow the same rules), which Claude Code reads with the same frontmatter as a skill.
 This page is what an author has to know before adding or editing one. Two of the rules below were broken in
 this repository, and neither break was visible from reading the file that broke it.
 
@@ -25,7 +25,7 @@ that stays harmless until somebody tidies the frontmatter to match it.
 comply, and the failure looks like the model refusing to work. A command once did this: it told the model
 to run another operator-only command when a precondition was missing. The shape that works is to print the line for
 the operator and stop. Anything a command tells the model to invoke - `fleet-init`, `fleet-wait`,
-`fleet-collect`, `/makarasty-tools:unslop` - must be a command without the flag.
+`fleet-collect` - must be a command without the flag.
 
 ## `allowed-tools` is a pre-approval, not a restriction
 
@@ -51,7 +51,7 @@ Two consequences:
   command does first and when to reach for it second.
 - **A command with `disable-model-invocation` has a human-facing description**: the operator reads it in
   the `/` menu and no model matches against it. Trigger phrases in one are wasted words. A command without
-  the flag is the opposite - `commit` and `say` carry the phrasings people actually type, in both
+  the flag is the opposite - `ship` and `say` carry the phrasings people actually type, in both
   languages, because that is what makes them fire.
 - **`argument-hint`** is autocomplete text. Omit it when the command takes no arguments, as `fleet-init`
   and `fleet` do.
@@ -59,7 +59,7 @@ Two consequences:
   work is stating the model each task wants in the task file, and each lane's model through `fleet.sh chips
   --model` (`docs/MODELS.md`, "Switching a worker"), not in the command that writes it.
 - **Aim for under 500 lines** and push reference material into `docs/`, which every command here
-  does through its first paragraph. Two are over today: `fleet-plan` (597 lines) and `fleet-run` (570);
+  does through its first paragraph. Two are over today: `fleet-plan` (602 lines) and `fleet-run` (597);
   `fleet-plan`'s coordinator procedures (relaunch, crash recovery) live in `docs/fleet-plan-coordinate.md` for that reason.
 - **`commands/` is the legacy location and still supported.** The documentation recommends
   `skills/<name>/SKILL.md` for new work, which would keep every invocation name identical and add support

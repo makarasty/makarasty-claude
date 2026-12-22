@@ -86,8 +86,8 @@ Windows hook traps, for anyone writing a hook or a background process (the perso
   the index and makes the commit another chat runs in the same checkout fail.
 - A UserPromptSubmit hook first recognises a prompt a machine sent (an agent's message, a task notification) and
   returns at once: such text is not the person talking, and it arrives many times a session.
-- A hook never injects text addressed to the model that the person did not write (promotions, hints, "you should"):
-  the model cannot tell it from the person's own instruction and acts on it.
+- A hook that adds text for the model says which plugin it is from, and never promotes a product or poses as the
+  person: the model cannot tell unmarked text from the person's own instruction and acts on it.
 - A hook answers from a snapshot already on disk, within a soft budget of about 1.5 s, and takes no lock that every
   chat shares: one slow or stuck hook stalls every open chat at once.
 
@@ -101,9 +101,10 @@ Windows hook traps, for anyone writing a hook or a background process (the perso
   trigger it.
 - **Triggering**: `node "${CLAUDE_SKILL_DIR}/route.mts" <arms.json> <cases.json>` runs each request headless and
   reads which skill the model called first; `route-cases.json` beside it holds 259 phrases, near-miss negatives and
-  regression cases for this repo's skills. Usage is in the script's header; about $0.07 a run on Sonnet.
+  regression cases for this repo's skills. Usage is in the script's header; about \$0.07 a run on Sonnet.
 - `claude plugin eval` for graded cases with tool-call checks. On native Windows only cases that grant no
   Bash or PowerShell run, and it needs `ANTHROPIC_API_KEY` set; suites that grant a shell need WSL2.
+  Not on the operator's machine: no API key there; use `ab.mts` and `route.mts`.
 - `/skill-doctor` for the listing cost of every skill and the ones never used; `/doctor` for the rest.
 - A cold read: one small agent reads only the tool and returns the questions it would still need answered.
   Answer them in the tool, not in chat.

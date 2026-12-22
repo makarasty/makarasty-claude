@@ -48,7 +48,7 @@ parents of the live sessions' `cwd`s and the git repos one level below them.
 
 **Call 1**: the census in Bash, then the top ten memory users and the junctions in PowerShell.
 
-- Census (Bash): `node "$(ls -d ~/.claude/plugins/cache/makarasty/makarasty/*/ | sort -V | tail -1)scripts/fleet-load.mts" --leftovers`
+- Census (Bash): `f="${CLAUDE_PLUGIN_ROOT}/../scripts/fleet-load.mts"; [ -f "$f" ] || f="$(ls -d ~/.claude/plugins/cache/makarasty/makarasty/*/ | sort -V | tail -1)scripts/fleet-load.mts"; node "$f" --leftovers`
   (never `--kill` here). Without it (the makarasty plugin is not installed), also list by hand: only bash, sh, cmd, powershell, node or python processes at least ten
   minutes old, whose parent is gone or younger than them, whose command line carries `.claude/shell-snapshots`
   or `Temp/claude/<project>/<uuid>/` of a session that is not live, and that point into no live fleet run.
