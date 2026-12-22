@@ -5,7 +5,7 @@
 // Exit 0 = every check passed.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { codexArgs, describe, findCli, limitsFromLine, limitsFromRpc, merge, namesPrivate, newestImage, overBudget, parseArgs, parseEvents, pickModel, privateRepo, privateRoots, promptLeak, promptPoints, readLimits, reserved, runMedia, serversOff, sessionUsage } from './codex.mts';
@@ -209,6 +209,29 @@ try {
     const a = codexArgs('ask', opts(['--cwd', plain]), 'gpt-x', 'high', 'last.md', false, [repo]);
     assert.ok(a.some((x) => x.startsWith('developer_instructions=') && x.includes('Never open, list or search') && x.includes(JSON.stringify(repo).slice(1, -1))));
     assert.ok(!codexArgs('ask', opts([]), 'gpt-x', 'high', 'last.md', true, [repo]).join(' ').includes('Never open'), 'a run with no tools needs no fence');
+  });
+  check('a junction into a private repo is private, by the folder it is in and as a project of its own', () => {
+    const desk = join(tmp, 'desk');
+    mkdirSync(desk);
+    symlinkSync(join(repo, 'src'), join(tmp, 'into-src'), 'junction');
+    symlinkSync(repo, join(desk, 'linked'), 'junction');
+    assert.match(privateRepo(join(tmp, 'into-src')) ?? '', /patient data/u);
+    const roots = privateRoots(desk);
+    assert.ok(roots.includes(join(desk, 'linked')), roots.join());
+    assert.equal(namesPrivate('what is in desk/linked?', roots), join(desk, 'linked'));
+  });
+  check('a long run of letters is searched in linear time', () => {
+    const run = 'A'.repeat(2e5);
+    const t = Date.now();
+    mask(run);
+    assert.equal(promptLeak(run, true), undefined);
+    assert.ok(Date.now() - t < 10e3, `${Date.now() - t} ms`);
+  });
+  check('a repo that says it in .claude/CLAUDE.md is private too', () => {
+    const d = join(tmp, 'dotclaude');
+    mkdirSync(join(d, '.claude'), { recursive: true });
+    writeFileSync(join(d, '.claude', 'CLAUDE.md'), 'Holds patient records.\n');
+    assert.match(privateRepo(d) ?? '', /patient records/u);
   });
   // Built at run time so this file holds no token-shaped literal for the secret guard to stop.
   const token = `ghp_${Array.from({ length: 36 }, (_, i) => 'Zq8Lr2Vt7Kp4Nw9Hs3Jd6Fb1Gm5Xc0QyWu'.charAt((i * 7) % 34)).join('')}`;

@@ -4,7 +4,10 @@
 const BLOCKS = [
   /<system-reminder\b[^>]*>(?:(?!<system-reminder\b)[\s\S])*?(?:<\/system-reminder\s*>|$)/giu,
   /<pasted[_-]content\b[^>]*\/>/giu,
-  /<pasted[_-]content\b[^>]*>[\s\S]*?(?:<\/pasted[_-]content[^>]*>|$)/giu,
+  // A paste closes only with its own id: the pasted text may hold a closing tag of its own, and what follows it is
+  // still the paste, not his words.
+  /<pasted[_-]content\b[^>]*?\sid="([^"]*)"[^>]*>[\s\S]*?(?:<\/pasted[_-]content\s+id="\1"\s*>|$)/giu,
+  /<pasted[_-]content\b(?![^>]*\sid=)[^>]*>[\s\S]*?(?:<\/pasted[_-]content[^>]*>|$)/giu,
   /<ide_[a-z_]+\b[^>]*>[\s\S]*?(?:<\/ide_[a-z_]+>|$)/giu,
   /\[Pasted text #\d+[^\]]*\]/gu,
 ]

@@ -70,18 +70,20 @@
             size: () => m.size, get: (k) => m.get(k) ?? 0, total: () => [...m.values()].reduce((a, b) => a + b, 0),
         };
     };
+    const familyOf = (cs) => { const [first = ''] = cs.fontFamily.split(','); return first.replace(/["']/gu, '').trim(); };
     // Inline style lives on HTML, SVG and MathML elements alike; the bare Element type does not carry it.
     const inline = (el) => el instanceof HTMLElement || el instanceof SVGElement || el instanceof MathMLElement ? el.style : null;
     // Colour: `rgb(a)` in, {r,g,b,a} out; relative luminance and contrast as WCAG defines them.
     const parse = (c) => {
-        const m = (c ?? '').match(/rgba?\(([^)]+)\)/u);
-        if (!m)
+        const inner = (c ?? '').match(/rgba?\(([^)]+)\)/u)?.[1];
+        if (inner === undefined)
             return null;
-        const p = m[1].split(/[\s,/]+/u).filter(Boolean).map(parseFloat);
-        return { r: p[0], g: p[1], b: p[2], a: p.length > 3 ? p[3] : 1 };
+        // A channel the string lacks reads NaN, as a missing one did in the arithmetic below.
+        const [r = NaN, g = NaN, b = NaN, a = 1] = inner.split(/[\s,/]+/u).filter(Boolean).map(parseFloat);
+        return { r, g, b, a };
     };
     const hex = (c) => '#' + [c.r, c.g, c.b].map((v) => Math.round(v).toString(16).padStart(2, '0')).join('');
-    const lum = (c) => { const f = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }; return 0.2126 * f(c.r) + 0.7152 * f(c.g) + 0.0722 * f(c.b); };
+    const lum = (c) => { const f = (v) => { const s = v / 255; return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4); }; return 0.2126 * f(c.r) + 0.7152 * f(c.g) + 0.0722 * f(c.b); };
     const contrast = (a, b) => { const la = lum(a), lb = lum(b); return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05); };
     const blend = (top, alpha, under) => ({ r: alpha * top.r + (1 - alpha) * under.r, g: alpha * top.g + (1 - alpha) * under.g, b: alpha * top.b + (1 - alpha) * under.b, a: 1 });
     // The colour actually painted behind an element: every ancestor's background composited from the
@@ -104,8 +106,11 @@
             }
         }
         let result = { r: 255, g: 255, b: 255, a: 1 };
-        for (let i = layers.length - 1; i >= 0; i--)
-            result = blend(layers[i], layers[i].a, result);
+        for (let i = layers.length - 1; i >= 0; i--) {
+            const layer = layers[i];
+            if (layer !== undefined)
+                result = blend(layer, layer.a, result);
+        }
         return { color: result, approx, image: false };
     };
     const opacityChain = (el) => { let o = 1; for (let e = el; e; e = e.parentElement)
@@ -143,7 +148,8 @@
         const groups = [];
         for (const k of sorted) {
             const g = groups.at(-1);
-            const near = g ? (horizontal ? Math.abs(k.r.top - g[0].r.top) : Math.abs(k.r.left - g[0].r.left)) : Infinity;
+            const head = g?.[0];
+            const near = head ? (horizontal ? Math.abs(k.r.top - head.r.top) : Math.abs(k.r.left - head.r.left)) : Infinity;
             if (g && near < MAX_ALIGN)
                 g.push(k);
             else
@@ -178,9 +184,11 @@
             };
             // Each candidate carries its edge, so the null (baseline) case is filtered once and typed out.
             const cand = line.filter((k) => selfOf(k) === ai).map((k) => ({ k, e: edge(k) })).filter((c) => c.e !== null);
-            if (cand.length >= 2) {
-                const edges = cand.map((c) => c.e).sort((a, b) => a - b);
-                const median = edges.length % 2 ? edges[(edges.length - 1) / 2] : (edges[edges.length / 2 - 1] + edges[edges.length / 2]) / 2;
+            const edges = cand.map((c) => c.e).sort((a, b) => a - b);
+            // The two middle edges; on an odd count they are the same one.
+            const lo = edges[Math.floor((edges.length - 1) / 2)], hi = edges[Math.floor(edges.length / 2)];
+            if (cand.length >= 2 && lo !== undefined && hi !== undefined) {
+                const median = (lo + hi) / 2;
                 const off = cand.filter((c) => { const dv = Math.abs(c.e - median); return dv > TOL_ALIGN && dv < MAX_ALIGN; });
                 if (off.length && off.length < cand.length) {
                     push('misaligned', {
@@ -193,6 +201,8 @@
                 const gaps = [];
                 for (let i = 1; i < line.length; i++) {
                     const a = line[i - 1], b = line[i];
+                    if (a === undefined || b === undefined)
+                        continue;
                     const auto = horizontal
                         ? (inline(a.el)?.marginRight === 'auto' || inline(b.el)?.marginLeft === 'auto')
                         : (inline(a.el)?.marginBottom === 'auto' || inline(b.el)?.marginTop === 'auto');
@@ -258,7 +268,7 @@
             const fs = r2(px(cs.fontSize));
             sizes.add(fs);
             note(sizeAt, fs, el, 'font-size');
-            const fam = cs.fontFamily.split(',')[0].replace(/["']/gu, '').trim();
+            const fam = familyOf(cs);
             families.add(fam);
             weights.add(cs.fontWeight);
             ramp.add(`${fam} ${fs}px ${cs.fontWeight}`);
@@ -386,7 +396,7 @@
         const bg = bgBehind(el);
         const c = parse(cs.color);
         return {
-            font: `${cs.fontWeight} ${cs.fontSize}/${cs.lineHeight} ${cs.fontFamily.split(',')[0].replace(/["']/gu, '').trim()}`,
+            font: `${cs.fontWeight} ${cs.fontSize}/${cs.lineHeight} ${familyOf(cs)}`,
             color: c ? hex(c) : cs.color, background: bg.color ? hex(bg.color) : (bg.image ? 'image' : null),
             padding: cs.padding, border: px(cs.borderTopWidth) > 0 ? cs.borderTop : 'none', radius: cs.borderRadius,
             shadow: cs.boxShadow === 'none' ? 'none' : cs.boxShadow.slice(0, 60), gap: /flex|grid/u.test(cs.display) ? cs.gap : undefined, display: cs.display,

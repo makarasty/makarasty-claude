@@ -360,7 +360,13 @@ const TYPES = {
             if (g.status !== 0) {
                 return [];
             }
-            const dirs = g.stdout.split('\0').filter((x) => x.endsWith('/') && names.has(basename(x.slice(0, -1)))).map((x) => join(repo, x.slice(0, -1)));
+            // git on Windows walks into a junction, so a listed folder can lie in another project: only what really is in the repo
+            const real = canon(repo);
+            const dirs = g.stdout.split('\0').filter((x) => x.endsWith('/') && names.has(basename(x.slice(0, -1)))).map((x) => join(repo, x.slice(0, -1)))
+                .filter((d) => {
+                    const c = canon(d);
+                    return real !== null && c !== null && inside(c, real);
+                });
             return dirs.length > 0 ? [{ slug: basename(repo), title: `${r.title}: ${basename(repo)}`, paths: dirs, evidence: [`gitignored; last commit ${day(last)}`] }] : [];
         });
     },
@@ -398,7 +404,8 @@ const TYPES = {
         // gradle-X-bin and gradle-X-all share caches/X and daemon/X: one group per version
         const byVer = new Map<string, string[]>();
         for (const n of ls(join(g, 'wrapper', 'dists'))) {
-            const v = /^gradle-(.+)-(?:bin|all)$/u.exec(n)?.[1];
+            // a version starts with a digit: "gradle-..-bin" would make caches\.. , the whole ~/.gradle
+            const v = /^gradle-(\d.*)-(?:bin|all)$/u.exec(n)?.[1];
             if (v !== undefined && !pins.has(v)) {
                 byVer.set(v, [...(byVer.get(v) ?? []), join(g, 'wrapper', 'dists', n)]);
             }
@@ -431,12 +438,14 @@ const TYPES = {
                     dirs.add(dir.toLowerCase());
                 }
                 const size = Number(f('SizeOnDisk') ?? 0);
-                if (dir === undefined || dir === '' || /redistributable/iu.test(f('name') ?? '') || size < (r.minMB ?? 1024) * MB) {
+                // the appid goes into a `cmd /c start` line, where anything but digits could be a second command
+                const appid = f('appid') ?? '';
+                if (dir === undefined || dir === '' || !/^\d+$/u.test(appid) || /redistributable/iu.test(f('name') ?? '') || size < (r.minMB ?? 1024) * MB) {
                     return [];
                 }
                 return [{
                     slug: f('name') ?? n, title: `${f('name')} (Steam)`, paths: [join(lib, 'steamapps', 'common', dir)], preset: true,
-                    bytes: size, newest: played, evidence: [played > 0 ? `last played ${day(played)}` : 'never played'], uninstall: `steam://uninstall/${f('appid')}`
+                    bytes: size, newest: played, evidence: [played > 0 ? `last played ${day(played)}` : 'never played'], uninstall: `steam://uninstall/${appid}`
                 }];
             });
             // A folder in common/ that no manifest names, untouched for a week, is what an uninstall left behind. A manifest

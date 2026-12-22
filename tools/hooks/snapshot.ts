@@ -1,5 +1,6 @@
 import type { Register } from 'claude-code'
 import { filled, asText, field } from './narrow.mts'
+import { KINDS } from './secrets.mts'
 
 // Saves the project's uncommitted files before a shell line that may overwrite or delete what no guard can read: `> file`,
 // `mv`, `cp`, `sed -i`, `Set-Content`, an interpreter's code, a delete delete-guard let through. Several chats share one
@@ -51,6 +52,11 @@ const ID = { GIT_AUTHOR_NAME: 'makarasty snapshot', GIT_AUTHOR_EMAIL: 'snapshot@
 // one `git status` and no save: about a third of shell lines are risky, so the common case stays one process.
 const known = new Map<string, { top: string; last?: string }>()
 
+// The label stays in .git for 30 days as a commit message and a reflog line, and a command may carry a key or a password.
+export const redact = (s: string): string => KINDS.reduce((t, k) => t.replace(k.re, '<secret>'), s)
+  .replace(/(:\/\/[^/\s:@]*:)[^/\s@]+(?=@)/gu, '$1<secret>')
+  .replace(/((?:password|passwd|secret|token|api[-_]?key)[\w-]*["']?\s*[:=]\s*["']?|\b(?:bearer|basic)\s+|--(?:password|token|secret)\s+)(?![$<%])[^\s"';&|<>]+/giu, '$1<secret>')
+
 // Saves `cwd`'s project as described above; returns the new commit, or undefined when nothing was saved.
 export async function snapshot(run: Run, stat: Stat, cwd: string, index: string, label: string): Promise<string | undefined> {
   const env = { GIT_OPTIONAL_LOCKS: '0', GIT_LITERAL_PATHSPECS: '1' }
@@ -78,7 +84,7 @@ export async function snapshot(run: Run, stat: Stat, cwd: string, index: string,
   if ((await git(['add', '-A', '--pathspec-from-file=-', '--pathspec-file-nul'], { env: idx, stdin: keep.map(({ e }) => e.slice(3)).join('\0') })).exitCode) return undefined
   const tree = (await git(['write-tree'], { env: idx })).stdout.trim()
   if (!tree) return undefined
-  const msg = label.replace(/\s+/gu, ' ').slice(0, 200)
+  const msg = redact(label.slice(0, 4000)).replace(/\s+/gu, ' ').slice(0, 200)
   const c = await git(['commit-tree', tree, '-p', 'HEAD', '-m', msg], { env: ID })
   const commit = c.stdout.trim()
   if (c.exitCode || !commit) return undefined

@@ -1,5 +1,5 @@
 import type { EngineInterface, Register } from 'claude-code'
-import { gitSubs } from './git-guard.ts'
+import { gitSubs, plain } from './git-guard.ts'
 import { PLUGIN_FRAME, ownWords } from './own-words.mts'
 import { flat, stripMarks } from './shell-words.ts'
 import { isTelegramPrompt, telegramWords } from './telegram.ts'
@@ -43,8 +43,8 @@ export const MESSAGE =
 // A line that names a push and made the guard throw is not let through.
 const CRASH = 'Blocked by makarasty-tools push-guard: the guard hit an internal error reading this line, and a line it cannot read is not let through. Split it into a plain `git push <remote> <branch>` on its own, or ask the person to run it themselves with `!`. MAKARASTY_PUSH_GUARD=off turns this off.'
 
-// A path into the folder, not the word: a grep or a commit message that names it runs.
-const HEARD = /heard[-_]?answers["']?[\\/]/iu
+// A path into the folder or a move into it, not the word: a grep or a commit message that names it runs.
+const HEARD = /heard[-_]?answers["']?[\\/]|[\\/]heard[-_]?answers(?=["'\s;&|)]|$)|(?:^|[;&|\n(]\s*)(?:cd|pushd|chdir|sl|set-location|push-location)\s+(?:-\w+\s+)?["']?heard[-_]?answers(?![\w-])/iu
 // The lexer joins a quoted word to the one before it with \u0002.
 const ALIAS_PUSH = new RegExp(String.raw`^config\s.*\balias\.\S+\s+["']?!?(git[\s${'\u0002'}]+)?push\b`, 'u')
 export const HEARD_MESSAGE =
@@ -91,12 +91,18 @@ export function heardYes(question: string, heard: Heard | undefined): boolean {
   })
 }
 
+// `gh repo create --push` sends the whole repository out with no `git push` on the line. Quoted text only names it.
+const ghPush = (cmd: string, tool: string): boolean => /(?:^|[;&|(\n])\s*gh\s+repo\s+create\b[^;&|\n]*\s--push(?![\w-])/u
+  .test(plain(cmd, tool === 'PowerShell').replace(/"(?:[^"\\]|\\.)*"|'[^']*'/gu, '""'))
+
 const MENTIONS = /\bgit\b|\$/iu
 export function pushes(cmd: string, tool: string): boolean {
   const line = stripMarks(cmd)
+  if (ghPush(line, tool)) return true
   // `g''it push` and `g\it push` are git to the shell: the prefilter reads the line as the guards' lexers join it.
   if (!MENTIONS.test(line) && !MENTIONS.test(flat(line))) return false
-  if (/\bgit\b[^;&|\n]*\s-c\s*["']?alias\.\S+=["']?!?(git\s+)?push\b/iu.test(line)) return true // `git -c alias.p=push p`
+  // `git -c alias.p=push p`. Cut into commands first: one regex over the whole line was quadratic in its `git` words.
+  if (line.split(/[;&|\n]/u).some((s) => { const at = s.search(/\bgit\b/iu); return at >= 0 && /\s-c\s*["']?alias\.[^\s=]+=["']?!?(git\s+)?push\b/iu.test(s.slice(at)) })) return true
   // A dry run: --dry-run, or -n in a cluster of push's own short flags (not `-onoop`, a push option).
   return gitSubs(line, tool).some(({ sub }) => (/^push(\s|$)/u.test(sub) && !/\s(--dry-run|-[fuqvd46]*n[fuqvd46]*)(\s|$)/u.test(must(sub.split(/\s--(\s|$)/u)[0]))) ||
     /^(subtree\s+push|send-pack)(\s|$)/u.test(sub) || ALIAS_PUSH.test(sub))
@@ -169,7 +175,8 @@ const NAME = /^[A-Za-z0-9_][\w./@-]*$/u
 const flagOk = (w: string): boolean => ['-u', '--set-upstream', '-q', '--quiet'].includes(w)
 
 function readPlain(cmd: string, tool: string): PlainPush | Why {
-  const m = mask(cmd)
+  if (ghPush(cmd, tool)) return target('gh repo create --push sends this repository to GitHub')
+  const m = mask(plain(cmd, tool === 'PowerShell'))
   if (!m) return form('a quoted string that runs code ($( ), a backtick) or an unclosed quote')
   // A redirection (2>&1, > log, PowerShell *> log) is no word of the command: taken out before the line is cut at & and >.
   // The exit status a line reports on (`$?`, `$LASTEXITCODE`, `$env:TEMP`) runs nothing; any other `$` still does or may.
@@ -177,7 +184,16 @@ function readPlain(cmd: string, tool: string): PlainPush | Why {
   const commands = text.split(/&&|\|\||[;&|\n]/u)
   const trick = CHARS.find(([re]) => re.test(text)) ?? COMMANDS.find(([re]) => commands.some((c) => re.test(c)))
   if (trick) return form(trick[1])
-  const pushesOnLine = text.match(/\bgit\b[^;&|\n]*?\b(?:push|send-pack)\b/gu)?.length ?? 0
+  // Each `git` followed by `push` in one command, counted word by word: a lazy regex over the line was quadratic, and a padded
+  // push outran the hook's time limit.
+  let pushesOnLine = 0
+  for (const c of commands) {
+    let git = false
+    for (const [w] of c.matchAll(/\bgit\b|\b(?:push|send-pack)\b/gu)) {
+      if (w === 'git') git = true
+      else if (git) { pushesOnLine++; git = false }
+    }
+  }
   // The guard's own lexer counts pushes on the raw line as well: where the two readings differ (an escaped quote hid a push), no word
   // of the line is trusted.
   const lexed = gitSubs(stripMarks(cmd), tool).filter(({ sub }) => /^push(\s|$)|^(?:subtree\s+push|send-pack)(\s|$)/u.test(sub)).length
@@ -278,6 +294,14 @@ export async function plainVerdict($: Git, cmd: string, tool: string): Promise<t
   if (p.src === 'HEAD' && p.dst !== 'HEAD' && head !== undefined && !branch(head)) return why(head)
   const dst = p.dst === 'HEAD' ? head : p.dst
   if (!branch(dst)) return why(dst ?? 'HEAD')
+  // A bare branch name does not always go to the branch of that name: push.default=upstream sends it to its upstream (a dry run
+  // of `feature` tracking origin/main showed feature:main, 2026-12-22), and remote.<name>.push renames it.
+  if (p.src === p.dst && p.dst !== 'HEAD') {
+    if (((await git('config', '--get-all', `remote.${p.remote}.push`)) ?? '').trim() !== '') return target(`remote.${p.remote}.push is configured and may send "${dst}" elsewhere`)
+    const mode = (await git('config', '--get', 'push.default'))?.trim()
+    const merge = mode === 'upstream' || mode === 'tracking' ? (await git('config', '--get', `branch.${dst}.merge`))?.trim() : undefined
+    if (merge !== undefined && merge !== '' && merge !== `refs/heads/${dst}`) return target(`push.default=${mode} sends "${dst}" to ${merge}`)
+  }
   if (dst === 'main' || dst === 'master') {
     const urls = await pushUrls(git, p.remote)
     return (await isKnownUrls($, urls)) ? true : target(`${dst} needs his word in a repository he has not yet allowed pushes to`, urls)

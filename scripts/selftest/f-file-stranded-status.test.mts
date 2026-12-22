@@ -358,3 +358,10 @@ rm(bw);
 check('fleet-wait.md arms the watch by the wait-watch verb', 'scripts/fleet.sh" wait-watch RUNID N', readFileSync(`${ROOT}/commands/fleet-wait.md`, 'utf8'));
 
 
+
+// A run folder's name goes into a RegExp: a space in it was an invalid escape, and analyze crashed.
+{
+  const sp = t.tmp('analyze-name');
+  mk(`${sp}/my run/chips`);
+  absent('fleet-analyze reads a run folder with a space in its name', 'SyntaxError', node([`${SCRIPTS}/fleet-analyze.mts`, `${sp}/my run`]).out);
+}

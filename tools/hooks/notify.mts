@@ -388,7 +388,7 @@ const MARK: Record<Kind, string> = { done: '✅ ', wait: '⚠️ ', fail: '❌ '
 // sendMessage as is (an ask's buttons, a reply).
 async function sendWith(cfg: Config, html: string, excerpt = '', kind?: Kind, extra: object = {}): Promise<Result> {
   const body = (kind ? MARK[kind] : '') + html + (excerpt && withExcerpt(cfg) ? `\n<blockquote expandable>${esc(cut(excerpt, 3000))}</blockquote>` : '');
-  extra = { ...(kind === 'done' ? { disable_notification: true } : {}), ...extra };
+  const fields = { ...(kind === 'done' ? { disable_notification: true } : {}), ...extra };
   const dry = process.env['NOTIFY_DRY_RUN'];
   if (dry != null && dry !== '') {
     try { appendFileSync(dry, body.replace(/\n/gu, ' | ') + '\n'); logOut(0, body, 'text'); return { sent: ['dry-run'], failed: [], message_id: 0 }; }
@@ -397,7 +397,7 @@ async function sendWith(cfg: Config, html: string, excerpt = '', kind?: Kind, ex
   if (!connected(cfg)) return { sent: [], failed: [{ name: 'config', error: `${setupHint()} (${configFile})` }] };
   if (typeof fetch !== 'function') return { sent: [], failed: [{ name: 'node', error: 'node 18 or newer is needed' }] };
   try {
-    const msg = { chat_id: must(cfg.telegram).chat_id, text: body, parse_mode: 'HTML', link_preview_options: { is_disabled: true }, ...extra };
+    const msg = { chat_id: must(cfg.telegram).chat_id, text: body, parse_mode: 'HTML', link_preview_options: { is_disabled: true }, ...fields };
     let m: number;
     try { m = messageId(await telegram(must(cfg.telegram).token, 'sendMessage', msg)); }
     catch (e) {

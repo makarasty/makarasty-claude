@@ -56,18 +56,26 @@ const opts = (o: Partial<Opts>): Opts => ({ keep: 0, group: 0, left: false, righ
 const PATTERNS: readonly (readonly [string, RegExp, Opts])[] = [
     ['anthropic', /sk-ant-[A-Za-z0-9_-]{20,}/gu, opts({ keep: 4, left: true })],
     ['openai', /sk-(?:proj-)?[A-Za-z0-9_-]{20,}/gu, opts({ keep: 4, left: true, digit: true })],
-    ['github', /gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{22,}/gu, opts({ keep: 4, left: true })],
-    ['slack', /xox[abposr]-[A-Za-z0-9-]{10,}/gu, opts({ keep: 4, left: true, digit: true })],
+    // ghs_ first: since 2026 an installation token is ghs_<app id>_<JWT>, with underscores and dots
+    ['github', /ghs_[\w.-]{36,}|gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{22,}/gu, opts({ keep: 4, left: true })],
+    ['slack', /(?:xox[abeposr]|xapp)-[A-Za-z0-9-]{10,}/gu, opts({ keep: 4, left: true, digit: true })],
+    ['slack', /hooks\.slack\.com\/services\/(T\w+\/B\w+\/\w{16,})/gdu, opts({ group: 1 })],
+    ['discord', /discord(?:app)?\.com\/api\/webhooks\/\d+\/([\w-]{30,})/gdu, opts({ group: 1 })],
+    ['npm', /npm_[A-Za-z0-9]{36}/gu, opts({ keep: 4, left: true, right: true })],
+    ['gitlab', /glpat-[\w-]{20,}/gu, opts({ keep: 4, left: true })],
+    ['sendgrid', /SG\.[\w-]{22}\.[\w-]{43}/gu, opts({ keep: 3, left: true })],
     ['aws', /(?:AKIA|ASIA)[0-9A-Z]{16}/gu, opts({ keep: 4, left: true, right: true })],
     ['aws', new RegExp(String.raw`aws_secret_access_key${SP}${Q}${SP}[=:]${SP}${Q}(${VAL}{8,})`, 'giud'), opts({ group: 1 })],
     ['google', /AIza[0-9A-Za-z_-]{35}/gu, opts({ keep: 4, left: true, right: true })],
-    ['telegram', /\d{8,10}:[A-Za-z0-9_-]{35}/gu, opts({ left: true, right: true })],
+    ['google', /GOCSPX-[\w-]{20,}|ya29\.[\w-]{30,}/gu, opts({ keep: 4, left: true })],
+    // the left boundary is in the pattern: an API URL writes the token right after "bot"
+    ['telegram', /(?:(?<![A-Za-z0-9+/_-])|(?<=bot)|(?<=\\(?:[nrt]|u[0-9A-Fa-f]{4})))\d{8,10}:[A-Za-z0-9_-]{35}/gu, opts({ right: true })],
     ['stripe', /(?:sk_(?:live|test)|rk_live)_\w{16,}/gu, opts({ keep: 4, left: true })],
     ['jwt', /(?:(?<![A-Za-z0-9+/_-])|(?<=\\(?:[nrt]|u[0-9A-Fa-f]{4})))eyJ[\w-]{10,}\.eyJ[\w-]{10,}\.[\w-]{10,}/gu, opts({ keep: 4, left: true })],
-    ['private-key', /-----BEGIN [A-Z ]*PRIVATE KEY-----((?:(?!-----BEGIN )[\s\S])*?)-----END [A-Z ]*PRIVATE KEY-----/gdu, opts({ group: 1, pem: true })],
+    ['private-key', /-----BEGIN [A-Z ]*PRIVATE KEY(?: BLOCK)?-----((?:(?!-----BEGIN )[\s\S])*?)-----END [A-Z ]*PRIVATE KEY(?: BLOCK)?-----/gdu, opts({ group: 1, pem: true })],
     ['bearer', /\b[Bb]earer[ \t]+([A-Za-z0-9._~+/=-]{20,})/gdu, opts({ group: 1, digit: true })],
-    ['url-password', new RegExp(String.raw`(?<![a-z0-9+.-])[a-z][a-z0-9+.-]*://[^\s/@:"'\\]+:([^${NOCTL}/@"'\\]+)@`, 'giud'), opts({ group: 1, words: true })],
-    ['keyword', new RegExp(String.raw`(?:password|passwd|pwd|${RU}|secret|api[_-]?key|x-api-key|token)${SP}${Q}${SP}[:=]${SP}${Q}(${VAL}{6,})`, 'giud'), opts({ group: 1, code: true, words: true })],
+    ['url-password', new RegExp(String.raw`(?<![a-z0-9+.-])[a-z][a-z0-9+.-]*://[^\s/@:"'\\]*:([^${NOCTL}/@"'\\]+(?:@[^${NOCTL}/@:"'\\]*(?=@))*)@`, 'giud'), opts({ group: 1, words: true })],
+    ['keyword', new RegExp(String.raw`(?:password|passwd|pwd|${RU}|secret[_-]?(?:access[_-]?)?key|secret|api[_-]?key|x-api-key|token)${SP}${Q}${SP}[:=]${SP}${Q}(${VAL}{6,})`, 'giud'), opts({ group: 1, code: true, words: true })],
 ];
 export const KINDS: string[] = [...new Set(PATTERNS.map((p) => p[0]))];
 const PLACE = /\*\*\*|\.\.\.|@@|xxx|changeme|example|process\.env|os\.environ|placeholder|redacted|your[_-]/iu;
@@ -718,6 +726,26 @@ const KEYS: readonly KeyRow[] = [
         'PRIVATE KEY-----\n', [X('MIIEowIBAA', 64), X('KCAQEAu1Sz', 64), X('t4Lp0Qw9Zx', 20)].join('\n'), '\n-----END RSA ' +
         'PRIVATE KEY-----'],
 ];
+// [before, secret, after]: shapes that once went through unmasked, split like KEYS
+const MORE: readonly (readonly [string, string, string])[] = [
+    ['curl https://api.telegram.org/bot', '123456789:' + X('AAHd8f7G6h', 35), '/getMe'],
+    ['t npm_', X('a1B2c3D4e5', 36), ' ok'],
+    ['redis://:', 'S3cr3tPass9', '@db.local:6379/0'],
+    ['postgres://u:', 'Pa55@w0rdTail99', '@db.local/app'],
+    ['{"SecretAccessKey": "', X('wJalrXUtnF7', 40), '"}'],
+    ['SECRET_KEY = "', X('k9Qw8Er7Ty', 40), '"'],
+    ['-----BEGIN PGP ' +
+        'PRIVATE KEY BLOCK-----\n', X('lQOYBGU1aB3', 64), '\n-----END PGP ' +
+        'PRIVATE KEY BLOCK-----'],
+    ['t ghs_', '123456_eyJ' + X('hbGciOiJSUzI1', 20) + '.eyJ' + X('zdWIiOiIx', 20) + '.' + X('dozjgNryP4', 30), ' end'],
+    ['t xapp-', '1-A0123456789-1234567890123-' + X('a1b2c3d4', 64), ''],
+    ['t GOCSPX-', X('a1B2c3D4e5', 28), ''],
+    ['t ya29.', X('a0AfB_byC1d2E3', 80), ''],
+    ['t glpat-', X('a1B2c3D4e5', 20), ''],
+    ['t SG.', X('a1B2c3D4e5', 22) + '.' + X('Z9y8X7w6V5', 43), ''],
+    ['https://hooks.slack.com/services/', 'T01234567/B01234567/' + X('a1B2c3D4e5', 24), ''],
+    ['https://discord.com/api/webhooks/1234567890/', X('a1B2c3D4e5', 68), ''],
+];
 function keyRow(kind: string): KeyRow {
     const row = KEYS.find((x) => x[0] === kind);
     if (row === undefined) {
@@ -811,6 +839,10 @@ async function scenario(): Promise<string[]> {
     };
     const root = mkdtempSync(join(tmpdir(), 'scrub-st-'));
     try {
+        for (const [before, value, after] of MORE) {
+            const out = scrubText(before + value + after);
+            ok(!out.includes(value.slice(-12)) && out.length === (before + value + after).length && out.endsWith(after), 'not masked: ' + before.trim().slice(-24) + value.slice(0, 4));
+        }
         const B = build(root);
         const { F } = B;
         const snapMap = new Map<FileName, { s: string; m: number }>(NAMES.map((n) => [n, { s: readFileSync(F[n], 'latin1'), m: statSync(F[n]).mtimeMs }]));
@@ -960,7 +992,8 @@ async function selftest(): Promise<void> {
 
 async function main(argv: string[]): Promise<void> {
     if (argv[0] === '--selftest') {
-        return selftest();
+        await selftest();
+        return;
     }
     const known = new Set(['--apply', '--json', '--root', '--min-age']);
     for (let i = 0; i < argv.length; i++) {

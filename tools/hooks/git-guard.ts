@@ -240,7 +240,45 @@ const SHELL_CMD = /^-\w*c$|^-command$|^\/{1,2}[ck]$/iu
 const WINPS = /(^|[\\/])(pwsh|powershell)(\.exe)?$/iu
 const MARK = new RegExp(`^${LIT}(\\d+)${LIT}$`, 'u')
 // Redirections (2>&1, > /dev/null, &>f, *> $null, < f) are not part of the command.
-const REDIR = /[\d*]*(?:>>?|<)&?\s*[^\s;&|()<>]+|&>>?\s*[^\s;&|()<>]+/gu
+// The lookbehind keeps it linear: without it 100 KB of digits took 13 s, past the hook's time limit, and the guard was skipped.
+const REDIR = /(?:(?<![\d*])[\d*]+)?(?:>>?|<)&?\s*[^\s;&|()<>]+|&>>?\s*[^\s;&|()<>]+/gu
+
+// A line without what the shell ignores: comments go, and Bash's `$'..'` is respelled as a double-quoted string. Left
+// in, the apostrophe of `# it's` or of `$'it\'s'` opened a quote for the lexers that swallowed the commands after it.
+export function plain(src: string, ps: boolean): string {
+  const esc = ps ? '`' : '\\'
+  const before = ps ? /[\s;&|({}]/u : /[\s;&|(]/u
+  const open: string[] = [] // the quotes, parens and backticks the reader is inside
+  let out = '', tick = false // inside backticks: tracked apart, the stack can be as deep as the line is long
+  for (let i = 0; i < src.length; i++) {
+    const c = must(src[i]), n = src[i + 1] ?? ''
+    if (c === esc) { out += c + n; i++ }
+    else if (c === '$' && n === '(') { open.push('('); out += '$('; i++ }
+    else if (!ps && c === '$' && n === '{') { open.push('{'); out += '${'; i++ } // a `#` in `${x:- #}` is text
+    else if (c === '}' && open.at(-1) === '{') { open.pop(); out += c }
+    else if (!ps && c === '`') { if (open.at(-1) === c) open.pop(); else open.push(c); tick = !tick; out += c }
+    else if (open.at(-1) === '"') { if (c === '"') open.pop(); out += c }
+    else if (c === '"' || c === '(') { open.push(c); out += c }
+    else if (c === ')') { if (open.at(-1) === '(') open.pop(); out += c }
+    else if (c === "'") { const e = src.indexOf("'", i + 1), end = e < 0 ? src.length : e; out += src.slice(i, end + 1); i = end }
+    else if (!ps && c === '$' && n === "'") {
+      let j = i + 2, body = ''
+      for (; j < src.length && src[j] !== "'"; j++) {
+        let x = must(src[j])
+        if (x === '\\') { x = src[++j] ?? ''; x = x === 'n' ? '\n' : x === 't' ? '\t' : x }
+        body += /["\\$`]/u.test(x) ? `\\${x}` : x
+      }
+      out += `"${body}"`; i = j
+    } else if (ps && c === '<' && n === '#') { const e = src.indexOf('#>', i + 2); i = e < 0 ? src.length : e + 1; out += ' ' }
+    else if (c === '#' && open.at(-1) !== '{' && (i === 0 || (before.test(src[i - 1] ?? '') && src[i - 2] !== esc))) {
+      let e = src.indexOf('\n', i)
+      if (e < 0) e = src.length
+      const b = tick ? src.indexOf('`', i) : -1 // a comment inside backticks ends with them
+      i = (b >= 0 && b < e ? b : e) - 1
+    } else out += c
+  }
+  return out
+}
 
 // Index of the `)` that closes a paren whose body starts at `from`. `esc` is the shell's escape character.
 function closing(s: string, from: number, esc: string): number {
@@ -295,16 +333,16 @@ function lex(src: string, lits: string[], nested: string[], ps: boolean): string
 type Sub = { sub: string; via?: string | undefined; dir: string; idx?: boolean }
 // `cwd` is the tree a command runs in until a `cd`, `pushd` or `Set-Location` before it moves it.
 // A cd inside a subshell `(cd x; git ..)` is read as lasting to the end of the line; upgrade if that bites.
-function subcommands(cmd: string, ps: boolean, depth = 0, cwd = '', husky = false): Sub[] {
+function subcommands(line: string, ps: boolean, depth = 0, startDir = '', husky = false): Sub[] {
   // Too deep to read: a line that still names git is refused rather than guessed (`eval eval eval eval eval git stash`).
-  if (depth > 4) return /\bgit\b/iu.test(cmd) ? [{ sub: '-deep', dir: cwd }] : []
+  if (depth > 4) return /\bgit\b/iu.test(line) ? [{ sub: '-deep', dir: startDir }] : []
   // A line continuation (PowerShell backtick, Bash backslash before the newline) is one command, not two.
-  cmd = cmd.replace(ps ? /`\r?\n/gu : /\\\r?\n/gu, ' ')
+  let cmd = line.replace(ps ? /`\r?\n/gu : /\\\r?\n/gu, ' ')
   if (!ps) cmd = splitIfs(cmd)
   // The lexer's own marks are control characters 1-5; the line's own copies would be read as marks and throw, which fails open.
   if (depth === 0) cmd = stripMarks(cmd)
   const lits: string[] = [], nested: string[] = [], nestedDir: string[] = []
-  let cur = cwd = cwd.replace(/\\/gu, '/') // the session directory in Windows spelling too
+  const cwd = startDir.replace(/\\/gu, '/'); let cur = cwd // the session directory in Windows spelling too
   // A heredoc on a shell's own stdin (`bash <<EOF`, flags only, or `cat <<EOF | bash`) is code; one fed to a script
   // (`sh x.sh <<EOF`) or any other command (commit messages) is that command's text. Only the body goes: the rest
   // of the opening line (`<<EOF && git push`) is still a command line.
@@ -312,7 +350,7 @@ function subcommands(cmd: string, ps: boolean, depth = 0, cwd = '', husky = fals
   let text = heredocs(cmd, nested, ' ', undefined, false)
   if (ps) text = text.replace(/@'[\s\S]*?'@|@"[\s\S]*?"@/gu, ' ') // PowerShell here-strings; in Bash `@'` is a quote after @
   // A here-string (`bash <<< "git stash"`) becomes one \u0004-led word, read below as a shell's stdin or dropped.
-  const cleaned = lex(text, lits, nested, ps)
+  const cleaned = lex(plain(text, ps), lits, nested, ps)
     .replace(/<<<\s*((?:\\.|[^\s;&|()<>\\])+)/gu, (_, w: string) => ` \u0004${w.replace(/\\(\s)/gu, '\u0005')} `).replace(REDIR, ' ')
   const out: Sub[] = []
   let idxPs = false, huskyOff = husky // huskyOff: an earlier segment (or the line this one is nested in) exported HUSKY=0
@@ -425,6 +463,13 @@ function subcommands(cmd: string, ps: boolean, depth = 0, cwd = '', husky = fals
       if (huskyOff && /^(commit|push|merge|am|rebase|pull|cherry-pick|revert|checkout|switch|worktree|clone|gc)$/u.test(unq(words[i] ?? ''))) out.push({ sub: '-c hooks', dir })
     }
     if (i < words.length) out.push({ sub: words.slice(i).map(arg).filter(Boolean).join(' '), via, dir, idx })
+    // `git rebase -x <command>` and `git bisect run <command>` run that command too.
+    if (unq(words[i] ?? '') === 'rebase') for (let k = i + 1; k < words.length; k++) {
+      const x = must(words[k])
+      if (/^(-x|--exec)$/u.test(x)) handOn(words.slice(k + 1, k + 2))
+      else if (x.startsWith('--exec=')) handOn([x.slice(7)])
+    }
+    if (unq(words[i] ?? '') === 'bisect' && unq(words[i + 1] ?? '') === 'run') handOn(words.slice(i + 2))
     // `git submodule foreach [--recursive] <command>` runs that command in every submodule.
     if (unq(words[i] ?? '') === 'submodule') {
       let f = words.findIndex((w, k) => k > i && unq(w) === 'foreach')

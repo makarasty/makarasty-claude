@@ -302,7 +302,7 @@ The patterns above are landing-page shapes. These are the app-side equivalents: 
 
 ## Performance
 
-A page that looks finished but shifts under the thumb or shows its main image last was built for the screenshot, not for use. R-40 gates what the code shows; the LCP, INP, and CLS thresholds are field data and live in [references/CORE-WEB-VITALS.md](references/CORE-WEB-VITALS.md), read when a real measurement exists. Never report a number that was not measured (R-36).
+A page that looks finished but shifts under the thumb or shows its main image last was built for the screenshot, not for use. R-40 gates what the code shows; the LCP, INP, and CLS thresholds are field data and live in [references/CORE-WEB-VITALS.md](https://github.com/miqdadbadjuber/anti-slop/blob/v4.1.0/skills/antislop-ui/references/CORE-WEB-VITALS.md), read when a real measurement exists. Never report a number that was not measured (R-36).
 
 ### Unsized Media That Shifts the Layout
 
@@ -330,7 +330,7 @@ Optional page-level checks. Not a gate.
 
 - **Tell:** a page shipped with no doctype, mixed `http://` content, a secret in client code, or an unpinned third-party script.
 - **Why:** none of it shows in a screenshot, so it is the first thing skipped, and each one is expensive to find after launch.
-- **Fix:** run the checklist in [references/WEB-BASELINE.md](references/WEB-BASELINE.md) when the task asks for a production-ready page or a web-quality review.
+- **Fix:** run the checklist in [references/WEB-BASELINE.md](https://github.com/miqdadbadjuber/anti-slop/blob/v4.1.0/skills/antislop-ui/references/WEB-BASELINE.md) when the task asks for a production-ready page or a web-quality review.
 
 ## UI Skill Checklist
 

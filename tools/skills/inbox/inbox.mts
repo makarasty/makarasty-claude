@@ -971,7 +971,8 @@ function jobRun(id: string): number {
   const said = str(j['said'])
   const folder = str(j['folder'])
   const effort = str(j['effort'])
-  const prompt = `${said}\n\n(These are the person's own words, sent from Telegram; he is on the phone, not at this screen. Do it here. ` +
+  // The CLI takes an argument that starts with "-" for an option ("error: unknown option"), and a message can be a list.
+  const prompt = `${said.startsWith('-') ? ' ' : ''}${said}\n\n(These are the person's own words, sent from Telegram; he is on the phone, not at this screen. Do it here. ` +
     `Ask no AskUserQuestion. Files, pictures, video, voice: \`node "${notifyJs}" file <path> [--caption "..."]\`. Your final message ` +
     'goes to his Telegram as is: his language, short, what was made and where.)'
   // A built-in background session (owner, 2026-11-18: «на встроенное»): `claude agents` lists it, `claude attach <id>` opens it in

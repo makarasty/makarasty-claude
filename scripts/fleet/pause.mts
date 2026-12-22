@@ -219,7 +219,8 @@ function paused(c: Ctx, a: string[]): number {
   const held = claimsOf(c, chip).join(' ');
   writeFileSync(`${run}/stopped/${chip}`, `paused ${now()}\nclaims ${held}\n`);
   const wt = worktreeOf(c, chip);
-  if (wt && dirty(nativePath(wt))) {
+  // Only a tree of this worker's own: the path is a file in the run and lands in a command it is told to run.
+  if (wt && isDir(nativePath(wt)) && !ownWorktree(nativePath(wt), run) && dirty(nativePath(wt))) {
     out(`WARNING: ${wt} has uncommitted work. Commit it now so a fresh worker can continue from it:\n`);
     out(`  git -C "${wt}" add -A; git -C "${wt}" commit -m "wip: paused"\n`);
   }
@@ -357,6 +358,9 @@ function ownWorktree(dir: string, run: string): string {
   if (norm(t) !== norm(real)) return `git answers for ${t}`;
   const runTop = (git(run, ['rev-parse', '--show-toplevel']).stdout || '').replace(/\n+$/u, '');
   if (runTop && norm(runTop) === norm(t)) return 'it is the checkout this run lives in';
+  // The path comes from a file in the run: naming another repository committed its owner's unsaved work.
+  const dirs = (git(dir, ['rev-parse', '--path-format=absolute', '--git-dir', '--git-common-dir']).stdout || '').split('\n');
+  if (norm(dirs[0] ?? '') === norm(dirs[1] ?? '')) return 'it is a main checkout, not a linked worktree';
   return '';
 }
 
@@ -439,8 +443,9 @@ function handback(c: Ctx, chip: string, o: (s: string) => void = out): number {
       // `file` takes a task with no task-id: line; its lines go in after the opening --- instead, or a fix
       // task lost its proof (handback-of) and the fresh worker its branch.
       const noId = !/^task-id:/mu.test(t);
-      for (let [i, l] of (t ? t.split('\n') : []).entries()) {
-        if (/^(continue-from|continued-from-chip|handback-of):/u.test(l)) continue;
+      for (const [i, row] of (t ? t.split('\n') : []).entries()) {
+        if (/^(continue-from|continued-from-chip|handback-of):/u.test(row)) continue;
+        let l = row;
         if (l.startsWith('task-id:')) l = `task-id: ${nw}`;
         body += `${l}\n`;
         if (noId && i === 0 && /^(﻿)?---/u.test(l)) { body += `task-id: ${nw}\n`; l = 'task-id:'; }

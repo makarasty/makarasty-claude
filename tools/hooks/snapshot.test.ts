@@ -1,5 +1,5 @@
 import { expect, mock, test } from 'claude-code/testing'
-import { risky, snapshot } from './snapshot.ts'
+import { redact, risky, snapshot } from './snapshot.ts'
 import { must } from './narrow.mts'
 
 test('risky: lines that may overwrite or delete a file, and not reads, appends or /dev/null', () => {
@@ -133,4 +133,13 @@ test('hook: each call has an index of its own, so one call never deletes the ind
   expect(indexes).toHaveLength(2)
   expect(new Set(indexes).size).toBe(2)
   expect(indexes.every((i) => /^\/tmp\/makarasty-snapshot-s1-\w+\.index$/u.test(i))).toBe(true)
+})
+
+test('a key or password on the line does not reach the commit message', async () => {
+  const key = `ghp_${'Ab3dEf7hJk'.repeat(4)}`
+  const g = fakeGit(() => '?? a\0')
+  await snapshot(g.run, () => Promise.resolve({ size: 1, mtimeMs: 1 }), '/secret', '/tmp/i', `TOKEN=${key} curl -H "Authorization: Bearer abc.def" https://u:hunter2@host/x --password s3cr3t > out`)
+  const msg = must(g.calls.find((c) => c.argv[1] === 'commit-tree')).argv.at(-1) ?? ''
+  expect([key, 'abc.def', 'hunter2', 's3cr3t'].filter((s) => msg.includes(s))).toEqual([])
+  expect(redact('mv src/token.ts b; echo "$TOKEN" > x')).toBe('mv src/token.ts b; echo "$TOKEN" > x')
 })

@@ -27,7 +27,7 @@
 //
 // Exit 0 = ok, 1 = refused or check failed. Flags --reading --where --flag --img on add are a fallback to the header.
 import { appendFileSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { basename, extname, join, resolve } from 'node:path';
+import { basename, extname, join, resolve, sep } from 'node:path';
 import { homedir } from 'node:os';
 import { chats } from '../lib/live.mts';
 import { unmsys } from '../lib/msys.mts';
@@ -93,6 +93,8 @@ const read = (p: string): string => readFileSync(p, 'utf8').replace(/^\uFEFF/u, 
 const lines = (s: string): string[] => s.split('\n').filter((l) => l !== '');
 // a backslash path breaks in a Git Bash command line
 const fwd = (p: string): string => p.replaceAll('\\', '/');
+// Only a file inside inbox/ is consumed: a bare prefix also matched inbox-notes.md beside it.
+const inInbox = (dir: string, p: string): boolean => resolve(p).startsWith(`${resolve(dir, 'inbox')}${sep}`);
 const one = (s: string): string => s.replace(/\s+/gu, ' ').trim();
 const orDash = (a: readonly string[]): string => (a.length > 0 ? a.join(' ') : '-');
 const DAY = 86400000;
@@ -339,7 +341,7 @@ function add(dir: string, opt: Opt): void {
   if (filled(x.reading)) head.push(`reading (the chat's, not the person's): ${one(x.reading)}`);
   writeFileSync(join(dir, `${nn}.md`), `${head.join('\n')}\n\n${quote(x.text)}\n`);
   appendFileSync(indexOf(dir), `${fmt({ nn, status: 'open', title: title(x.reading ?? x.text.split('\n').find((l) => l.trim() !== '') ?? ''), flags: x.flag.join(', ').replaceAll('|', '/') })}\n`);
-  if (filled(opt.from) && resolve(opt.from).startsWith(resolve(dir, 'inbox'))) rmSync(opt.from, { force: true });
+  if (filled(opt.from) && inInbox(dir, opt.from)) rmSync(opt.from, { force: true });
   console.log(`${nn} chars=${x.text.length} img=${im.copied}/${im.seen}${im.missed.length > 0 ? ` missed: ${im.missed.join(', ')}` : ''} where=${filled(x.where) ? one(x.where) : '-'}${dup === undefined ? '' : ` dup=${dup.nn}`}${back === undefined ? '' : ` back=${back}`}`);
 }
 
@@ -549,7 +551,7 @@ function edit(dir: string, nnRaw: string, opt: Opt): void {
     if (x.flag.length > 0) it.flags = x.flag.join(', ').replaceAll('|', '/');
     writeIndex(dir, firstLine(dir), its);
   }
-  if (resolve(opt.from).startsWith(resolve(dir, 'inbox'))) rmSync(opt.from, { force: true });
+  if (inInbox(dir, opt.from)) rmSync(opt.from, { force: true });
   console.log(`${nn} edited chars=${x.text.length}`);
 }
 

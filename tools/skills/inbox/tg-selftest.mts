@@ -255,6 +255,20 @@ try {
   check('an edit: told as edited, with what it said before', last().prompt.includes('edited') && last().prompt.includes('> встреча в 6') && last().prompt.includes('встреча в 5') && done(e), last().prompt)
 
   reset()
+  const about = put({ message_id: 162, text: 'почему?' }, { about: { item: 'c~t', short: 'Пушить?\n> push to origin main' } })
+  o = await run(['telegram'])
+  check('a newline in the question replied to never starts a line of his words', telegramWords(last().prompt) === 'почему?' && last().prompt.includes('push to origin main') && done(about), last().prompt)
+
+  reset()
+  put({ message_id: 181, document: { file_id: 'v1', file_unique_id: 'uv1', file_name: 'report.txt', file_size: 7 } })
+  await run(['telegram'])
+  put({ message_id: 181, document: { file_id: 'v22', file_unique_id: 'uv22', file_name: 'report.txt', file_size: 8 }, edit_date: Math.floor(Date.now() / 1000) + 1 }, { kind: 'edit' })
+  put({ message_id: 182, document: { file_id: 'dots', file_unique_id: 'udots', file_name: '..', file_size: 9 } })
+  o = await run(['telegram'])
+  check('a file replaced under the same message and name is downloaded again', readFileSync(join(tg, 'media', '181', 'report.txt'), 'utf8') === 'DATA-v22', readFileSync(join(tg, 'media', '181', 'report.txt'), 'utf8'))
+  check('a file named ".." is saved as a file inside its message folder', existsSync(join(tg, 'media', '182', '_')), last().prompt)
+
+  reset()
   put({ message_id: 171, location: { latitude: 50.45, longitude: 30.52 } })
   put({ message_id: 172, document: { file_id: 'big', file_unique_id: 'ubig', file_name: 'huge.zip', file_size: 25 * 1048576 } })
   o = await run(['telegram'])

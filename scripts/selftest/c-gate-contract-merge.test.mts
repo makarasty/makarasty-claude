@@ -4,6 +4,7 @@
 import { setup, SCRIPTS, HOOKS, node, git, hp, nativePath, check, absent, code, starts, truthy, skip, write, read, exists, mk, rm } from './lib.mts';
 import { readFileSync, truncateSync, utimesSync } from 'node:fs';
 import { constants } from 'node:buffer';
+import { resolve } from 'node:path';
 
 const t = setup('c-gate-contract-merge');
 
@@ -545,4 +546,33 @@ if (exists(rt)) {
   rm(`${rdir}/tx2`);
 } else {
   skip('fleet-retro cases', 'no fleet-retro.mts');
+}
+
+// --- what a repository's own names and records must not reach -------------------------------------------
+{
+  const sc = t.tmp('gate-shell');
+  git(sc, 'init', '-q');
+  git(sc, '-c', 'user.email=t@example.invalid', '-c', 'user.name=t', 'commit', '-qm', 'seed', '--allow-empty');
+
+  // The run folder's name sits in the pathspec `prove` hands git. Windows ran it through cmd, which does not
+  // execute `$(...)`: comspec points node at bash there, as /bin/sh is elsewhere.
+  const evil = '.fleet/$(touch${IFS}pwned)';
+  mk(`${sc}/${evil}/tasks/claimed/t1`);
+  const bash = process.platform === 'win32' ? resolve(git(sc, '--exec-path').out, '../../../bin/bash.exe') : undefined;
+  node([G, 'prove', evil, 't1', 'before', '--', 'exit 1'], { cwd: sc, env: bash === undefined ? {} : { comspec: bash } });
+  truthy('prove does not execute the run folder name', !exists(`${sc}/pwned`));
+
+  mk(`${sc}/.fleet/r/tasks/claimed/t2`);
+  write(`${sc}/.fleet/r/tasks/claimed/t2/proof`,
+    '{"phase":"before","exit":1,"head":"no-head","digest":"a","cmd":"x","pre":"a","post":"& mkdir pwned2 &"}\n'
+    + '{"phase":"after","exit":0,"head":"no-head","digest":"b","cmd":"x","pre":"--output=pwned3","post":"b"}\n');
+  const c = node([G, 'check', '.fleet/r', 't2'], { cwd: sc });
+  code('check refuses trees that are not git objects', 1, c.code);
+  truthy('and executes nothing from the proof record', !exists(`${sc}/pwned2`) && !exists(`${sc}/pwned3`), c.out);
+
+  write(`${sc}/.fleet/m/01.jsonl`, '{"id":"F1\\nrepro: mkdir pwned","area":"a","severity":"major","observed":"o","evidence":"src/a.ts:1","mechanism_status":"unknown","repro":"1. open the page"}\n');
+  node([`${SCRIPTS}/fleet-merge.mts`, 'merge', '.fleet/m'], { cwd: sc });
+  node([`${SCRIPTS}/fleet-merge.mts`, 'fixqueue', '.fleet/m'], { cwd: sc });
+  absent('a newline in a finding id writes no frontmatter line', '\nrepro: mkdir', read(`${sc}/.fleet/fix-m/tasks/ready/task-001-a.md`));
+  check('and the task keeps the id on one line', 'finding-id: F1 repro: mkdir pwned', read(`${sc}/.fleet/fix-m/tasks/ready/task-001-a.md`));
 }

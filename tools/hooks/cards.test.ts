@@ -1,6 +1,6 @@
 import { expect, mock, test } from 'claude-code/testing'
 import type { On } from 'claude-code'
-import { BOX, NOTE, PROPOSED, START_NOW } from './cards.ts'
+import { BOX, NOTE, PROPOSED, REFUSED, START_NOW } from './cards.ts'
 import { promptInput } from './test-events.ts'
 import { fieldsOf } from './narrow.mts'
 
@@ -103,4 +103,22 @@ test('his words asking for a separate session bring the start-now note on that t
   for (const t of ['сделай отдельный файл для отчёта', 'новая задача', 'в отдельном блоке'])
     expect((await $.prompt.submit(typed(t))).context ?? []).not.toContain(START_NOW)
   expect((await $.prompt.submit(promptInput({ text: '<task-notification>\nstart a separate session\n</task-notification>', origin: { kind: 'task-notification' } }))).context ?? []).not.toContain(START_NOW)
+})
+
+test('a start the app leaves to his hand tells the chat to ask him; another refusal stays as it is', async ($, on) => {
+  let deny = 'This tool isn’t available in a Code Mode session that has been in Auto. This has to be done by hand in the app.'
+  mock.env(on, {})
+  on('session.id', () => ({ value: 'parent' }))
+  on('session.cwd', () => ({ value: 'C:\\work' }))
+  mock.clock(on, { now: 1_000_000 })
+  on('fs.exists', () => ({ value: false }))
+  on('fs.read', () => ({ deny: 'ENOENT' }))
+  on('fs.write', () => ({ value: undefined }))
+  on('fs.list', () => ({ deny: 'ENOENT' }))
+  on('tool.call', () => ({ deny }))
+  const start = { tool: 'mcp__ccd_session__start_session' as const, initiation: 'user_asked', title: 'A', prompt: 'p', background: 'b' }
+  expect((await $.tool.call(start)).deny).toBe(deny + REFUSED)
+  expect((await $.tool.call({ tool: 'mcp__ccd_session__dismiss_task', task_id: 'task_x' })).deny).toBe(deny)
+  deny = 'worktree folder is busy'
+  expect((await $.tool.call(start)).deny).toBe(deny)
 })

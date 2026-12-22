@@ -168,6 +168,8 @@ const first = unaccounted.find((s) => {
 if (!first) bail();
 
 const runPath = rel(run);
+// The token is a string from the repository, and the line below is offered as a command to run.
+const sq = (s: string): string => s.replaceAll("'", "'\\''");
 process.stderr.write(
   `This edit removes \`${first.token}\` from ${path.basename(target) || 'the file'}, and that name is on this project's ` +
   `contract surface as a ${first.kind}: something outside this repository may be reading it. ` +
@@ -176,7 +178,7 @@ process.stderr.write(
   `  Ask, if a person's answer would change what you do:\n` +
   `    write "${runPath}/ask/${chip}-<n>.md" naming ${first.token}, what breaks, and your recommendation, then ${chip.startsWith('agent-') ? 'return and report it' : 'take another task'}\n\n` +
   `  Decide, if it would not:\n` +
-  `    echo '{"token":"${first.token}","why":"<why this is safe, and what would have to be true for it not to be>"}' |\n` +
+  `    echo '${sq(`{"token":${JSON.stringify(first.token)},"why":"<why this is safe, and what would have to be true for it not to be>"}`)}' |\n` +
   `      node <plugin>/scripts/fleet-gate.mts decide "${runPath}" ${chip}\n\n` +
   `Both are one line and both put the change in front of the operator before the run lands. ` +
   `Either one lets this edit through; this name will not be raised again in this session.\n`

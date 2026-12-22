@@ -82,9 +82,10 @@ Restarts and concurrency
 11. A half-written offset: `offset.bak` beside it.
 12. Messages that arrive while a headless run is busy wait in `inbound/`; the next round takes them as one prompt.
 13. Whether an inbox chat runs does not matter: the headless inbox always answers.
-14. The headless session is resumed for a day (`headless.json` `at`), then a new one starts.
+14. The headless session is resumed until it has been idle 3 days or outgrows `INBOX_TG_CTX_MAX` ("Memory and cost"
+    above), then a new one starts.
 15. A run that failed or timed out: a short "не получилось ответить".
-16. Headless already running: a lock (8 min stale); a run takes what arrives meanwhile, up to three rounds; a 5 min
+16. Headless already running: a lock (10 min stale); a run takes what arrives meanwhile, up to three rounds; a 5 min
     timeout says so.
 17. A plugin update moves `${CLAUDE_PLUGIN_ROOT}`: nothing on disk is keyed by it.
 Environment
@@ -99,7 +100,7 @@ Security
 UX
 25. Answered on the computer, gone, or past 12 h (inbox `STALE_MS`): collapsed with that reason.
 26. A second tap on an answered ask: "уже закрыто".
-27. Voice, sticker, a picture without a caption: "понимаю только текст"; a caption is read as text.
+27. A voice note, sticker or picture without a caption is taken like any message ("His free message" above).
 29. A dialog of several questions: one ask per question (`q`, `of` in the ask file); a tap or reply records its pick
     in `telegram/partial/<item>.json`, collapses that message, and the last one answers the item with the whole map.
     Each has "⏭ Later" (`later`, callback `s`): it answers that question with "later, go on with the rest", so the

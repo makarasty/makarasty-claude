@@ -35,8 +35,8 @@ export function chatOf(id: string, c: unknown): Chat | undefined {
   const edits: Record<string, Edit> = {}
   for (const [p, e] of Object.entries(c['edits'])) {
     if (!isRecord(e) || typeof e['at'] !== 'number') continue
-    const id = str(e['id'])
-    edits[p] = { at: e['at'], ...(e['sub'] === true ? { sub: true as const } : {}), ...(id === '' ? {} : { id }) }
+    const editId = str(e['id'])
+    edits[p] = { at: e['at'], ...(e['sub'] === true ? { sub: true as const } : {}), ...(editId === '' ? {} : { id: editId }) }
   }
   const reads: Record<string, number> = {}
   for (const [p, n] of Object.entries(c['reads'])) if (typeof n === 'number') reads[p] = n

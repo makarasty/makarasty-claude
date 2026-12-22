@@ -2,7 +2,7 @@
   "source": "https://github.com/miqdadbadjuber/anti-slop",
   "tag": "v4.1.0",
   "commit": "aff9f88931fd0b168d4d350e6a94c17cd9682c7e",
-  "fetched": "2026-12-09",
+  "fetched": "2026-12-22",
   "rules": {
     "count": 40,
     "ids": "R-01,R-02,R-03,R-04,R-05,R-06,R-07,R-08,R-09,R-10,R-11,R-12,R-13,R-14,R-15,R-16,R-17,R-18,R-19,R-20,R-21,R-22,R-23,R-24,R-25,R-26,R-27,R-28,R-29,R-30,R-31,R-32,R-33,R-34,R-35,R-36,R-37,R-38,R-39,R-40"
@@ -24,8 +24,8 @@
       "from": "skills/antislop/SKILL.md (Core Principle to Craftsmanship Standard, Part 3 to the end)"
     },
     "ui.md": {
-      "sha256": "60b10ca1e8aab34bdce7bbb340f3cf50f0cfaa3b271ef592f315a9c2380ca28f",
-      "bytes": 31153,
+      "sha256": "dd1e26bbf36683672dec6eae6d350a50ab0cfbac49f142f86b71fb97074608e1",
+      "bytes": 31303,
       "from": "skills/antislop-ui/SKILL.md"
     },
     "layoutmobile.md": {
@@ -34,8 +34,8 @@
       "from": "skills/antislop-layoutmobile/SKILL.md"
     },
     "human.md": {
-      "sha256": "d2a19fb86568dfddd695851d4744bd2e076956751126c33a8e9c7f369d582def",
-      "bytes": 14990,
+      "sha256": "04b33945107f139e433c953817ab5713a8a6d56cf6b20fff9e9534de24d63fdb",
+      "bytes": 15224,
       "from": "skills/antislop-human/SKILL.md"
     },
     "rule-index.md": {

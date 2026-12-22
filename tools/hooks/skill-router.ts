@@ -49,7 +49,7 @@ export async function catalog($: D): Promise<Skill[]> {
   return out
 }
 
-export const system = (skills: readonly Skill[]) =>
+export const system = (skills: readonly Skill[]): string =>
   'You route one user message of a Claude Code chat to at most one skill. Answer with one skill name from the list, ' +
   'exactly as written, or the word none. Name a skill only when the message asks for that skill\'s job to be done now; a ' +
   'question about the topic, a quoted or pasted text, ordinary coding work or a reply to an earlier question is none. ' +
@@ -77,14 +77,14 @@ export function worth(text: string, origin: string | undefined): boolean {
   return (origin === undefined || ['composer', 'bridge', 'sdk'].includes(origin)) && t.length >= 3 && t.length <= max && !/^[/<]/u.test(t)
 }
 
-export const HINT = (s: Skill, end: boolean) =>
+export const HINT = (s: Skill, end: boolean): string =>
   `Automatic hint from the makarasty-tools skill router (a small model, may be wrong): the person's last message may ask for ` +
   `the skill ${s.name}: ${s.description}\nIf they ask for that to be done now, invoke it with the Skill tool first. If not (a ` +
   `question about the topic, other work), ignore this hint${end ? ' and end the turn as it is' : ' and make this call again'}.`
 
 // The fleet plugin is turned on per project, so in most projects its skills are not loaded. A request for one there gets
 // how to turn it on, not a skill the chat cannot call.
-export const OFF_HINT = (s: Skill, end: boolean) =>
+export const OFF_HINT = (s: Skill, end: boolean): string =>
   `Automatic hint from the makarasty-tools skill router (a small model, may be wrong): the person's last message may ask for ` +
   `the fleet skill ${s.name} (${s.description}), but the fleet plugin is not on in this project, so it cannot run here. If ` +
   `they ask for it, tell them in one line: to turn it on here, add "makarasty@makarasty": true under "enabledPlugins" in ` +
@@ -93,7 +93,7 @@ export const OFF_HINT = (s: Skill, end: boolean) =>
 
 // Whether this chat's skill listing carries the fleet's skills: undefined until the first listing is seen.
 let fleetListed: boolean | undefined
-export const hintFor = (s: Skill, end: boolean, fleet = fleetListed) => (/^makarasty:/u.test(s.name) && fleet === false ? OFF_HINT : HINT)(s, end)
+export const hintFor = (s: Skill, end: boolean, fleet = fleetListed): string => (/^makarasty:/u.test(s.name) && fleet === false ? OFF_HINT : HINT)(s, end)
 export function sawListing(text: string, first: boolean): boolean | undefined {
   const found = /^- makarasty:fleet-/mu.test(text)
   return first || found ? found : undefined

@@ -112,9 +112,10 @@ const VITE = seg('vite|esbuild'), TSC = seg('tsc|vue-tsc'), TESTS = seg('vitest|
 const NODE_VALUE = /^(-r|--require|--import|--loader|--experimental-loader|--env-file|--env-file-if-exists|-C|--conditions|--title|--input-type|--inspect-port|--redirect-warnings|--watch-path|--diagnostic-dir|--report-dir|--cpu-prof-dir|--heap-prof-dir|--openssl-config)$/u;
 function launched(cmd: string): { name: string; args: string[] } {
   const t = (cmd.match(/"[^"]*"|\S+/gu) ?? []).map((s) => s.replace(/^"|"$/gu, ''));
-  const after = (i: number): number => {
-    for (let w = t[i]; w !== undefined && w.startsWith('-'); w = t[i]) i += NODE_VALUE.test(w) ? 2 : 1;
-    return i;
+  const after = (from: number): number => {
+    let at = from;
+    for (let w = t[at]; w !== undefined && w.startsWith('-'); w = t[at]) at += NODE_VALUE.test(w) ? 2 : 1;
+    return at;
   };
   const base = (s: string): string => (s.split(/[\\/]/u).pop() ?? '').replace(/\.(c|m)?js$|\.cmd$|\.exe$/u, '');
   let i = after(1);

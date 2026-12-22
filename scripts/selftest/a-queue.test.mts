@@ -538,3 +538,20 @@ code('--release refuses when there are no transcripts to judge by', 2, r.code);
   check('the largest budget is claimed first', 'CLAIMED l-b', fleet(['next', lr, '01', 'repo'], { stdoutOnly: true }).out);
   check('equal budgets keep the directory order', 'CLAIMED l-c', fleet(['next', lr, '02', 'repo'], { stdoutOnly: true }).out);
 }
+
+// A task file's name and the run folder's name are printed into shell lines the worker runs.
+{
+  const nm = t.tmp('shell-names');
+  mk(`${nm}/.fleet/r/tasks/ready`);
+  write(`${nm}/.fleet/r/tasks/ready/t;mkdir pwned;.md`, '---\nneeds: repo\nbudget: 5\n---\n');
+  const got = fleet(['next', `${nm}/.fleet/r`, '01']);
+  check('a task file whose name is no task id is skipped by name', 'SKIPPED task file', got.out);
+  absent('and never claimed', 'ARM_CLOCK', got.out);
+  absent('and drained does not wait for it', 'QUEUE NOT EMPTY', fleet(['drained', `${nm}/.fleet/r`, '01']).out);
+  const bad = `${nm}/.fleet/$(mkdir pwned)`;
+  mk(`${bad}/tasks/ready`);
+  task(bad, 't1', 'repo', 5);
+  const b = fleet(['next', bad, '01']);
+  check('a run folder a shell would execute is refused', 'REFUSED: the run path', b.out);
+  absent('and no command is printed for it', 'ARM_CLOCK', b.out);
+}

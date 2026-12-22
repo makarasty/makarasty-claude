@@ -252,3 +252,9 @@ test('Stop: no subagent, a red team after the hand-backs, or MAKARASTY_VERIFY_GU
   for (let i = 0; i < 3; i++) await $.tool.call(agent(`Research ${i}`))
   expect((await stop($)).block).toBeUndefined()
 })
+
+test('a long run of digits is read in linear time', () => {
+  const t = Date.now()
+  claimLines('1'.repeat(100_000))
+  expect(Date.now() - t).toBeLessThan(5000) // took 13 s
+})

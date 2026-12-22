@@ -133,7 +133,7 @@ Enforced by R-39: the small signals that tell a person "this can be used". Keybo
 
 - **Tell:** a `<button>`, a `<summary>`, a `<label>` for a checkbox, a custom `[role="button"]`, a clickable card, or a styled `<select>` that keeps the arrow cursor. Common after a CSS reset (Tailwind preflight resets `button` to `cursor: default`).
 - **Why:** the cursor is the first affordance a mouse user reads. An arrow over a control says "this is text", so people hesitate or never click. It reads as a template that was styled but never used.
-- **Fix:** every enabled interactive element gets `cursor: pointer`, set once in the base layer, not per component; disabled controls get `cursor: not-allowed`. Never put `cursor: pointer` on something that does nothing (R-26). The base-layer selector list is in [references/A11Y-PATTERNS.md](references/A11Y-PATTERNS.md).
+- **Fix:** every enabled interactive element gets `cursor: pointer`, set once in the base layer, not per component; disabled controls get `cursor: not-allowed`. Never put `cursor: pointer` on something that does nothing (R-26). The base-layer selector list is in [references/A11Y-PATTERNS.md](https://github.com/miqdadbadjuber/anti-slop/blob/v4.1.0/skills/antislop-human/references/A11Y-PATTERNS.md).
 
 ### Div or Span Pretending to Be a Control
 
@@ -175,8 +175,8 @@ Enforced by R-39: the small signals that tell a person "this can be used". Keybo
 
 Read on demand, instead of guessing a success criterion:
 
-- [references/A11Y-PATTERNS.md](references/A11Y-PATTERNS.md): copy-ready markup for the pointer-cursor base layer, modal focus traps, skip links, form labels, error announcement, dragging alternatives, ARIA tabs, and live regions.
-- [references/WCAG.md](references/WCAG.md): every WCAG 2.2 success criterion by level, for checking a conformance claim. A Lighthouse score alone never proves conformance (R-36).
+- [references/A11Y-PATTERNS.md](https://github.com/miqdadbadjuber/anti-slop/blob/v4.1.0/skills/antislop-human/references/A11Y-PATTERNS.md): copy-ready markup for the pointer-cursor base layer, modal focus traps, skip links, form labels, error announcement, dragging alternatives, ARIA tabs, and live regions.
+- [references/WCAG.md](https://github.com/miqdadbadjuber/anti-slop/blob/v4.1.0/skills/antislop-human/references/WCAG.md): every WCAG 2.2 success criterion by level, for checking a conformance claim. A Lighthouse score alone never proves conformance (R-36).
 
 ## Human Skill Checklist
 

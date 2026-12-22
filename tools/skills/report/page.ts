@@ -645,7 +645,7 @@ interface Window {
     // A short title never shrinks: flex shrinks by width share, which cut «Now» to «N…» beside long titles (owner 2026-12-10).
     return h('div', { class: 'tabs', 'data-side': side, role: 'group', 'aria-label': label },
       h('span', { class: 'tl-l' }, label),
-      shown(q, V.cx).map((o) => h('button', { type: 'button', class: 'tab', 'data-k': o.k, 'aria-pressed': String(o.k === cur), title: o.title, style: [...o.title].length <= 12 ? 'flex-shrink:0' : null, onclick: () => { onpick(o.k); } },
+      shown(q, V.cx).map((o) => h('button', { type: 'button', class: 'tab', 'data-k': o.k, 'aria-pressed': String(o.k === cur), title: o.title, style: Array.from(o.title).length <= 12 ? 'flex-shrink:0' : null, onclick: () => { onpick(o.k); } },
         h('b', { class: 'lt' }, o.letter), h('span', { class: 'tt' }, o.title))));
   }
 
@@ -660,7 +660,7 @@ interface Window {
   // Every legend of the case lies hidden in the same cell as the shown one, so the cell is as tall as the longest legend
   // with its wrapped lines and choosing other screens moves nothing below. A row count was not enough: labels wrap (a
   // LifeLines page, 2026-12-10: 8 against 9 marks moved everything below by 57-208 px).
-  const legStack = (shown: Kid, ghosts: HTMLElement[]): HTMLElement => h('div', { class: 'lstack' }, h('div', {}, shown), ghosts.map((g) => h('div', { class: 'ghost', 'aria-hidden': 'true', inert: true }, g)));
+  const legStack = (front: Kid, ghosts: HTMLElement[]): HTMLElement => h('div', { class: 'lstack' }, h('div', {}, front), ghosts.map((g) => h('div', { class: 'ghost', 'aria-hidden': 'true', inert: true }, g)));
 
   // Media into a box the caller sized; clips go to the player, which keeps every clip of the view on one clock.
   function fillBox(box: HTMLElement, sh: Shot, clips: Clip[]): void {

@@ -260,7 +260,7 @@ export const habits =
   'a release, a large merge, the person\'s ask or CI); start the dev server the task needs, after checking its port ' +
   'and using one that already answers (never a second); fix what your own change broke. Never ask for secrets or to run what you can: ' +
   'use the local way in (proxy, port). «Не могу» or no access is no end: find another way (tool search, the local way in, a research or ' +
-  'cheap-model agent told to make it work) and say what was tried; ask only for what only the person can do. Commit your own files when done ' +
+  'cheap-model agent told to make it work) and say what was tried; ask only for what only the person can do (a session the app refuses to start too: no subagents instead). Commit your own files when done ' +
   'and push; main of a repository already pushed to needs no question. Ask first: a first push to a new repository, a forced push, merge, release, a permanent delete, anything ' +
   'sent off this machine, stopping a process the person started, a real choice between approaches (a look, text or flow they will see: 2-3 ' +
   'variants before building); a technical choice that can be undone takes the recommended option, said in one line. ' +
@@ -410,7 +410,7 @@ export const register: Register = (on, options) => {
     askStopSeen(e)
     // The person already reads the answer these send back: over 7 days to 2026-12-21, 37 label refusals drew the whole
     // answer again (444 words, then 514), so they ask for the changed lines only: 59 and 182 words against 848 and 898 [M137].
-    const once = (b: string | undefined): string | undefined => (b ? b + FOLLOW_UP : b)
+    const once = (b: string | undefined): string | undefined => (b !== undefined && b !== '' ? b + FOLLOW_UP : b)
     const block = once(await stopBlock($, e).catch(() => undefined)) ?? once(await researchStop($, e).catch(() => undefined)) ?? skill ?? (await askStop($, e).catch(() => undefined)) ?? (await waveStop($, e).catch(() => undefined)) ?? once(await answerStop($, e).catch(() => undefined))
     if (block != null && block !== '') return { ...(await next(e)), block }
     // Only a chat he armed: the line after every finished turn of his own chats went 2026-12-21 («в основном это не

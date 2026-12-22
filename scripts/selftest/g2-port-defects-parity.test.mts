@@ -206,7 +206,7 @@ ready('b', '---\ntask-id: b\nneeds: repo\nafter: "a"\n---\nAfter: the login work
 ready('c', '---\ntask-id: c\nneeds: repo\nafter:\n  - a\n---\n');
 fleet(['next', r, '01', 'repo']);
 fleet(['handback', r, '01'], { env: QC });
-let b = read(`${r}/tasks/ready/b.md`), c = read(`${r}/tasks/ready/c.md`);
+const b = read(`${r}/tasks/ready/b.md`), c = read(`${r}/tasks/ready/c.md`);
 truthy('handback renames a quoted after: and a list item', /^after: a-r1$/mu.test(b) && /^ {2}- a-r1$/mu.test(c), b + c);
 truthy('and leaves the body\'s prose alone', /^After: the login works, check it$/mu.test(b), b);
 code('file refuses an id that was handed back', 2, fleet(['file', r, 'a'], { input: '---\nneeds: repo\n---\n' }).code);

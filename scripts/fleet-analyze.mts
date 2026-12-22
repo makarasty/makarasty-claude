@@ -611,7 +611,8 @@ async function takeOverCalls(file: string, re: RegExp): Promise<string[]> {
 
 // Returns session id -> project dir, ordered oldest file first (the source before its forks).
 async function findCoordinators(run: string, primary: string): Promise<Map<string, string>> {
-  const name = basename(run).replace(/[^A-Za-z0-9_-]/gu, '\\$&');
+  // Syntax characters only: under `u`, escaping a space or `~` is itself a SyntaxError.
+  const name = basename(run).replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
   const re = new RegExp(String.raw`fleet\.(?:sh|mjs)\b[^\n]*?\bresume\b[^\n]*?(?<![A-Za-z0-9_-])${name}\W{0,8}--take-over`, 'u');
   const since = statSync(run).birthtimeMs || 0;
   const root = dirname(primary), base = basename(primary);

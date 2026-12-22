@@ -8,3 +8,4 @@
 *.md text eol=lf
 *.ts text eol=lf
 *.mts text eol=lf
+*.txt text eol=lf

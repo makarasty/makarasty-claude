@@ -218,6 +218,14 @@ describe('record: transcript to scenario', () => {
         assert.equal(body({}).length, 1);
     });
 
+    it('a line break in a recorded command word cannot end a comment and run as code', () => {
+        const command = 'agent-browser set viewport 800 600 "2\nglobalThis.walkReplayPwned = 1;//"';
+        const line = JSON.stringify({ timestamp: '2026-12-01T00:00:00Z', message: { content: [{ type: 'tool_use', id: 'v1', name: 'Bash', input: { command } }] } });
+        const hit = toScenario(line, 't.jsonl').split('\n').filter((l) => l.includes('walkReplayPwned'));
+        assert.equal(hit.length, 1);
+        assert.match(hit[0] ?? '', /^\s*\/\/ recorded with device scale factor/u);
+    });
+
     it('a line separator in transcript text cannot end a comment and run as code', async () => {
         const t = [prompt, ...call('z1', 'computer', { action: 'zoom', region: ['x\u2028globalThis.walkReplayPwned = 7;//'] }, 2000, 'zoomed')].join('\n');
         const text = toScenario(t, 'transcript.jsonl');

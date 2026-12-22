@@ -15,7 +15,7 @@ model that tries and tells it not to reproduce the steps by hand.
 | `fleet-plan` | **not set, since 1.5.7** | A coordinator made by handoff, or told "launch the fleet", was blocked from it and launched from memory: no chips, wrong titles, a stale path (2026-10-05). It writes files and starts chips; with separate chats, money is spent only when a chip session starts, by the operator's click or answer; in the default one-chat mode the coordinator starts its own subagents |
 | `fleet-run` | **not set, deliberately** | With separate chats a worker is started from its chip (`start_session`, by the operator's click or answer); the model in that new session is what invokes `fleet-run` there |
 | `fleet-pause` | not set | A coordinator told to "pause the fleet" in words has to be able to do it for real, and a relaunch pauses with the same `fleet.sh pause`. It writes the run's `PAUSED` marker and the global one the hooks read, and spends nothing |
-| `fleet-init`, `fleet-login`, `fleet-wait`, `fleet-collect`, `fleet-resume` | not set | An agent that needs them must be able to reach them |
+| `fleet-init`, `fleet-login`, `fleet-wait`, `fleet-collect`, `fleet-resume`, `fleet-analyze` | not set | An agent that needs them must be able to reach them |
 
 **Giving `fleet-run` the flag would break every separate-chat worker** (one-chat mode does not use it), at the moment it tried to begin. The prose in
 `README.md` and `commands/fleet.md` used to list `fleet-run` among the operator-only commands, an error

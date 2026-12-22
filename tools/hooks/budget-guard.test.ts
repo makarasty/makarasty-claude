@@ -1,5 +1,5 @@
-import { expect, test } from 'claude-code/testing'
-import { check, heavy, isWindows, parse, STALE_SECONDS, WIN_LIST, type Proc, TOOLS } from './budget-guard.ts'
+import { expect, mock, test } from 'claude-code/testing'
+import { check, heavy, isWindows, LIST_MS, parse, STALE_SECONDS, WIN_LIST, type Proc, TOOLS } from './budget-guard.ts'
 import { must } from './narrow.mts'
 
 const NONE: Proc[] = []
@@ -279,4 +279,28 @@ test('the node --test fixture exemption needs a made folder, a test file written
   expect(heavy(w('fx', 'fx/a.test.js', 'cd . && node --test')).length).toBe(1)
   // the same folder, then the repo
   expect(heavy(w('fx', 'fx/a.test.js', 'cd fx && node --test; cd .. && node --test')).length).toBe(1)
+})
+
+test('hook: a listing that takes 14 s on a machine short of RAM still blocks a second heavy run', async ($, on) => {
+  mock.env(on, { OS: 'Windows_NT' })
+  on('session.id', () => ({ value: 'parent' }))
+  on('session.cwd', () => ({ value: 'C:\\work' }))
+  mock.clock(on, { now: 1_000_000 })
+  on('fs.exists', () => ({ value: false }))
+  on('fs.read', () => ({ deny: 'ENOENT' }))
+  on('fs.write', () => ({ value: undefined }))
+  on('fs.list', () => ({ deny: 'ENOENT' }))
+  on('tool.call', () => ({ result: 'ran' }))
+  on('process.run', (_$, e) => {
+    if ((e.init?.timeoutMs ?? 0) < 14_000) throw new Error('timed out')
+    return { value: { exitCode: 0, stdout: '4321\t60\tnode node_modules/vitest/vitest.mjs run\n', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
+  })
+  expect((await $.tool.call({ tool: 'Bash', command: 'npx vitest run' })).deny).toContain('4321')
+  expect(LIST_MS).toBeLessThanOrEqual(30_000)
+})
+
+test('a long run of redirects is read in linear time', () => {
+  const t = Date.now()
+  heavy('npm test ' + '1>'.repeat(50000))
+  expect(Date.now() - t).toBeLessThan(5000) // took 8 s
 })

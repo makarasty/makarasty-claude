@@ -414,8 +414,8 @@ export function probePage(o: ProbeOptions): ProbeResult {
             // A fill painted by a pseudo-element counts too: a skeleton bar pulses its ::after, the element stays clear.
             if (edge === null && (!clear(es.backgroundColor) || pseudoFill('::after') || pseudoFill('::before'))) edge = [er.top, er.bottom];
             else if (edge === null && paints(es)) {
-                const t = es.borderTopStyle !== 'none' ? px(es.borderTopWidth) : 0;
-                const b = es.borderBottomStyle !== 'none' ? px(es.borderBottomWidth) : 0;
+                const t = es.borderTopStyle === 'none' ? 0 : px(es.borderTopWidth);
+                const b = es.borderBottomStyle === 'none' ? 0 : px(es.borderBottomWidth);
                 const sides = (es.borderLeftStyle !== 'none' && px(es.borderLeftWidth) > 0) || (es.borderRightStyle !== 'none' && px(es.borderRightWidth) > 0);
                 edge = sides || es.backgroundImage !== 'none' ? [er.top, er.bottom] : t > 0 ? [er.top, b > 0 ? er.bottom : er.top + t] : b > 0 ? [er.bottom - b, er.bottom] : null;
             }

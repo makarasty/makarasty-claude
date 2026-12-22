@@ -7,6 +7,9 @@ import { tmpdir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
 
+// Windows looks for a bare name ("git") in the current folder before PATH, and that folder is a project we did not write.
+process.env['NoDefaultCurrentDirectoryInExePath'] = '1';
+
 const PREFIX = 'pw-';
 
 function links(dir: string, found: string[] = []): string[] {

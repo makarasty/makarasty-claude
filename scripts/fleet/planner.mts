@@ -64,7 +64,7 @@ function beside(_c: Ctx, rel: string, pkg: string, inPkg: string): string {
 // task, refused loudly, and `FILED` only when the file is in place.
 // A task id names files in the run and the worker's branch fleet/<chip>/<id>: `../x` reached outside the run,
 // and `a..b`, `c.` or `x.lock` filed a task whose branch git refuses to make.
-function badTaskId(id: string): boolean {
+export function badTaskId(id: string): boolean {
   return /[^A-Za-z0-9._-]/u.test(id) || id.startsWith('.') || id.endsWith('.') || id.includes('..') || id.endsWith('.lock');
 }
 
@@ -316,14 +316,14 @@ function answer(c: Ctx, ids: string[]): number {
   if (!body.length) { err('refusing to write an empty answer\n'); return 2; }
   // Every id names a question that exists, or nothing is written: an answer filed ahead of its question
   // (a typo, or one meant for a replacement) was read by the next `ask` that took that number.
-  ids = ids.map((i) => (i.endsWith('.md') ? i.slice(0, -3) : i));
+  const questions = ids.map((i) => (i.endsWith('.md') ? i.slice(0, -3) : i));
   // `../ask/05-1` exists as a question too, and the answer was written over it.
-  const bad = ids.filter((i) => !/^[0-9A-Za-z._-]+-[0-9]+$/u.test(i));
+  const bad = questions.filter((i) => !/^[0-9A-Za-z._-]+-[0-9]+$/u.test(i));
   if (bad.length) { err(`REFUSED: ${bad.join(', ')} is not a question id (<chip>-<n>, the name in ask/ without .md); nothing was answered\n`); return 2; }
-  const missing = ids.filter((i) => !existsSync(`${c.run}/ask/${i}.md`));
+  const missing = questions.filter((i) => !existsSync(`${c.run}/ask/${i}.md`));
   if (missing.length) { err(`REFUSED: no question ${missing.map((m) => `${m}.md`).join(', ')} in ask/; nothing was answered\n`); return 2; }
   mkdirSync(`${c.run}/answers`, { recursive: true });
-  for (const id of ids) {
+  for (const id of questions) {
     const dest = `${c.run}/answers/${id}.md`;
     try { writeFileSync(dest, body); } catch {
       err(`cp: cannot create regular file '${dest}': No such file or directory\n`);

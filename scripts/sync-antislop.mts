@@ -35,7 +35,7 @@ const readUp = (): Upstream | undefined => {
   try { const v = parseJson(readFileSync(join(OUT, 'UPSTREAM.json'), 'utf8')); return isUpstream(v) ? v : undefined; } catch { return undefined; }
 };
 class Fail extends Error {}
-const fail = (msg: string): never => { throw new Fail(msg); };
+const fail: (msg: string) => never = (msg) => { throw new Fail(msg); };
 
 // The parts of GitHub's answers this script reads.
 interface GitHubJson { tag_name?: unknown; object?: unknown }
@@ -139,7 +139,11 @@ function ruleIndex(rules: string): { text: string; ids: string[] } {
 
 interface Piece { text: string; from: string }
 
-function build(src: string): { pieces: Record<string, Piece>; ids: string[] } {
+// The skills' references/ folders are not vendored, so a relative link there would point at nothing here.
+const linkOut = (t: string, tag: string, skill: string): string =>
+  t.replace(/\]\((references\/[^)]+)\)/gu, (_, path: string) => `](${REPO}/blob/${tag}/skills/${skill}/${path})`);
+
+function build(src: string, tag: string): { pieces: Record<string, Piece>; ids: string[] } {
   const r = (p: string): string => lf(readFileSync(join(src, p), 'utf8'));
   const CORE = 'skills/antislop/SKILL.md';
   const core = r(CORE);
@@ -185,9 +189,9 @@ function build(src: string): { pieces: Record<string, Piece>; ids: string[] } {
       'gate-hard.md': { text: hard, from: `${CORE} (Design Read, Delivery Gate Block 1)` },
       'rules.md': { text: rules, from: `${CORE} (Part 2)` },
       'gate.md': { text: gate, from: `${CORE} (Core Principle to Craftsmanship Standard, Part 3 to the end)` },
-      'ui.md': { text: ui, from: 'skills/antislop-ui/SKILL.md' },
-      'layoutmobile.md': { text: mobile, from: 'skills/antislop-layoutmobile/SKILL.md' },
-      'human.md': { text: human, from: 'skills/antislop-human/SKILL.md' },
+      'ui.md': { text: linkOut(ui, tag, 'antislop-ui'), from: 'skills/antislop-ui/SKILL.md' },
+      'layoutmobile.md': { text: linkOut(mobile, tag, 'antislop-layoutmobile'), from: 'skills/antislop-layoutmobile/SKILL.md' },
+      'human.md': { text: linkOut(human, tag, 'antislop-human'), from: 'skills/antislop-human/SKILL.md' },
       'rule-index.md': { text: index, from: `${CORE} (Part 2 headings)` },
     },
   };
@@ -223,17 +227,17 @@ async function apply(tag: string, rulesArg: string | undefined): Promise<void> {
     let o = await ref(`git/ref/tags/${tag}`);
     if (o.type === 'tag') o = await ref(`git/tags/${o.sha}`);
     want = o.sha;
-  } catch (e) { return fail(`could not verify ${tag} with GitHub: ${errMessage(e)}`); }
+  } catch (e) { fail(`could not verify ${tag} with GitHub: ${errMessage(e)}`); }
 
   const tmp = mkdtempSync(join(tmpdir(), 'sync-antislop-'));
   try {
     const src = join(tmp, 'repo');
     try { git(['clone', '--quiet', '--depth', '1', '--branch', tag, '-c', 'core.autocrlf=false', REPO, src]); }
-    catch (e) { return fail(`clone of ${tag} failed: ${errMessage(e).split('\n')[0]}`); }
+    catch (e) { fail(`clone of ${tag} failed: ${errMessage(e).split('\n')[0]}`); }
     const got = git(['rev-parse', 'HEAD'], src);
     if (got !== want) fail(`${tag} is ${got} in the clone but GitHub says ${want}; refusing`);
 
-    const { pieces, ids } = build(src);
+    const { pieces, ids } = build(src, tag);
     const idStr = ids.join(',');
     const idsOld = old?.rules.ids.split(',') ?? [];
     const added = ids.filter((x) => !idsOld.includes(x));

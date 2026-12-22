@@ -1115,7 +1115,8 @@ export function toScenario(jsonl: string, source: string): string {
     ];
     for (const s of steps) {
         out.push('    {', `        tool: ${lit(s.tool)},`, `        recordedMs: ${s.recordedMs},`, `        run: async (page, ctx) => {`);
-        for (const l of s.body) out.push(`            ${l}`);
+        // A comment line carries words of the recorded command: a line break in them would end it and run the rest as code.
+        for (const l of s.body) out.push(`            ${l.startsWith('//') ? l.replace(/[\r\n\u2028\u2029]+/gu, ' ') : l}`);
         out.push('        },', '    },');
     }
     out.push('];', '');

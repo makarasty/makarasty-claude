@@ -74,7 +74,14 @@ export function collect(root: string, since: number): { replies: Reply[]; titles
   return { replies, titles };
 }
 
-export function measure(replies: Reply[], titles: Map<string, string>) {
+interface Measured {
+  ru: { replies: number; short: number; narration: number; narrationOpens: number };
+  en: { replies: number; short: number; narration: number };
+  topChats: { title: string; count: number; share: number }[];
+  topOpeningWords: { word: string; count: number }[];
+}
+
+export function measure(replies: Reply[], titles: Map<string, string>): Measured {
   const en = replies.filter(r => isEnglish(r.text)), ru = replies.filter(r => isRussian(r.text));
   const shortRu = ru.filter(r => r.text.length <= SHORT);
   const narRu = shortRu.filter(r => STATUS_RU.test(r.text));

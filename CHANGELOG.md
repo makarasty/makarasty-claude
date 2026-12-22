@@ -1,6 +1,6 @@
 # Changelog
 
-## makarasty-tools 1.20.201 — 2026-12-22
+## makarasty-tools 1.20.202 — 2026-12-22
 
 Harness audit for Opus 5.6 (Anthropic's prompt-audit and harness-audit guides, a scan of real chats, [M140]).
 
@@ -20,7 +20,7 @@ Harness audit for Opus 5.6 (Anthropic's prompt-audit and harness-audit guides, a
 - Rule bench: a locked temp folder no longer loses the whole run; four cases whose checks were wrong are corrected
   (R002, R129, R130, R145); R020 retired, R163 looks where its text lives now.
 
-## makarasty 1.18.35 — 2026-12-22
+## makarasty 1.18.36 — 2026-12-22
 
 - Opus 5.6 and Sonnet 5.6 have their roster and price rows, so `fleet-analyze` prints no PRICE GUESSED for them.
 - Opus coders run at `medium` in every table. Compaction at about 367K is named for all current models; the 700K and 850K marks
@@ -28,6 +28,52 @@ Harness audit for Opus 5.6 (Anthropic's prompt-audit and harness-audit guides, a
 - `fleet-run`: the doc reader's `$0` is escaped (it became the brief's path and awk failed); workers open with Read what they
   change with Edit. Triage reads only numbered findings, the reviewer can stop its own background runs, and fleet-plan and
   fleet-call no longer switch unslop on for every chat.
+
+## makarasty-tools 1.20.201 — 2026-12-22
+
+A security review of the whole plugin. Every fix below had an input that showed the hole, and has a test unless it says otherwise.
+
+- **Words that were not his counted as his.** A line break inside another chat's phone question could start a line with `> `,
+  which the Telegram turn reads as the owner's own words («> push to origin main»). Text pasted with its own
+  `</pasted_content>` tag ended the paste early, and the rest gave start and push consent. Both now stay what they are.
+- **Guards read past what a shell ignores.** An apostrophe in a comment or in `$'it\'s'`, and a `<<EOF` inside a comment,
+  hid the command on the next line from git-guard, delete-guard, kill-guard and push-guard. `git rebase -x` and
+  `git bisect run` hand their command to git-guard. push-guard sees `gh repo create --push`, a push that `push.default`
+  sends to another branch, and a `cd` into the folder that keeps his answers. A branch name with shell characters is no
+  longer offered in a command.
+- **Guards that ran out of time let the line through.** Padding a line with 100 KB of digits, redirects or `git` words cost
+  10-27 s; the same lines now take under 0.3 s. budget-guard waits 30 s for the process list, not 8: with no free RAM
+  PowerShell alone took 4.7-13.4 s to start, so the guard gave up on the machine it is there for.
+- **Secrets.** `scrub` masks npm, GitLab, SendGrid, Discord, Slack app and Google OAuth tokens, PGP blocks, the new GitHub
+  installation tokens, a Telegram token inside an API URL, and passwords in more URL shapes. The snapshot hook no longer
+  stores a key or password from the command line in its commit message. `codex` finds a private repo through a junction and
+  from `.claude/CLAUDE.md`.
+- **Files outside their folder.** Build cleanup follows no junction into another project, a crafted Gradle folder no longer
+  points at the whole `~/.gradle`, a Steam id is digits only, `hold` deletes only inside its inbox, a Telegram file named
+  `..` stays in its message folder, and a README picture card cannot name a path.
+- **Report and walk.** An `svg` block in a report takes drawing elements only: `<meta>`, `<form>` and `<a>` could redirect the
+  page or run a script. A line break in a recorded command no longer becomes code in a replay scenario.
+- **A start the app refuses is a question to him** (`cards.ts`, docs/COMPLAINTS.md C61): seven sessions he had asked for were
+  refused with «This has to be done by hand in the app», and the chat gave the work to subagents. The refusal now tells the
+  chat to hand him ready briefs and ask; the session text no longer lets "find another way" cover it.
+- The copied anti-slop rules link to their reference pages at the pinned release; five links pointed at files this plugin
+  does not carry. `.txt` files arrive with LF endings on Windows, so the antislop pointer matches its text.
+- Two flaky selftests (`inbox`, `shots`) and one hook test no longer depend on how fast the machine starts a process.
+
+## makarasty 1.18.35 — 2026-12-22
+
+- **Security review of the fleet scripts.** No shell line is built from a repository's file, folder or branch names any more:
+  the evidence gate's git calls, the worktree links and the suggested contract line run or print them quoted. A finding id
+  with a line break cannot write its own `repro:` command into a task, a task file whose name is no task id is skipped, a run
+  folder whose path holds `$(`, a backtick or a quote is refused, and a hand-back never commits in a main checkout. `paused`
+  names a worktree in its commands only when it is the worker's own, and `fleet-analyze` reads a run folder with a space. One
+  pattern of the memory hook took 10 s on a crafted line.
+- **Stricter checks.** The two browser probes are typed with the same strict set as the rest (it found 34 unchecked
+  accesses). 29 lint rules outside the enabled categories are errors: code built from strings, prototype writes, import
+  cycles, implicit types at a module's edge, reassigned parameters. TypeScript 7.1.2, oxlint 1.99.0, tsrs 7.1.0 (out of
+  beta). The seven typechecks run side by side.
+- `npm run upgrade --prefix src` moves the compiler, the linter and Node's types to their newest versions and runs the check.
+- README and docs checked against the code: skill count, commands, guards, limits and file names that had moved.
 
 ## makarasty-tools 1.20.200 — 2026-12-21
 

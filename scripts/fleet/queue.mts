@@ -6,6 +6,7 @@ import { basename } from 'node:path';
 import type { Command, Ctx } from './lib.mts';
 import { HERE, RUN_FORMAT, lf, need, out, err, isDir, isFile, read, firstLine, names, field, NEEDS, HANDBACK_OF, operatorOwed, now, cal, calint, pluginVersion, loadScript, claimsOf, draining, drainedNote, verifyHeld, laneGaps, registerChip, chatGone, wakeLoop, indent, cat, STOP_WHAT_YOU_STARTED, nativePath, takeLock, dropLock, closing, CLOSING_STALE_MS, afterIds, taskKind, fmValues, frontmatter, asText, noCr, chipFinished, budgetOf, refiledAs, writeWhole, walksOf } from './lib.mts';
 import { errMessage, filled, isObj, nonEmpty, parseJson, truthy } from '../../hooks/safe.mts';
+import { badTaskId } from './planner.mts';
 
 // ---- next ------------------------------------------------------------------------------------------------
 
@@ -167,6 +168,9 @@ function nextHeld(c: Ctx, chip: string, lane: string): number {
   for (const { n, f, text } of ready) {
     const id = n.slice(0, -3);
     if (existsSync(`${run}/tasks/done/${id}`)) continue;
+    // The id is printed into shell lines the worker runs, so a file named by hand (or by a repository) is
+    // held to what `file` accepts.
+    if (badTaskId(id)) { say(`SKIPPED task file ${JSON.stringify(n)}: its name is no task id (letters, digits, . _ -). Re-file it with fleet.sh file.\n`); continue; }
     // A worker with no pane must not claim a pane task; a repo worker, or one that named no lane, takes a
     // verify task, one at a time across the fleet.
     const want = field(text, NEEDS) || 'repo';
@@ -601,7 +605,8 @@ export function drained(c: Ctx, chip: string, lane: string): number {
   for (const n of names(`${run}/tasks/ready`)) {
     if (!n.endsWith('.md') || !isFile(`${run}/tasks/ready/${n}`)) continue;
     const id = n.slice(0, -3);
-    if (existsSync(`${run}/tasks/done/${id}`)) continue;
+    // `next` never hands out a bad id, so it is not waited for; `landed` still names it.
+    if (existsSync(`${run}/tasks/done/${id}`) || badTaskId(id)) continue;
     // A claim whose worker already wrote .done, .blocked or .retired is held by nobody: the last worker of
     // a lane writing .done over it left the task open while the watch called the run complete.
     if (isDir(`${run}/tasks/claimed/${id}`)) {

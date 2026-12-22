@@ -140,7 +140,7 @@ for (const name of fs.readdirSync(dir).filter((f) => f.endsWith('.jsonl'))) {
   const stamps = objs.flatMap((o) => { const ts = o['timestamp']; return typeof ts === 'string' && ts !== '' ? [Date.parse(ts)] : []; });
   const t0 = Math.min(...stamps), t1 = Math.max(...stamps);
 
-  let asks = 0, cacheRead = 0, clocks = 0, handClaims = 0, helper = 0, out = 0, turns = 0;
+  let cacheRead = 0, clocks = 0, handClaims = 0, helper = 0, out = 0, turns = 0;
   let firstAsk: number | null = null, firstGate: number | null = null;
   // The three costs M24-M26 named, which this tool could see all along and was not reading: the context
   // each turn carries, whether file work went through the shell or the file tools, and the calls that
@@ -207,7 +207,7 @@ for (const name of fs.readdirSync(dir).filter((f) => f.endsWith('.jsonl'))) {
       if (['Read', 'Grep', 'Glob', 'Edit', 'Write'].includes(toolName)) fileCalls++;
       const input = JSON.stringify(truthy(c['input']) ? c['input'] : {});
       if (input.includes('requestAnimationFrame') && firstGate === null) firstGate = t;
-      if (toolName === 'AskUserQuestion') { asks++; firstAsk ??= t; }
+      if (toolName === 'AskUserQuestion') { firstAsk ??= t; }
       const inp = c['input'];
       const cmdArg = isObj(inp) ? inp['command'] : undefined;
       const cmd = typeof cmdArg === 'string' ? cmdArg : '';

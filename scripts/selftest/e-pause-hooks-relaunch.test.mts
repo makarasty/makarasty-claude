@@ -184,7 +184,7 @@ code('and the manifest declares no command hook', 0, exists(manifest) ? read(man
 // O-2: the context reminder must not read as an order to a fleet coordinator.
 write(`${pr}/ctx.jsonl`, '{"type":"assistant","message":{"usage":{"input_tokens":750000}}}\n');
 r = node([`${ROOT}/tools/hooks/context.mts`], {
-  cwd: pr, env: { CLAUDE_CONFIG_DIR: `${pr}/ctxcfg` },
+  cwd: pr, env: { CLAUDE_CONFIG_DIR: `${pr}/ctxcfg`, MAKARASTY_HANDOFF_AT: '500000' }, // this machine may have it off
   input: '{"hook_event_name":"UserPromptSubmit","session_id":"s-ctx","transcript_path":"ctx.jsonl","prompt":"go on"}',
 });
 check('the context reminder says it is at 750k', 'context is at 750k tokens', r.out);
@@ -223,11 +223,13 @@ rm(g1);
 // ---- relaunch ---------------------------------------------------------------------------------------------
 // A repository with one empty commit, on a new branch or a detached HEAD, with an unsaved file if asked.
 const T = ['-c', 'user.email=t@t', '-c', 'user.name=t'];
+// A linked worktree of its own main checkout: handback writes to nothing else.
 function mkwt(dir: string, branch: string, unsaved: boolean): void {
-  mk(dir);
-  exec('git', ['init', '-q', '.'], { cwd: dir });
-  exec('git', [...T, 'commit', '-q', '--allow-empty', '-m', 'init'], { cwd: dir });
-  exec('git', branch === 'detach' ? ['checkout', '-q', '--detach'] : ['checkout', '-q', '-b', branch], { cwd: dir });
+  const main = `${dir}.main`;
+  mk(main);
+  exec('git', ['init', '-q', '.'], { cwd: main });
+  exec('git', [...T, 'commit', '-q', '--allow-empty', '-m', 'init'], { cwd: main });
+  exec('git', ['worktree', 'add', '-q', ...(branch === 'detach' ? ['--detach'] : ['-b', branch]), dir], { cwd: main });
   if (unsaved) write(`${dir}/unsaved.txt`, 'unsaved\n');
 }
 // a registered worktree on a branch, so the hand-back has a branch to continue from
@@ -465,10 +467,7 @@ check('but the new task gets no continue-from, and says so', 'WARNING: 04 has no
 const k3r1 = `${K}/tasks/ready/t-k3-r1.md`;
 truthy("continue-from only for the task's own branch", !has(k3r1, /^continue-from:/mu), read(k3r1));
 truthy('while the chip whose notes to read is still named', has(k3r1, /^continued-from-chip: 04$/mu));
-mk(`${pr}/wtk5`);
-exec('git', ['init', '-q', '.'], { cwd: `${pr}/wtk5` });
-exec('git', [...T, 'commit', '-q', '--allow-empty', '-m', 'init'], { cwd: `${pr}/wtk5` });
-exec('git', ['checkout', '-q', '-b', 'fleet/05/zz'], { cwd: `${pr}/wtk5` });
+mkwt(`${pr}/wtk5`, 'fleet/05/zz', false);
 write(`${pr}/wtk5/y.txt`, 'y\n');
 write(`${K}/tasks/ready/t-k5.md`, '---\ntask-id: t-k5\nneeds: repo\nbudget: 10\n---\nwork\n');
 write(`${K}/tasks/claimed/t-k5/owner`, 'chip 05\nclaimed now\n');
