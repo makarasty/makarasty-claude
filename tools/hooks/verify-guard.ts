@@ -194,6 +194,19 @@ export function shouldRefuse(recap: string, s = state): boolean {
   return s.edited && !s.checked && !s.warned && DONE.test(recap) && !ADMITS.test(recap)
 }
 const edited = () => { state.edited = true; state.checked = false; state.warned = false }
+export const claimsDone = (text: string): boolean => DONE.test(text)
+export function settled(): void { state = { edited: false, checked: true, warned: false }; work = new Map() }
+
+// Why this end of a turn is refused, once: by the box (its recap), or by turn-end.ts in a chat without one (its last message).
+export async function verifyRefusal($: { env: { get(k: string): Promise<string | undefined> }; fs: { exists(p: string): Promise<boolean> } }, recap: string): Promise<string | undefined> {
+  if ((await $.env.get('MAKARASTY_VERIFY_GUARD')) === 'off') return undefined
+  if (shouldRefuse(recap)) { state.warned = true; return MESSAGE }
+  if (state.edited && !state.warned && DONE.test(recap) && ADMITS.test(recap) && !CANNOT_RUN.test(recap)) {
+    const lines = await untestedLines($)
+    if (lines.length) { state.warned = true; return [TESTS_MESSAGE, ...lines].join('\n') }
+  }
+  return undefined
+}
 
 export const register: Register = (on) => {
   state = { edited: false, checked: true, warned: false }
@@ -235,15 +248,10 @@ export const register: Register = (on) => {
 
   on('tool.call', { tool: 'mcp__ccd_turn__wrap_up' }, async ($, e, next) => {
     const recap = asText(field(e, 'recap'))
-    if ((await $.env.get('MAKARASTY_VERIFY_GUARD')) !== 'off') {
-      if (shouldRefuse(recap)) { state.warned = true; return { deny: MESSAGE } }
-      if (state.edited && !state.warned && DONE.test(recap) && ADMITS.test(recap) && !CANNOT_RUN.test(recap)) {
-        const lines = await untestedLines($)
-        if (lines.length) { state.warned = true; return { deny: [TESTS_MESSAGE, ...lines].join('\n') } }
-      }
-    }
+    const deny = await verifyRefusal($, recap)
+    if (deny !== undefined) return { deny }
     const r = await next(e)
-    if (!('deny' in r)) { state = { edited: false, checked: true, warned: false }; work = new Map(); research.recap = recap }
+    if (!('deny' in r)) { settled(); research.recap = recap }
     return r
   }).catch((_$, e, next) => next(e))
 }

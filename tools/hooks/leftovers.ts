@@ -1,4 +1,4 @@
-import type { Register } from 'claude-code'
+import type { EngineInterface, Register } from 'claude-code'
 import { asText, field, isList } from './narrow.mts'
 import { gitSubs } from './git-guard.ts'
 
@@ -7,7 +7,8 @@ import { gitSubs } from './git-guard.ts'
 // The end-of-turn box (wrap_up) is refused once per distinct leftover set, listing what this chat started and left:
 // background shell commands still running, repository copies (git worktrees) it created that still exist, and files it
 // wrote in the project's temp folder that still exist. A second call passes: it asks for a clean-up or a reason, it never
-// traps a turn. A chat that ends a turn to wait for its own run is never asked: only wrap_up is read, not every Stop.
+// traps a turn. A chat with no such box is asked at its Stop by turn-end.ts, when the answer claims done and does not say it
+// waits for its own run.
 // Repository copies are also refused anywhere but the project's temp folder (or .claude/worktrees/): `C:\wt*` copies
 // piled up in 8+ chats and one clean-up on 2026-12-09 freed about 9 GB. The path-length limit is no reason for them:
 // nothing in the repo's history says a chat needed a short path (the only drive-root trees on record, C:/wtRM01..05 of
@@ -95,6 +96,24 @@ let trees = new Map<string, string>()
 let files = new Set<string>()
 let told = ''
 
+// The refusal for what is still there, once per distinct set.
+export async function leftBehind($: Pick<EngineInterface, 'env' | 'fs' | 'session'>): Promise<string | undefined> {
+  if ((await $.env.get('MAKARASTY_LEFTOVERS')) === 'off') return undefined
+  const seen = await $.session.messages().catch(() => [])
+  const ended = new Set<string>()
+  for (const m of isList(seen) ? seen : []) for (const hit of asText(field(m, 'text')).matchAll(ENDED)) ended.add(hit[1] ?? '')
+  const running = [...shells].filter(([id]) => !ended.has(id)).map(([id, what]): Held => ({ id, what }))
+  const alive: string[] = []
+  for (const t of [...trees.values()].slice(0, 20)) if (await $.fs.exists(t)) alive.push(t)
+  const kept: string[] = []
+  for (const f of [...files].slice(0, 40)) if (await $.fs.exists(f)) kept.push(f)
+  if (!running.length && !alive.length && !kept.length) return undefined
+  const key = [...running.map((x) => x.id), ...alive, ...kept].sort().join('|')
+  if (key === told) return undefined
+  told = key
+  return message(running, alive, kept)
+}
+
 export const register: Register = (on) => {
   shells = new Map()
   trees = new Map()
@@ -117,20 +136,8 @@ export const register: Register = (on) => {
   // chat, and the title hook's tests (a 300-tick settle) failed on 2026-12-11 once the plugin held a few more of them.
   on('tool.call', { tool: TOOLS }, async ($, e, next) => {
     if (e.tool === 'mcp__ccd_turn__wrap_up') {
-      if ((await $.env.get('MAKARASTY_LEFTOVERS')) === 'off') return next(e)
-      const seen = await $.session.messages().catch(() => [])
-      const ended = new Set<string>()
-      for (const m of isList(seen) ? seen : []) for (const hit of asText(field(m, 'text')).matchAll(ENDED)) ended.add(hit[1] ?? '')
-      const running = [...shells].filter(([id]) => !ended.has(id)).map(([id, what]): Held => ({ id, what }))
-      const alive: string[] = []
-      for (const t of [...trees.values()].slice(0, 20)) if (await $.fs.exists(t)) alive.push(t)
-      const kept: string[] = []
-      for (const f of [...files].slice(0, 40)) if (await $.fs.exists(f)) kept.push(f)
-      if (!running.length && !alive.length && !kept.length) return next(e)
-      const key = [...running.map((x) => x.id), ...alive, ...kept].sort().join('|')
-      if (key === told) return next(e)
-      told = key
-      return { deny: message(running, alive, kept) }
+      const deny = await leftBehind($)
+      return deny === undefined ? next(e) : { deny }
     }
     if (WRITES.test(e.tool)) {
       const r = await next(e)

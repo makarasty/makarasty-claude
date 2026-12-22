@@ -1587,12 +1587,14 @@
   },
   {
    "id": "R035",
-   "rule": "Ask at the end of the turn, after everything that does not depend on the answer: one yes/no in wrap_up's ask, questions in one AskUserQuestion with two at most per dialog (a long one is slow to appear), as the turn's last call.",
-   "ru": "Вопросы в конце хода, после всей работы, не зависящей от ответа: один да/нет в ask, остальные - одним AskUserQuestion, не больше двух вопросов в диалоге, последним вызовом.",
+   "rule": "Ask at the end of the turn, after everything that does not depend on the answer: one decision as a question alone on the very last line (or in wrap_up's ask, where the app gives that box), several in one AskUserQuestion with two at most per dialog (a long one is slow to appear), as the turn's last call. A need in a table, a list or above the checks is not asked; a later message of the chat repeats a question he has not answered.",
+   "ru": "Вопросы в конце хода, после всей работы, не зависящей от ответа: одно решение - вопросом в самой последней строке (или в окне конца хода, где оно есть), несколько - одним AskUserQuestion, не больше двух вопросов в диалоге, последним вызовом. «Нужно твоё слово» в таблице или над проверками - не вопрос; неотвеченный вопрос повторяется в конце следующего сообщения чата.",
    "layer": "global",
-   "enforced": "text",
-   "enforcer": null,
-   "complaints": [],
+   "enforced": "hook+text",
+   "enforcer": "tools/hooks/turn-end.ts (sends the answer back once)",
+   "complaints": [
+    "C62"
+   ],
    "complaintChats": null,
    "conflicts": [],
    "status": "active",
@@ -3720,8 +3722,8 @@
   },
   {
    "id": "R148",
-   "rule": "Answers go in chat, written for someone who read none of it; a report of finished work is the dashboard the owner picked (2026-12-21): the verdict and his step first, the key numbers in one table row, a table of what changed (было → стало), bars of █ in a code block for a number that moved, open items as a table with where each went, prose only for a why, «Чем проверено» last as a small table; a quick answer stays a line or two. Every term or label explained on first use (internal ones such as run numbers or measurement ids left out), nothing said twice, a clickable link to each file and chat the answer rests on. A file (HTML, PDF, document, artifact) only when he asks for one or the content cannot fit chat; a standing 'files are HTML on my Desktop' says what a file looks like, not that one is made.",
-   "ru": "Ответ в чате для того, кто ничего не читал; отчёт о сделанной работе — дашборд, выбранный мной 21.12: вердикт и мой шаг первыми, ключевые числа одной строкой таблицы, таблица «было → стало», полоски █ в блоке кода для сдвинувшихся чисел, открытое таблицей с тем, куда ушло, проза только для «почему», «Чем проверено» таблицей в конце; короткий ответ — строка-две. термин или метка объяснены при первом упоминании (внутренние вроде номера прогона или M-номера не нужны); ничего дважды; ссылки на файлы и чаты. Файл (HTML, PDF, документ) только по моей просьбе или если в чат не влезает.",
+   "rule": "Answers go in chat, written for someone who read none of it; a report of finished work is the dashboard the owner picked (2026-12-21): the verdict and his step first, the key numbers in one table row, a table of what changed (было → стало), bars of █ in a code block for a number that moved, open items as a table with where each went, prose only for a why, «Чем проверено» as a small table, then the one question that waits on him alone on the last line; a quick answer stays a line or two. Every term or label explained on first use (internal ones such as run numbers or measurement ids left out), nothing said twice, a clickable link to each file and chat the answer rests on. A file (HTML, PDF, document, artifact) only when he asks for one or the content cannot fit chat; a standing 'files are HTML on my Desktop' says what a file looks like, not that one is made.",
+   "ru": "Ответ в чате для того, кто ничего не читал; отчёт о сделанной работе — дашборд, выбранный мной 21.12: вердикт и мой шаг первыми, ключевые числа одной строкой таблицы, таблица «было → стало», полоски █ в блоке кода для сдвинувшихся чисел, открытое таблицей с тем, куда ушло, проза только для «почему», «Чем проверено» таблицей, после неё последней строкой вопрос, если что-то ждёт меня; короткий ответ — строка-две. термин или метка объяснены при первом упоминании (внутренние вроде номера прогона или M-номера не нужны); ничего дважды; ссылки на файлы и чаты. Файл (HTML, PDF, документ) только по моей просьбе или если в чат не влезает.",
    "layer": "plugin",
    "enforced": "text",
    "enforcer": null,

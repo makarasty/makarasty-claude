@@ -529,6 +529,24 @@ export function answersAsk(text: string, labels: readonly string[]): boolean {
   return t.split(/\s+/u).length <= 3 && (YESNO.test(t) || /^\d{1,2}[.)]?$/u.test(t))
 }
 
+// The one question a turn ends with: the box's `ask`, or the last line of the answer in a chat without the box (turn-end.ts).
+// `recap` is what the person reads with it. With no box (`actions` undefined) only a term in backticks counts as unseen: over
+// 122 last-line questions (12-13..12-22) the bare words it flagged were PDF, Excel and his own projects' names [M141].
+export async function boxRefusal($: { env: { get(k: string): Promise<string | undefined> }; session: { messages(): Promise<readonly Msg[]> } }, ask: string, actions: unknown, recap: string): Promise<string | undefined> {
+  if ((await $.env.get('MAKARASTY_ASK_GUARD')) === 'off') return undefined
+  const acts = actsOf(actions)
+  if (continueBox(ask, actions === undefined ? [] : actions, recap)) return BOX
+  if (!ask.trim() || !(await shapeOn($))) return undefined
+  const labels = acts.map((a) => str(a.label)).join('\n')
+  if (noCost(`${ask}\n${labels}`, recap)) return NO_COST
+  // What the person has seen: the recap, the buttons, his last messages (a failed read leaves the recap and buttons).
+  const said = (await $.session.messages().catch(() => [])).filter((m) => m.role === 'user').slice(-3).map((m) => m.text).join('\n')
+  const unseen = unseenTerms(ask, `${recap}\n${labels}\n${said}`).filter((t) => actions !== undefined || ask.includes(`\`${t}\``))
+  if (unseen.length) return `${UNSEEN}${unseen.slice(0, 5).map((t) => `«${t}»`).join(', ')}${UNSEEN_TAIL}`
+  const refs = refsOf(`${ask}\n${labels}`, `${recap}\n${said}`)
+  return refs.length ? `${refs.slice(0, 5).map((t) => `«${t}»`).join(', ')}${REF_TAIL.replace('then ask again', 'then call wrap_up again')}` : undefined
+}
+
 export const register: Register = (on) => {
   on('tool.call', { tool: 'AskUserQuestion' }, async ($, e, next) => {
     if (e.tool !== 'AskUserQuestion' || (await $.env.get('MAKARASTY_ASK_GUARD')) === 'off') return next(e)
@@ -567,22 +585,11 @@ export const register: Register = (on) => {
 
   on('tool.call', { tool: 'mcp__ccd_turn__wrap_up' }, async ($, e, next) => {
     const i = fieldsOf(e)
-    if ((await $.env.get('MAKARASTY_ASK_GUARD')) === 'off') return next(e)
-    const acts = actsOf(i['actions'])
-    if (continueBox(str(i['ask']), acts, str(i['recap']))) return { deny: BOX }
-    const ask = str(i['ask'])
-    if (!(await shapeOn($))) return next(e)
+    const deny = await boxRefusal($, str(i['ask']), i['actions'] ?? [], str(i['recap']))
+    if (deny !== undefined) return { deny }
     // The buttons are options too: a bare «сам» or «я» on one leaves the person guessing who acts.
-    const actor = actorHint(acts)
-    const done = async () => { const r = await next(e); return actor && r.deny === undefined && r.isError !== true ? { ...r, context: [...(r.context ?? []), actor] } : r }
-    if (!ask.trim()) return done()
-    const labels = acts.map((a) => str(a.label)).join('\n')
-    if (noCost(`${ask}\n${labels}`, str(i['recap']))) return { deny: NO_COST }
-    // What the person has seen: the recap, the buttons, his last messages (a failed read leaves the recap and buttons).
-    const said = (await $.session.messages().catch(() => [])).filter((m) => m.role === 'user').slice(-3).map((m) => m.text).join('\n')
-    const unseen = unseenTerms(ask, `${str(i['recap'])}\n${labels}\n${said}`)
-    if (unseen.length) return { deny: `${UNSEEN}${unseen.slice(0, 5).map((t) => `«${t}»`).join(', ')}${UNSEEN_TAIL}` }
-    const refs = refsOf(`${ask}\n${labels}`, `${str(i['recap'])}\n${said}`)
-    return refs.length ? { deny: `${refs.slice(0, 5).map((t) => `«${t}»`).join(', ')}${REF_TAIL.replace('then ask again', 'then call wrap_up again')}` } : done()
+    const actor = (await $.env.get('MAKARASTY_ASK_GUARD')) !== 'off' && (await shapeOn($)) ? actorHint(actsOf(i['actions'])) : undefined
+    const r = await next(e)
+    return actor && r.deny === undefined && r.isError !== true ? { ...r, context: [...(r.context ?? []), actor] } : r
   }).catch((_$, e, next) => next(e))
 }

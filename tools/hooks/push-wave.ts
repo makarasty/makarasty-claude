@@ -150,6 +150,13 @@ export const busy = (s: number): string =>
   `Blocked by makarasty-tools push-wave: another chat started a push of this repo ${s} s ago and has not finished. Do not ask the person: ` +
   'wait for it (one short wait), then `git status -sb`; if this branch is still ahead, push again. A lock older than 30 min is ignored. MAKARASTY_PUSH_WAVE=off turns this off.'
 
+// A commit or push question on the last line of an answer (a chat without the end-of-turn box, turn-end.ts) waits as well.
+export async function pushHold($: Dollar, question: string): Promise<string | undefined> {
+  if (!commitPushQ(question) || (await $.env.get('MAKARASTY_PUSH_WAVE')) === 'off' || (await sentToPush($))) return undefined
+  const n = await othersHere($)
+  return n > 0 ? hold(n, 'Write the follow-up without this question.') : undefined
+}
+
 export const register: Register = (on) => {
   committed.clear() // fresh on every load, as push-guard's word: a reload forgets, at worst one push note less
   waved.clear()

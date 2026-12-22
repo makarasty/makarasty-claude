@@ -5,6 +5,7 @@ import { askStop, askStopSeen } from './ask-guard.ts'
 import { waveStop } from './push-wave.ts'
 import { answerStop, register as answerGuard } from './answer-guard.ts'
 import { register as leftovers } from './leftovers.ts'
+import { register as turnEndGuard, turnEnd } from './turn-end.ts'
 import { register as staleLinks } from './stale-links.ts'
 import { holding, skillStop } from './skill-router.ts'
 import { must, filled, nodeEnv } from './narrow.mts'
@@ -211,7 +212,7 @@ export const delivery =
   '(2026-12-21): the first line is the verdict and what is needed from the person; the 3-5 key numbers as one table row; what changed ' +
   'as a table (было → стало, a few words a cell); each number that moved as bars of █ in a code block (the chat draws no charts); open ' +
   'items as a table with where each went; prose only for a why a table cannot hold, three short sentences at most, one real example; ' +
-  '«Чем проверено» last as a small table (check, result), the unchecked marked. A quick answer stays a line or two. Every term or label ' +
+  '«Чем проверено» as a small table (check, result), the unchecked marked, then, when anything waits on the person, that question alone on the very last line. A quick answer stays a line or two. Every term or label ' +
   'explained on first use (internal ones like run numbers or measurement ids left out); nothing said twice; every file the answer ' +
   'rests on, the one they named included, written as a markdown link [name](path) they can click, as is each chat it used ' +
   '(its session link, [title](#local_<id>), else its transcript path). A file (HTML, PDF, document, artifact) is made only ' +
@@ -293,11 +294,14 @@ export const asking =
   'into "yes". No label, file, branch, flag or name they have not seen in this chat unless you say in words what it is. If the answer is free text and ' +
   'none of the options, say in one line what you understood and ask again; "продолжай / доведи до конца" is no yes to a deploy, a merge to main, a restart or a delete. ' +
   'A step only they can do (restart an app and look, sign in, click in ' +
-  'another app, check by eye) is one click or one command, with its link or exact path, asked in AskUserQuestion (or the ' +
-  'end-of-turn ask) with the outcomes as options, never only in prose; a command goes above it in a code block (PowerShell ' +
+  'another app, check by eye) is one click or one command, with its link or exact path, asked in AskUserQuestion ' +
+  'with the outcomes as options, never only in prose; a command goes above it in a code block (PowerShell ' +
   '5.1: `;` not `&&`). A step in another chat is no dialog: end the turn with one line and its link and account. Deletions: cheap agents judge each item (needed, holds unfinished work, how sure); clear junk goes to the Recycle Bin unasked in one report line, and one question lists only items holding work or unsure: what each is, its size, the reason. ' +
-  'Words of theirs that read two ways are asked back, never guessed («стоп, не понял: …», 2-3 readings with an example each). Before a ' +
-  'question that waits on them, start in the background every step that does not need the answer. ' +
+  'Words of theirs that read two ways are asked back, never guessed («стоп, не понял: …», 2-3 readings with an example each). ' +
+  'Whatever waits on them ends the turn: one decision is a question alone on the very last line (or in the end-of-turn box, where the app gives one), ' +
+  'several go in one AskUserQuestion; «нужно твоё слово» in a table, a list or above the checks is not asked. A later message of the chat (a finished task, ' +
+  'a note from another chat) repeats at its end a question they have not answered yet. ' +
+  'Before a question that waits on them, start in the background every step that does not need the answer. ' +
   'Look into it before asking: a question a checked fact or plain logic settles, with no option worse for the person and none ' +
   'on the ask-first list, is not asked; take it, name it in one line of the report for review. Ask only when the options lead to really ' +
   'different outcomes or the person\'s taste decides. Before asking how the code or the product should behave, run the investigation ' +
@@ -402,6 +406,7 @@ export const register: Register = (on, options) => {
   leftovers(on, options)
   staleLinks(on, options)
   answerGuard(on, options)
+  turnEndGuard(on, options)
   // Fire and forget: the turn ends without waiting for the message.
   on('classic.Stop', async ($, e, next) => {
     // A turn sent back to route its findings is not finished: no "done" message for it.
@@ -411,7 +416,11 @@ export const register: Register = (on, options) => {
     // The person already reads the answer these send back: over 7 days to 2026-12-21, 37 label refusals drew the whole
     // answer again (444 words, then 514), so they ask for the changed lines only: 59 and 182 words against 848 and 898 [M137].
     const once = (b: string | undefined): string | undefined => (b !== undefined && b !== '' ? b + FOLLOW_UP : b)
-    const block = once(await stopBlock($, e).catch(() => undefined)) ?? once(await researchStop($, e).catch(() => undefined)) ?? skill ?? (await askStop($, e).catch(() => undefined)) ?? (await waveStop($, e).catch(() => undefined)) ?? once(await answerStop($, e).catch(() => undefined))
+    const end = await turnEnd($, e).catch(() => undefined)
+    const other = once(await stopBlock($, e).catch(() => undefined)) ?? once(await researchStop($, e).catch(() => undefined)) ?? skill ?? (await askStop($, e).catch(() => undefined)) ?? (await waveStop($, e).catch(() => undefined)) ?? once(await answerStop($, e).catch(() => undefined))
+    // Joined, not either-or: the turn end is read once, and what it needs from him must not wait behind another check.
+    const both = [other, end].filter((b) => b != null && b !== '').join('\n\n')
+    const block = end === undefined || both.includes(FOLLOW_UP) ? both : once(both)
     if (block != null && block !== '') return { ...(await next(e)), block }
     // Only a chat he armed: the line after every finished turn of his own chats went 2026-12-21 («в основном это не
     // нужно, лишнее сообщение»; 62 of 110 phone messages in 7 days, 35 of them repeating a question that came anyway).

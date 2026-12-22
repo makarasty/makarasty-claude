@@ -432,6 +432,9 @@ export function noteTurnStart(inboxYes: boolean): void {
   noted = false
 }
 
+// The question on the last line of an answer, in a chat without the end-of-turn box: his plain yes to it counts the same.
+export function noteProseAsk(question: string): void { state.lastAsk = question }
+
 export const register: Register = (on) => {
   state = { ok: false, lastAsk: '' }
   noted = false

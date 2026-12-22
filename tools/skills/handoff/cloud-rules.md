@@ -22,5 +22,6 @@ Owner's rules (his machine's hooks do not run here; follow these instead):
    does not need it, then end with one plain question, each option saying what happens.
 9. Final message = the report he reads on his phone: first line the verdict and what is needed from him; key
    numbers in one table row; what changed as a table (was -> now); open items as a table with where each went;
-   last a "Чем проверено" table (check, result), the unchecked marked. Branch and commit hashes named.
+   a "Чем проверено" table (check, result), the unchecked marked; when something waits on him, that one question
+   alone on the very last line. Branch and commit hashes named.
 ```

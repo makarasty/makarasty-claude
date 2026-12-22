@@ -1,5 +1,16 @@
 # Changelog
 
+## makarasty-tools 1.20.204 — 2026-12-22
+
+- **A chat that waits for the person ends with the question** (owner: «странно то, что оно не предлагает мне ничего сделать, но
+  говорит»). Most chats no longer get the app's end-of-turn box (`wrap_up`), and the report shape put «Чем проверено» last, so a
+  need stood in a table cell or above the checks: 12 of 29 such finals since 12-20 asked nothing [M141]. The report and question
+  texts now put it alone on the very last line, and `turn-end.ts` sends an answer back once when it names a need and does not ask it.
+- **A buried question comes back.** When a later message of the chat (a finished task, another chat's note) ends without a question
+  the person has not answered, it is repeated; their own message ends it.
+- **The box's checks run without the box:** verify, leftovers, cards, the question's shape and the push wave read the last message,
+  and a plain yes to a push question on the last line counts as the word for that push. `MAKARASTY_TURN_END=off` drops the new step.
+
 ## makarasty-tools 1.20.203 — 2026-12-22
 
 - **Comments on a choice page can be spoken** (owner: «добавь к мокапам голосовой ввод, чтоб я вводил голосом а транскриптил

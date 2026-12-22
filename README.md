@@ -346,6 +346,7 @@ Blocked by makarasty-tools kill-guard: taskkill /IM (or /FI on a name): it kills
 | ask | An `AskUserQuestion` question or end-of-turn box that only asks whether to go on with work you already asked for ("Continue?" with yes/stop answers). A push, delete, budget, relaunch or a real choice is still asked [M67] | `MAKARASTY_ASK_GUARD=off` |
 | push | `git push` with no word of yours in this turn: a typed "push", or a yes to the chat's push question, in the chat itself, in the inbox or on the phone. An inbox or phone answer counts by the record the plugin writes when you answer, never by the message text; a brief, another chat's message or a standing answer is not your word. `gh repo create --push` counts as a push, and no tool call writes the inbox's record of your answers. `--dry-run` runs | `MAKARASTY_PUSH_GUARD=off` |
 | verify | Once per turn, an end-of-turn box that says done, fixed or works after a code edit with no test, build or run after it; a recap that says what is not checked passes [M73] | `MAKARASTY_VERIFY_GUARD=off` |
+| turn end | Once per turn, an answer that says something waits on you and does not ask it at its end, or that buries a question you have not answered. In a chat with no end-of-turn box it also runs the ask, push, verify, leftovers and card checks on the last message [M141] | `MAKARASTY_TURN_END=off` |
 
 Every guard and the complaint behind it: `docs/COMPLAINTS.md`.
 

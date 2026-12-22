@@ -58,6 +58,16 @@ let typed = false // the current turn began with the person's own message
 
 const off = async ($: Pick<EngineInterface, 'env'>) => (await $.env.get('MAKARASTY_CARDS')) === 'off'
 
+// Open cards this end of a turn does not name (or asks about), once per card: `told` is the box's recap, or the last
+// message in a chat without the box (turn-end.ts).
+export async function cardsRefusal($: Parameters<typeof filesCards>[0], told: string, asked: string): Promise<string | undefined> {
+  const has = (hay: string, t: string): boolean => hay.toLowerCase().includes(t.toLowerCase())
+  const open = [...pending].filter(([id, t]) => !boxed.has(id) && t !== '' && (!has(told, t) || has(asked, t)))
+  if (!open.length || (await off($)) || (await filesCards($).catch(() => false))) return undefined
+  for (const [id] of open) boxed.add(id)
+  return BOX(open)
+}
+
 export const register: Register = (on) => {
   on('prompt.submit', { text: /[\s\S]*/u }, async ($, e, next) => {
     for (const m of e.text.matchAll(/The user started your proposal (task_\w+)/gu)) pending.delete(m[1] ?? '')
@@ -85,12 +95,7 @@ export const register: Register = (on) => {
   }).catch((_$, e, next) => next(e))
 
   on('tool.call', { tool: 'mcp__ccd_turn__wrap_up' }, async ($, e, next) => {
-    if (e.agentId !== undefined || !pending.size) return next(e)
-    const asked = asText(field(e, 'ask')).toLowerCase()
-    const told = asText(field(e, 'recap')).toLowerCase()
-    const open = [...pending].filter(([id, t]) => !boxed.has(id) && t !== '' && (!told.includes(t.toLowerCase()) || asked.includes(t.toLowerCase())))
-    if (!open.length || (await off($)) || (await filesCards($).catch(() => false))) return next(e)
-    for (const [id] of open) boxed.add(id)
-    return { deny: BOX(open) }
+    const deny = e.agentId === undefined ? await cardsRefusal($, asText(field(e, 'recap')), asText(field(e, 'ask'))) : undefined
+    return deny === undefined ? next(e) : { deny }
   }).catch((_$, e, next) => next(e))
 }

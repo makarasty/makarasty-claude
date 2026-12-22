@@ -3093,3 +3093,18 @@ not kept.
   arm are too few to retire a rule.
 - **Limits:** 1-6 prompts a rule, 2 runs, one judge of the same model; the off arm has none of his texts, not all but one.
 - **Rule:** no rule leaves on this evidence; an "absorbed" one stays until a wider case shows it does nothing. Status: current.
+
+## M141 — Turns that need him and do not ask at the end (2026-12-22)
+- **Why:** the owner's three screenshots, «странно то, что оно не предлагает мне ничего сделать, но говорит».
+- **The box is gone from most chats:** main chats active since 12-20 whose loaded app text has the new wording («that ONE decision as
+  a short question», no `wrap_up`): 37 Opus chats, 0 called `wrap_up`. With the old wording: 27 Opus chats, 17 called it, 93 calls.
+- **What it cost:** finals since 12-20 with the new wording that name something waiting on him (a phrase list): 29, of which 12 ended with
+  no question and no dialog; old wording 4 of 14.
+- **The rule on real finals** (`turn-end.ts` `unasked`, replayed over transcripts): tuned on 12-13..12-22, 68 of 5,196 finals sent back
+  (84 before descriptions and a question inside the last paragraph were let through) and 12 buried questions; held out,
+  12-04..12-12, 40 of 2,317 and 2 buried. About 6 of the 40 were wrong by the chat's own reading: a description («список ждёт
+  твоего выбора») or a decision that comes later.
+- **The unseen-name check** on 122 last-line questions flagged 15, mostly PDF, Excel and his own projects' names, so on a last line only a name in backticks counts.
+- **Limits:** a phrase list, one reader, not blind; finals include test and subagent-like chats, so rates per real chat differ. Whether
+  the app draws buttons under a last-line question was not checked.
+- **Rule:** `turn-end.ts`; `gates.ts` `delivery`, `asking` (R035, R148). Status: current.

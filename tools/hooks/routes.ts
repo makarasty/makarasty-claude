@@ -1,5 +1,6 @@
 import type { Register } from 'claude-code'
 import { must, asText, field, fieldsOf } from './narrow.mts'
+import { proseQuestion } from './inbox.ts'
 
 // Where a finding goes, and where a brief item goes. A line that names a defect or a skipped check and stops there
 // ("я её не трогал", "не проверял") under a "всё закрыто" recap is the drop the person found most: the TaskNotesStream
@@ -112,7 +113,7 @@ const lines = (l: string[]) => l.map((x, i) => `\n${i + 1}. ${x.slice(0, 200)}`)
 export async function stopBlock($: { env: { get(k: string): Promise<string | undefined> } }, e: { stop_hook_active?: boolean; last_assistant_message?: string }): Promise<string | undefined> {
   const t = turn
   turn = { asked: false, recorded: false, recap: '' }
-  if (e.stop_hook_active === true || t.asked || t.recorded || (await $.env.get('MAKARASTY_ROUTES')) === 'off') return undefined
+  if (e.stop_hook_active === true || t.asked || t.recorded || proseQuestion(e.last_assistant_message ?? '') !== undefined || (await $.env.get('MAKARASTY_ROUTES')) === 'off') return undefined
   const text = `${t.recap}\n${e.last_assistant_message ?? ''}`
   const bad = unrouted(text)
   return bad.length && claimsDone(text) ? MAIN + lines(bad) : undefined
