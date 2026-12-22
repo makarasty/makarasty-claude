@@ -27,7 +27,7 @@
 // The CLI: $CODEX_CLI, else codex.exe on PATH, else the newest one bundled with the Codex desktop app. Codex's data
 // folder: $CODEX_HOME, else ~/.codex. Self-check: node codex-selftest.mts
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { basename, delimiter, dirname, extname, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -358,7 +358,8 @@ export function newestImage(home: string, threadId: string): string | undefined 
 // it likes inside a folder it is pointed at, and a screenshot of such an app may show real records.
 const PRIVATE = /\b(PHI|HIPAA|GDPR)\b|patient (data|information|records)|personal data|customer data/iu;
 function saysPrivate(d: string): string | undefined {
-  for (const f of ['CLAUDE.md', 'AGENTS.md']) {
+  // .claude/CLAUDE.md is a project's too; the one in the home folder is the person's own, above every project
+  for (const f of ['CLAUDE.md', 'AGENTS.md', ...(d === homedir() ? [] : [join('.claude', 'CLAUDE.md')])]) {
     try {
       const m = PRIVATE.exec(readFileSync(join(d, f), 'utf8'));
       if (m) return `${join(d, f)} says "${m[0]}"`;
@@ -368,13 +369,24 @@ function saysPrivate(d: string): string | undefined {
   }
   return undefined;
 }
-export function privateRepo(dir: string): string | undefined {
-  for (let d = resolve(dir); ; d = dirname(d)) {
-    const hit = saysPrivate(d);
-    if (hit !== undefined) return hit;
-    // Past a .git too: a repo or worktree inside a private one holds that one's material.
-    if (dirname(d) === d) return undefined;
+const realPath = (p: string): string => {
+  try {
+    return realpathSync.native(p);
+  } catch {
+    return p;
   }
+};
+export function privateRepo(dir: string): string | undefined {
+  // As named and as it really is: a junction or symlink into a private repo shows none of its parents by its own path.
+  for (const start of new Set([resolve(dir), realPath(resolve(dir))])) {
+    // Past a .git too: a repo or worktree inside a private one holds that one's material.
+    for (let d = start; ; d = dirname(d)) {
+      const hit = saysPrivate(d);
+      if (hit !== undefined) return hit;
+      if (dirname(d) === d) break;
+    }
+  }
+  return undefined;
 }
 
 // The private repos elsewhere on the disk, which a run with tools could wander into: on 2026-12-21 an ask from an empty
@@ -384,12 +396,14 @@ export function privateRepo(dir: string): string | undefined {
 export function privateRoots(top = join(homedir(), 'Desktop')): string[] {
   const subdirs = (d: string): string[] => {
     try {
-      return readdirSync(d, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => join(d, e.name));
+      // a linked project counts too: its CLAUDE.md is read through the link
+      return readdirSync(d, { withFileTypes: true }).filter((e) => e.isDirectory() || e.isSymbolicLink()).map((e) => join(d, e.name));
     } catch {
       return [];
     }
   };
-  return subdirs(top).flatMap((d) => [d, ...subdirs(d)]).filter((d) => saysPrivate(d) !== undefined);
+  // both spellings of a linked repo are named to Codex and looked for in the prompt
+  return [...new Set(subdirs(top).flatMap((d) => [d, ...subdirs(d)]).filter((d) => saysPrivate(d) !== undefined).flatMap((d) => [d, realPath(d)]))];
 }
 
 // A prompt that points a run with tools at a private repo, by its path or its folder name.
@@ -401,7 +415,8 @@ export function namesPrivate(text: string, roots: readonly string[]): string | u
   });
 }
 
-const EMAIL = /[\w.+-]+@([\w-]+\.)+[a-z]{2,}/giu;
+// The local part is capped (64 is the mail limit): unbounded, a long run of letters with no @ is quadratic, minutes on 400K.
+const EMAIL = /[\w.+-]{1,64}@([\w-]+\.)+[a-z]{2,}/giu;
 // What in a prompt must not reach another vendor: a live-looking secret anywhere (the secret-guard hook's patterns),
 // and in a private-data project an e-mail address that is not an example one.
 export function promptLeak(text: string, isPrivate: boolean): string | undefined {
@@ -817,7 +832,7 @@ async function main(argv: readonly string[]): Promise<number> {
   const where = o.cwd === undefined ? process.cwd() : resolve(o.cwd);
   const priv = privateRepo(where);
   // The material can come from a private project while --cwd names another one.
-  const material = priv ?? [process.cwd(), ...[...(o.from === undefined ? [] : [o.from]), ...media].map((f) => dirname(resolve(f)))].map(privateRepo).find((x) => x !== undefined);
+  const material = priv ?? [process.cwd(), ...[...(o.from === undefined ? [] : [o.from]), ...media].map((f) => resolve(f))].map(privateRepo).find((x) => x !== undefined);
   const packet = verb === 'review' && (o.packet || (priv !== undefined && !o.privateOk));
   if (verb === 'review' && !packet && (o.from !== undefined || o.paths.length > 0 || o.head !== undefined)) return fail(4, '--from, --path and --head go with --packet: the native review reads the checked-out repo itself');
   if (priv !== undefined && !o.privateOk && o.cwd !== undefined && !packet) {

@@ -11,7 +11,7 @@ import { noReason, promptInput } from './test-events.ts'
 // o.gitFails: git cannot be run; o.reads: every git read the guard made, for the test to look at.
 const WORK = ['refs/heads/Max', 'refs/heads/feature', 'refs/heads/feat/x', 'refs/heads/a', 'refs/heads/b']
 // o.url: what `git remote get-url` prints; o.known: the files of the known-repositories record (push-repos.mts), which his yes adds to.
-type Git = { env?: Record<string, string>; answers?: Record<string, string>; refs?: string[] | ((argv: readonly string[]) => string[]); remotes?: string[]; head?: string; defaultBranch?: string; gitFails?: boolean; reads?: string[][]; url?: string; pushUrl?: string; known?: Set<string>; prompts?: unknown[][] }
+type Git = { env?: Record<string, string>; answers?: Record<string, string>; refs?: string[] | ((argv: readonly string[]) => string[]); remotes?: string[]; head?: string; defaultBranch?: string; gitFails?: boolean; config?: Record<string, string> | undefined; reads?: string[][]; url?: string; pushUrl?: string; known?: Set<string>; prompts?: unknown[][] }
 const slash = (p: string): string => p.replaceAll('\\', '/').replace(/^[A-Za-z]:/u, '')
 function world(on: On, o: Git = {}) {
   const ran: string[] = []
@@ -35,6 +35,7 @@ function world(on: On, o: Git = {}) {
     const done = (stdout: string, exitCode = 0) => ({ value: { exitCode, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } })
     if (e.argv[0] === 'git' && e.argv.includes('get-url')) { const u = e.argv.includes('--push') ? o.pushUrl ?? o.url : o.url; return u === undefined ? done('', 128) : done(`${u}\n`) }
     const last = e.argv.at(-1)
+    if (e.argv[0] === 'git' && e.argv.includes('config')) return done(o.config?.[last ?? ''] ?? '')
     if (e.argv[0] !== 'git' || (last !== 'remote' && last !== 'show-ref' && last !== 'HEAD' && last !== 'refs/remotes/origin/HEAD')) return done('') // another guard's own call
     o.reads?.push([...e.argv])
     if (last === 'remote') return done((o.remotes ?? ['origin']).join('\n'))
@@ -593,4 +594,34 @@ test('hook: the record folder is refused by its word in any form; its source fil
     expect([c, await denied(c)]).toEqual([c, { deny: TRANSCRIPT_MESSAGE }])
   for (const c of ['grep -c push ~/.claude/projects/C--x/f.jsonl 2>&1 | tail -2', 'wc -l ~/.claude/projects/C--x/f.jsonl > /dev/null', 'node -e "x.map((a) => a)" ~/.claude/projects/C--x/f.jsonl'])
     expect([c, await denied(c)]).toEqual([c, { result: 'ok' }])
+})
+
+test('a push behind a comment apostrophe or gh repo create --push needs his word; naming either does not', () => {
+  expect(["git status # it's done\ngit push origin main", "echo $'it\\'s'; git push -f origin main", 'gh repo create me/x --public --source=. --push'].filter((c) => !pushes(c, 'Bash'))).toEqual([])
+  expect(['gh repo create me/x --private', 'echo "gh repo create x --push"', 'git commit -m "gh repo create --push"', "ls # it's git push"].filter((c) => pushes(c, 'Bash'))).toEqual([])
+  expect(plainPush("git push origin feature # it's ready", 'Bash')).toBe(true)
+})
+
+test('hook: moving into the record of his answers is refused like a path into it; a search for the word runs', async ($, on) => {
+  world(on)
+  for (const c of ['cd ~/.claude/makarasty/inbox/heard-answers && echo {} > s1~t.json', 'cd heard-answers; echo {} > s1~t.json']) expect(await $.tool.call(bash(c))).toEqual({ deny: HEARD_MESSAGE })
+  expect(await $.tool.call(bash('grep -rn "heard-answers" tools'))).not.toEqual({ deny: HEARD_MESSAGE })
+})
+
+test('a push padded with 140 KB of git words is still read within the hook time limit', () => {
+  const t = Date.now()
+  for (const pad of ["git x '".repeat(20000), 'git x '.repeat(23000)]) {
+    expect(pushes(pad + '\ngit push origin main', 'Bash')).toBe(true)
+    plainPush(pad + '\ngit push origin main', 'Bash')
+  }
+  expect(Date.now() - t).toBeLessThan(10000) // quadratic took 27 s for one of these
+})
+
+test('a bare branch name the config sends to main needs his word; the same config on a branch tracking itself does not', async ($, on) => {
+  const config = { 'push.default': 'upstream', 'branch.feature.merge': 'refs/heads/main', 'branch.Max.merge': 'refs/heads/Max' }
+  const ran = world(on, { refs: ['refs/heads/feature', 'refs/heads/Max'], config })
+  await $.prompt.submit(typed('исправь тест'))
+  expect(noReason(await $.tool.call(bash('git push origin feature')))).toEqual({ deny: MESSAGE })
+  expect(await $.tool.call(bash('git push origin Max'))).toEqual({ result: 'ok' })
+  expect(ran).toEqual(['git push origin Max'])
 })

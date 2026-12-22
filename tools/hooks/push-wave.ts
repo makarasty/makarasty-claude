@@ -93,6 +93,8 @@ export function parseLog(out: string): Unpushed[] {
     return { hash, at: Number(at) * 1000, subject: rest.join('\t') }
   })
 }
+// A ref or remote name may hold `;`, `$(..)` or `&`, and the note below asks the chat to run it in a shell.
+const PLAIN_NAME = /^[\p{L}\p{N}_][\p{L}\p{N}_./@+-]*$/u
 // `known`: the repository is one he already allowed pushes to (push-repos.mts), so main/master is pushed now like a work branch.
 export function waveNote(branch: string, upstream: string, commits: readonly Unpushed[], others: number, known = false): string {
   const cut = upstream.indexOf('/')
@@ -101,7 +103,9 @@ export function waveNote(branch: string, upstream: string, commits: readonly Unp
   const why = others === 0 ? 'this chat is the last one working in this repo (no other chat here has a turn running)' : 'the oldest unpushed commit is over 2 h old while other chats still work'
   const main = dst === 'main' || dst === 'master'
   return `Push wave: ${why}, and ${commits.length} commit${commits.length === 1 ? '' : 's'} on ${branch} ${commits.length === 1 ? 'is' : 'are'} not on ${upstream}, other chats' included:\n${list}\n` +
-    (main && !known
+    ([remote, dst, branch].some((n) => !PLAIN_NAME.test(n))
+      ? 'The branch or remote name holds characters a shell reads as commands, so no push command is given here: do not type the name into a shell; tell the person that these commits stay local and why.'
+      : main && !known
       ? `A push to ${dst} needs the person's word: ask once with AskUserQuestion, naming these commits, options «Да, пушь» / «Нет» (this repository is new to him; his yes is remembered for every chat). Without his yes, do not push; say in one line that they stay local.`
       : `Push them now with \`git push ${remote} ${branch === 'HEAD' ? `HEAD:${dst}` : branch}\` in its own call (${main ? `${dst} of a repository he already allowed pushes to` : 'a work branch'} needs no word) and say in one line what went out.`) +
     ' Another chat\'s red test does not hold this push: name it in one line.'

@@ -64,7 +64,7 @@ Sol ships, run it on the review bench (`codex@sol@high`) and offer it with the n
 ## Data
 
 Codex is another company's service. With `--cwd`, and in a native review, it can read every file on this disk; its shell
-commands get no network and no tokens from the environment [M132]. In a repo whose CLAUDE.md or AGENTS.md speaks of
+commands get no network and no tokens from the environment [M132]. In a repo whose CLAUDE.md, .claude/CLAUDE.md or AGENTS.md speaks of
 patient, personal or customer data the script:
 - sends a `review` as a packet by itself: source files only (no documents, data files, fixtures, logs, untracked `.sql`);
 - masks e-mails, phones, SSNs and Medicare ids in the packet and in every prompt. No mask sees a person's name, a birth date

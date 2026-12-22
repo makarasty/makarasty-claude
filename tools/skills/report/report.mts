@@ -157,6 +157,7 @@ export const levelProblem = (level: string, why: string): string => {
 };
 const MIME: Readonly<Record<string, string>> = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp', '.svg': 'image/svg+xml', '.mp4': 'video/mp4', '.webm': 'video/webm' };
 const KINDS = 'png, jpg, gif, webp, svg, mp4 or webm';
+const SVG_TAG = /^(?:svg|g|path|rect|circle|ellipse|line|polyline|polygon|text|tspan|textpath|title|desc|defs|symbol|use|marker|lineargradient|radialgradient|stop|clippath|mask|pattern|filter|fe[a-z]+|animate|animatetransform|animatemotion|set|mpath)$/iu;
 const video = (src: string): string => `<video controls muted loop playsinline preload="metadata" src="${src}"></video>`;
 // A file path in the text a question shows: the owner reads what changed, never where (owner, 2026-12-02).
 const PATH = /(?:^|[\s`(])(?:[\w.-]+\/)+[\w.-]+\.[a-z]{1,5}(?=$|[\s`),.;:])/iu;
@@ -374,6 +375,13 @@ export function build(md: string, baseDir = '.', options: BuildOptions = {}): Bu
     }
     if (/<(script|style|foreignObject|iframe|object|embed)|[\s/"']on\w+\s*=|javascript:|&#|&(?!(?:amp|lt|gt|quot);)[a-z]+;|(?:href|src)\s*=\s*(?!["']?#)/iu.test(svg)) {
       errors.push('an svg picture holds a script, a style, an event handler, an encoded character or an outside link: draw it with shapes and text only');
+      return '';
+    }
+    // The page is read as HTML: <p> or <meta> leaves the svg and acts as page HTML, and <a> or <form> can carry a
+    // "java<TAB>script:" URL the word check above misses. So only drawing elements pass, by name.
+    const other = /<[!?]|<\/(?![a-z])/iu.exec(svg)?.[0] ?? [...svg.matchAll(/<\/?([a-z][^\s/>]*)/giu)].find((m) => !SVG_TAG.test(grp(m, 1)))?.[0];
+    if (other !== undefined) {
+      errors.push(`an svg picture holds "${other}": draw it with shapes and text only`);
       return '';
     }
     if (!/<svg[^>]*\sviewBox=/iu.test(svg)) {

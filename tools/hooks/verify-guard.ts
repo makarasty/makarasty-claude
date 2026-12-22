@@ -40,14 +40,14 @@ export const RESEARCH =
 // A line that claims: a percentage, money, "N из M", a count with "+", a verdict of existence, a cited study. Not a version
 // and not "подтверждено": over 14 days version lines (a release, a dependency bump) and the chat's own "Подтверждено кодом"
 // were most of the false fires.
-const CLAIM = /\d+(?:[.,]\d+)?\s?%|[$€£]\s?\d|\d\s?(?:\$|usd\b|долл)|(?<![\w.])\d+\+?\s+(?:из|of|out of)\s+\d+|(?<![\w.])\d{2,}\+(?!\w)|(?<![a-zа-яё])(?:(?:такого|такой|таких|этого)(?:\s+[а-яё]+)?\s+нет|нет такого|не существует|не найден[оа]?|does(?: not|n['’]t) exist|no such|исследовани[ея] показал|research shows|studies show|по данным|according to)(?![a-zа-яё])/iu
+const CLAIM = /(?<!\d)\d+(?:[.,]\d+)?\s?%|[$€£]\s?\d|\d\s?(?:\$|usd\b|долл)|(?<![\w.])\d+\+?\s+(?:из|of|out of)\s+\d+|(?<![\w.])\d{2,}\+(?!\w)|(?<![a-zа-яё])(?:(?:такого|такой|таких|этого)(?:\s+[а-яё]+)?\s+нет|нет такого|не существует|не найден[оа]?|does(?: not|n['’]t) exist|no such|исследовани[ея] показал|research shows|studies show|по данным|according to)(?![a-zа-яё])/iu
 // The line says where it stands: unchecked, a guess, or a source named on it.
 const SOURCED = /не провер|не подтвержд|не сверял|unverified|not (verified|checked|confirmed)|догадк|предполож|\bguess|проверил|сверил|посчитал|verified|checked|\[M\d+\]|https?:\/\/|\w\.\w+:\d+/iu
 // A test result or a run's progress ("773 из 773 проходят", "28 of 54 tasks are done", "Gate reads 3 of 6"): the chat's
 // own run says it, and over 14 days these were most of what fired on a fleet coordinator.
 // The run word must stand next to the count: "не проходит без проверки" two clauses away is no test result.
 const RUN_WORD = String.raw`тест[а-яё]*|tests?|прош(ли|ёл|ло)|проход[а-яё]*|pass[a-z]*|green|зелён[а-яё]*|упал[а-яё]*|fail[a-z]*|задач[а-яё]*|батч[а-яё]*|batch[a-z]*|маркер[а-яё]*|markers?|gate|прогон[а-яё]*|runs?|раунд[а-яё]*|rounds?|круг[а-яё]*|готов[а-яё]*|done|guarded|covered`
-const PROGRESS = new RegExp(String.raw`(?<![a-zа-яё])(${RUN_WORD})(?![a-zа-яё])[^.\n]{0,25}\d+\s*(из|of|/)\s*\d+|\d+\s*(из|of|/)\s*\d+[^.\n]{0,25}(?<![a-zа-яё])(${RUN_WORD})(?![a-zа-яё])`, 'iu')
+const PROGRESS = new RegExp(String.raw`(?<![a-zа-яё])(${RUN_WORD})(?![a-zа-яё])[^.\n]{0,25}\d+\s*(из|of|/)\s*\d+|(?<!\d)\d+\s*(из|of|/)\s*\d+[^.\n]{0,25}(?<![a-zа-яё])(${RUN_WORD})(?![a-zа-яё])`, 'iu')
 export function claimLines(text: string): string[] {
   if (typeof text !== 'string' || text.length > 200000) return []
   return text.replace(/```[\s\S]*?```/gu, '').split(/\n/u).map((l) => l.trim()).filter((l) => CLAIM.test(l) && !SOURCED.test(l) && !PROGRESS.test(l))

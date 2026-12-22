@@ -40,8 +40,7 @@ writeFileSync(join(fakeRoot, 'skills', 'inbox', 'inbox.mts'), `import { appendFi
 let queue: object[] = [];
 const calls: string[] = [];
 const server = createServer((req, res) => {
-  let body = '';
-  req.on('data', (d: Buffer) => { body += d.toString(); }).on('end', () => {
+  req.resume().on('end', () => {
     const method = String(req.url).split('/').pop() ?? '';
     calls.push(method);
     assert.ok(String(req.url).startsWith(`/bot${TOKEN}/`));

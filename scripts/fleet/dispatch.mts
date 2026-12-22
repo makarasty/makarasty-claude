@@ -11,7 +11,7 @@ import { spawnSync } from 'node:child_process';
 import type { Command, Ctx } from './lib.mts';
 import { HERE, NEEDS, HANDBACK_OF, calint, claimsOf, lf, field, firstLine, fmValues, frontmatter, isDir, names, need, noCr, now, out, err, read, slashes, taskKind, budgetOf, wakeLoop, draining, drainedNote, STOP_WHAT_YOU_STARTED } from './lib.mts';
 import { claim } from './queue.mts';
-import { ownsOf } from './planner.mts';
+import { badTaskId, ownsOf } from './planner.mts';
 import { filled, nonEmpty } from '../../hooks/safe.mts';
 
 const CODE = ['fix', 'root', 'implement', 'design'];
@@ -34,7 +34,7 @@ export function dispatch(c: Ctx, chip: string, lane: string): number {
   const run = c.run, ar = c.absrun;
   const taskOf = (i: string): string => read(`${run}/tasks/ready/${i}.md`);
   // A claim of this slot that never got its prompt, whatever its lane: the coordinator fixed the task file and runs dispatch again.
-  const open = claimsOf(c, chip).find((i) => !existsSync(`${run}/tasks/claimed/${i}/prompt.md`));
+  const open = claimsOf(c, chip).find((i) => !badTaskId(i) && !existsSync(`${run}/tasks/claimed/${i}/prompt.md`));
   let id = open ?? '';
   if (id) {
     // `next` answers these before it hands out; a resume is no way round them.

@@ -434,6 +434,31 @@ export function selftest(): void {
         process.env['OneDrive'] = outside;
         assert.match(recycleOne({ path: join(outside, 'keep.txt'), bytes: 1, links: 0 }, { ...c2, volumes: [{ drive: tmp.slice(0, 2), maxMB: 1e6, nuke: 0, local: true }] }).why ?? '', /OneDrive/u, 'nothing inside OneDrive goes through the local bin');
         assert.match(recycleOne({ path: outside, bytes: 1, links: 0 }, { ...c2, volumes: [{ drive: tmp.slice(0, 2), maxMB: 1, nuke: 1, local: true }] }).why ?? '', /off or unknown/u);
+        // a junction in a repo: git lists the other project's build folder as this repo's
+        const jrepo = join(tmp, 'jrepo');
+        const other = join(tmp, 'other-project');
+        put(join(other, 'build', 'a'));
+        put(join(jrepo, 'build', 'a'));
+        writeFileSync(join(jrepo, '.gitignore'), 'build/\n');
+        for (const args of [['init', '-q'], ['add', '.gitignore'], ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', 'commit', '-qm', 'x']]) {
+            assert.equal(spawnSync('git', ['-C', jrepo, ...args]).status, 0, `git ${args.join(' ')}`);
+        }
+        symlinkSync(other, join(jrepo, 'pkg'), 'junction');
+        const built = TYPES.builds(R('t-build', { names: ['build'], minAgeHours: 0 }), { ...ctx, now: Date.now() + 5000 }, { roots: [], repos: [jrepo] });
+        assert.deepEqual(built.flatMap((g) => g.paths), [join(jrepo, 'build')], 'builds: a folder reached through a junction out of the repo is not offered');
+        put(join(home, '.gradle', 'wrapper', 'dists', 'gradle-..-bin', 'f'));
+        put(join(home, '.gradle', 'wrapper', 'dists', 'gradle-8.1-bin', 'f'));
+        const gr = TYPES.gradle(R('t-gradle'), { ...ctx, sessions: [] }, { roots: [], repos: [jrepo] });
+        assert.deepEqual(gr.map((g) => g.slug), ['8.1'], 'gradle: a dists folder whose "version" is .. would take the whole ~/.gradle');
+        const acf = (n: number, appid: string): void => {
+            const apps = join(tmp, 'steam', 'steamapps');
+            mkdirSync(apps, { recursive: true });
+            writeFileSync(join(apps, `appmanifest_${n}.acf`), `"AppState" { "appid" "${appid}" "name" "G${n}" "installdir" "G${n}" "SizeOnDisk" "5000000000" }`);
+        };
+        acf(1, '440');
+        acf(2, '1&calc');
+        const games = TYPES.steam(R('t-steam'), { ...ctx, steam: join(tmp, 'steam') });
+        assert.deepEqual(games.flatMap((g) => (g.uninstall === undefined ? [] : [g.uninstall])), ['steam://uninstall/440'], 'steam: an appid that is not a number never reaches cmd');
         const adm = [R('t-adm', { title: 'a', tier: 'admin', paths: ['%LOCALAPPDATA%\\vend'], minMB: 0 })];
         const t0 = Date.now();
         // no ctx: it must not gather (a process list and a scan) for an id no admin rule owns

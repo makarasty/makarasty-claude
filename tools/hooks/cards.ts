@@ -8,7 +8,7 @@ import { filesCards } from './inbox.ts'
 // Owner, 2026-12-08: «карточка остается в чате, но сам ее не запускает ... лучше бы он сам ее запустил, если она
 // нужна». The app accepts a start by proposal_id on a turn his own message began, so a card left on another turn is
 // named again at his next message, and one proposed on his turn is named at once.
-export const NOTE = (cards: [string, string][]) =>
+export const NOTE = (cards: [string, string][]): string =>
   `Cards this chat proposed that nobody started: ${cards.map(([id, t]) => `"${t}" (${id})`).join(', ')}. The owner's ` +
   'standing answer (2026-12-08): a needed card is started by you, not left for his click. For each one: still needed ' +
   'and no other chat has it → start_session with proposal_id and nothing else, now; stale or done → dismiss_task.'
@@ -25,11 +25,11 @@ const named = (title: string) =>
   'name it in the recap, and end the last message of this turn (a follow-up a Stop hook asks for included) with ' +
   `«Нажми «Start session» на карточке «${title}» выше: этот чат не может запустить её сам, приложение не даёт.» Ask ` +
   'nothing about it in wrap_up: the card is the question, and his click on it starts the session'
-export const PROPOSED = (title: string) =>
+export const PROPOSED = (title: string): string =>
   `This turn did not begin with the owner's own message, so the app will not start "${title}" now. Make the card the ` +
   `last thing of this turn and ${named(title)}. If this chat does the work itself after all, or it goes stale, ` +
   'dismiss_task at once.'
-export const BOX = (cards: [string, string][]) =>
+export const BOX = (cards: [string, string][]): string =>
   `Not finished: ${cards.map(([id, t]) => `"${t}" (${id})`).join(', ')} still wait${cards.length === 1 ? 's' : ''} for a click. ` +
   'For each: done here or no longer needed → dismiss_task; needed and this turn began with his own message → ' +
   'start_session with proposal_id and nothing else; needed on any other turn (the app refuses a start there) → ' +
@@ -42,6 +42,15 @@ export const START_NOW =
   'He asks here for work in a separate session. Start it on this turn (start_session, initiation "user_asked"), even ' +
   "when it needs this chat's work first: its brief says what to wait for (a commit on a branch, a file) and polls for it in the " +
   'background. A later turn a notice begins cannot start it, and a card left there costs him a click.'
+
+// 2026-12-22: the app answered seven starts he had asked for with «This tool isn’t available in a Code Mode session that has
+// been in Auto. This has to be done by hand in the app», and the chat gave the work to subagents without a word to him,
+// while he sat at the computer. A deny carries no context, so the note goes into its text.
+export const BY_HAND = /has to be done by hand in the app/iu
+export const REFUSED =
+  '\nThe owner can do it by hand, so he is asked, not worked around: write each brief whole to a file in the project ' +
+  "(git-ignored) and link it, one per session, then ask in AskUserQuestion: he starts them himself (New session, the project's " +
+  'folder, paste the brief), or Claude does the same work here with subagents. Until he answers, do only what neither choice repeats.'
 
 const pending = new Map<string, string>() // task_id → title, cards of this process not started or dismissed yet
 const boxed = new Set<string>() // cards whose wrap_up was already sent back once: never a loop
@@ -62,6 +71,7 @@ export const register: Register = (on) => {
 
   on('tool.call', { tool: /^mcp__ccd_session__(start_session|dismiss_task)$/u }, async ($, e, next) => {
     const r = await next(e)
+    if (r.deny !== undefined && e.agentId === undefined && BY_HAND.test(r.deny) && e.tool === 'mcp__ccd_session__start_session' && !(await off($))) return { deny: r.deny + REFUSED }
     if (r.deny !== undefined || r.isError || e.agentId !== undefined) return r
     const gone = asText(field(e, 'proposal_id') ?? field(e, 'task_id'))
     if (gone) { pending.delete(gone); return r }

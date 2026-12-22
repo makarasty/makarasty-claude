@@ -26,7 +26,7 @@ Install one or both; they are versioned separately.
   queue on disk and spawns a fresh subagent per task. Every finding goes through an evidence gate, a fix is
   refused without a reproduction that failed first, and a browser check counts frames before it trusts
   the page. Separate worker chats are opt-in.
-- **`makarasty-tools`** is twenty-nine everyday skills that need no fleet (commit under your name, ship,
+- **`makarasty-tools`** is twenty-five everyday skills that need no fleet (commit under your name, ship,
   review, red team, hand off a chat, collect bugs until a codeword, phone notifications, disk cleanup)
   plus guard hooks that refuse commands which lose uncommitted work, kill other chats' processes or
   delete the project.
@@ -226,10 +226,11 @@ conflicts, pushes, and tags with notes if asked. **Shape:** the commit subjects,
 skipped, each conflict and its resolution in one line, the notes if made. With `review` (or "доведи до идеала и запушь", "finish this, wrap it up") it first reviews until a
 round finds nothing (the review loop's eight-round cap), red-teams, fixes what holds in scope (any other finding is asked, recorded or handed, never dropped), runs the narrow tests, then commits and pushes the work branch (the default branch is asked once) and waits for the push's CI; `--no-push`, `--no-redteam`, `--score`. Nothing is committed after a failing test.
 
-**`/makarasty-tools:handoff [focus] | from <chat>`** — "сделай хенд-офф". Writes
+**`/makarasty-tools:handoff [focus] | cloud [focus] | from <chat>`** — "сделай хенд-офф". Writes
 `~/.claude/makarasty/handoff/<yyyy-mm-dd>-<id6>-<slug>.md` plus a patch of the uncommitted files, outside
 every repository, and offers the next chat as a card. `from "<chat title>"` takes over another chat's work
-and checks each of its claims first. **Shape:** the file path, the card, and the claims marked checked or
+and checks each of its claims first. `cloud` ("continue in the cloud", «продолжи в облаке») hands the work to a
+cloud session instead, or starts tasks there. **Shape:** the file path, the card, and the claims marked checked or
 unchecked.
 
 **`/makarasty-tools:hold [codeword]`** — "молчи, пока не скажу абрикос". The chat stops acting and stores
@@ -332,6 +333,7 @@ Blocked by makarasty-tools kill-guard: taskkill /IM (or /FI on a name): it kills
 |---|---|---|
 | git | Discarding uncommitted work (`git stash`, `reset --hard`, `clean -f`, `checkout -- <path>`, `restore` without `--staged`, a forced switch), `push --force` (`--force-with-lease` runs), `add -A`, skipping hooks or signing (`--no-verify`, `commit -n`, `-c core.hooksPath=`, `HUSKY=0`, `--no-gpg-sign`), deleting remote refs, `--autostash`, `git worktree remove`. Discards in a chat's own `.claude/worktrees/` tree or a temp clone run [M46] | `MAKARASTY_GIT_GUARD=off` |
 | delete | A recursive delete of the project, its `.git`, your home, a drive root, the temp folder or a folder holding the project, in Bash, cmd and PowerShell. Only what the command line shows: a path in a variable runs. `rm -rf dist` runs [M45] | `MAKARASTY_DELETE_GUARD=off` |
+| path | A Bash line with an unquoted Windows path written with single backslashes (`cd C:\Users\x`): Git Bash drops them. Quoted paths and forward slashes run | `MAKARASTY_PATH_GUARD=off` |
 | kill | Killing by name (`taskkill /IM`, `Stop-Process -Name`, `pkill`, `killall`) and `taskkill /T`. By PID runs | `MAKARASTY_KILL_GUARD=off` |
 | system | Downloaded code run unread (`curl url \| bash`, `curl url \| python3`, `irm url \| iex`, `iex (irm url)`, `bash <(curl url)`), and Windows commands that wipe a disk or its restore points (`Format-Volume`, `Clear-Disk`, `diskpart`, `format D:`, `vssadmin delete shadows`, `wmic shadowcopy delete`, `wsl --unregister`, `Clear-RecycleBin`). Saving the download to a file and running that file runs | `MAKARASTY_SYSTEM_GUARD=off` |
 | budget | A whole-suite test run or whole-project typecheck while another one is live on the machine, and a heavy run in the background with no `timeout`. Scoped runs always run [M46] | `MAKARASTY_BUDGET_GUARD=off` |
@@ -342,7 +344,7 @@ Blocked by makarasty-tools kill-guard: taskkill /IM (or /FI on a name): it kills
 | pane | A browser script that waits (a timer over 1 s, `requestAnimationFrame`, a polling loop) while the pane is known hidden: it would time out after 45 s | `MAKARASTY_PANE_GUARD=off` |
 | loop | Never refuses. After the same failure three times it tells the chat to change approach | `MAKARASTY_LOOP_GUARD=off` |
 | ask | An `AskUserQuestion` question or end-of-turn box that only asks whether to go on with work you already asked for ("Continue?" with yes/stop answers). A push, delete, budget, relaunch or a real choice is still asked [M67] | `MAKARASTY_ASK_GUARD=off` |
-| push | `git push` with no word of yours in this turn: a typed "push", or a yes to the chat's push question, in the chat itself, in the inbox or on the phone. An inbox or phone answer counts by the record the plugin writes when you answer, never by the message text; a brief, another chat's message or a standing answer is not your word. `--dry-run` runs | `MAKARASTY_PUSH_GUARD=off` |
+| push | `git push` with no word of yours in this turn: a typed "push", or a yes to the chat's push question, in the chat itself, in the inbox or on the phone. An inbox or phone answer counts by the record the plugin writes when you answer, never by the message text; a brief, another chat's message or a standing answer is not your word. `gh repo create --push` counts as a push, and no tool call writes the inbox's record of your answers. `--dry-run` runs | `MAKARASTY_PUSH_GUARD=off` |
 | verify | Once per turn, an end-of-turn box that says done, fixed or works after a code edit with no test, build or run after it; a recap that says what is not checked passes [M73] | `MAKARASTY_VERIFY_GUARD=off` |
 
 Every guard and the complaint behind it: `docs/COMPLAINTS.md`.
@@ -372,7 +374,7 @@ More hooks change behaviour without refusing:
 
 - **Context.** Past 500k tokens, and every 150k above, the chat saves its notes and, with your standing answer in
   `answers.md`, relaunches itself with a handoff. `MAKARASTY_HANDOFF_AT`, `MAKARASTY_HANDOFF_STEP`;
-  `MAKARASTY_HANDOFF_AT=0` turns it off. On a 400k window (Opus 5.5) Claude Code compacts first, and a handoff at 300k
+  `MAKARASTY_HANDOFF_AT=0` turns it off. On a 400k window (Opus 5.5 and 5.6 here) Claude Code compacts first, and a handoff at 300k
   kept the person's asks no better than that compaction [M139]; when to keep which, with the numbers: `docs/CONTEXT.md`
   [M49] [M64] [M113] [M139].
 - **Model router.** A subagent that Opus or Fable spawns without naming a model runs on Sonnet when its
@@ -762,6 +764,7 @@ node scripts/fleet-manifest.mts check
 
 The first line is once. The build is needed only after a browser `.ts` changed: it compiles the eight and rewrites
 `src/build.sha256`; commit the `.ts`, the `.js` and that file together. The last line prints `BUILD CURRENT` or `STALE`.
+`npm run upgrade --prefix src` moves the compiler, the linter and Node's types to their newest versions and runs the check.
 
 Hook tests (`*.test.ts`) run with `claude plugin test tools` (tools) and `claude plugin test .` (fleet).
 The second also picks up `tools/**/*.test.ts` under the wrong hooks module, so read only its `hooks/`

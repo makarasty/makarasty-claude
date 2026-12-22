@@ -451,3 +451,21 @@ if (has('git')) {
 } else {
   skip('worktree cleanup', 'no git');
 }
+
+// `worktree --create` links every node_modules; the folders holding them are named by the repository, and
+// cmd ran `a&mkdir,pwned&` as two commands.
+if (has('git')) {
+  const amp = t.tmp('amp-names');
+  git(amp, 'init', '-q');
+  write(`${amp}/a&mkdir,pwned&/package.json`, '{}\n');
+  git(amp, 'add', '-A');
+  git(amp, '-c', 'user.email=t@example.invalid', '-c', 'user.name=t', 'commit', '-qm', 'seed');
+  write(`${amp}/a&mkdir,pwned&/node_modules/x`, 'x\n');
+  mk(`${amp}/.fleet/r`);
+  const got = fleet(['worktree', '.fleet/r', '01', '--create', 'HEAD'], { cwd: amp });
+  check('a folder name with & is linked, not run', 'linked a&mkdir,pwned&/node_modules', got.out);
+  truthy('and no command from the name ran', !exists(`${amp}/pwned`), got.out);
+  fleet(['clean', '.fleet/r', '--remove'], { cwd: amp });
+} else {
+  skip('a folder name with & is linked, not run', 'no git');
+}

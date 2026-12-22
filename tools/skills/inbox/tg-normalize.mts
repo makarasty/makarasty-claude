@@ -27,7 +27,8 @@ function ref(kind: MediaKind, file: TgFile | TgPhotoSize, name: string, of?: str
   return out
 }
 
-const safeName = (name: string): string => name.replace(/[^\p{L}\p{N}._ -]/gu, '_').slice(0, 80)
+// The sender picks a file's name (a forwarded one: a stranger): "." and ".." would name a folder, not a file in it.
+const safeName = (name: string): string => name.replace(/[^\p{L}\p{N}._ -]/gu, '_').slice(0, 80).replace(/^\.+$/u, '_')
 
 /** The files and plain-line facts of one message or replied-to message. */
 function contentOf(msg: TgContent): { media: MediaRef[]; facts: string[] } {

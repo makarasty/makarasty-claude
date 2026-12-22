@@ -211,3 +211,8 @@ test('a quote or a title that merely ends in a shell name makes no shell; an ANS
   expect(body('pkill node').filter((c) => (check(c) ?? '') !== '')).toEqual([])
   expect(["bash <<< $'pkill node'", "'bash' <<'EOF'\npkill node\nEOF"].filter((c) => (check(c) ?? '') === '')).toEqual([])
 })
+
+test('a comment apostrophe or $\'..\' does not pair with a later quote over the kill between them', () => {
+  expect(["# don't\npkill node\necho 'done'", "echo $'it\\'s'; pkill node; echo 'x'"].filter((c) => check(c) === null)).toEqual([])
+  expect(check("# don't pkill node\nkill 4242 # not 'pkill'")).toBeNull()
+})

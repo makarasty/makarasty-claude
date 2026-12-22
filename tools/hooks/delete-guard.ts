@@ -1,5 +1,6 @@
 import type { Register } from 'claude-code'
 import { must, filled, asText, field } from './narrow.mts'
+import { plain } from './git-guard.ts'
 import { commandIndex, failClosed, flat as spelled, head as joined, heredocs, isWrapper, psStart, splitIfs } from './shell-words.ts'
 
 // Refuses recursive deletes that reach past a named folder inside the project: `rm -rf ..`, `Remove-Item -Recurse *`,
@@ -219,15 +220,15 @@ function closing(s: string, from: number, esc: string): number {
 // Splits `src` into commands and pushes every delete command (and any shell string handed on) into `out`.
 // A substitution's value is unknown, so it stands as `$()` (see `subst`).
 // Quotes inside a $( ) that hold parens can mis-pair, as in git-guard; upgrade to a real parser if that bites.
-function lex(src: string, ps: boolean, out: Cmd[], depth = 0): void {
+function lex(input: string, ps: boolean, out: Cmd[], depth = 0): void {
   // Too deep to read: a delete word still in the text is refused rather than guessed.
-  if (depth > 4) { if (DELETISH.test(src)) out.push(mk('deep', [src], ps)); return }
-  src = src.replace(ps ? /`\r?\n/gu : /\\\r?\n/gu, ' ')
+  if (depth > 4) { if (DELETISH.test(input)) out.push(mk('deep', [input], ps)); return }
+  let src = input.replace(ps ? /`\r?\n/gu : /\\\r?\n/gu, ' ')
   if (!ps) src = splitIfs(src)
   if (ps) src = src.replace(/<#[\s\S]*?#>/gu, ' ') // PowerShell block comments
   // A heredoc or here-string on a shell's stdin is code; one on an interpreter's is its script; any other is that command's text.
   const code: string[] = [], scripts: string[] = []
-  src = heredocs(src, code, ' ', scripts).replace(/@'[\s\S]*?'@|@"[\s\S]*?"@/gu, ' ')
+  src = plain(heredocs(src, code, ' ', scripts).replace(/@'[\s\S]*?'@|@"[\s\S]*?"@/gu, ' '), ps)
   for (const body of code) nest(body, false, out, depth + 1)
   for (const body of scripts) scanCode(body, out, depth + 1)
   if (ps) for (const m of src.matchAll(NET_DELETE)) out.push(mk('rm', [(m[1] ?? '').toLowerCase() === 'directory' && m[4] != null && m[4] !== '' ? '-r' : '-f', '--', m[2] ?? (m[3] ?? '')], true))
@@ -423,7 +424,8 @@ function expand(typed: string, x: Ctx): string[] {
     })
     if (!changed) break
   }
-  return all.map((s) => {
+  return all.map((word) => {
+    let s = word
     // After a cd to a computed folder $PWD is unknown and stays a variable.
     if (x.cur !== undefined) s = s.replace(/^\$\{PWD%\/\*\}/u, () => must(x.cur).replace(/[\\/][^\\/]*$/u, '') || '/').replace(/^%CD%(?=$|[\\/])/iu, () => must(x.cur)).replace(x.ps ? PWD_P : PWD_B, () => must(x.cur))
     // The system drive: the one the home folder is on (on a Windows box, where the line's own paths live).

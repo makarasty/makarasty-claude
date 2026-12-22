@@ -303,7 +303,7 @@ each found the hard way, and each returns a number rather than an error.
 - **Patching only `fetch` misses half an application.** Anything on axios uses the XHR adapter. Patch both,
   and re-install after every full page load, because a reload wipes the patch and the next measurement
   silently runs unpatched.
-- **`javascript_tool` hard-times-out at 30 seconds.** One 16 route navigate-and-measure batch was lost
+- **`javascript_tool` hard-times-out** (at 30 seconds when this was measured, 45 by 2026-11-25). One 16 route navigate-and-measure batch was lost
   whole to it. Around six routes is the ceiling, and batches are budgeted by route count rather than by
   expression size.
 - **Evaluating an expression blurs the page**, which closes an open dropdown or panel. State that only

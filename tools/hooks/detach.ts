@@ -15,13 +15,13 @@ export const clickedIds = (text: string): string[] =>
   [...text.matchAll(/The user started your proposal task_\w+ \("[^"]*"\) as session (local_[0-9a-f-]{36})/gu)].map((m) => m[1] ?? '')
 export const wokeIds = (text: string): string[] =>
   [...text.matchAll(/The session "[^"]*" you started \((local_[0-9a-f-]{36})\) finished a turn/gu)].map((m) => m[1] ?? '')
-export const DETACHED = (id: string) =>
+export const DETACHED = (id: string): string =>
   `Detached ${id} to the top level (the operator's default): its turn ends will not wake this chat. Start a session with wake_when_done: true when this turn needs its result.`
 // The app refuses to detach a session that shares its starter's worktree (archiving the starter would clean that folder
 // under it) and hides "Detach to top level" for it; a handoff's compaction skips a worktree chat for the same reason.
 // A relaunch from a worktree chat then woke its 728K starter at each turn with nothing to cut the cost (2026-12-08,
 // "Search: result hover preview redesign" [M105]), so the line says what is left: clear the starter, which he can undo.
-export const REFUSED = (id: string, why: string) =>
+export const REFUSED = (id: string, why: string): string =>
   `Detach of ${id} refused (${why.slice(0, 160)}): it stays linked and wakes this chat at each turn it ends. If this chat ` +
   'handed its work to that session (a relaunch or a handoff), end this turn with mcp__ccd_session_mgmt__clear_session "self" ' +
   'so each wake reads an empty chat (the owner can bring this one back with "Resume previous session"); never archive ' +

@@ -88,7 +88,8 @@ async function getFilePath(bot: Bot, fileId: string): Promise<{ path: string; si
 export async function download(bot: Bot, media: MediaRef, messageId: number): Promise<boolean> {
   const dir = mediaDir(messageId)
   const target = join(dir, media.name)
-  try { if (statSync(target).size > 0) { media.path = target; return false } } catch {
+  // Another size under the same name is another file (he replaced it, or a quoted message of another chat shares the id).
+  try { const have = statSync(target).size; if (have > 0 && (media.size === undefined || have === media.size)) { media.path = target; return false } } catch {
     // Not downloaded yet.
   }
   if (media.size !== undefined && media.size > MAX_DOWNLOAD) {
@@ -106,6 +107,8 @@ export async function download(bot: Bot, media: MediaRef, messageId: number): Pr
     if (!response.ok) { media.note = `could not be downloaded: HTTP ${response.status}`; return response.status >= 500 }
     mkdirSync(dir, { recursive: true })
     writeFileSync(target, Buffer.from(await response.arrayBuffer()))
+    // the old file's transcript
+    rmSync(`${target}.txt`, { force: true })
     media.path = target
     return false
   } catch (e) {

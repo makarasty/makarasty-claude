@@ -351,8 +351,8 @@ export function calint(c: Ctx, key: string, def: number): number {
   return def;
 }
 
-export function context(sh: string, run: string): Ctx {
-  run = nativePath(run);   // fleet.sh turns Git Bash's argument conversion off; a POSIX run path comes as typed
+export function context(sh: string, given: string): Ctx {
+  let run = nativePath(given);   // fleet.sh turns Git Bash's argument conversion off; a POSIX run path comes as typed
   if (!isDir(run) && !/^(\/|[A-Za-z]:)/u.test(run)) {
     // A worker stands in a worktree, where `.fleet/` is gitignored: look in the main checkout.
     const g = spawnSync('git', ['rev-parse', '--path-format=absolute', '--git-common-dir'], { encoding: 'utf8' });
@@ -364,6 +364,8 @@ export function context(sh: string, run: string): Ctx {
   // spellings of one run (c:/users vs C:/Users) must not make two markers.
   let abs = resolve(run);
   if (process.platform === 'win32') { try { abs = realpathSync.native(abs); } catch { /* keep the resolved one */ } }
+  // Printed inside double quotes in the lines a worker is told to run, where a folder named `$(cmd)` would run.
+  if (/["`]|\$\(/u.test(slashes(abs))) { err(`REFUSED: the run path holds a quote, a backtick or $(, which a shell would execute: ${slashes(abs)}\n`); process.exit(2); }
   const c: Ctx = { sh, run, absrun: slashes(abs), cal: readCalibration() };
   const have = firstLine(`${run}/RUN_FORMAT`).replace(/[^0-9]/gu, '');
   if (have && Number(have) > RUN_FORMAT) {

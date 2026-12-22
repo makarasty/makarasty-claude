@@ -402,3 +402,28 @@ if (has('timeout')) {
   check('a missing run is named', 'NO RUN DIR', r.out);
   code('and the watch exits 1', 1, r.code);
 }
+
+// worktrees/<chip> is a file in the run: one naming another repository's own checkout had handback commit
+// that repository's unsaved work.
+{
+  const hx = `${tmp}/handback-foreign`; mk(`${hx}/run-repo`, `${hx}/other`);
+  const mine = repo(`${hx}/run-repo`), other = repo(`${hx}/other`);
+  const rx = `${mine}/.fleet/r1`; mk(`${rx}/worktrees`, `${rx}/offered`);
+  write(`${rx}/offered/01`, 'repo\n'); write(`${rx}/worktrees/01`, `path ${other}\nchip 01\n`);
+  write(`${other}/unsaved.txt`, 'u\n');
+  const got = fleet(['handback', rx, '01'], { env: { CLAUDE_CONFIG_DIR: `${hx}/cfg` } });
+  check('a registered main checkout is not written to', 'not a linked worktree', got.out);
+  check('and its unsaved work stays unsaved', 'unsaved.txt', git(other, 'status', '--porcelain').out);
+}
+
+// `paused` prints a commit command around the registered path, which is a file in the run.
+{
+  const hp2 = `${tmp}/paused-path`; mk(`${hp2}/repo`);
+  const mine = repo(`${hp2}/repo`);
+  const rp = `${mine}/.fleet/r1`; mk(`${rp}/worktrees`);
+  write(`${mine}/$(mkdir pwned)/u.txt`, 'u\n'); write(`${rp}/PAUSED`, '');
+  write(`${rp}/worktrees/01`, `path ${mine}/$(mkdir pwned)\nchip 01\n`);
+  const got = fleet(['paused', rp, '01'], { env: { CLAUDE_CONFIG_DIR: `${hp2}/cfg` } });
+  check('paused acknowledges', 'STOPPED 01', got.out);
+  absent('and prints no command around a path that is no worktree', 'add -A', got.out);
+}

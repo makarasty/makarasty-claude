@@ -89,6 +89,11 @@ export function inQuoteAt(before: string): boolean {
   return inQuote(sub >= 0 && sub > before.lastIndexOf(')') ? before.slice(sub + 2) : before)
 }
 
+// Whether the end of `before` is inside a comment: a `<<EOF` there opens nothing, so the lines under it are commands.
+function inComment(before: string): boolean {
+  return [...before.matchAll(/(?:^|[\s;&|(])#/gu)].some((m) => !inQuoteAt(before.slice(0, m.index)))
+}
+
 // Windows PowerShell runs the first word past its own options as the command (`powershell git stash`); -c/-Command, any prefix, takes the
 // rest. Returns where the command starts in `w`, or -1 (-File, -EncodedCommand: nothing readable). One copy for every guard: the copies had drifted.
 export const psStart = (w: string[], from = 0): number[] => {
@@ -143,6 +148,7 @@ export function heredocs(cmd: string, nested: string[], opener = ' ', scripts?: 
     for (const m of line.matchAll(/(?<!<)<<-?[ \t]*['"]?(\w+)['"]?/gu)) {
       if (++n > 20) break
       const lead = line.slice(0, m.index)
+      if (inComment(lead.slice(-2000))) break // the comment runs to the end of the line, any later opener with it
       // A heredoc this reader takes for quoted text (an unclosed `((` fools it) is not cut, but an interpreter's script is still read: the old
       // delete-guard copy did, and `grep -c '((' a; python3 <<EOF` hid a delete from it (2026-12-01).
       const skip = inQuoteAt(lead) || lead.lastIndexOf('((') > lead.lastIndexOf('))')

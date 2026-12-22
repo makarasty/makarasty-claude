@@ -413,9 +413,9 @@ export const register: Register = (on) => {
   }).catch((_$, e, next) => next(e))
 
   // The person answered here, or a card was started by a click: close those items so the inbox stops showing them.
-  on('prompt.submit', async ($, e, next) => {
-    const pushNote = await notePrompt($, e) // push-guard's turn word: the engine takes one prompt.submit hook per module, and this is it
-    if (pushNote !== undefined) e = { ...e, context: [...(e.context ?? []), pushNote] } // his withdrawal for a repository: what was forgotten
+  on('prompt.submit', async ($, submitted, next) => {
+    const pushNote = await notePrompt($, submitted) // push-guard's turn word: the engine takes one prompt.submit hook per module, and this is it
+    const e = pushNote === undefined ? submitted : { ...submitted, context: [...(submitted.context ?? []), pushNote] } // his withdrawal for a repository: what was forgotten
     await noteSkillPrompt($, e).catch(() => undefined) // starts the skill router's small model; never waits for it
     if (!timer && ((await active($).catch(() => undefined)) || (await inboxSelf($).catch(() => undefined)))) startTimer($)
     if (!has(e.turnId)) turnOrigin = e.origin?.kind // a prompt that starts a turn (one delivered into a running turn does not)
@@ -783,12 +783,12 @@ async function enrolled($: D, a: { root: string; session: string }): Promise<boo
 async function finishReport($: D, a: { root: string; session: string }, e: { answer?: string; turnId: string; reason: string }, recap: string | undefined, urgent: boolean, started: boolean): Promise<void> {
   const answer = e.answer ?? ''
   const now = await $.clock.now()
-  if (urgent && (await urgentRecently($, a, now).catch(() => false))) urgent = false
+  const ring = urgent && !(await urgentRecently($, a, now).catch(() => false))
   const hit = secretIn(`${recap ?? ''}\n${answer}`)
   const rep: Report = {
     id: itemId(a.session, `turn-${e.turnId}`), at: now, ...(await origin($, a, await $.session.messages().catch(() => []))),
     ...(hit ? { excerpt: `[a ${hit.kind} in the reply: open the chat]` } : { recap: filled(recap), excerpt: excerptOf(answer) || undefined }),
-    ...(e.reason === 'error' ? { error: true } : {}), ...(urgent ? { urgent: true } : {}), ...(started ? { started: true } : {}),
+    ...(e.reason === 'error' ? { error: true } : {}), ...(ring ? { urgent: true } : {}), ...(started ? { started: true } : {}),
   }
   await $.fs.write(`${a.root}/reports/${rep.id}.json`, JSON.stringify(rep))
 }
@@ -1041,7 +1041,8 @@ export async function tick($: D): Promise<void> {
   if (me) {
     await $.fs.write(`${me.root}/beat`, String(await $.clock.now())).catch(() => undefined) // the watchdog's sign the timer runs
     void drainStarts($, me).catch(() => undefined) // not awaited: it can run minutes, and the beat and the wake must not wait for it
-    return wakeOnce($, me)
+    await wakeOnce($, me)
+    return
   }
   const a = await active($)
   if (!a || !(await enrolled($, a).catch(() => false))) return

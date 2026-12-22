@@ -12,7 +12,7 @@
 // The function hooks (tools/hooks/*.ts, hooks/*.ts) are typed by declaration files the host writes into
 // .claude-plugin/types (git-ignored); where those are absent their two checks are skipped, not failed.
 
-import { spawn, spawnSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { nonEmpty } from '../hooks/safe.mts';
@@ -44,11 +44,6 @@ const TARGETS: Target[] = [
   { name: 'tools/hooks (function hooks of the tools plugin)', tsconfig: 'src/tsconfig.hooks-tools.json', paths: ['tools/hooks'], ignore: ['tools/hooks/*.mts'], needs: 'tools/.claude-plugin/types/claude-code', env: ONE_THREAD },
 ];
 
-function run(args: string[], env: NodeJS.ProcessEnv = process.env): { code: number; out: string } {
-  const r = spawnSync(process.execPath, args, { cwd: ROOT, env, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 });
-  return { code: r.status ?? 1, out: `${r.stdout}${r.stderr}` };
-}
-
 function runAsync(args: string[], env: NodeJS.ProcessEnv): Promise<{ code: number; out: string }> {
   return new Promise((done) => {
     const p = spawn(process.execPath, args, { cwd: ROOT, env });
@@ -78,8 +73,8 @@ const live = TARGETS.filter((t) => {
   return false;
 });
 if (mode !== 'lint') {
-  for (const t of live) {
-    const r = run([TSC, '-p', `${ROOT}/${t.tsconfig}`, '--noEmit']);
+  const runs = await Promise.all(live.map(async (t) => ({ t, r: await runAsync([TSC, '-p', `${ROOT}/${t.tsconfig}`, '--noEmit'], process.env) })));
+  for (const { t, r } of runs) {
     const errors = r.out.split('\n').filter((l) => l.includes('error TS')).length;
     process.stdout.write(`${r.code === 0 ? 'ok   ' : 'FAIL '} types  ${t.name}: ${errors} errors\n`);
     if (r.code !== 0) { failed++; process.stdout.write(r.out); }

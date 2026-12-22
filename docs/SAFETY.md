@@ -58,7 +58,7 @@ removed so the whole tree survives rather than only the branch. Branches go by `
 
 ## Where the guards stop, which is the part worth reading
 
-`unsafe_path()` runs inside `fleet.sh worktree`, `fleet.sh unlink` and `fleet.sh clean`. Nothing else on the
+`unsafePath()` (`scripts/fleet/trees.mts`) runs inside `fleet.sh worktree`, `fleet.sh unlink` and `fleet.sh clean`. Nothing else on the
 machine goes through it.
 
 - **A worker's own unlink is not enforced.** `fleet-run.md` tells a worker to run `fleet.sh unlink` before it
@@ -68,6 +68,9 @@ machine goes through it.
   removes, so a skipped unlink costs nothing unless someone deletes the tree by hand. **Not done.**
 - **An agent's own shell is not gated.** A model that types a recursive delete directly meets nothing from
   this plugin. That layer is the host's permission configuration, not this repository.
+- **A run folder from a repository you do not trust is code.** The `test:` and `repro:` lines of its task files are
+  commands the fleet runs. Names in it (run folder, task files, finding ids) are never run, and `handback` writes only
+  to linked worktrees, though it does not check that one belongs to the same project.
 - **The measurement is one machine.** [M32] is Git 2.53.0 on Windows 11, one filesystem. The unlink-first
   rule should hold anywhere a recursive delete follows links, and has not been run anywhere else.
 
@@ -79,7 +82,8 @@ what the command line itself shows and lets the command through when the guard i
 - **git-guard** refuses discards in a shared checkout and lets them run in a chat's own worktree or a temp
   clone, where 43 of 51 historical refusals had landed for nothing [M46].
   It also refuses `git add -A`, `-u`, `add .` and `commit -a` there (they sweep other chats' files); a private
-  worktree, a root-level `wt*` folder or a folder the same line creates runs them.
+  worktree, a root-level `wt*` folder or a folder the same line creates runs them. A command handed on by
+  `git rebase -x` or `git bisect run` is read like a typed one.
 - **kill-guard** refuses killing by process name (`taskkill /IM`, `pkill`, `killall`, `Stop-Process -Name`,
   `Get-Process x | Stop-Process`, `kill $(pgrep x)`) and lets a kill by PID through (`taskkill /PID n /F`,
   `Stop-Process -Id n`, `kill n`). It refuses `taskkill /T` too: a tree kill takes every child of the PID, other
@@ -114,7 +118,8 @@ what the command line itself shows and lets the command through when the guard i
   lock. About a third of real shell lines trigger it; an unchanged tree costs one `git status` (39 ms here,
   90 ms on an 18,500-file repo), a save about 150 ms [M75]. Restore a file:
   `git log -g --format="%h %cr %gs" refs/makarasty/snapshot`, then `git show <hash>:<path> > <path>`.
-  Ignored files (`.env`) and files outside the project are not saved. `MAKARASTY_SNAPSHOT=off` turns it off.
+  Ignored files (`.env`) and files outside the project are not saved. The line it ran before names the save, with keys,
+  tokens and passwords in it replaced by `<secret>`. `MAKARASTY_SNAPSHOT=off` turns it off.
 - **budget-guard, secret-guard** were tuned on 605 real verify commands and every git-tracked file of the
   owner's repos until neither refused anything legitimate there [M46], and each refused its real case in a
   live session [M48].
@@ -132,7 +137,7 @@ Three rules in this repository were measured against the behaviour they asked fo
 The rules that were gates held: **1,516 of 1,516 findings** in one run carried the stamp only
 `fleet.sh find` writes.
 
-So the prose on this page is not what makes the deletion safe. `unsafe_path`, the dry-run default and
+So the prose on this page is not what makes the deletion safe. `unsafePath`, the dry-run default and
 git's own refusals are, on the paths that reach them; and the section above says which paths do not.
 
 ## On writing the reason before the rule

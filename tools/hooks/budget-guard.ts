@@ -55,8 +55,8 @@ function noDocs(src: string, ps: boolean): string {
   return out + src.slice(from)
 }
 
-function segments(src: string, ps: boolean): Seg[] {
-  src = noDocs(src, ps)
+function segments(raw: string, ps: boolean): Seg[] {
+  const src = noDocs(raw, ps)
   const out: Seg[] = []
   const esc = ps ? '`' : '\\'
   let words: string[] = [], cur = '', has = false
@@ -196,7 +196,8 @@ function heavyTool(t: string, args: string[], live: boolean): boolean {
 
 // One command's words: is it a heavy verify run, and does a kill-after limit (`timeout N`) stand in front of it?
 // `ps`: PowerShell, which has no `timeout` prefix (its `timeout` is a sleep), so a `timeout` word is no limit there.
-function analyze(W: string[], live: boolean, ps: boolean, depth = 0, timeout = false): { heavy: boolean; timeout: boolean; nodeTest?: boolean } {
+function analyze(W: string[], live: boolean, ps: boolean, depth = 0, limited = false): { heavy: boolean; timeout: boolean; nodeTest?: boolean } {
+  let timeout = limited
   const no = { heavy: false, timeout }
   for (let i = 0; i < W.length; i++) {
     const w = must(W[i]), t = tok(w)
@@ -273,7 +274,7 @@ const PS_LIMIT = /\b(Wait-Process|Wait-Job|Receive-Job)\b[^\n;|]*-Timeout|\.Wait
 const MAYBE = /\b(vitest|jest|mocha|ava|playwright|tsc|vue-tsc|pytest|run-many|turbo|gradlew?|cargo|fleet-selftest|tests?|tst|typecheck|type-check|check|check-types)\b|--test\b|\b(npm|pnpm|yarn|bun)\s+t\b/iu
 
 // The files a command writes by heredoc (`> f <<EOF`, `<<EOF > f`) that are test files, with where in the line they are written.
-const HEREDOC_TARGET = /(?<!<)>>?[ \t]*(\S+)[ \t]*<<-?[ \t]*['"]?\w+|(?<!<)<<-?[ \t]*['"]?\w+['"]?[ \t]*>>?[ \t]*([^\s&]+)/gu
+const HEREDOC_TARGET = /(?<!<)>>?[ \t]*([^\s<>]+)[ \t]*<<-?[ \t]*['"]?\w+|(?<!<)<<-?[ \t]*['"]?\w+['"]?[ \t]*>>?[ \t]*([^\s&]+)/gu
 function testFiles(command: string): { path: string; at: number }[] {
   return [...command.matchAll(HEREDOC_TARGET)]
     .map((m) => ({ path: (m[1] ?? m[2] ?? '').replace(/^['"]|['"]$/gu, ''), at: m.index ?? 0 }))
@@ -378,6 +379,10 @@ export const isWindows = (os?: string, comspec?: string, sysroot?: string): bool
 // The middle column is seconds since CreationDate, empty when CIM has none.
 export const WIN_LIST = "Get-CimInstance Win32_Process -Property ProcessId,CommandLine,CreationDate -Filter 'Name=''node.exe'' OR Name=''bun.exe'' OR Name=''python.exe'' OR Name=''java.exe'' OR Name=''cargo.exe'' OR Name=''pytest.exe''' | ForEach-Object { '' + $_.ProcessId + [char]9 + $(if ($_.CreationDate) { [int]((Get-Date) - $_.CreationDate).TotalSeconds } else { '' }) + [char]9 + $_.CommandLine }"
 
+// 8 s until 2026-12-22: with 0-3 GB of RAM free PowerShell alone took 4.7-13.4 s to start, so the guard gave up on the machine
+// it is there for. The wait is paid only before a heavy run.
+export const LIST_MS = 30_000
+
 // The tools it reads the command of.
 export const TOOLS = /^(Bash|PowerShell|Monitor)$/u
 export const register: Register = on => {
@@ -390,7 +395,7 @@ export const register: Register = on => {
     let procs: Proc[] | undefined
     try {
       const win = isWindows(await $.env.get('OS'), await $.env.get('ComSpec'), await $.env.get('SystemRoot'))
-      const r = await $.process.run(win ? ['powershell', '-NoProfile', '-NonInteractive', '-Command', WIN_LIST] : ['ps', '-eo', 'pid=,etime=,args='], { timeoutMs: 8000 })
+      const r = await $.process.run(win ? ['powershell', '-NoProfile', '-NonInteractive', '-Command', WIN_LIST] : ['ps', '-eo', 'pid=,etime=,args='], { timeoutMs: LIST_MS })
       if (r.exitCode === 0) procs = parse(r.stdout, win)
       // This session's own processes are not told apart; the listing runs before the call starts, so only an earlier
       // background run of this session shows up, which is a live heavy run all the same.

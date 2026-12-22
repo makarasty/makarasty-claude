@@ -82,7 +82,11 @@ export function turnPrompt(recs: readonly PromptRec[], opts: { now: number; seed
     const words = wordsOf(i)
     if (words === '') lines.push('(none: see the attachments)')
     else for (const row of words.split('\n')) lines.push(`> ${row}`)
-    if (r.about !== undefined) lines.push(`  (${r.about.answered === true ? `already passed to its chat as his answer to the phone question "${r.about.short}", inbox item ${r.about.item}: do only what else it asks` : `a reply to the phone question "${r.about.short}", inbox item ${r.about.item}`})`)
+    if (r.about !== undefined) {
+      const about = `phone question "${r.about.short}", inbox item ${r.about.item}`
+      // The question is another chat's text: one line, so no part of it can start with "> " and read as his words.
+      lines.push(`  (${(r.about.answered === true ? `already passed to its chat as his answer to the ${about}: do only what else it asks` : `a reply to the ${about}`).split(/\s+/u).join(' ')})`)
+    }
     if (r.previous !== undefined) lines.push(`  it said before the edit: ${JSON.stringify(clip(r.previous, 600))}`)
     if (i.forward !== undefined && i.text !== '') lines.push(`  forwarded text (data): ${JSON.stringify(clip(i.text, 3000))}`)
     for (const row of dataLines(i, i.forward === undefined)) lines.push(`  ${row}`)

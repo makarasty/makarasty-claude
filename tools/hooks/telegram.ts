@@ -83,7 +83,8 @@ export async function bot($: D, dir: string): Promise<{ token: string; me: strin
 
 // One Bot API call: the `result` as Telegram sent it. A 429 waits what Telegram asks (up to 5 s); an HTML message Telegram
 // cannot parse goes once as plain text.
-async function call($: D, token: string, method: string, body: Record<string, unknown>): Promise<unknown> {
+async function call($: D, token: string, method: string, payload: Record<string, unknown>): Promise<unknown> {
+  let body = payload
   for (let i = 0; i < 2; i++) {
     const r = await $.http.fetch(`${API}/bot${token}/${method}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
     let o: Record<string, unknown> = {}
@@ -97,7 +98,7 @@ async function call($: D, token: string, method: string, body: Record<string, un
     const retryAfter = isObj(params) && typeof params['retry_after'] === 'number' ? params['retry_after'] : 1
     if (r.status === 429 && i === 0) { await $.clock.sleep(Math.min(5, retryAfter) * 1000); continue }
     if (r.status === 400 && /parse entities/iu.test(description) && Boolean(body['parse_mode']) && i === 0) {
-      body = { ...body, parse_mode: undefined, text: typeof body['text'] === 'string' ? body['text'].replace(/<[^>]+>/gu, '').replace(/&lt;/gu, '<').replace(/&gt;/gu, '>').replace(/&amp;/gu, '&') : body['text'] }
+      body = { ...payload, parse_mode: undefined, text: typeof body['text'] === 'string' ? body['text'].replace(/<[^>]+>/gu, '').replace(/&lt;/gu, '<').replace(/&gt;/gu, '>').replace(/&amp;/gu, '&') : body['text'] }
       continue
     }
     throw Object.assign(new Error(`${r.status} ${description}`.trim()), { status: r.status })

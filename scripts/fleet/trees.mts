@@ -3,7 +3,7 @@
 // The one destructive path in the plugin outside its own scratch. The procedure and the measurement behind
 // the unlink-first step are in docs/WORKTREES.md [M32]; the reasoning behind the guards in docs/SAFETY.md.
 
-import { appendFileSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmdirSync, statSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import type { Stats } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { posix } from 'node:path';
@@ -119,9 +119,7 @@ function unlinkLinks(d: string): number {
   for (const e of findLinks(d)) {
     try { unlinkSync(e); } catch { /* the rmdir below */ }
     // Windows: should the link survive, `rmdir` removes the link, never its target.
-    if (there(e)) {
-      spawnSync('cmd', ['/c', `rmdir "${posix.basename(e)}"`], { cwd: posix.dirname(e), stdio: 'ignore', windowsVerbatimArguments: true });
-    }
+    if (there(e)) { try { rmdirSync(e); } catch { /* counted below */ } }
     // Counted only once it is really gone. Callers re-scan rather than trust this number.
     if (!there(e)) n++;
   }
@@ -198,11 +196,9 @@ function worktree(c: Ctx, chip: string, arg: string, baseArg: string): number {
       const relnm = nm.startsWith(`${main}/`) ? nm.slice(main.length + 1) : nm;
       const link = `${wt}/${relnm}`;
       if (!isDir(posix.dirname(link)) || existsSync(link)) continue;
-      const made = process.platform === 'win32'
-        ? spawnSync('cmd', ['/c', 'mklink', '/J', link.split('/').join('\\'), nm.split('/').join('\\')], { stdio: ['inherit', 'ignore', 'inherit'] }).status === 0
-        : spawnSync('ln', ['-s', nm, link], { stdio: 'inherit' }).status === 0;
-      if (made) out(`linked ${relnm}\n`);
-      else err(`warning: could not link ${relnm} into ${wt}; the worker there has no dependencies for it\n`);
+      // No shell: `nm` holds folder names from the repository, and cmd ran `a&cmd&` as a command (2026-12-22).
+      try { symlinkSync(nm, link, process.platform === 'win32' ? 'junction' : 'dir'); out(`linked ${relnm}\n`); }
+      catch { err(`warning: could not link ${relnm} into ${wt}; the worker there has no dependencies for it\n`); }
     }
     out(`WORKTREE ${wt}\n`);
     out(`  Work there by absolute path, and start each task on its own branch: git -C "${wt}" switch -c <branch> ${base}\n`);

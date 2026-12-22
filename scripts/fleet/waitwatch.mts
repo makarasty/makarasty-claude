@@ -121,8 +121,8 @@ export function waitWatch(sh: string, runArg: string, args: string[]): number {
       ctx(c);
     }
     if (tick % 30 === 2) {   // every five minutes: what closed chats left running
-      for (const l of verb(c, 'procs', 'ignore').split('\n').filter((row) => /^(CLOSED CHAT|ORPHANED RUN|CLOSED CHAT SERVING.*\))  pid /u.test(row))) {
-        const p = /.*  pid ([0-9]*) .*/u.exec(l)?.[1] ?? '';
+      for (const l of verb(c, 'procs', 'ignore').split('\n').filter((row) => /^(CLOSED CHAT|ORPHANED RUN|CLOSED CHAT SERVING.*\)) {2}pid /u.test(row))) {
+        const p = /.* {2}pid ([0-9]*) .*/u.exec(l)?.[1] ?? '';
         if (lines(read(`${d}/.leftover-seen`)).includes(p)) continue;
         writeFileSync(`${d}/.leftover-seen`, read(`${d}/.leftover-seen`) + `${p}\n`);
         say(l.startsWith('CLOSED CHAT SERVING') ? `LEFTOVER, ASK THE OPERATOR: ${l}` : `LEFTOVER: ${l}`);

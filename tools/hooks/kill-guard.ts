@@ -1,5 +1,6 @@
 import type { Register } from 'claude-code'
 import { must, asText, field } from './narrow.mts'
+import { plain } from './git-guard.ts'
 import { failClosed, flat, head as joined, heredocs, isWrapper, psStart, splitIfs, stripMarks, wrapperName } from './shell-words.ts'
 
 // Refuses killing a process BY NAME: `taskkill /IM`, `Stop-Process -Name`, `Get-Process x | Stop-Process`, `pkill`,
@@ -53,7 +54,8 @@ function live(s: string, ps: boolean): string {
   return out
 }
 
-export function check(cmd: string, tool = 'Bash', depth = 0): string | null {
+export function check(line: string, tool = 'Bash', depth = 0): string | null {
+  let cmd = line
   // Too deep to read: a line that still names a kill command is refused rather than guessed.
   if (depth > 4) return /taskkill|pkill|killall|stop-process|spps|\bkill\b/iu.test(cmd) ? 'the command nests too deeply to be read and still names a kill command: write it out on its own' : null
   if (tool !== 'PowerShell') cmd = splitIfs(cmd)
@@ -66,9 +68,10 @@ export function check(cmd: string, tool = 'Bash', depth = 0): string | null {
   let text = heredocs(cmd, bodies)
   for (const b of bodies) nested.push([b, 'Bash'])
   if (ps) text = text.replace(/@'[\s\S]*?'@/gu, ' ')
+  text = plain(text, ps) // `# don't` above and a quoted word below would pair into one string over the kill between them
   for (const m of live(text, ps).matchAll(ps ? /\$\(([^()]*)\)|[<>]\(([^()]*)\)/gu : /\$\(([^()]*)\)|[<>]\(([^()]*)\)|`([^`]*)`/gu)) nested.push([m[1] ?? m[2] ?? (m[3] ?? ''), tool])
   text = text.replace(/'([^']*)'|"((?:[^"\\]|\\.)*)"/gu, (_, a?: string, b?: string) => `${LIT}${lits.push(a ?? b ?? '') - 1}${LIT}`)
-    .replace(/\d*[<>]+&?\s*[^\s;&|()<>]+/gu, ' ')
+    .replace(/(?:(?<!\d)\d+)?[<>]+&?\s*[^\s;&|()<>]+/gu, ' ')
   const unq = (w: string): string => joined(w.replace(LIT_REF, (_, n) => lits[+n] ?? ''))
   // The command word of one statement and its arguments, past wrappers (`sudo -u root`, `timeout -s KILL 5`, `VAR=x`).
   const parse = (s: string): { head: string; args: string[] } => {

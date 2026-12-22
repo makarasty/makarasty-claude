@@ -118,10 +118,10 @@ try {
   // two days (every worker call rewrites it) is deleted, and the reminder comes back.
   const rec = join(base, 'fleet-sessions', sid);
   let fleetRun = null;
-  try { fleetRun = readFileSync(rec, 'utf8').split('\n')[0]?.trim() ?? null; } catch {}
+  try { fleetRun = readFileSync(rec, 'utf8').split('\n')[0]?.trim() ?? null; } catch { /* no record: not a fleet chat */ }
   if (fleetRun !== null) {
     let live = false;
-    try { live = Date.now() - statSync(rec).mtimeMs < 2 * 86400000 && statSync(fleetRun).isDirectory() && !existsSync(join(fleetRun, 'FINISHED')); } catch {}
+    try { live = Date.now() - statSync(rec).mtimeMs < 2 * 86400000 && statSync(fleetRun).isDirectory() && !existsSync(join(fleetRun, 'FINISHED')); } catch { /* record or run folder gone: live stays false */ }
     if (live) process.exit(0);
     rmSync(rec, { force: true });
   }
@@ -132,7 +132,7 @@ try {
     for (const hold of [join(base, 'hold', sid, 'index.md'), join(base, 'hold', `${sid}.md`)]) {
       try {
         if (readFileSync(hold, 'utf8').replace(/^\uFEFF/u, '').startsWith('collecting') && Date.now() - statSync(hold).mtimeMs < 86400000) process.exit(0);
-      } catch { }
+      } catch { /* this chat has no hold file at this path */ }
     }
   }
   const dir = join(base, 'context');
@@ -142,7 +142,7 @@ try {
     process.exit(0);
   }
   let last = 0;
-  try { last = Number(readFileSync(file, 'utf8')) || 0; } catch {}
+  try { last = Number(readFileSync(file, 'utf8')) || 0; } catch { /* no level written yet: the first crossing */ }
   if (tokens < last - step) last = 0;
   const level = at + Math.floor((tokens - at) / step) * step;
   if (level <= last) process.exit(0);

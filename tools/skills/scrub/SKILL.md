@@ -18,7 +18,8 @@ Codex, Gemini and Copilot folders and `file-history` (the /rewind checkpoints: m
    revoke a key, and everything typed into a chat was already sent to the model provider. Where to revoke:
    anthropic console.anthropic.com/settings/keys; openai platform.openai.com/api-keys; github
    github.com/settings/tokens; slack api.slack.com/apps; aws IAM access keys; google
-   console.cloud.google.com/apis/credentials; telegram @BotFather `/revoke`; stripe dashboard API keys;
+   console.cloud.google.com/apis/credentials; telegram @BotFather `/revoke`; npm npmjs.com token settings; gitlab access token settings;
+   sendgrid API key settings; discord and slack webhooks: delete the webhook; stripe dashboard API keys;
    jwt: rotate the signing secret if it is long-lived; private-key: a new key pair, remove the old public
    key everywhere it is trusted; bearer, url-password, keyword: the service the value belongs to. Test
    values that were never live need no rotation, but they are still scrubbed. The `elsewhere` lines are

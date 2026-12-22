@@ -107,6 +107,12 @@ t('where is stored exactly (no Git Bash path conversion), the reading is labelle
 t('the screenshot is copied into img/01-1.png', read(join(D('m'), 'img', '01-1.png')) === 'PNGDATA' && /^img: img\/01-1\.png/mu.test(f1));
 t('the index line carries both flags', read(join(D('m'), 'index.md')).includes('01 | open | кот вместо код | ? "кот", + to 02'), read(join(D('m'), 'index.md')));
 t('the inbox draft is removed after add', !existsSync(p1));
+const beside = join(D('m'), 'inbox-notes.md');
+writeFileSync(beside, 'заметки рядом');
+H('beside', ['init']);
+H('beside', ['add', '--dir', D('beside'), '--from', beside]);
+t('a file beside inbox/ whose name starts the same way is kept', existsSync(beside));
+rmSync(beside);
 const long = Array.from({ length: 80 }, (_, i) => `строка ${i} с много слов подряд`).join('\n');
 t('add on stdin (the fallback) takes a long paste whole', H('m', ['add'], long).out.startsWith('02 chars=') && quoted(join(D('m'), '02.md')) === long);
 r = H('m', ['add'], long);

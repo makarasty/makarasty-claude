@@ -30,7 +30,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
-import { execSync, spawnSync } from 'node:child_process';
+import { execFileSync, execSync, spawnSync } from 'node:child_process';
 import { cal, FILE_RE } from '../hooks/run-dir.mts';
 import { fmValues, frontmatter } from './fleet/lib.mts';
 import { ownsOf as plannerOwns } from './fleet/planner.mts';
@@ -413,7 +413,7 @@ function treeState(from: string, runDir: string): { head: string; tree: string }
   // run whose .fleet is gitignored; add -A never takes an ignored path, so it needs no exclude.
   const ex = ['.fleet', ...(rel && !rel.startsWith('..') && !path.isAbsolute(rel) ? [rel] : [])]
     .filter((p) => spawnSync('git', ['check-ignore', '-q', p], { cwd: top }).status !== 0);
-  const scope = `-- .${ex.map((p) => ` ":(exclude)${p}"`).join('')}`;
+  const scope = ['--', '.', ...ex.map((p) => `:(exclude)${p}`)];
   const index = path.resolve(top, run('git rev-parse --git-path index', top));
   const tmp = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-gate-')), 'index');
   try {
@@ -423,7 +423,8 @@ function treeState(from: string, runDir: string): { head: string; tree: string }
     // failed add left the index copy as it was and every fix read as no change. safecrlf would refuse a
     // file over its line endings, which say nothing about a fix.
     // Changed untracked files land in .git/objects as loose objects until gc prunes them.
-    const add = spawnSync(`git -c core.safecrlf=false add -A --ignore-errors ${scope}`, { cwd: top, env, shell: true, encoding: 'utf8' });
+    // No shell: the run folder's name is in `scope`, and `$(...)` in it ran under /bin/sh.
+    const add = spawnSync('git', ['-c', 'core.safecrlf=false', 'add', '-A', '--ignore-errors', ...scope], { cwd: top, env, encoding: 'utf8' });
     if (add.status !== 0) console.error(`prove: git could not read some files, which are left out of the tree:\n${(add.stderr || '').trim()}`);
     const tree = run('git write-tree', top, env);
     if (!tree) die(`could not read the content of ${top} (git add -A / write-tree failed there)`);
@@ -500,6 +501,11 @@ function prove(runDir: string, taskId: string, phase: string, command: string[])
   } finally { fs.rmSync(lock, { recursive: true, force: true }); }
 }
 
+// The paths that differ between two recorded trees. The ids come from a proof file in the run: no shell, and
+// `--end-of-options` so one starting with `-` is no `--output=`.
+const treeDiff = (a: string, b: string): string[] => execFileSync('git', ['diff-tree', '-r', '-z', '--name-only', '--end-of-options', a, b],
+  { encoding: 'utf8', maxBuffer: 256 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'] }).split('\0').filter(Boolean);
+
 // The `owns:` paths of a task, as written in its frontmatter (`owns: a, b`, `owns: [a, b]`, or a YAML list
 // under an empty `owns:`), written relative to the project folder that holds `.fleet` and returned from git's
 // top, as `git diff-tree` names paths: `owns: src/a.ts` of `app/.fleet/<run>` is `app/src/a.ts`. None, or no
@@ -548,7 +554,7 @@ function check(runDir: string, taskId: string) {
   const diff = (a: string, b: string): string[] => {
     if (a === b) return [];
     try {
-      return execSync(`git diff-tree -r -z --name-only ${a} ${b}`, { encoding: 'utf8', maxBuffer: 256 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'] }).split('\0').filter(Boolean);
+      return treeDiff(a, b);
     } catch { return fail(`the recorded trees are not in this checkout's git (run check from the checkout the proofs were made in, or record \`before\` again here)`); }
   };
   // The green run's checkout grew from the red one's: a worktree on an older commit where the defect never
@@ -600,7 +606,7 @@ function checkTest(runDir: string, taskId: string) {
   if (owned.length && typeof after.post === 'string') {
     let moved: string[] = [];
     try {
-      moved = execSync(`git diff-tree -r -z --name-only ${after.post} ${treeState(process.cwd(), runDir).tree}`, { encoding: 'utf8', maxBuffer: 256 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'] }).split('\0').filter(Boolean);
+      moved = treeDiff(after.post, treeState(process.cwd(), runDir).tree);
     } catch { fail("the recorded tree is not in this checkout's git: run the test again here"); }
     // Git names paths in their on-disk case, the `owns:` line in the planner's: one file on a case-insensitive disk.
     const ci = process.platform === 'win32' || process.platform === 'darwin';

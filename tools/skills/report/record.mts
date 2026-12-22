@@ -17,6 +17,9 @@ import { parseArgs } from 'node:util';
 import { launchOptions } from '../lib/helium.mts';
 import type { LaunchOptions } from '../lib/helium.mts';
 
+// Windows looks for a bare name ("ffmpeg") in the current folder before PATH, and that folder is a project we did not write.
+process.env['NoDefaultCurrentDirectoryInExePath'] = '1';
+
 export type Format = 'mp4' | 'webm';
 export type Sample = [number, number | null];
 

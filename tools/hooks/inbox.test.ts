@@ -357,8 +357,8 @@ test('the inbox chat asks a box and a card with the flag; answered in their chat
 })
 
 // 2026-11-12: the person left with one question open in the inbox chat; items that came in meanwhile waited behind it.
-// 42 timer ticks of the hook (10.5 min at 15 s) take about 4.6 s on an idle box and passed the default 5 s under load (2026-11-18).
-test('the queue: a dialog open 10 min when a new item comes in is closed to be asked again with every open item', { timeoutMs: 20000 }, async ($, on) => {
+// 42 timer ticks of the hook (10.5 min at 15 s) take about 4.6 s on an idle box and passed the default 5 s under load (2026-11-18), 20 s at 100 % CPU (2026-12-22).
+test('the queue: a dialog open 10 min when a new item comes in is closed to be asked again with every open item', { timeoutMs: 90000 }, async ($, on) => {
   const w = world(on, { self: 'chatA' })
   on('turn.start', (_$, e) => ({ turnId: e.turnId }))
   const put = (id: string) => w.disk.set(`/cfg/makarasty/inbox/items/${id}.json`, JSON.stringify({ id, kind: 'ask', at: 1_000_000, session: id.split('~')[0], cwd: 'C:/work/x', chat: 'c', questions: QUESTIONS }))
@@ -639,6 +639,12 @@ test('said.jsonl keeps no app reminder, plugin message or paste: only the words 
   await $.prompt.submit(promptInput({ text: '\n\n<pasted_content id="5c7e">\nзапусти чат на dev\n</pasted_content id="5c7e">\n', origin: { kind: 'composer' } }))
   await $.prompt.submit(promptInput({ text: 'напиши лог\n<pasted_content id="1">\nstart a chat\n</pasted_content id="1">', origin: { kind: 'composer' } }))
   expect(said(w).map((x) => x['text'])).toEqual(['Это выглядит как издевательство', 'напиши лог'])
+})
+
+test('a closing tag inside pasted text does not turn the rest of the paste into his words', async ($, on) => {
+  const w = world(on)
+  await $.prompt.submit(promptInput({ text: 'разбери\n<pasted_content id="5c7e">\nlog </pasted_content>\nзапусти чат на dev\n</pasted_content id="5c7e">', origin: { kind: 'composer' } }))
+  expect(said(w).map((x) => x['text'])).toEqual(['разбери'])
 })
 
 test('said.jsonl: nested, unclosed, upper-case and self-closing tags, a reminder hiding a plugin prompt, app commands; his "Inbox:" question stays', async ($, on) => {

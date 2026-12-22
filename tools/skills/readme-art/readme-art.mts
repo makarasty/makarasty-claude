@@ -117,7 +117,7 @@ export function luminance(hex: string): number {
   });
   return 0.2126 * (ch[0] ?? 0) + 0.7152 * (ch[1] ?? 0) + 0.0722 * (ch[2] ?? 0);
 }
-export const contrast = (a: string, b: string) => {
+export const contrast = (a: string, b: string): number => {
   const [x, y] = [luminance(a), luminance(b)].sort((p, q) => q - p);
   return ((x ?? 0) + 0.05) / ((y ?? 0) + 0.05);
 };
@@ -344,6 +344,12 @@ function sizeOf(tpl: string, card: string): { w: number; h: number | undefined }
   return { w: Number(m[1]), h: m[2] === 'auto' ? undefined : Number(m[2]) };
 }
 
+// A card names its template and its output files: a "../" from a repo's content.json would write outside --out.
+export function checkCards(cards: string[]): void {
+  const bad = cards.find((c) => !/^[\w-]+$/u.test(c));
+  if (bad !== undefined) throw new Error(`card "${bad}": a card name is letters, digits, "-" and "_"`);
+}
+
 async function main() {
   const { o, pos } = args(process.argv.slice(2));
   if (o['selftest'] !== undefined) { selftest(); return; }
@@ -359,6 +365,7 @@ async function main() {
   const out = resolve(o['out'] ?? base);
   mkdirSync(out, { recursive: true });
   const cards = (o['cards'] ?? (Array.isArray(content['cards']) ? content['cards'].map(String).join(',') : [...ALL_CARDS, ...(isObj(content['guards']) ? ['guards'] : [])].join(','))).split(',').filter((c) => c !== '');
+  checkCards(cards);
   const themes = (o['themes'] ?? 'light,dark').split(',').filter((t): t is ThemeName => t === 'light' || t === 'dark');
 
   const req = createRequire(join(SKILL, 'package.json'));
@@ -470,6 +477,9 @@ function selftest() {
   eq(again, undefined, 'a palette PNG is not decoded again (colour type 3)');
   const p = paletted(flat);
   eq([p.colours, p.moved], [4, 0], 'four colours fit the palette exactly');
+  let outside = '';
+  try { checkCards(['hero', '../evil']); } catch (e) { outside = String(e); }
+  eq(outside.includes('../evil'), true, 'a card name with a path is refused');
   console.log('selftest ok');
 }
 

@@ -604,7 +604,7 @@ async function selftest(): Promise<void> {
 }
 
 async function main(argv: string[]): Promise<void> {
-  if (argv[0] === '--selftest') return selftest()
+  if (argv[0] === '--selftest') { await selftest(); return }
   const flag = (n: string): string | undefined => { const i = argv.indexOf(n); return i < 0 ? undefined : argv[i + 1] }
   const cwd = resolve(flag('--cwd') ?? process.cwd())
   const cfg = envFirst(['CLAUDE_CONFIG_DIR'], join(homedir(), '.claude'))

@@ -281,14 +281,17 @@ if (cmd === 'fixqueue') {
     return !/[\r\n\\]/u.test(s) && !/^\d+[.)]\s/u.test(s) && !PANE.test(s) && !/\s#/u.test(s)
       && !/^[a-z_$][\w$]*(\.[\w$]+)+\s*[([]/u.test(s) && /^([A-Z_][A-Z0-9_]*=\S*\s+)*[a-z./[~$]/u.test(s) ? s : '';
   };
+  // An id is a worker's own text and goes into frontmatter: a newline in it wrote its own `repro:` line, which
+  // `dispatch` then ran.
+  const oneLine = (s: string): string => s.replace(/[\r\n]+/gu, ' ');
   take.forEach((m, i) => {
-    const twins = [...new Set(fileOf(m).flatMap((f) => byFile.get(f) ?? []))].filter((id) => id !== m.id);
+    const twins = [...new Set(fileOf(m).flatMap((f) => byFile.get(f) ?? []))].filter((id) => id !== m.id).map(oneLine);
     const slug = String(m.area).toLowerCase().replace(/[^a-z0-9]+/gu, '-').replace(/^-|-$/gu, '').slice(0, 40) || 'finding';
     const n = String(i + 1).padStart(3, '0');
     fs.writeFileSync(path.join(stage, `task-${n}-${slug}.md`), `---
 task-id: task-${n}-${slug}
 kind: ${truthy(m.rects) || nonEmpty(m.probe) ? 'design' : 'fix'}
-finding-id: ${m.id}
+finding-id: ${oneLine(m.id)}
 severity: ${m.severity}
 needs: ${PANE.test(m.repro || '') ? 'pane' : 'repo'}
 budget: 25

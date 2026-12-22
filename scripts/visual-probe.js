@@ -53,11 +53,11 @@
     };
     const opaque = (cs) => {
         const bg = cs.backgroundColor || '';
-        const m = bg.match(/rgba?\(([^)]+)\)/u);
-        if (!m)
+        const inner = bg.match(/rgba?\(([^)]+)\)/u)?.[1];
+        if (inner === undefined)
             return false;
-        const parts = m[1].split(',').map((v) => parseFloat(v));
-        return parts.length < 4 || parts[3] >= 0.9;
+        const alpha = inner.split(',').map((v) => parseFloat(v))[3];
+        return alpha === undefined || alpha >= 0.9;
     };
     // Collect visible, text-bearing leaves once. Everything below reads this list.
     const nodes = [];
@@ -84,6 +84,8 @@
     for (let i = 0; i < nodes.length && out.collisions.length < MAX; i++) {
         for (let j = i + 1; j < nodes.length && out.collisions.length < MAX; j++) {
             const a = nodes[i], b = nodes[j];
+            if (a === undefined || b === undefined)
+                continue;
             if (a.el.contains(b.el) || b.el.contains(a.el))
                 continue;
             const ox = Math.min(a.r.right, b.r.right) - Math.max(a.r.left, b.r.left);

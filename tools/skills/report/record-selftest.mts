@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Self-check of record.mts: the pure parts, then a real recording of two local pages when Playwright and ffmpeg are found.
 // Usage: node record-selftest.mts   (exit 1 when any case behaves wrong; set REPORT_PLAYWRIGHT to a folder with playwright)
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -118,6 +118,23 @@ if (pw === null || ffmpeg === null || ffprobe === null) {
     const out2 = join(dir, 'out2');
     const miss = rec(out2, '#nothing-here');
     check('real run: a selector that matches nothing exits 1, says so, still writes the clips', miss.status === 1 && /track is empty/u.test(miss.stderr) && existsSync(join(out2, 'before.mp4')) && existsSync(join(out2, 'after.mp4')), `${String(miss.status)} ${miss.stderr}`);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+// The tools spawn "git" and "ffmpeg" by bare name inside a project: an exe lying there must not be what runs.
+if (process.platform === 'win32') {
+  const dir = mkdtempSync(join(tmpdir(), 'record-cwd-'));
+  try {
+    copyFileSync(join(process.env['SystemRoot'] ?? 'C:\\Windows', 'System32', 'whoami.exe'), join(dir, 'planted-tool.exe'));
+    const env = { ...process.env };
+    delete env['NoDefaultCurrentDirectoryInExePath'];
+    for (const module of ['record.mts', 'baseline.mts']) {
+      const code = `await import(${JSON.stringify(new URL(module, import.meta.url).href)}); const { spawnSync } = await import('node:child_process'); process.chdir(process.argv[1]); console.log(spawnSync('planted-tool').error?.code ?? 'ran');`;
+      const r = spawnSync(process.execPath, ['--input-type=module', '-e', code, dir], { encoding: 'utf8', env });
+      check(`${module}: an exe in the current folder is not run for a bare name`, r.stdout.trim() === 'ENOENT', `${r.stdout} ${r.stderr}`);
+    }
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

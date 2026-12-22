@@ -635,3 +635,8 @@ test('a quote or a title that merely ends in a shell name makes no shell; a here
   expect(body('rm -rf ..').filter((c) => (check(c, 'Bash', NIX) ?? '') !== '')).toEqual([])
   expect(["bash <<< $'rm -rf ..'", "echo it\\'s; python3 <<'EOF'\nimport shutil\nshutil.rmtree('..')\nEOF", "grep -c '((' a.txt; python3 <<'EOF'\nimport shutil\nshutil.rmtree('..')\nEOF"].filter((c) => (check(c, 'Bash', NIX) ?? '') === '')).toEqual([])
 })
+
+test('an escaped quote in $\'..\' does not hide the delete after it', () => {
+  expect(check("echo $'it\\'s'; rm -rf ..", 'Bash', DEEP)).toContain('above this folder')
+  expect(check("echo $'it\\'s'; rm -rf dist", 'Bash', WIN)).toBeNull()
+})

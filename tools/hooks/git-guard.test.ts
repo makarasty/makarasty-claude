@@ -644,3 +644,20 @@ test('a quote before a heredoc makes it code only around the whole command word'
   expect(body('git stash').filter((c) => (check(c) ?? '') !== '')).toEqual([])
   expect(["bash <<< $'git stash'"].filter((c) => (check(c) ?? '') === '')).toEqual([])
 })
+
+test('an apostrophe in a comment or in $\'..\' does not hide the next command, and rebase -x and bisect run are read', () => {
+  const block: [string, string][] = [["git status # it's done\ngit reset --hard", 'Bash'], ["# don't lose it\ngit stash", 'Bash'], ["echo $'it\\'s'; git reset --hard", 'Bash'],
+    ["ls # don't\ngit reset --hard", 'PowerShell'], ["<# don't #>\ngit stash", 'PowerShell'], ['git rebase -x "git stash" HEAD~1', 'Bash'], ['git rebase --exec="git stash" main', 'Bash'], ['git bisect run git stash', 'Bash'],
+    ['echo "$(grep -c " # " f)"; git stash', 'Bash'], ['echo `date # now`; git stash', 'Bash'], ['echo ${#x} a#b \\# c; git stash', 'Bash'], ['echo ${x:- #}; git stash', 'Bash']]
+  expect(block.filter(([c, t]) => check(c, t) === null)).toEqual([])
+  const allow: [string, string][] = [["git status # don't stash", 'Bash'], ['git commit -m "fix # it\'s git stash"', 'Bash'], ['git log # git reset --hard', 'PowerShell'], ['git rebase -x "npm test" HEAD~3', 'Bash'], ['git bisect run npm test', 'Bash']]
+  expect(allow.filter(([c, t]) => check(c, t) !== null)).toEqual([])
+  expect(check(`echo ${'1'.repeat(100_000)}; git status`)).toBeNull() // linear: this took 13 s, past the hook's time limit
+})
+
+test('a heredoc opener inside a comment opens nothing: the lines under it are read', () => {
+  expect(check('echo x # <<EOF\ngit stash\nEOF', 'Bash')).not.toBeNull()
+  expect(check("# see <<'EOF'\ngit reset --hard\nEOF", 'Bash')).not.toBeNull()
+  expect(check("cat > notes.md <<'EOF' # keep\ngit stash\nEOF", 'Bash')).toBeNull()
+  expect(check("echo 'a # b'; cat <<EOF\ngit stash\nEOF", 'Bash')).toBeNull()
+})

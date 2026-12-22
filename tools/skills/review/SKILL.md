@@ -25,6 +25,9 @@ follows section 10.
 | a file | the whole file | the working tree |
 | a directory | every file `git ls-files --cached --others --exclude-standard <dir>` lists | the working tree |
 
+Put branch names and paths in single quotes in every command: git allows `$(...)` and `;` in a branch name, and the
+shell would run them.
+
 For a number, `command -v gh` says whether gh exists. `<remote>` is `origin`, or `upstream` for a fork
 checkout. `pull/<n>/head` is GitHub's; GitLab uses `merge-requests/<n>/head`. `<base>` is the PR's real
 base, since a stacked PR is not against the default branch: with gh, `gh pr view <n> --json

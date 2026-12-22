@@ -269,9 +269,12 @@ try {
   writeFileSync(join(seen, `${backHost}.json`), JSON.stringify({ lastFocusedAt: 5000 }))
   // the "window" is node itself: the link goes to a process that rejects the unknown flag and exits; the chat shows up in the profile a second later
   const win = { INBOX_PROCS: `${node}|"${node}" --user-data-dir="${join(prof, 'acct2')}"` }
-  const imp = await SA(['start', 'acct2', tmp, 'imp', '--said', 'anything at all'], { ...OPEN, ...win }, join(seen, `local_${sid3}.json`))
+  // The chat must appear after the CLI has looked for it and fired the link, else it takes "imported meanwhile; no
+  // flip-back": on a loaded box node needs over 1 s to get there (both checks failed so, 2026-12-22). The CLI waits 30 s.
+  const SLOW_START = 15000
+  const imp = await SA(['start', 'acct2', tmp, 'imp', '--said', 'anything at all'], { ...OPEN, ...win }, join(seen, `local_${sid3}.json`), SLOW_START)
   check('cli-done: no CLI turn, the import is seen, finish reports switched on, state done, flip-back sent', imp.status === 0 && imp.out.includes(`started local_${sid3}`) && imp.out.includes(`window sent back to ${backHost}`) && imp.out.includes('next: SendMessage') && jstate('imp') === 'done' && existsSync(join(root, 'reports', 'on', `local_${sid3}`)) && lastRow()['result'] === 'done', imp.out)
-  const imp2 = await SA(['start', 'acct2', tmp, 'imp2', '--said', 'anything at all'], { ...OPEN, ...win, INBOX_FG: 'other,other,claude' }, join(seen, `local_${sid4}.json`))
+  const imp2 = await SA(['start', 'acct2', tmp, 'imp2', '--said', 'anything at all'], { ...OPEN, ...win, INBOX_FG: 'other,other,claude' }, join(seen, `local_${sid4}.json`), SLOW_START)
   check('the flip-back runs whatever the foreground reads after the import', imp2.status === 0 && imp2.out.includes(`window sent back to ${backHost}`) && jstate('imp2') === 'done', imp2.out)
   // The effort step: printed and kept for `starts` when the start is on the account of the chat running it, not on another one.
   const sid8 = 'eeeeeeee-0000-0000-0000-000000000008', sid9 = 'eeeeeeee-0000-0000-0000-000000000009'
@@ -818,6 +821,14 @@ else if (a[0] === 'agents') { const first = !existsSync(polls); writeFileSync(po
   check('a job starts a built-in background session with its name, model, effort and auto mode, his words in the prompt', bjob.status === 0 && bgCall[bgCall.indexOf('--name') + 1] === 'cat short' && bgCall[bgCall.indexOf('--model') + 1] === 'sonnet' && bgCall[bgCall.indexOf('--effort') + 1] === 'high' && bgCall[bgCall.indexOf('--permission-mode') + 1] === 'auto' && (bgCall.at(-1) ?? '').startsWith('ролик про рыжего кота'), bjob.stdout + bjob.stderr + JSON.stringify(calls))
   check('it polls the built-in list until done, then stops the idle session', calls.filter((c) => c[0] === 'agents').length >= 2 && calls.some((c) => c[0] === 'stop' && c[1] === 'abcd1234'), JSON.stringify(calls))
   check('its final message (the last main-thread text of its transcript) goes to his Telegram; the job keeps the session id', jobFile()?.['state'] === 'done' && jobFile()?.['sid'] === bgSid && jobFile()?.['bg'] === 'abcd1234' && readFileSync(sink, 'utf8').includes('<b>cat short</b> | Video ready:') && readFileSync(sink, 'utf8').includes('kitty.mp4') && !readFileSync(sink, 'utf8').includes('a subagent'), JSON.stringify(jobFile()) + readFileSync(sink, 'utf8').slice(-300))
+  // A message written as a list starts with "-", which the CLI reads as an option: the prompt argument must not.
+  appendFileSync(join(root, 'said.jsonl'), `${JSON.stringify({ at: Date.now() + 1, session: 'telegram', via: 'telegram', text: '- сделай ролик про серого пса для шортс' })}\n`)
+  writeFileSync(fakeLog, '')
+  const dash = spawnSync(process.execPath, [cli, 'job', tmp, 'dog short', '--said', '- сделай ролик про серого пса'], { env: benv, encoding: 'utf8' })
+  const dashArg = (): string => (readFileSync(fakeLog, 'utf8').split('\n').filter(Boolean).map((l) => strList(parse(l))).find((c) => c[0] === '--bg') ?? []).at(-1) ?? ''
+  for (let i = 0; i < 80 && dashArg() === ''; i++) await new Promise((done) => { setTimeout(done, 250) })
+  check('a job whose words start with "-" hands the CLI a prompt that does not', dash.status === 0 && dashArg().includes('сделай ролик про серого пса') && !dashArg().startsWith('-'), dash.stderr + dashArg())
+  for (let i = 0; i < 80 && readdirSync(join(root, 'jobs')).some((f) => readFileSync(join(root, 'jobs', f), 'utf8').includes('"running"')); i++) await new Promise((done) => { setTimeout(done, 250) })
   const bo = spawnSync(process.execPath, [cli, 'job-open', str(jobFile()?.['id'])], { env: benv, encoding: 'utf8' })
   check('job-open of a finished background job opens its session id (here: no app window, exit 1)', bo.status === 1 && bo.stdout.includes('no running app window'), bo.stdout + bo.stderr)
 } finally {

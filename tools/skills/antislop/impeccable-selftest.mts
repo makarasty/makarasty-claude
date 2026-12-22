@@ -46,7 +46,8 @@ try {
     writeFileSync(join(skillScripts, 'impeccable'), '#!/bin/sh\ncase "$*" in "detect --json --no-config --no-design-system --viewport 390x844 http://127.0.0.1:9/") ;; *) echo "bad args: $*" >&2; exit 1 ;; esac\necho \'[{"antipattern":"tiny-text","selector":"p","snippet":"9px","severity":"warning"},{"antipattern":"gradient-text","selector":"h1","snippet":"x","severity":"warning"}]\'\nexit 2\n');
     const viaSkill = run(['scan', 'http://127.0.0.1:9/', '--viewport', '390x844', '--json'], 'cfg-skill');
     const sk: unknown = JSON.parse(viaSkill.out.trim().split('\n').at(-1) ?? '{}');
-    check(viaSkill.code === 2 && typeof sk === 'object' && sk !== null && Reflect.get(sk, 'scanned') === true && Array.isArray(Reflect.get(sk, 'flagged')) && Reflect.get(sk, 'flagged').length === 1, 'skill installed: scan runs its launcher with detect arguments and keeps the flagged/advice split');
+    const skFlagged: unknown = typeof sk === 'object' && sk !== null ? Reflect.get(sk, 'flagged') : undefined;
+    check(viaSkill.code === 2 && typeof sk === 'object' && sk !== null && Reflect.get(sk, 'scanned') === true && Array.isArray(skFlagged) && skFlagged.length === 1, 'skill installed: scan runs its launcher with detect arguments and keeps the flagged/advice split');
     check(/impeccable skill 9\.9\.9/u.test(run(['scan', 'http://127.0.0.1:9/'], 'cfg-skill').out) && /^ok .*impeccable$/mu.test(run(['where'], 'cfg-skill').out), 'skill installed: the report names the skill version and `where` names the launcher');
 
     const exe = process.env['IMPECCABLE_SELFTEST_EXE'] ?? '';

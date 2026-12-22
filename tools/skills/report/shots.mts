@@ -820,7 +820,10 @@ function cropSelftest(root: string): void {
     mkdirSync(dir);
     const big = encodeRaw({ w: 1440, h: 900, colorType: 2, ch: 3, pix: Buffer.alloc(1440 * 900 * 3, 200) });
     writeFileSync(join(dir, '01-before.png'), big);
-    writeFileSync(join(dir, '01-after.png'), big);
+    // the report refuses a pair under 1 % apart, so the after shot changes a patch: 1.5 % of the whole shot
+    const changed = Buffer.alloc(1440 * 900 * 3, 200);
+    for (let y = 350; y < 450; y++) changed.fill(60, (y * 1440 + 600) * 3, (y * 1440 + 800) * 3);
+    writeFileSync(join(dir, '01-after.png'), encodeRaw({ w: 1440, h: 900, colorType: 2, ch: 3, pix: changed }));
     upsertBlock(dir, { title: 'Кнопка', what: 'отступ 12 px', files: 'a.vue', before: '01-before', after: '01-after', box: '700,400,800,450:отступ' });
     buildReport(dir, { chat: 'Чат' });
     const md = readFileSync(join(dir, 'report.md'), 'utf8');
@@ -889,7 +892,7 @@ async function selftest(): Promise<void> {
         assert.deepEqual(readPortFile(join(root, 'oldfmt')), { port: 4242, token: '' }, 'old bare-port format still read');
         const post = (name: string, body: string | Buffer): Promise<Response> => fetch(`${base}/shot?name=${encodeURIComponent(name)}&t=${T}`, { method: 'POST', body });
         let r = await post('01-before', 'data:image/png;base64,' + png.toString('base64'));
-        let j = await jsonOf(r);
+        const j = await jsonOf(r);
         assert.deepEqual([r.status, j['ok'], j['bytes'], j['w'], j['h']], [200, true, png.length, 1, 1], 'data url saved');
         assert.ok(readFileSync(join(dir, '01-before.png')).equals(png), 'file bytes match');
         assert.equal(existsSync(join(dir, '01-before.dpr')), false, 'no dpr sent: no sidecar');
@@ -898,7 +901,8 @@ async function selftest(): Promise<void> {
         await fetch(`${base}/shot?name=dp&dpr=9&t=${T}`, { method: 'POST', body: png });
         assert.equal(existsSync(join(dir, 'dp.dpr')), false, 'an out-of-range dpr on a re-shot drops the stale sidecar');
         rmSync(join(dir, 'dp.png'));
-        r = await post('01-after', png);
+        // another colour: the report refuses a before and after that are the same picture
+        r = await post('01-after', encodeRaw({ w: 1, h: 1, colorType: 2, ch: 3, pix: Buffer.from([0, 0, 0]) }));
         assert.equal(r.status, 200, 'raw PNG accepted');
         assert.equal((await post('../x', png)).status, 400, 'traversal name rejected');
         assert.equal((await post('a/b', png)).status, 400, 'slash name rejected');
@@ -1080,7 +1084,7 @@ async function selftest(): Promise<void> {
         const en = join(root, 'en');
         upsertBlock(en, { title: 'Button', what: 'padding', files: 'a.vue', before: '01-before', after: '01-after', viewport: '1280x720', theme: 'light' });
         copyFileSync(join(dir, '01-before.png'), join(en, '01-before.png'));
-        copyFileSync(join(dir, '01-before.png'), join(en, '01-after.png'));
+        copyFileSync(join(dir, '01-after.png'), join(en, '01-after.png'));
         html = readFileSync(buildReport(en, { chat: 'My chat', lang: 'en' }).out, 'utf8');
         const en2 = pageParts(html);
         assert.ok(en2.ask.includes('? Block 1. Button') && en2.ask.includes('* Keep it') && en2.ask.includes('- Revert') && en2.ask.includes('| high: before and after shots') && readFileSync(join(en, 'report.md'), 'utf8').startsWith('# UI report\n') && en2.rest.includes('not proven'), 'lang en: fixed words in English');
