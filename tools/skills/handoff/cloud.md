@@ -68,6 +68,9 @@ In English, self-contained, under about 150 lines; a model reads it with nothing
 - **What the VM lacks**: local secrets, sandbox logins, a running backend, the browser. A step that needs them
   is left for a local chat and named in the report (a kit sync and a vendor-name screen stayed half done on
   2026-12-21 for this reason). Pick cloud work that code and tests alone can finish.
+- **Co-author**: a cloud machine commits as `Claude`, so every cloud commit names the owner as co-author (owner,
+  2026-12-23). Fill `<OWNER_NAME> <OWNER_EMAIL>` in rule 4 from `git config user.name` and `user.email` of the
+  repository; the email is his GitHub noreply address, never a private one.
 - **Rules**: the block in `cloud-rules.md` beside this file, pasted whole; it stands in for the hooks and the
   owner's CLAUDE.md the cloud lacks. In this repository (makarasty-claude) add: "the makarasty-tools skills are
   files here: read `tools/skills/<name>/SKILL.md` when a step needs one". Elsewhere, name only skills the cloud has.

@@ -12,8 +12,8 @@ Owner's rules (his machine's hooks do not run here; follow these instead):
    file:line read, or says "not checked".
 3. Comments say why, not what; no comment aimed at an AI tool (no `shortcut:` notes). A changed line takes its
    comment with it.
-4. Commit only the files of this task (`git commit -- <paths>`), under the repo's configured author, no AI
-   trailer or co-author line. No `git stash`, `reset --hard`, `clean -f`, `push --force`, `checkout -- <file>`.
+4. Commit only the files of this task (`git commit -- <paths>`). Every commit ends with the owner as co-author,
+   after a blank line: `Co-authored-by: <OWNER_NAME> <OWNER_EMAIL>`; no other trailer. No `git stash`, `reset --hard`, `clean -f`, `push --force`, `checkout -- <file>`.
 5. Scope checks first: the tests of the changed files, then a typecheck of the touched project; the whole suite
    only for a release. Every long run gets a timeout about twice its normal time; a hit timeout is reported.
 6. Follow the repo's CLAUDE.md: release steps, version bumps, changelog. A new dependency needs a reason.

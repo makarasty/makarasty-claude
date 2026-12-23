@@ -1,5 +1,9 @@
 # Changelog
 
+## makarasty-tools 1.20.205 — 2026-12-23
+
+- handoff to the cloud: every commit of a cloud session names the owner as co-author; the brief fills in the name and the GitHub noreply address.
+
 ## makarasty-tools 1.20.204 — 2026-12-22
 
 - **A chat that waits for the person ends with the question** (owner: «странно то, что оно не предлагает мне ничего сделать, но
