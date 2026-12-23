@@ -58,7 +58,7 @@ box: about 61 MB for node plus 10 MB for the hidden console, 0 ms CPU over 20 s 
   Claude Code loads it (a folder marketplace in place, else the install cache) and runs nothing when it is disabled.
 - `watcher.lock` ("<pid> <ms>", touched every 10 s): one watcher per config dir; a lock untouched for a minute is dead.
 - Exits for a fresh start: the plugin moved (update) or its version changed (loaded in place, it never moves), a tick ran 3 min, or 120 ticks failed in a row; a clean exit
-  writes `polled` = `0 watcher`, so a chat takes over at once. Inbox off: it idles and holds no lease.
+  writes `polled` = `0 watcher`, so a chat takes over at once; an exit for new code keeps the lease a minute for the next watcher. Inbox off: it idles and holds no lease.
 - Each Bot API request has a 30 s limit (node's own would wait 300 s for headers after sleep or a dropped network).
 - "❔ Подробнее" in the watcher is a `claude -p --model haiku` with `--safe-mode --tools "" --strict-mcp-config
   --no-session-persistence` in an empty temp folder: the engine's call has no tools either, and the prompt is another

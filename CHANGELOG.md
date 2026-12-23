@@ -1,5 +1,10 @@
 # Changelog
 
+## makarasty-tools 1.20.208 — 2026-12-23
+
+- The Telegram watcher, when it restarts for a new version, keeps the poll for its next start: an open chat with the old code took it over and
+  kept it.
+
 ## makarasty-tools 1.20.207 — 2026-12-23
 
 - **Telegram shows formatted text and real tables** (owner: «он скидывает мне таблички … и оно не форматировано»). The words above a

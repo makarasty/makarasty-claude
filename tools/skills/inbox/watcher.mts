@@ -229,6 +229,7 @@ export async function runWatcher(o: { root: string; pluginRoot?: () => string | 
   let fails = 0
   let inflight = 0
   let lost = false
+  let renewing = false
   let stop: (code: number) => void = () => undefined
   const done = new Promise<number>((resolve) => { stop = resolve })
   const timer = setInterval(() => {
@@ -250,7 +251,9 @@ export async function runWatcher(o: { root: string; pluginRoot?: () => string | 
     const v = verdict({ fails, inflightMs: inflight === 0 ? 0 : Date.now() - inflight })
     if (v !== 'ok') { log(v === 'exit-hung' ? 'a tick has run 3 min: exit for a fresh start' : `${fails} failed ticks in a row: exit for a fresh start`); stop(1); return }
     if (o.pluginRoot === undefined) return
-    const why = outdated({ root: o.root, version }, { root: o.pluginRoot(), version: versionOf(o.root) })
+    const root = o.pluginRoot()
+    const why = outdated({ root: o.root, version }, { root, version: versionOf(o.root) })
+    renewing = why !== undefined && root !== undefined
     if (why !== undefined) { log(`${why}: exit for a fresh start`); stop(0) }
   }, 10000)
   const onSignal = (): void => { stop(0) }
@@ -258,9 +261,10 @@ export async function runWatcher(o: { root: string; pluginRoot?: () => string | 
   const code = await done
   clearInterval(timer)
   clearInterval(beat)
-  // Hand the lease to the chats now rather than in 30 s; a stray that lost the lock leaves the new owner's lease and lock alone.
+  // Hand the lease to the chats now rather than in 30 s, but keep it a minute for the next watcher when this one leaves for new
+  // code: an open chat still runs the old code and, once it leads, never gives the lease back (2026-12-23); a stray that lost the lock leaves the new owner's lease and lock alone.
   if (lost) { log(`stop, code ${code}`); return code }
-  try { if (readFileSync(join(tg, 'polled'), 'utf8').split(' ')[1] === SESSION) writeFileSync(join(tg, 'polled'), `0 ${SESSION}`) } catch {
+  try { if (readFileSync(join(tg, 'polled'), 'utf8').split(' ')[1] === SESSION) writeFileSync(join(tg, 'polled'), `${renewing ? Date.now() + 60000 : 0} ${SESSION}`) } catch {
     // No lease.
   }
   rmSync(join(tg, 'watcher.lock'), { force: true })

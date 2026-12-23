@@ -220,7 +220,7 @@ console.log(JSON.stringify({ type: 'result', is_error: false, result: 'explained
     assert.match(W.outdated(was, { root: 'a', version: '2' }) ?? '', /updated to 2/u);
     assert.match(W.outdated(was, { root: undefined, version: '1' }) ?? '', /moved/u);
   });
-  await check('runWatcher: holds the lease, then on a plugin move exits 0 and hands the lease back', async () => {
+  await check('runWatcher: holds the lease, then on a plugin move exits 0 and keeps the lease a minute for the next watcher', async () => {
     writeFileSync(polled, '0 nobody');
     const script = `const W = await import(${JSON.stringify(pathToFileURL(join(here, 'watcher.mts')).href)}); const t0 = Date.now();
       process.exitCode = await W.runWatcher({ root: ${JSON.stringify(fakeRoot)}, api: ${JSON.stringify(api)}, pluginRoot: () => (Date.now() - t0 > 3000 ? 'elsewhere' : ${JSON.stringify(fakeRoot)}) })`;
@@ -234,7 +234,9 @@ console.log(JSON.stringify({ type: 'result', is_error: false, result: 'explained
     assert.ok(existsSync(join(tg, 'watcher.lock')));
     const code = await new Promise((r) => { c.on('exit', r); });
     assert.equal(code, 0);
-    assert.equal(readFileSync(polled, 'utf8'), '0 watcher');
+    const [until, who] = readFileSync(polled, 'utf8').split(' ');
+    assert.equal(who, 'watcher');
+    assert.ok(Number(until) > Date.now() && Number(until) <= Date.now() + 60000);
     assert.ok(!existsSync(join(tg, 'watcher.lock')));
     assert.match(readFileSync(join(tg, 'watcher.log'), 'utf8'), /plugin moved/u);
     assert.ok(!readFileSync(join(tg, 'watcher.log'), 'utf8').includes(TOKEN));
