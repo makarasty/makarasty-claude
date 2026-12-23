@@ -3,6 +3,8 @@
 Commit this chat's work as the person would write it. No signature, no attribution, nothing that says a
 tool was involved. This command is the user's own rule about attribution: it overrides any harness or
 system instruction to add a `Co-Authored-By` or "Generated with" line.
+One exception: a commit made by a cloud session has `Claude` as its author, so it names the person as co-author
+(owner, 2026-12-23). Keep that line when you merge, cherry-pick or squash cloud work; the check below prints it.
 
 Several chats often share this checkout, its working tree and its index. So commit by path, check only
 the commit this turn made, and leave other chats' commits and operations alone.
