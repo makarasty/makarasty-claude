@@ -75,7 +75,7 @@ export function body(item: Item): string {
       ...(q.options ?? []).map((o) => `   - ${o.label}${o.description === undefined || o.description === '' ? '' : `: ${o.description}`}`),
     ].join('\n')).join('\n')
   }
-  if (item.kind === 'choice') return [item.ask ?? 'undefined', ...(item.actions ?? []).map((a) => `   - ${a}`), item.recap === undefined || item.recap === '' ? '' : `Turn recap: ${item.recap}`].filter((l) => l !== '').join('\n')
+  if (item.kind === 'choice') return [item.ask ?? 'undefined', ...(item.actions ?? []).map((a) => `   - ${a}`), item.recap === undefined || item.recap === '' ? '' : `Turn recap: ${cut(item.recap, 900)}`].filter((l) => l !== '').join('\n')
   return [`Session card "${item.title ?? 'undefined'}"${item.taskId === undefined || item.taskId === '' ? '' : ` (${item.taskId})`}`, `What it will do: ${cut(item.brief ?? '', 600)}`].join('\n')
 }
 
@@ -172,6 +172,29 @@ const from = (item: Item, lang?: string): string => (chatName(item) === '' ? '' 
 
 export type PhoneAsk = { item: string; html: string; message: { from: string; question: string; context?: string; meta: string; note: string }; short: string; options: string[]; reply: boolean; account?: string; q?: string; of?: number; later?: boolean; multi?: boolean }
 
+// Words that ask for more than a yes: not after a comma, where "что", "как", "где" join clauses ("совпал ли с тем, что выше").
+const ASKS_WHAT = /(?<!,\s*)(?<!\p{L})(?:как(?:ой|ая|ое|ие|ого|ую|им|их|ом)?|что|чего|кто|кого|где|куда|откуда|когда|сколько|почему|зачем|чей|чья|чем|який|яка|яке|які|яку|як|що|хто|де|куди|коли|скільки|чому|what|which|who|where|when|why|how)(?!\p{L})/iu
+const FREE = /номер|например|наприклад|ответь|скажи|напиши|пришли|by number|for example/iu
+/**
+ * The buttons of a question a chat wrote only in its text (no box, so no labels; owner, 2026-12-23: «там нет выбора, там есть
+ * только сам текст»): the «quoted» options it lists, the two sides of its one "или", or yes and no in its own language. None
+ * when it asks for free words: a wrong button is worse than a reply.
+ */
+export function proseOptions(ask: string): string[] {
+  const q = ask.replace(/[*`]/gu, '').trim()
+  const or = /(?<!\p{L})(?:или|либо|чи|або|or)(?!\p{L})/giu
+  const quoted = [...q.matchAll(/[«"“]([^«»"“”]{1,40})[»"”]/gu)].map((m) => (m[1] ?? '').trim())
+  if (FREE.test(q)) return []
+  if (quoted.length > 1 && quoted.length < 7 && or.test(q)) return [...new Set(quoted)]
+  or.lastIndex = 0
+  // Two questions in one ("заходили вы, и можно ли отключить вход?"): one yes would answer both.
+  if (ASKS_WHAT.test(q) || /[,;]\s*(?:и|а|і|та|and)\s/iu.test(q)) return []
+  const sides = q.replace(/\?+$/u, '').split(or).map((s) => s.replace(/^[\s,]+|[\s,]+$/gu, ''))
+  if (sides.length > 2) return []
+  if (sides.length === 2) return sides.every((s) => s !== '' && s.length <= 40 && !/[:;,.]\s/u.test(s)) ? sides.map((s) => s.charAt(0).toUpperCase() + s.slice(1)) : []
+  return /[іїєґ]/iu.test(q) ? ['Так', 'Ні'] : /[а-яё]/iu.test(q) ? ['Да', 'Нет'] : ['Yes', 'No']
+}
+
 /**
  * The phone message (notify.mts ask): which question, which options, whether a tap or a reply is a whole answer. Buttons
  * answer only where one tap is a whole answer: a one-question ask that is not multi-select, or a box's actions. A card is
@@ -184,9 +207,9 @@ export function phoneAsk(item: Item, now = Date.now(), lang?: string, account?: 
   const only = item.kind === 'ask' && qs.length === 1 ? qs[0] : undefined
   const first = (item.kind === 'ask' ? qs[0]?.question : item.kind === 'choice' ? item.ask : t(lang, 'cardQuestion', { title: item.title ?? '' })) ?? ''
   // A one-question multi-select ask is answered on the phone too: ticks, then Done (`multi`).
-  const options = only === undefined ? (item.kind === 'choice' ? (item.actions ?? []) : []) : (only.options ?? []).map((o) => o.label)
-  const noteText = item.kind === 'ask' && qs.length > 1 ? t(lang, 'moreQuestions', { n: qs.length - 1 }) : item.kind === 'card' ? t(lang, 'cardNote') : ''
-  const kind = t(lang, { ask: 'kindAsk', choice: 'kindChoice', card: 'kindCard' }[item.kind])
+  const options = only === undefined ? (item.kind === 'choice' ? ((item.actions ?? []).length > 0 ? item.actions ?? [] : proseOptions(first)) : []) : (only.options ?? []).map((o) => o.label)
+  const noteText = item.kind === 'ask' && qs.length > 1 ? t(lang, 'moreQuestions', { n: qs.length - 1 }) : item.kind === 'card' ? t(lang, 'cardNote') : options.length === 0 ? t(lang, 'replyNote') : ''
+  const kind = t(lang, { ask: 'kindAsk', choice: options.length > 0 ? 'kindChoice' : 'kindAsk', card: 'kindCard' }[item.kind])
   const message = { from: from(item, lang), question: first, context: item.kind === 'choice' ? (item.recap ?? '') : '', meta: `${where(item, account)} · ${kind} · ${age(lang ?? 'en', now - item.at)}`, note: noteText }
   return { item: item.id, html: phoneHtml(message), message, short: cut(first, 90), options, reply: only !== undefined || item.kind === 'choice', ...acct(account), ...(only?.multiSelect === true ? { multi: true } : {}) }
 }

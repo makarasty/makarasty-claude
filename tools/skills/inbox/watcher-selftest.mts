@@ -214,6 +214,12 @@ console.log(JSON.stringify({ type: 'result', is_error: false, result: 'explained
     assert.ok(!existsSync(join(tg, 'inbound', '5002.json')));
     assert.equal(readFileSync(join(tmp, 'runs.txt'), 'utf8'), '');
   });
+  await check('outdated: a move or a new version is a reason to start afresh, the same plugin is not', () => {
+    const was = { root: 'a', version: '1' };
+    assert.equal(W.outdated(was, was), undefined);
+    assert.match(W.outdated(was, { root: 'a', version: '2' }) ?? '', /updated to 2/u);
+    assert.match(W.outdated(was, { root: undefined, version: '1' }) ?? '', /moved/u);
+  });
   await check('runWatcher: holds the lease, then on a plugin move exits 0 and hands the lease back', async () => {
     writeFileSync(polled, '0 nobody');
     const script = `const W = await import(${JSON.stringify(pathToFileURL(join(here, 'watcher.mts')).href)}); const t0 = Date.now();

@@ -38,7 +38,7 @@
 //
 // Every message is Telegram HTML: fields are escaped, a finish rings silently, a question, needs-you and error ring.
 // What leaves the machine: the status line ("<project> · <label> · готово · 12 мин"), and for an inbox ask the
-// question and its options (the explanation only when he taps "Подробнее"). Not the chat's transcript. The excerpt - the last 500 characters of the chat's final
+// question and its options (the explanation only when he taps "Подробнее"). Not the chat's transcript. The excerpt - the chat's final
 // message - can carry code, data or secrets the chat printed, so it is opt-in: MAKARASTY_NOTIFY_EXCERPT=1 in the
 // environment, or "excerpt": true in notify.json ("excerpt": false wins over the variable). When on, the
 // message first passes through redactExcerpt(), which blanks: URLs; Telegram bot tokens; Discord webhooks;
@@ -48,9 +48,9 @@
 // "the token: refresh now rotates" is left alone). Anything else a chat printed still goes out.
 //
 // What the hook does with an armed session:
-//   Stop          send "<project>: <label> finished" plus the end of the last message, then disarm.
-//                 A last message that ends in a question says "finished, with a question for you", and
-//                 the excerpt under it ends with that question. It still disarms: an earlier version kept
+//   Stop          send "<project>: <label> finished" plus the last message (up to 3000 characters), then disarm.
+//                 A last message that ends in a question says "finished, with a question for you".
+//                 It still disarms: an earlier version kept
 //                 the marker for "the real finish", and a reply like "All done. Anything else?" then kept
 //                 it for good with no finish ever sent. One message per arming, always.
 //                 Not a finish, so the marker stays:
@@ -104,6 +104,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { homedir, hostname } from 'node:os';
 import { randomBytes } from 'node:crypto';
 import { execFileSync, spawn } from 'node:child_process';
+import { flatTables, mdHtml, tgText } from '../skills/notify/render.mts';
 
 // A value the code knows is there (an index inside its loop bounds, a regex group that always takes part).
 function must<T>(value: T | null | undefined): T {
@@ -320,7 +321,7 @@ const tgDir = join(dir, 'telegram');
 function logOut(id: number, html: string, kind: string) {
   try {
     mkdirSync(tgDir, { recursive: true });
-    const text = html.replace(/<[^>]+>/gu, '').replace(/&lt;/gu, '<').replace(/&gt;/gu, '>').replace(/&amp;/gu, '&').slice(0, 1500);
+    const text = flatTables(html).replace(/<[^>]+>/gu, '').replace(/&lt;/gu, '<').replace(/&gt;/gu, '>').replace(/&amp;/gu, '&').slice(0, 1500);
     appendFileSync(join(tgDir, 'log.jsonl'), JSON.stringify({ dir: 'out', id, at: Date.now(), text, kind }) + '\n');
   } catch { /* the log is only context */ }
 }
@@ -387,7 +388,7 @@ const MARK: Record<Kind, string> = { done: '✅ ', wait: '⚠️ ', fail: '❌ '
 // rings); a question, a needs-you and an error ring. The excerpt folds into an expandable quote. extra goes into
 // sendMessage as is (an ask's buttons, a reply).
 async function sendWith(cfg: Config, html: string, excerpt = '', kind?: Kind, extra: object = {}): Promise<Result> {
-  const body = (kind ? MARK[kind] : '') + html + (excerpt && withExcerpt(cfg) ? `\n<blockquote expandable>${esc(cut(excerpt, 3000))}</blockquote>` : '');
+  const body = (kind ? MARK[kind] : '') + html + (excerpt && withExcerpt(cfg) ? `\n<blockquote expandable>${mdHtml(excerpt, 3000)}</blockquote>` : '');
   const fields = { ...(kind === 'done' ? { disable_notification: true } : {}), ...extra };
   const dry = process.env['NOTIFY_DRY_RUN'];
   if (dry != null && dry !== '') {
@@ -397,13 +398,19 @@ async function sendWith(cfg: Config, html: string, excerpt = '', kind?: Kind, ex
   if (!connected(cfg)) return { sent: [], failed: [{ name: 'config', error: `${setupHint()} (${configFile})` }] };
   if (typeof fetch !== 'function') return { sent: [], failed: [{ name: 'node', error: 'node 18 or newer is needed' }] };
   try {
-    const msg = { chat_id: must(cfg.telegram).chat_id, text: body, parse_mode: 'HTML', link_preview_options: { is_disabled: true }, ...fields };
+    const tg = must(cfg.telegram), rich = tgText(body);
+    const msg = { chat_id: tg.chat_id, ...tgText(body, true), ...fields };
     let m: number;
-    try { m = messageId(await telegram(must(cfg.telegram).token, 'sendMessage', msg)); }
-    catch (e) {
+    try {
+      if ('rich_message' in rich) {
+        // A table goes as a rich message; refused (never made, so nothing is sent twice), the same words go as lines.
+        try { m = messageId(await telegram(tg.token, 'sendRichMessage', { chat_id: tg.chat_id, ...rich, ...fields })); }
+        catch (e) { if (prop(e, 'status') !== 400) throw e; m = messageId(await telegram(tg.token, 'sendMessage', msg)); }
+      } else m = messageId(await telegram(tg.token, 'sendMessage', msg));
+    } catch (e) {
       // HTML Telegram cannot parse (a cut in the wrong place, a stray tag): the same words once as plain text.
       if (!/parse entities/iu.test(failure(e))) throw e;
-      m = messageId(await telegram(must(cfg.telegram).token, 'sendMessage', { ...msg, parse_mode: undefined, text: body.replace(/<[^>]+>/gu, '').replace(/&lt;/gu, '<').replace(/&gt;/gu, '>').replace(/&amp;/gu, '&') }));
+      m = messageId(await telegram(tg.token, 'sendMessage', { ...msg, parse_mode: undefined, text: flatTables(body).replace(/<[^>]+>/gu, '').replace(/&lt;/gu, '<').replace(/&gt;/gu, '>').replace(/&amp;/gu, '&') }));
     }
     logOut(m, body, 'text');
     return { sent: ['telegram'], failed: [], message_id: m };
@@ -529,8 +536,6 @@ function prune() {
   }
 }
 
-// The END of the message: that is where a reply puts its verdict.
-const tail = (s: string, n = 500) => { const t = s.replace(/\s+/gu, ' ').trim(); return t.length > n ? '...' + t.slice(-n) : t; };
 const textOf = (c: unknown): string => (Array.isArray(c) ? c.filter((b: unknown) => prop(b, 'type') === 'text').map((b: unknown) => asText(prop(b, 'text'))).join('\n') : typeof c === 'string' ? c : '');
 // Only the last 8 MB: both readers walk back from the end, and a whole 600 MB transcript does not fit a
 // string (ERR_STRING_TOO_LONG) and took 17 s of the hook's 20. The first, cut line fails JSON.parse and is skipped.
@@ -633,7 +638,8 @@ async function hook() {
       const question = /[?？][^\p{L}\p{N}]*$/u.test(last);
       const note = m.resumed != null && m.resumed !== '' ? ` · ${esc(tr('resumed'))}` : '';
       m.text = `${who} · ${esc(tr(question ? 'doneQ' : 'done'))}${elapsed(m)}${note}`;
-      m.excerpt = tail(redactExcerpt(last));
+      // From its start: a reply opens with its verdict (it was the last 500 characters, one squashed line, until 2026-12-23).
+      m.excerpt = cut(redactExcerpt(last), 3000);
       m.done = now();
       writeJSON(file, m); // durable before the network: a message that never arrives loses nothing
       const r = await send(m.text, m.excerpt, 'done');

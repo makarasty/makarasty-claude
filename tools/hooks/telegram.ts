@@ -1,6 +1,6 @@
 import type { EngineInterface } from 'claude-code'
 import { explainPrompt, isTelegramPrompt, STALE_MS, TG_PROMPT, telegramWords, type Item } from '../skills/inbox/core.mts'
-import { collapsed, esc, explainHtml, helpHtml, note, phoneKeyboard, statusHtml } from '../skills/notify/render.mts'
+import { collapsed, esc, explainHtml, helpHtml, note, phoneKeyboard, statusHtml, tgText } from '../skills/notify/render.mts'
 import { STRINGS, langOf, t } from '../skills/notify/strings.mts'
 import type { InboundFile, TgUpdate } from '../skills/inbox/tg-types.mts'
 import { writeHeard, type Pair } from './consent.ts'
@@ -82,8 +82,15 @@ export async function bot($: D, dir: string): Promise<{ token: string; me: strin
 }
 
 // One Bot API call: the `result` as Telegram sent it. A 429 waits what Telegram asks (up to 5 s); an HTML message Telegram
-// cannot parse goes once as plain text.
+// cannot parse goes once as plain text. A text with a table goes as a rich message, and once as lines when that is refused.
 async function call($: D, token: string, method: string, payload: Record<string, unknown>): Promise<unknown> {
+  const { text: html, parse_mode: _mode, link_preview_options: _preview, ...others } = payload
+  if (typeof html === 'string' && payload['parse_mode'] === 'HTML' && html.includes('<table')) {
+    try { return await call($, token, method === 'sendMessage' ? 'sendRichMessage' : method, { ...others, ...tgText(html) }) } catch (e) {
+      if (!(isObj(e) && e['status'] === 400)) throw e
+      return call($, token, method, { ...others, ...tgText(html, true) })
+    }
+  }
   let body = payload
   for (let i = 0; i < 2; i++) {
     const r = await $.http.fetch(`${API}/bot${token}/${method}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })

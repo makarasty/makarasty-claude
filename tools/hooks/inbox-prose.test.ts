@@ -14,6 +14,7 @@ test('the last question of a reply is found; code, statements and early question
   expect(proseQuestion('Почему так? Потому что кеш.\n\nДальше\n\nещё\n\nи ещё\n\nВсё сделано.')).toBeUndefined()
   expect(proseQuestion('Итог.\n\n```js\nconst a = b ? c : d\nif (x?) {}\n```\nГотово.')).toBeUndefined()
   expect(proseQuestion('1. Остальное готово.\n2. Нашёл ещё баг в `pdf.ts`. Сделать его тоже?')).toBe('Сделать его тоже?')
+  expect(proseQuestion('Итог.\n\n10 декабря заходили вы?')).toBe('10 декабря заходили вы?') // a date, not a list mark
   // a dot inside a word is no sentence end; a closing mark or emoji after the "?" does not hide it
   expect(proseQuestion('Готово. Удалить config.json?')).toBe('Удалить config.json?')
   for (const tail of ['**', '»', ')', '"', ' 🙂', '**.']) expect(proseQuestion(`Нашёл лог. Удалить его?${tail}`)).toBe(tail === '**.' ? undefined : 'Удалить его?')
@@ -51,7 +52,7 @@ test('a reply ending with a question in prose becomes an inbox box item with the
   const it = w.items()
   expect(it.length).toBe(1)
   expect(it[0]).toMatchObject({ kind: 'choice', ask: 'Удалить его?', actions: [] })
-  expect(must(it[0]).recap).toContain('32 байта')
+  expect(must(it[0]).recap).toBe('Логи починил.\n\nОстался временный лог `.openwith-catch.log`, 32 байта.')
 })
 
 test('no item for a statement, a subagent turn, the inbox chat itself, or a turn that already asked formally', async ($, on) => {

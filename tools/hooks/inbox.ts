@@ -548,11 +548,12 @@ export const register: Register = (on) => {
 async function askedSince($: D, a: Chat, since: number): Promise<boolean> {
   return (await openItems($, a)).some((it) => it.at >= since && it.kind !== 'card')
 }
-// A question asked in the text only, as a box with no buttons: the question, and the end of the reply above it.
+// A question asked in the text only, as a box with no buttons: the question, and the reply above it from its start (the verdict
+// comes first). Its last 700 characters were kept before: they began mid-word and held mostly the checks (owner, 2026-12-23).
 async function fileProse($: D, a: Chat, e: { answer?: string; turnId: string }, q: string, phone: boolean): Promise<void> {
   const answer = (e.answer ?? '').trim(), at = answer.lastIndexOf(q)
   const tail = (at < 0 ? answer : answer.slice(0, at)).replace(/[\s*_]+$/u, '')
-  if ((await reasked($, a, q).catch(() => 'new')) === 'new') await newItem($, a, `turn-${e.turnId}`, { kind: 'choice', ask: q, recap: tail.length > 700 ? `…${tail.slice(-700)}` : tail, actions: [], ...(phone ? { phone: true } : {}) }).catch(() => undefined)
+  if ((await reasked($, a, q).catch(() => 'new')) === 'new') await newItem($, a, `turn-${e.turnId}`, { kind: 'choice', ask: q, recap: tail.length > 3000 ? `${tail.slice(0, 2999)}…` : tail, actions: [], ...(phone ? { phone: true } : {}) }).catch(() => undefined)
 }
 
 // The inbox chat's own dialog (metadata.source `inbox:<id>,<id>`): when the person answers every one of those items in
@@ -923,7 +924,7 @@ export function proseQuestion(answer: string): string | undefined {
   if (!text.endsWith('?')) return undefined
   let start = 0
   for (const m of text.slice(0, -1).matchAll(/[.!?]\s|\n/gu)) start = m.index + m[0].length
-  const q = text.slice(start).replace(/^[\s*_\-\d.)]+/u, '').trim()
+  const q = text.slice(start).replace(/^(?:[\s*_-]|\d+[.)](?=\s))+/u, '').trim() // a list mark goes, the "10" of "10 декабря" stays
   return q && /\p{L}{2,}/u.test(q) && q.length > 3 ? q.slice(0, 400) : undefined
 }
 

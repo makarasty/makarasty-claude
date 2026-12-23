@@ -57,7 +57,7 @@ box: about 61 MB for node plus 10 MB for the hidden console, 0 ms CPU over 20 s 
 - `tg-watch.mts` is copied to the config dir, so the task never names a plugin version; it finds the plugin where
   Claude Code loads it (a folder marketplace in place, else the install cache) and runs nothing when it is disabled.
 - `watcher.lock` ("<pid> <ms>", touched every 10 s): one watcher per config dir; a lock untouched for a minute is dead.
-- Exits for a fresh start: the plugin moved (update), a tick ran 3 min, or 120 ticks failed in a row; a clean exit
+- Exits for a fresh start: the plugin moved (update) or its version changed (loaded in place, it never moves), a tick ran 3 min, or 120 ticks failed in a row; a clean exit
   writes `polled` = `0 watcher`, so a chat takes over at once. Inbox off: it idles and holds no lease.
 - Each Bot API request has a 30 s limit (node's own would wait 300 s for headers after sleep or a dropped network).
 - "❔ Подробнее" in the watcher is a `claude -p --model haiku` with `--safe-mode --tools "" --strict-mcp-config
@@ -73,7 +73,8 @@ box: about 61 MB for node plus 10 MB for the hidden console, 0 ms CPU over 20 s 
 Network and Telegram
 1. Network or Telegram down: no offset move; the next tick retries. Node-side sends keep their marker (flushUnsent).
 2. 429: waits `retry_after` (engine up to 5 s, node up to 10 s), once.
-3. HTML Telegram cannot parse: the same words once as plain text.
+3. HTML Telegram cannot parse: the same words once as plain text. A text with a table goes as a rich message
+   (`sendRichMessage`, or `rich_message` in an edit; `render.mts` `tgText`); refused with a 400, the table goes as lines.
 4. Over 4096: fields are cut as plain text before escaping; a long answer shows its head and folds the rest into an
    expandable quote, 3800 at most.
 5. Editing a message over 48 h old, or deleted: the edit fails quietly; the ask still closes.

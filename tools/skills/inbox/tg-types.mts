@@ -20,6 +20,8 @@ export type TgQuote = { text: string; position?: number; is_manual?: boolean }
 /** The media and content fields a message can carry; the same on a message, a replied-to message and an external reply. */
 export type TgContent = {
   text?: string; caption?: string; entities?: TgEntity[]; caption_entities?: TgEntity[]
+  // A message with tables, lists or headings (Bot API 10.1): it has no `text`.
+  rich_message?: { blocks: unknown[] }
   photo?: TgPhotoSize[]; document?: TgFile; voice?: TgFile; audio?: TgFile; video?: TgFile; video_note?: TgFile; animation?: TgFile; sticker?: TgSticker
   location?: TgLocation; venue?: TgVenue; contact?: TgContact; poll?: TgPoll; dice?: TgDice
 }

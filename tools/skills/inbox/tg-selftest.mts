@@ -181,6 +181,10 @@ try {
   const ni = normalize(stickerMsg, 1, false)
   check('an animated sticker is its thumbnail plus emoji and set; an unknown part is named, never dropped', ni.media[0]?.kind === 'thumbnail' && ni.facts.some((f) => f.includes('😀') && f.includes('Cats')) && ni.facts.includes('unknown part: mystery'), JSON.stringify(ni))
 
+  const richMsg = { blocks: [{ type: 'paragraph', text: ['см. ', { type: 'bold', text: 'итог' }] }, { type: 'table', cells: [[{ text: 'Проверка' }, { text: 'Итог' }], [{ text: { type: 'code', text: 'tsc' } }, { text: '0' }]] }, { type: 'list', items: [{ label: '•', blocks: [{ type: 'paragraph', text: 'раз' }] }] }] }
+  const nr = normalize({ message_id: 10, chat: { id: 42 }, date: 1, text: 'а это?', reply_to_message: { message_id: 8, chat: { id: 42 }, from: { id: 1, is_bot: true }, rich_message: richMsg } }, 2, false)
+  check('a reply to a message with a table carries its words, cells and list items', nr.reply?.text === 'см. итог\nПроверка | Итог\ntsc | 0\nраз' && nr.reply.facts.length === 0, JSON.stringify(nr.reply))
+
   // ---- the turn, kind by kind ----
   setCtl({})
   const p1 = put({ message_id: 101, photo: photo(1) })

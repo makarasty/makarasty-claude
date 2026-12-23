@@ -6,9 +6,21 @@ import type { Inbound, MediaKind, MediaRef, Replied, TgContent, TgEntity, TgFile
 /** A bot downloads up to 20 MB through getFile. */
 export const MAX_DOWNLOAD = 20 * 1024 * 1024
 
-const CONTENT_KEYS = new Set(['text', 'caption', 'entities', 'caption_entities', 'photo', 'document', 'voice', 'audio', 'video', 'video_note', 'animation', 'sticker', 'location', 'venue', 'contact', 'poll', 'dice'])
+const CONTENT_KEYS = new Set(['text', 'rich_message', 'caption', 'entities', 'caption_entities', 'photo', 'document', 'voice', 'audio', 'video', 'video_note', 'animation', 'sticker', 'location', 'venue', 'contact', 'poll', 'dice'])
 // Fields that describe the message, not what it says.
 const META_KEYS = new Set(['message_id', 'date', 'edit_date', 'chat', 'from', 'forward_origin', 'reply_to_message', 'quote', 'external_reply', 'media_group_id', 'via_bot', 'sender_chat', 'link_preview_options', 'has_media_spoiler', 'show_caption_above_media', 'has_protected_content', 'is_from_offline', 'author_signature', 'reply_markup', 'message_thread_id', 'is_topic_message', 'effect_id', 'paid_star_count', 'direct_messages_topic', 'business_connection_id', 'sender_business_bot', 'sender_boost_count', 'is_automatic_forward', 'reply_to_story', 'reply_to_checklist_task_id', 'suggested_post_info', 'forward_date', 'forward_from', 'forward_from_chat', 'forward_sender_name', 'forward_signature', 'forward_from_message_id'])
+
+/** The words of a rich message: a block, a list item or a table row per line, the cells of a row apart by " | ". */
+export function richWords(node: unknown): string {
+  if (typeof node === 'string') return node
+  if (Array.isArray(node)) return node.map(richWords).join('')
+  if (typeof node !== 'object' || node === null) return ''
+  const n: Record<string, unknown> = { ...node }
+  const lines = (v: unknown): string[] => (Array.isArray(v) ? v.map(richWords) : [])
+  const rows = Array.isArray(n['cells']) ? n['cells'].map((r) => lines(r).join(' | ')) : []
+  return [richWords(n['summary']), richWords(n['caption']), richWords(n['text']), ...rows, ...lines(n['items']), ...lines(n['blocks'])].filter((l) => l !== '').join('\n')
+}
+const wordsIn = (m: TgContent): string => m.text ?? m.caption ?? (m.rich_message === undefined ? '' : richWords(m.rich_message))
 
 function pickPhoto(sizes: readonly TgPhotoSize[]): TgPhotoSize | undefined {
   let best: TgPhotoSize | undefined = undefined
@@ -95,7 +107,7 @@ function repliedOf(msg: TgMessage, botIds: ReadonlySet<number>, ownerId: number 
     const content = contentOf(parent)
     const fromId = parent.from?.id
     const who = fromId !== undefined && (parent.from?.is_bot === true || botIds.has(fromId)) ? 'bot' : fromId !== undefined && fromId === ownerId ? 'owner' : 'other'
-    const replied: Replied = { messageId: parent.message_id, from: who, text: parent.text ?? parent.caption ?? '', media: content.media, facts: content.facts }
+    const replied: Replied = { messageId: parent.message_id, from: who, text: wordsIn(parent), media: content.media, facts: content.facts }
     const fwd = forwardOf(parent.forward_origin)
     if (fwd !== undefined) replied.facts.push(fwd)
     if (quote !== undefined) replied.quote = quote
@@ -114,7 +126,7 @@ function repliedOf(msg: TgMessage, botIds: ReadonlySet<number>, ownerId: number 
 /** `botIds`: ids of the bot itself (a reply to it reads "bot"). */
 export function normalize(msg: TgMessage, updateId: number, edited: boolean, botIds: ReadonlySet<number> = new Set(), ownerId?: number): Inbound {
   const content = contentOf(msg)
-  const text = msg.text ?? msg.caption ?? ''
+  const text = wordsIn(msg)
   const out: Inbound = {
     messageId: msg.message_id, updateId, at: (msg.edit_date ?? msg.date ?? 0) * 1000, edited, text,
     links: linksOf(text, msg.text === undefined ? msg.caption_entities : msg.entities), media: content.media, facts: content.facts,

@@ -22,20 +22,41 @@ const CODE = new RegExp([
   '\\b(?=[0-9a-f]*\\d)(?=[0-9a-f]*[a-f])[0-9a-f]{7,40}\\b',
 ].join('|'), 'gu')
 
-/** A chat's plain words as Telegram HTML: escaped, code-like parts as <code>; with md, also **bold** and *italic* (never
- *  inside code). */
+// A Markdown link. Only a web address stays a link on the phone: a chat's own (#local_...) and a path on this computer open
+// nothing there, so their words alone are kept.
+const LINK = /\[([^\]\n]+)\]\(([^()\s]*(?:\([^()\s]*\)[^()\s]*)*)\)/u
+const MD = new RegExp(`${LINK.source}|${CODE.source}`, 'gu')
+
+/** A chat's plain words as Telegram HTML: escaped, code-like parts as <code>; with md, also **bold**, *italic* and links
+ *  (never inside code). */
 export function rich(s: string, md = false): string {
-  const plain = (x: string): string => {
-    const e = esc(x)
-    return md ? e.replace(/\*\*([^*\n]+)\*\*/gu, '<b>$1</b>').replace(/(^|[\s(])\*([^*\n]+)\*(?=[\s).,!?]|$)/gu, '$1<i>$2</i>') : e
+  const code = (x: string): string => `<code>${esc(x.startsWith('`') ? x.slice(1, -1) : x)}</code>`
+  if (!md) {
+    let out = ''
+    let at = 0
+    for (const m of s.matchAll(CODE)) {
+      out += esc(s.slice(at, m.index)) + code(m[0])
+      at = m.index + m[0].length
+    }
+    return out + esc(s.slice(at))
   }
-  let out = ''
-  let at = 0
-  for (const m of s.matchAll(CODE)) {
-    out += plain(s.slice(at, m.index)) + `<code>${esc(m[0].startsWith('`') ? m[0].slice(1, -1) : m[0])}</code>`
-    at = m.index + m[0].length
-  }
-  return out + plain(s.slice(at))
+  // Code and links are held out as marks (private-use characters), so **bold `code` bold** is one bold span.
+  const held: string[] = []
+  const hold = (html: string): string => `\uE000${held.push(html) - 1}\uE001`
+  const marked = s.replace(/[\uE000\uE001]/gu, '').replace(MD, (all: string, label?: string, url?: string) => {
+    if (label !== undefined && url !== undefined) {
+      const words = label.replace(/`/gu, '')
+      return /^https?:\/\//u.test(url) ? hold(`<a href="${esc(url).replace(/"/gu, '&quot;')}">${esc(words)}</a>`) : words
+    }
+    // "**docs/a.md**": the path pattern takes the stars for a glob's.
+    const path = /^\*\*(?=[\w~.])/u.test(all) ? all.slice(2) : all
+    const bare = path.replace(/(?<=\w)\*\*$/u, '')
+    return (path === all ? '' : '**') + hold(code(bare)) + (bare === path ? '' : '**')
+  })
+  return esc(marked)
+    .replace(/\*\*(?=\S)([^\n]+?)\*\*/gu, '<b>$1</b>')
+    .replace(/(^|[\s(])\*([^*\n]+)\*(?=[\s).,!?]|$)/gu, '$1<i>$2</i>')
+    .replace(/\uE000(\d+)\uE001/gu, (_all: string, i: string) => held[Number(i)] ?? '')
 }
 
 /**
@@ -46,8 +67,8 @@ export function phoneHtml(m: { from?: string | undefined; question: string; cont
   // Who asks, above the question (owner, 2026-12-01: a chat's "мои коммиты" and the assistant's "я" read as one speaker).
   // The context (a box's turn recap) under the question: 2026-12-09 the owner could not answer a box whose recap the
   // desktop showed and the phone did not, and ask-guard counts the recap's words as seen.
-  const context = m.context === undefined || m.context === '' ? '' : `${rich(cut(m.context, 700))}\n`
-  return `${m.from === undefined || m.from === '' ? '' : `<i>${esc(m.from)}</i>\n`}<b>${rich(cut(m.question, 600))}</b>\n${context}<i>${esc(m.meta)}${m.note === undefined || m.note === '' ? '' : esc(`\n${m.note}`)}</i>`
+  const context = m.context === undefined || m.context === '' ? '' : `${mdToTg(m.context)}\n`
+  return `${m.from === undefined || m.from === '' ? '' : `<i>${esc(m.from)}</i>\n`}<b>${rich(cut(m.question, 600).replace(/\*\*/gu, ''), true)}</b>\n${context}<i>${esc(m.meta)}${m.note === undefined || m.note === '' ? '' : esc(`\n${m.note}`)}</i>`
 }
 
 /**
@@ -95,45 +116,92 @@ export function statusHtml(lang: string | undefined, count: number, items: reado
 
 /** The explanation under a question: the model's text in a quote, and the hint; or the "no explanation" line. */
 export function explainHtml(lang: string | undefined, question: string, text: string | undefined): string {
-  return text === undefined ? `${question}\n\n${note(t(lang, 'explainNone'))}` : `${question}\n\n<blockquote>${rich(text, true)}</blockquote>\n${note(t(lang, 'explainHint'))}`
+  return text === undefined ? `${question}\n\n${note(t(lang, 'explainNone'))}` : `${question}\n\n<blockquote>${mdHtml(text, 2000)}</blockquote>\n${note(t(lang, 'explainHint'))}`
 }
 
+const ROW = /^\s*\|.*\|\s*$/u
+const RULE = /^\s*\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|?\s*$/u
+const cells = (l: string): string[] => l.trim().replace(/^\|/u, '').replace(/(?<!\\)\|$/u, '').split(/(?<!\\)\|/u).map((c) => rich(c.trim().replace(/\\\|/gu, '|'), true))
+
+// One Markdown paragraph (or a ``` block) as Telegram HTML. A table stays a <table>: tgText below decides how it is sent.
+function mdBlock(p: string): string {
+  if (p.startsWith('```')) return `<pre>${esc(p.replace(/^```[^\n]*\n?/u, '').replace(/\n?```\s*$/u, ''))}</pre>`
+  const lines = p.split('\n')
+  const out: string[] = []
+  for (let i = 0; i < lines.length; i++) {
+    const l = lines[i] ?? ''
+    if (ROW.test(l) && RULE.test(lines[i + 1] ?? '')) {
+      const rows = [cells(l)]
+      for (i += 2; ROW.test(lines[i] ?? ''); i++) rows.push(cells(lines[i] ?? ''))
+      i--
+      out.push(`<table bordered striped>${rows.map((r, n) => `<tr>${r.map((c) => (n === 0 ? `<th>${c}</th>` : `<td>${c}</td>`)).join('')}</tr>`).join('')}</table>`)
+      continue
+    }
+    const h = /^#{1,6}\s+(.*)$/u.exec(l)
+    const li = /^(\s*)[-*+]\s+(.*)$/u.exec(l)
+    const head = h?.[1]
+    const point = li?.[2]
+    if (head === undefined && point === undefined) out.push(rich(l, true))
+    else if (head === undefined) out.push(`${(li?.[1] ?? '').length > 1 ? '   ◦' : '•'} ${rich(point ?? '', true)}`)
+    else out.push(`<b>${rich(head.replace(/\*\*/gu, ''), true)}</b>`)
+  }
+  return out.join('\n')
+}
+
+// Tables as lines, for the log, a dry run and a Telegram that refuses the rich form: "• first cell: second", and from three
+// columns on each cell after the first with its column's name.
+export const flatTables = (html: string): string => html.replace(/<table[^>]*>(.*?)<\/table>/gsu, (_all: string, inner: string) => {
+  const rows = [...inner.matchAll(/<tr>(.*?)<\/tr>/gsu)].map((r) => [...(r[1] ?? '').matchAll(/<t[hd]>(.*?)<\/t[hd]>/gsu)].map((c) => c[1] ?? ''))
+  const [head = [], ...body] = rows
+  return body.map((r) => {
+    const rest = r.slice(1).map((c, i) => (r.length > 2 && c !== '' && (head[i + 1] ?? '') !== '' ? `${head[i + 1] ?? ''}: ${c}` : c)).filter((c) => c !== '')
+    return `• <b>${(r[0] ?? '').replace(/<\/?b>/gu, '')}</b>${rest.length > 0 ? `: ${rest.join('; ')}` : ''}`
+  }).join('\n')
+})
+
 /**
- * A model's Markdown answer as Telegram HTML: **bold**, `code`, ``` blocks, # headings as bold, - lists as •. Short: the first
- * paragraphs up to about `head` characters are shown, the rest folds into an expandable quote; the whole is kept under 3800.
- * Converted paragraph by paragraph, so a cut never lands inside a tag.
+ * The text fields of sendMessage and editMessageText. HTML with a table goes as a rich message (Bot API 10.1, 2026-06-11:
+ * sendRichMessage, or `rich_message` in editMessageText), the only kind that shows a real table; there a line break is <br>,
+ * except in <pre>, and a block starts its own line. `flat`: the same words as an ordinary message.
+ */
+export function tgText(html: string, flat = false): { text: string; parse_mode: 'HTML'; link_preview_options: { is_disabled: true } } | { rich_message: { html: string } } {
+  if (flat || !html.includes('<table')) return { text: flatTables(html), parse_mode: 'HTML', link_preview_options: { is_disabled: true } }
+  const lines = html.split(/(<pre>.*?<\/pre>)/su).map((part) => (part.startsWith('<pre>') ? part
+    : part.replace(/\n*(<table|<blockquote)/gu, '$1').replace(/(<\/table>|<\/blockquote>|<blockquote[^>]*>)\n+/gu, '$1').replace(/\n/gu, '<br>'))).join('')
+  return { rich_message: { html: lines } }
+}
+
+// A fenced block is one paragraph whatever blank lines it holds; a rule (---) says nothing on a phone.
+const paragraphs = (md: string): string[] => md.trim().replace(/\r\n/gu, '\n').split(/(```[\s\S]*?(?:```|$))/u).flatMap((part) => (part.startsWith('```') ? [part] : part.split(/\n{2,}/u))).map((p) => p.trim()).filter((p) => p !== '' && !/^([-*_])\1{2,}$/u.test(p))
+
+// Paragraphs as HTML up to `max` characters, "…" for those left out. A first paragraph too long even alone (tags and escapes
+// grow it) is cut until it fits, never dropped: an empty text is refused by Telegram and the answer would be lost.
+function fit(ps: readonly string[], max: number): string {
+  const out: string[] = []
+  let len = 0
+  for (const p of ps) {
+    let h = mdBlock(cut(p, max))
+    for (let k = max; out.length === 0 && h.length > max && k > 50; k = Math.floor(k * 0.7)) h = mdBlock(cut(p, k))
+    if (len + h.length > max) { if (out.length > 0) out.push('…'); break }
+    out.push(h)
+    len += h.length + 2
+  }
+  return out.join('\n\n')
+}
+
+/** Markdown as Telegram HTML with nothing folded, for a text that already stands in a quote. */
+export const mdHtml = (md: string, max: number): string => fit(paragraphs(md), max)
+
+/**
+ * A model's Markdown answer as Telegram HTML: **bold**, `code`, links, tables, ``` blocks, # headings as bold, - lists as •.
+ * Short: the first paragraphs up to about `head` characters are shown, the rest folds into an expandable quote; the whole is
+ * kept under 3800. Converted paragraph by paragraph, so a cut never lands inside a tag.
  */
 export function mdToTg(md: string, head = 700): string {
-  const inline = (s: string): string => rich(s, true)
-  const para = (p: string): string => {
-    if (p.startsWith('```')) return `<pre>${esc(p.replace(/^```[^\n]*\n?/u, '').replace(/\n?```\s*$/u, ''))}</pre>`
-    return p.split('\n').map((l) => {
-      const h = /^#{1,6}\s+(.*)$/u.exec(l)
-      if (h?.[1] !== undefined) return `<b>${inline(h[1])}</b>`
-      const li = /^\s*[-*+]\s+(.*)$/u.exec(l)
-      return li?.[1] === undefined ? inline(l) : `• ${inline(li[1])}`
-    }).join('\n')
-  }
-  // A fenced block is one paragraph whatever blank lines it holds.
-  const paras = md.trim().replace(/\r\n/gu, '\n').split(/(```[\s\S]*?(?:```|$))/u).flatMap((part) => (part.startsWith('```') ? [part] : part.split(/\n{2,}/u))).map((p) => p.trim()).filter((p) => p !== '')
   const shown: string[] = []
   const folded: string[] = []
   let n = 0
-  for (const p of paras) { if (n + p.length <= head || shown.length === 0) shown.push(p); else folded.push(p); n += p.length }
-  // A first paragraph too long even alone (tags and escapes grow it) is cut until it fits, never dropped: an empty text
-  // is refused by Telegram and the answer would be lost.
-  const fit = (ps: readonly string[], max: number): string => {
-    const out: string[] = []
-    let len = 0
-    for (const p of ps) {
-      let h = para(cut(p, max))
-      for (let k = max; out.length === 0 && h.length > max && k > 50; k = Math.floor(k * 0.7)) h = para(cut(p, k))
-      if (len + h.length > max) break
-      out.push(h)
-      len += h.length + 2
-    }
-    return out.join('\n\n')
-  }
+  for (const p of paragraphs(md)) { if (n + p.length <= head || shown.length === 0) shown.push(p); else folded.push(p); n += p.length }
   const top = fit(shown, 2000)
   const first = top === '' ? esc(cut(md.trim(), 1500)) : top
   const rest = folded.length > 0 ? fit(folded, 3700 - first.length) : ''

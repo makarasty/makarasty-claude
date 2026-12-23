@@ -27,7 +27,7 @@ const buttons = (markup: unknown): { text: string; callback_data: string }[][] =
 // o.config: notify.json text (null: none). o.steal: another session overwrites the poll claim at once. o.getUpdates: the
 // n-th getUpdates answer (status and body); by default the same `updates` list every time, as Telegram does until the offset moves.
 // o.model: the small model's reply to a prompt (default: the explanation text).
-function world(o: { config?: string | null; profile?: string | null; steal?: boolean; failWrite?: (p: string) => boolean; env?: Record<string, string>; getUpdates?: (n: number) => [number, object]; model?: (prompt: string) => string; young?: boolean } = {}) {
+function world(o: { refuseRich?: boolean; config?: string | null; profile?: string | null; steal?: boolean; failWrite?: (p: string) => boolean; env?: Record<string, string>; getUpdates?: (n: number) => [number, object]; model?: (prompt: string) => string; young?: boolean } = {}) {
   const NOW = 1_000_000_000 + ++worlds * 100_000_000 // a module that keeps state between tests never sees a time it has paused until
   let t = NOW
   const disk = new Map<string, string>()
@@ -69,6 +69,7 @@ function world(o: { config?: string | null; profile?: string | null; steal?: boo
         calls.push({ method, body: parsed(init?.body ?? '{}') })
         log.push(method)
         if (method === 'getUpdates') { const [status, body] = o.getUpdates ? o.getUpdates(++gets) : [200, { ok: true, result: updates }]; return done(reply(status, body)) }
+        if (o.refuseRich === true && 'rich_message' in must(calls.at(-1)).body) return done(reply(400, { ok: false, description: 'Bad Request: rich message is invalid' }))
         if (method === 'sendMessage') return done(reply(200, { ok: true, result: { message_id: 900 + calls.length } }))
         return done(reply(200, { ok: true, result: true }))
       },
@@ -466,6 +467,23 @@ test('"Подробнее" with no explanation yet: a small model writes it into
   expect(w.json(`${TG}/asks/101.json`)).toMatchObject({ more: true })
   expect(w.json(`${TG}/asks/101.json`)['closed']).toBeUndefined()
   expect(w.runs).toEqual([])
+})
+
+test('"Подробнее" under a question with a table: the edit is a rich message, and lines when Telegram refuses it', async () => {
+  const html = `<b>${Q}</b>\n<table bordered striped><tr><th>Проверка</th><th>Итог</th></tr><tr><td>тесты</td><td>242</td></tr></table>\n<i>meta</i>`
+  for (const refuseRich of [false, true]) {
+    const w = world({ refuseRich })
+    w.item('chatB~t1', { explain: 'Уже объяснено.' }); w.ask(101, { html })
+    w.feed([tap(7, 42, 101, 'm')])
+    await w.tick()
+    const edits = w.sent('editMessageText').map((c) => c.body)
+    expect(str(field(must(edits[0])['rich_message'], 'html'))).toContain('</table><i>meta</i><blockquote>Уже объяснено.</blockquote>')
+    expect(must(edits[0])['text']).toBeUndefined()
+    expect(edits.length).toBe(refuseRich ? 2 : 1)
+    if (refuseRich) expect(must(edits[1])).toMatchObject({ parse_mode: 'HTML', message_id: 101 })
+    if (refuseRich) expect(must(edits[1])['text']).toContain('• <b>тесты</b>: 242')
+    for (const e of edits) expect(buttons(e['reply_markup']).flat().map((b) => b.callback_data)).toEqual(['a0', 'a1'])
+  }
 })
 
 test('"Подробнее" on an item that already has its explanation: no model call', async () => {

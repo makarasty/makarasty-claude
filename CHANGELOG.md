@@ -1,5 +1,18 @@
 # Changelog
 
+## makarasty-tools 1.20.207 — 2026-12-23
+
+- **Telegram shows formatted text and real tables** (owner: «он скидывает мне таблички … и оно не форматировано»). The words above a
+  chat's question, an armed chat's last message and the explanation under "❔ Подробнее" went out as raw Markdown. They now go through
+  the one renderer the assistant's answers use; it learned tables, links, nested lists and bold around code. A table goes as a rich
+  message (Bot API 10.1, `sendRichMessage`), and as lines when Telegram refuses that.
+- **A question written only in a chat's text has buttons** (owner: «там нет выбора, там есть только сам текст»): yes and no, the options it
+  quotes, or the two sides of its "или". One that asks for free words says to reply to the message.
+- **The text above such a question starts at the reply's beginning,** where the verdict is, with the long part folded; it was the last 700
+  characters, cut mid-word. A question that starts with a date keeps its number ("10 декабря", not "декабря").
+- A reply to a message with a table, and a message the person formats that way himself, reach the assistant with their words.
+- The Telegram watcher starts afresh when the plugin's version changes: loaded in place its folder never moves, so it kept the old code.
+
 ## makarasty-tools 1.20.206, makarasty 1.18.37 — 2026-12-23
 
 - **A report fits one screen** (owner: «огромная простыня текста … нужен конечный ответ, короткий, легко читаемый»). About 150 words, 250 for

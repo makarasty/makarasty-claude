@@ -71,8 +71,8 @@ anyone else. One setup serves every account that shares this config dir. `test` 
 
 ## What the person gets
 
-- **finished** - one message, once: `✅ <project>: <label> finished after 12 min`. The last 500 characters of
-  the chat's final message go under it only when `MAKARASTY_NOTIFY_EXCERPT=1` is set or `notify.json` holds
+- **finished** - one message, once: `✅ <project>: <label> finished after 12 min`. The chat's final message
+  (up to 3000 characters, formatted, folded) goes under it only when `MAKARASTY_NOTIFY_EXCERPT=1` is set or `notify.json` holds
   `"excerpt": true`; secrets of known shapes are blanked first, other text goes as written. A last message
   ending in a question says `finished, with a question for you`.
 - **needs you** (`⚠️`) - a permission prompt or a question dialog is up. One per five minutes, marker kept.

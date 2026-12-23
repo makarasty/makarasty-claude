@@ -207,7 +207,13 @@ export function verdict(s: { fails: number; inflightMs: number }): 'exit-hung' |
   return 'ok'
 }
 
-/** The resident poll. Returns the exit code: 0 a clean stop (plugin moved, signal), 1 hung or failing. */
+/** Why a running watcher must start afresh for new code, or undefined. A plugin loaded in place never moves when it is updated
+ *  (2026-12-23: the watcher answered with code from before the day's releases), so its version counts too. */
+export const outdated = (was: { root: string; version: string }, now: { root: string | undefined; version: string }): string | undefined =>
+  now.root === was.root ? (now.version === was.version ? undefined : `plugin updated to ${now.version}`) : `plugin moved to ${now.root ?? '(none)'}`
+const versionOf = (root: string): string => /"version"\s*:\s*"([^"]+)"/u.exec(readOr(join(root, '.claude-plugin', 'plugin.json'), ''))?.[1] ?? ''
+
+/** The resident poll. Returns the exit code: 0 a clean stop (plugin moved or updated, signal), 1 hung or failing. */
 export async function runWatcher(o: { root: string; pluginRoot?: () => string | undefined; api?: string }): Promise<number> {
   const cfg = configDir()
   const tg = join(cfg, 'makarasty', 'telegram')
@@ -218,6 +224,7 @@ export async function runWatcher(o: { root: string; pluginRoot?: () => string | 
   const tick: unknown = isObj(mod) ? mod['telegramTick'] : undefined
   if (typeof tick !== 'function') { log('telegram.ts has no telegramTick: exit'); return 1 }
   const $ = engine({ root: o.root, api: o.api ?? process.env['WATCHER_TELEGRAM_API'] })
+  const version = versionOf(o.root)
   log(`start pid ${process.pid}, node ${process.version}, plugin ${o.root}`)
   let fails = 0
   let inflight = 0
@@ -242,8 +249,9 @@ export async function runWatcher(o: { root: string; pluginRoot?: () => string | 
     }
     const v = verdict({ fails, inflightMs: inflight === 0 ? 0 : Date.now() - inflight })
     if (v !== 'ok') { log(v === 'exit-hung' ? 'a tick has run 3 min: exit for a fresh start' : `${fails} failed ticks in a row: exit for a fresh start`); stop(1); return }
-    const now = o.pluginRoot?.()
-    if (o.pluginRoot !== undefined && now !== o.root) { log(`plugin moved to ${now ?? '(none)'}: exit for a fresh start`); stop(0) }
+    if (o.pluginRoot === undefined) return
+    const why = outdated({ root: o.root, version }, { root: o.pluginRoot(), version: versionOf(o.root) })
+    if (why !== undefined) { log(`${why}: exit for a fresh start`); stop(0) }
   }, 10000)
   const onSignal = (): void => { stop(0) }
   for (const sig of ['SIGINT', 'SIGTERM', 'SIGBREAK'] as const) process.on(sig, onSignal)

@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
-import { phoneAsk, phoneAsks, type Item } from '../skills/inbox/core.mts'
-import { collapsed, phoneKeyboard, rich } from '../skills/notify/render.mts'
+import { phoneAsk, phoneAsks, proseOptions, type Item } from '../skills/inbox/core.mts'
+import { collapsed, flatTables, mdToTg, phoneKeyboard, rich, tgText } from '../skills/notify/render.mts'
 import { STRINGS, langOf, t } from '../skills/notify/strings.mts'
 import { must } from './narrow.mts'
 
@@ -65,7 +65,7 @@ test('a box carries its turn recap under the question on the phone; an ask or a 
   const box = phoneAsk(item({ recap: 'Max merged in `13955cd9ac`; cleanup waits for you.' }), at, 'ru')
   expect(box.html).toBe('<b>Push the branch?</b>\nMax merged in <code>13955cd9ac</code>; cleanup waits for you.\n<i>proj · да/нет · 3 мин</i>')
   expect(box.short).toBe('Push the branch?')
-  expect(phoneAsk(item({ recap: 'x'.repeat(900) }), at).html).toContain(`${'x'.repeat(699)}…\n<i>`)
+  expect(phoneAsk(item({ recap: 'x'.repeat(2500) }), at).html).toContain(`${'x'.repeat(1300)}…\n<i>`)
   expect(phoneAsk(item({ kind: 'card', title: 'T', recap: 'r' }), at).html).not.toContain('\nr\n')
 })
 
@@ -116,4 +116,44 @@ test('rich: code-like parts become <code>, "yes/no" and HTML specials stay text'
   expect(rich('yes/no, да/нет, a/b, 2026, decade')).toBe('yes/no, да/нет, a/b, 2026, decade')
   expect(rich('A & <b>')).toBe('A &amp; &lt;b&gt;')
   expect(rich('**bold** in `a*b*c`', true)).toBe('<b>bold</b> in <code>a*b*c</code>')
+  expect(rich('**`git status` чистый**, **docs/a.md**, glob **/*.ts', true)).toBe('<b><code>git status</code> чистый</b>, <b><code>docs/a.md</code></b>, glob <code>**/*.ts</code>')
+  expect(rich('[чат](#local_1), [файл](C:/a/b.md), [сайт](https://a.b/c?x=1&y="2")', true)).toBe('чат, файл, <a href="https://a.b/c?x=1&amp;y=&quot;2&quot;">сайт</a>')
+})
+
+// 2026-12-23, owner: «он скидывает мне таблички, еще что-то, и оно не форматировано». The recap went out as raw Markdown.
+test('a recap is formatted, whole, its long part folded; a table is a table', () => {
+  const at = 1_000_000 + 3 * 60000
+  const recap = '**Готово.** Смотри [чат](#local_1).\n\n- раз\n- два\n\n**Чем проверено**\n\n| Проверка | Результат |\n|---|---|\n| `tsc` | **0** ошибок |\n\n' + 'Длинный абзац. '.repeat(50)
+  const html = phoneAsk(item({ recap }), at, 'ru').html
+  expect(html).toContain('<b>Готово.</b> Смотри чат.\n\n• раз\n• два')
+  expect(html).toContain('<table bordered striped><tr><th>Проверка</th><th>Результат</th></tr><tr><td><code>tsc</code></td><td><b>0</b> ошибок</td></tr></table>')
+  expect(html).toContain('<blockquote expandable>Длинный абзац.')
+  expect(html).not.toContain('**')
+  expect(html).not.toContain('|')
+})
+
+test('tgText: only a table needs a rich message, where a line break is <br> outside <pre>; flat gives the same words as lines', () => {
+  const html = `<b>Q?</b>\n${mdToTg('a\n\n| A | B | C |\n|:--|:-:|--:|\n| 1 | 2 \\| 3 | 4 |\n| x | | y |\n\n```\nk\n\nz\n```')}\n<i>meta</i>`
+  expect(tgText(html)).toEqual({ rich_message: { html: '<b>Q?</b><br>a<table bordered striped><tr><th>A</th><th>B</th><th>C</th></tr><tr><td>1</td><td>2 | 3</td><td>4</td></tr><tr><td>x</td><td></td><td>y</td></tr></table><pre>k\n\nz</pre><br><i>meta</i>' } })
+  expect(tgText(html, true)).toMatchObject({ text: flatTables(html), parse_mode: 'HTML' })
+  expect(flatTables(html)).toContain('• <b>1</b>: B: 2 | 3; C: 4\n• <b>x</b>: C: y')
+  expect(tgText('<b>Q?</b>\nx')).toMatchObject({ text: '<b>Q?</b>\nx', parse_mode: 'HTML' })
+})
+
+// The same day: «там нет выбора, там есть только сам текст». The question had been written in the text only.
+test('a question with no buttons of its own gets them from its words, or says to reply', () => {
+  expect(proseOptions('Включить временный обход: прописать запасной адрес в `/etc/hosts` и перезапустить бота?')).toEqual(['Да', 'Нет'])
+  expect(proseOptions('Совпал ли отпечаток с тем, что выше?')).toEqual(['Да', 'Нет'])
+  expect(proseOptions("Лишаємо всі п'ять змін зі сторінки?")).toEqual(['Так', 'Ні'])
+  expect(proseOptions('Push the branch?')).toEqual(['Yes', 'No'])
+  expect(proseOptions('Обновишь BIOS сейчас или подождём записи?')).toEqual(['Обновишь BIOS сейчас', 'Подождём записи'])
+  expect(proseOptions('Какой вариант строить: «Сохраняет сам» (рекомендую), «Строка с выбором» или «Окно»?')).toEqual(['Сохраняет сам', 'Строка с выбором', 'Окно'])
+  for (const free of ['Какой снег и какой блок берём, например «1 и А»?', 'Ответьте по номерам от 1 до 5: ок или что не так?', 'Как вам новые экраны?', 'Когда сотрудник уходит, показывать приёмы?',
+    '10 декабря заходили вы, и можно ли отключить вход по паролю?', 'Что сделать: запустить сводку или взяться за улучшения?']) expect(proseOptions(free)).toEqual([])
+  const at = 1_000_000 + 3 * 60000
+  const yes = phoneAsk(item({ ask: 'Удалить лог?', actions: [] }), at, 'ru')
+  expect([yes.options, yes.message.meta, yes.message.note]).toEqual([['Да', 'Нет'], 'proj · да/нет · 3 мин', ''])
+  const free = phoneAsk(item({ ask: 'Какой снег берём?', actions: [] }), at, 'ru')
+  expect([free.options, free.reply, free.message.meta, free.message.note]).toEqual([[], true, 'proj · вопрос · 3 мин', 'ответь своими словами: реплаем на это сообщение'])
+  expect(phoneAsk(item({ ask: 'Удалить лог?' }), at, 'ru').options).toEqual(['Yes', 'No']) // the chat's own buttons win
 })

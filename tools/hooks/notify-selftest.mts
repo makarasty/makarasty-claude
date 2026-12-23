@@ -121,7 +121,7 @@ count('a second prompt inside five minutes does not', 1);
 if (exists(marker)) ok('the marker survives a ping'); else bad('the marker survives a ping');
 guard('{"hook_event_name":"Stop","session_id":"s1","cwd":"/x/proj","last_assistant_message":"All green.\\n12 tests pass."}');
 check('Stop says finished with the project and label', `✅ <b>notify-selftest-${process.pid}</b> · the build · готово`, last());
-check('and carries the tail of the last message', 'All green. 12 tests pass.', last());
+check('and carries the last message', 'All green. | 12 tests pass.', last());
 if (exists(marker)) bad('Stop consumes the marker'); else ok('Stop consumes the marker');
 hook('{"hook_event_name":"Stop","session_id":"s1","last_assistant_message":"once more"}');
 count('the next Stop sends nothing', 2);
@@ -139,9 +139,9 @@ check('markdown after the ? still reads as a question', 'есть вопрос �
 node([n, '--arm']);
 const long = `start-of-reply ${'x'.repeat(600)} VERDICT: all green`;
 hook(`{"hook_event_name":"Stop","session_id":"s1","last_assistant_message":"${long}"}`);
-check('a plain finish sends', 'готово | <blockquote expandable>...', last());
-check('with the END of a long message', 'VERDICT: all green', last());
-if (last().includes('start-of-reply')) bad('and not its start'); else ok('and not its start');
+check('a plain finish sends', 'готово | <blockquote expandable>', last());
+check('with the message from its start', 'start-of-reply', last());
+check('to its end', 'VERDICT: all green', last());
 
 section('armed for the next turn');
 node([n, '--arm', '--next', 'later']);
@@ -253,6 +253,9 @@ if (last().includes('API_KEY')) bad('the excerpt is off by default'); else ok('t
 node([n, '--arm', 'the', 'secret']);
 hook('{"hook_event_name":"Stop","session_id":"s1","last_assistant_message":"Build green, 12 tests pass."}', { MAKARASTY_NOTIFY_EXCERPT: '1' });
 check('MAKARASTY_NOTIFY_EXCERPT=1 turns the excerpt on', 'Build green, 12 tests pass.', last());
+node([n, '--arm']);
+hook('{"hook_event_name":"Stop","session_id":"s1","last_assistant_message":"**Done.**\\n\\n- one\\n- two"}', { MAKARASTY_NOTIFY_EXCERPT: '1' });
+check('and its Markdown is formatted', '<b>Done.</b> |  | • one | • two', last());
 // Each secret is built from pieces, so this file passes the secret scan; the body is 40 characters of a made-up value.
 const body = 'Zq8Lm3Vb7Nx2Wc5Rt9Yh4Js6Dg0Fa1Pe8Uo3Ik2';
 const secrets: [string, string][] = [
@@ -317,7 +320,8 @@ const eperm = () => Object.assign(new Error("busy"), { code: "EPERM" });
 const renameSync = (a, b) => { if (rf-- > 0) throw eperm(); return realRename(a, b); };
 const readFileSync = (f, e) => { if (f === ${m} && rd-- > 0) throw eperm(); return realRead(f, e); };
 `;
-  const mod = src.replace(/^(import [^\n]*\n)+/mu, (i) => i + harness) + `
+  // A data: URL has no folder to resolve a relative import against.
+  const mod = src.replace(/from '(\.\.\/[^']+)'/gu, (_all, p: string) => `from '${pathToFileURL(join(here, p)).href}'`).replace(/^(import [^\n]*\n)+/mu, (i) => i + harness) + `
 writeJSON(${m}, { armed: "x" });
 console.log(JSON.stringify(readJSON(${m})));`;
   // notify.mts is TypeScript and a data: URL is read as plain JavaScript, so the child strips the types first.
@@ -705,6 +709,12 @@ resetLog();
 node([n, 'send', 'a < b & c'], { env: liveTg });
 check('plain send escapes what Telegram HTML reads as markup', 'a &lt; b &amp; c', String(calls('sendMessage')[0]?.body['text']));
 
+// A table goes as a rich message (Bot API 10.1); refused, the same words go once as an ordinary one.
+resetLog();
+const tableHtml = '<b>Q?</b>\n<table bordered striped><tr><th>Check</th><th>Result</th></tr><tr><td>tests</td><td>242</td></tr></table>\n<i>meta</i>';
+code('send --html with a table exits 0', 0, node([n, 'send', '--html'], { input: tableHtml, env: liveTg }).code);
+if (calls('sendRichMessage').length === 1 && calls('sendMessage').length === 0) ok('a table goes as one rich message'); else bad('a table goes as one rich message', JSON.stringify(tgLog().map((x) => x.method)));
+
 section('file and typing, against the same fake');
 resetLog();
 const png = `${tmp}/кот.png`, ogg = `${tmp}/voice.ogg`, mp3 = `${tmp}/song.mp3`;
@@ -769,6 +779,12 @@ const [first, second] = sBad.log().map((c) => c.body);
 sBad.srv.kill();
 if (r.code === 0 && first?.['parse_mode'] === 'HTML' && first['text'] === 'a &lt; b &amp; c') ok('an HTML parse error: the first try is HTML'); else bad('an HTML parse error: the first try is HTML', JSON.stringify(first));
 if (second && second['parse_mode'] === undefined && second['text'] === 'a < b & c') ok('and the second is plain text, unescaped'); else bad('and the second is plain text, unescaped', JSON.stringify(second));
+// A refused rich message was never made: the same words go once more, as lines.
+const sRich = withScript('srich', [{ status: 400, body: { ok: false, description: 'Bad Request: rich message is invalid' } }, { status: 200, body: okBody }]);
+r = node([n, 'send', '--html'], { input: tableHtml, env: { NOTIFY_DRY_RUN: '', NOTIFY_TELEGRAM_API: sRich.api } });
+const richTries = sRich.log();
+sRich.srv.kill();
+if (r.code === 0 && richTries.map((c) => c.method).join(',') === 'sendRichMessage,sendMessage' && String(richTries[1]?.body['text']).includes('• <b>tests</b>: 242')) ok('a refused table goes once more as lines'); else bad('a refused table goes once more as lines', JSON.stringify(richTries));
 // Any other 400 is the config's fault: one try.
 const s400 = withScript('s400', [{ status: 400, body: { ok: false, description: 'Bad Request: chat not found' } }]);
 r = node([n, 'send', 'x'], { env: { NOTIFY_DRY_RUN: '', NOTIFY_TELEGRAM_API: s400.api } });
