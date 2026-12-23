@@ -13,6 +13,7 @@
 //   node inbox.mts done <id>                the chat answered it itself (dialog, box button, card click, Esc)
 //   node inbox.mts wait <id>[,<id>...] <ms> block until every item is answered; prints the answer JSON (exit 3: timed out)
 //   node inbox.mts push <id>                one phone message for the item through notify.mts, once; with no notify channel: no attempt, no record
+//   node inbox.mts skipped <session> <why>  one line in telegram/push.jsonl: a question of that chat was kept off the phone (the hook runs it)
 //   node inbox.mts telegram                 answer the person's waiting Telegram messages with one headless inbox turn (the hook runs it
 //                                           when no inbox chat is running)
 //   node inbox.mts scheduler on|off|status  Windows: a hidden Task Scheduler watcher polls Telegram while no chat is open (watcher.mts)
@@ -63,7 +64,7 @@ import { STATUS_MARKS as STATUS_MARK } from '../../hooks/status-marks.mts'
 import { accountName } from '../history/profiles.mts'
 import { bundledCli, mainCli, mainProf, profilesDir } from './cli.mts'
 import { accountCmd, cliOnAccounts } from './tg-accounts.mts'
-import { baseDir, configDir, readJson, readText } from './tg-store.mts'
+import { baseDir, configDir, readJson, readText, tgDir } from './tg-store.mts'
 import { telegramTurn } from './tg-turn.mts'
 import { schedulerCmd } from './watcher.mts'
 
@@ -1656,6 +1657,36 @@ async function cmdWait(id: string, rest: readonly string[]): Promise<number> {
   return 3
 }
 
+// What became of each question on its way to the phone: telegram/push.jsonl, one line per result. Not log.jsonl: the headless
+// turn reads that one as what was said in the chat. No words of the question; written only where Telegram is set up.
+function logPush(id: string, event: 'sent' | 'skipped' | 'failed', more: Rec = {}): void {
+  if (!existsSync(join(base, 'notify.json')) && !has(process.env['NOTIFY_DRY_RUN'])) return
+  try {
+    mkdirSync(tgDir(), { recursive: true })
+    appendFileSync(join(tgDir(), 'push.jsonl'), `${JSON.stringify({ at: Date.now(), id, event, ...more })}\n`)
+  } catch {
+    // a log that cannot be written loses no message
+  }
+}
+// One notify.mts run. `said` is its own line: the HTTP status and Telegram's description, with URLs and tokens blanked there.
+function notify(args: readonly string[], input: string, timeout: number): { ok: boolean; said: string } {
+  const r = spawnSync(process.execPath, [notifyJs, ...args], { input, encoding: 'utf8', windowsHide: true, timeout })
+  const said = r.error === undefined ? r.stderr.trim().split('\n').at(-1) ?? '' : errMsg(r.error)
+  return { ok: r.status === 0, said: said.replace(/^notify: /u, '') }
+}
+
+// What the chat showed with the question, numbered as its options are. One that cannot go is logged and never holds the question.
+function pushPictures(item: Item): number {
+  if (/^(off|0|no|false)$/iu.test(env('MAKARASTY_PHONE_PICTURES').trim())) return 0
+  let sent = 0
+  for (const [i, p] of (item.pictures ?? []).entries()) {
+    const r = notify(['file', p.path, '--caption', has(p.caption) ? `${i + 1}. ${p.caption}` : String(i + 1)], '', 45000)
+    if (r.ok) sent++
+    if (!r.ok || r.said !== '') logPush(item.id, 'failed', { picture: i + 1, why: r.said })
+  }
+  return sent
+}
+
 function cmdPush(id: string): number {
   const item = readItem(join(root, 'items', `${normId(id)}.json`))
   // Nothing goes to the phone that no longer waits for him (owner, 2026-11-17: cards of sessions long started came):
@@ -1663,8 +1694,10 @@ function cmdPush(id: string): number {
   // answer could no longer reach (he wrote in that chat since, it is archived or muted, a box over 12 h old).
   if (item === undefined || item.kind === 'card' || answered(item.id)) return 0
   const byHost = hosts()
-  if (stale(item, byHost) !== undefined) {
+  const old = stale(item, byHost)
+  if (old !== undefined) {
     writeFileSync(join(sub('pushed'), item.id), '')
+    logPush(item.id, 'skipped', { why: old })
     say('inbox: no push, the item no longer waits')
     return 0
   }
@@ -1679,20 +1712,26 @@ function cmdPush(id: string): number {
     say('inbox: no push, no notify channel')
     return 0
   }
-  const attempt = JSON.stringify({ fails: num(prev?.['fails']) + 1, at: now })
+  const attempt = { fails: num(prev?.['fails']) + 1, at: now }
   if (prev === undefined) {
-    if (!create(mark, attempt)) return 0
-  } else writeFileSync(mark, attempt)
+    if (!create(mark, JSON.stringify(attempt))) return 0
+  } else writeFileSync(mark, JSON.stringify({ ...prev, ...attempt }))
   const L = lang()
-  try {
-    // The sidebar title, not the first prompt: the phone message names the chat that asks.
-    for (const phone of phoneAsks(rename(item, byHost), Date.now(), L, accountName(item.account))) execFileSync(process.execPath, [notifyJs, 'ask'], { input: JSON.stringify({ ...phone, keyboard: phoneKeyboard(phone.options, true, L, { multi: phone.multi, later: phone.later }) }), stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, timeout: 20000 })
-  } catch (e) {
+  // `pictures` in the attempt record: they went out before a question that then failed, so a retry sends the question alone.
+  const had = typeof prev?.['pictures'] === 'number' ? prev['pictures'] : undefined
+  const pictures = had ?? pushPictures(item)
+  if (had === undefined && pictures > 0) writeFileSync(mark, JSON.stringify({ ...attempt, pictures }))
+  // The sidebar title, not the first prompt: the phone message names the chat that asks.
+  for (const phone of phoneAsks(rename(item, byHost), Date.now(), L, accountName(item.account))) {
+    const r = notify(['ask'], JSON.stringify({ ...phone, keyboard: phoneKeyboard(phone.options, true, L, { multi: phone.multi, later: phone.later }) }), 20000)
+    if (r.ok) continue
     // the attempt record stays: a later tick retries
-    console.error(`inbox: push failed: ${errMsg(e).split('\n')[0] ?? ''}`)
+    logPush(item.id, 'failed', { why: r.said, attempt: attempt.fails })
+    console.error(`inbox: push failed: ${r.said}`)
     return 1
   }
   writeFileSync(mark, '')
+  logPush(item.id, 'sent', pictures > 0 ? { pictures } : {})
   say('inbox: pushed')
   return 0
 }
@@ -1778,11 +1817,17 @@ function main(): number | Promise<number> {
   if (cmd === 'names') return cmdNames(args)
   if (cmd === 'done') {
     const ok = create(join(sub('answers'), `${normId(id)}.json`), JSON.stringify({ id: normId(id), at: Date.now(), by: 'chat', ...(has(rest[0]) ? { choice: rest.join(' ') } : {}) }))
+    const it = ok && !existsSync(join(root, 'pushed', normId(id))) ? readItem(join(root, 'items', `${normId(id)}.json`)) : undefined
+    if (it !== undefined && it.kind !== 'card') logPush(it.id, 'skipped', { why: has(rest[0]) ? rest.join(' ') : 'answered before the delay' })
     say(ok ? 'inbox: done' : 'inbox: already answered')
     return 0
   }
   if (cmd === 'wait') return cmdWait(id, rest)
   if (cmd === 'push') return cmdPush(id)
+  if (cmd === 'skipped') {
+    logPush(id, 'skipped', { why: rest.join(' ') })
+    return 0
+  }
   if (cmd === 'open') return cmdOpen(id)
   if (cmd === 'start') return startCmd(id, rest)
   console.error(`inbox: unknown command ${String(cmd)}`)

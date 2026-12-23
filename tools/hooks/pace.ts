@@ -34,9 +34,9 @@ export const NEW_FILE =
 // 2026-12-07: wake turns retold each subagent's report (2 992 text-only messages in 7 days), while a failure in a
 // hand-back still has to reach the person at once [M99] [M100]. The note rides on the wake itself.
 export const WAKE =
-  'A background task or agent just reported. If work remains, do not retell its report: go to the next step, with at most ' +
-  'one «›» line; a failure or blocker gets that line now (what failed, what happens next). The turn that finishes the work ' +
-  'gives the full final answer.'
+  'A background task or agent just reported. If work remains, go to the next step and write nothing about the report; only a ' +
+  'failure that needs the person now gets a line. The turn that finishes the work gives the full final answer. If the final ' +
+  'answer is already out, write only what this changes in it, or a word or two when nothing does.'
 
 // 2026-12-07: 24 % of what the person asked for mid-turn was not done by the turn's end; updating the plan list did not
 // change it [M100]. The note rides on the message itself, once per turn.

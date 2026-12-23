@@ -1,5 +1,23 @@
 # Changelog
 
+## makarasty-tools 1.20.206, makarasty 1.18.37 — 2026-12-23
+
+- **A report fits one screen** (owner: «огромная простыня текста … нужен конечный ответ, короткий, легко читаемый»). About 150 words, 250 for
+  several topics, one small table at most, the checks in one or two lines, instead of the dashboard of 12-21, which kept the old length.
+  Judged on 12 real answers in two rounds: about half the words, the judge preferred the short one in 11 of 12 [M142].
+- **No text between tool calls.** The one «›» line per phase is gone: he reads only the final answer.
+- **Fewer messages after the answer.** 263 of the 347 in 7 days were the push note at the turn's end. A push that needs no word is now named on
+  the commit itself, while the turn still works (`push-wave.ts` `pushSoon`); the note at the end stays for a chat that ended without it.
+- **Telegram gets the questions chats really ask.** A question on the last line of a chat goes to the phone like a dialog (76 in 7 days,
+  none had been sent), and pictures shown in the chat in the same turn go before it, numbered. `MAKARASTY_PHONE_PICTURES=off` keeps
+  pictures on the machine. Every push and every skip leaves a log line with its reason.
+- **A small choice of looks is shown in the chat,** as pictures and one question, not as an HTML page (`report`).
+- **Model and effort follow public benchmarks** (`docs/MODELS.md`, "Which model for which work"; `node scripts/model-bench.mts` prints them).
+  Fable is used nowhere by default: at `high` it ties Opus 5.6 at 3.6 times the price. The design reviewer runs on Opus, the council seats Opus,
+  Sonnet and Astra, a search that needs judgement goes to Sonnet at low.
+- cloud brief: the short report shape, and what a cloud machine does have (Chrome, Postgres, Java).
+- docs: the context window is 500K for every model (`docs/CONTEXT.md`).
+
 ## makarasty-tools 1.20.205 — 2026-12-23
 
 - handoff to the cloud: every commit of a cloud session names the owner as co-author; the brief fills in the name and the GitHub noreply address.

@@ -5,6 +5,10 @@ The person's own bot (`/makarasty-tools:notify setup`) carries, both ways:
 - **out**: a question a chat asked and nobody answered for 2 minutes (inbox on), with a button per option and
   "❔ Подробнее"; a finish he armed (`notify --arm`), silent; needs-you and errors, with sound; the inbox's answers to
   his messages.
+  In any other chat, the inbox on or off, after 5 minutes; since 2026-12-23 also a question on the last line of a reply
+  (76 in 7 days, none had reached the phone [M142]), with the end of that reply above it. Pictures the chat showed in the same turn
+  (`SendUserFile`, the last 4) come first, numbered as the options are; `MAKARASTY_PHONE_PICTURES=off` keeps them on the
+  machine. What was sent, skipped or failed, and why: `telegram/push.jsonl`;
 - **in**: a tap (answers the item), a reply to a question (a free answer, or a question about it when it ends in "?"),
   a plain message while questions are open (a small model says which ones it answers, edge case 38), and any other
   plain text, which the inbox model does: answers, starts a chat, sends a desktop screenshot, a file, a

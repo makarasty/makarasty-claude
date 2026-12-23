@@ -65,8 +65,8 @@ In English, self-contained, under about 150 lines; a model reads it with nothing
   push the branch after each (an idle VM can be reclaimed and unpushed work is lost). It never pushes the default
   or a production branch: a local chat reviews `origin/<base>...origin/cloud/<slug>` and merges (the LifeLines
   runs of 2026-12-21 worked this way).
-- **What the VM lacks**: local secrets, sandbox logins, a running backend, the browser. A step that needs them
-  is left for a local chat and named in the report (a kit sync and a vendor-name screen stayed half done on
+- **What the VM lacks**: local secrets, sandbox logins, real data. It has Chrome, Postgres and Java, so screens and
+  database tests run there when the repository can seed its own data. A step that needs what is missing is left for a local chat and named in the report (a kit sync and a vendor-name screen stayed half done on
   2026-12-21 for this reason). Pick cloud work that code and tests alone can finish.
 - **Co-author**: a cloud machine commits as `Claude`, so every cloud commit names the owner as co-author (owner,
   2026-12-23). Fill `<OWNER_NAME> <OWNER_EMAIL>` in rule 4 from `git config user.name` and `user.email` of the

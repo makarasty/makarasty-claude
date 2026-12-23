@@ -17,10 +17,44 @@ on-arm no longer beats its off-arm is cut, with the run in `docs/MEASUREMENTS.md
 
 | Alias | Model, ID | Fits |
 |---|---|---|
-| `fable` | Fable 5.2, `claude-fable-5-2` | The design model: proposing how a screen should look, writing markup and copy meant to be seen, ruling on taste. The top tier, and nothing cheaper touches its result afterwards: `MISSIONS.md`, design. On an account without it, `opus`. |
-| `opus` | Opus 5.6, `claude-opus-5-6` | Judgement. Deciding whether an observation is a defect, ranking severity, writing a brief another model will execute without supervision. |
+| `fable` | Fable 5.2, `claude-fable-5-2` | Nothing by default since 2026-12-23: at `high` it ties Opus 5.6 in coding at 3.6 times the price (table below). Only when the person names it. |
+| `opus` | Opus 5.6, `claude-opus-5-6` | Judgement and design. Deciding whether an observation is a defect, ranking severity, writing a brief another model will execute without supervision. |
 | `sonnet` | Sonnet 5.6, `claude-sonnet-5-6` | Execution carrying judgement. Walking a scenario, noticing that something is wrong rather than merely different, following a spec that has gaps in it. |
 | `haiku` | Haiku 5.5, `claude-haiku-5-5` (Haiku 4.5 on Bedrock, Vertex and Foundry) | Mechanical work under an exact contract. Fetching a value, running a fixed probe, reformatting, counting. |
+
+## Which model for which work
+
+The owner, 2026-12-23: the choice follows public benchmarks and is read again with every new model, never kept from habit.
+Read on 2026-12-23: Artificial Analysis Coding Agent Index 2.1 (real command-line agents, 3 attempts a task) and CursorBench 4.1
+(ambiguous multi-file tasks). A cell is the score and the API price of a task; a gap under about 4 points on the first is a tie.
+
+| Model, effort | Coding Agent Index | CursorBench |
+|---|---|---|
+| Opus 5.6 `medium` / `high` / `xhigh` / `max` | 57.6 $1.64 / 58.7 $2.06 / 59.7 $3.11 / 59.8 $10.92 | 58.6 $2.56 / 61.0 $3.25 / 60.9 $4.62 / 63.9 $15.62 |
+| Sonnet 5.6 `low` / `medium` / `high` / `xhigh` | 48.5 $0.51 / 50.2 $0.66 / 53.6 $1.00 / 57.2 $1.68 | 48.5 $0.72 / 51.1 $0.92 / 53.7 $1.57 / 57.0 $2.57 |
+| Fable 5.2 `medium` / `high` | 53.0 $2.89 / 58.2 $7.51 | 54.2 $5.01 / 56.5 $10.51 |
+| Astra 6.3 `medium` / `high` / `max` | 50.0 $1.05 / 53.6 $2.15 / 55.3 $6.20 | 56.5 $1.86 / 62.1 $4.27 / 67.7 $11.36 |
+| Haiku 5.5 `medium` / `high` | no data | 34.2 $0.17 / 37.5 $0.31 |
+
+| Work | Model, effort | Why |
+|---|---|---|
+| Find a known string or file | Haiku `medium` | the cheapest; no benchmark measures plain locating |
+| Search that needs judgement | Sonnet `low` | 48.5 against Haiku's 34.2 on CursorBench |
+| Routine edits | Sonnet `high` | `medium` loses 2.6-3.4 points; Opus `medium` costs 1.6 times more |
+| Coding | Opus `medium` | Sonnet `xhigh` comes within 2 points at the same price or more |
+| Hard debugging, architecture, a large or sensitive review | Opus `high` | 1.1-2.4 points for 1.3 times the price; `xhigh` adds up to 1 |
+| Security, permissions, money | the same, plus Astra `high` | another maker misses other things: 7 of 9 known bugs [M135] |
+| Design of a screen | Opus `medium`; for a real choice of look a second variant by Astra | Astra leads the human votes (Arena WebDev 1939 against 1820 for Opus 5.5 and 1817 for Fable); 5.6 has none yet |
+
+`max` is never worth it by default: 3.4 times the price of `xhigh` for 0.1-3 points on Opus.
+
+**A new model.** `node scripts/model-bench.mts` prints CursorBench by model and effort (Epoch AI's copy, no key, a few seconds)
+and names a Claude model this page lacks. Then open artificialanalysis.ai/agents/coding-agents in a browser as the second
+vote (its terms forbid reading it by script), change the two tables, the roster row, `economy` in `tools/hooks/gates.ts` and
+the person's Effort line only where both agree and the gap beats the noise. The public numbers rank models, not
+this plugin's prompts: those are re-measured as the roster says.
+
+Older models with numbers, not in the roster on purpose: `claude-opus-5-5`, `claude-sonnet-5-5`.
 
 ## The delegation measurement
 
@@ -73,7 +107,7 @@ below it is worked in place. The worker's own model is the coordinator's to set,
 ("Switching a worker", below); a queue task's `model:` is met by a spawn, never by switching the worker per task. `model:` is passed as the `Agent` call's per-invocation parameter,
 which outranks the agent definition's own frontmatter, so a brief naming a tier gets it. `verdict-model:`
 is honoured by spawning a second pass at that tier over the returned observations, and a definition whose
-own frontmatter already carries the tier - `fleet-design-eye` on `fable` - honours it without the brief saying
+own frontmatter already carries the tier - `fleet-design-eye` on `opus` - honours it without the brief saying
 anything. Effort travels the same way since Claude Code 2.1.292, as the call's `effort` parameter, below.
 
 Guidance:
@@ -82,14 +116,12 @@ Guidance:
   fail loudly here. They fail by not noticing, and silence looks like a pass.
 - **Clear spec, obvious pass or fail**: Sonnet walks it, Opus rules on the findings.
 - **Fixed probe, extraction, counting, reformatting**: Haiku under an exact output contract.
-- **A screen that has to look right, or a proposal for how it should**: `model: fable`, end to end, and
-  it is the one place where the top tier is the cheap choice - a proposal from a weaker model is a redesign
+- **A screen that has to look right, or a proposal for how it should**: `model: opus`, end to end: a proposal from a weaker model is a redesign
   the operator has to redo. Capturing a screen from source is not that job; the strong general model
   copies exact values well. Reviewing a screen for design defects is the same tier: `fleet-design-eye` runs
-  the geometry probes and rules on what they return in one pass, on `fable`, because what is left after the
+  the geometry probes and rules on what they return in one pass, on `opus`, because what is left after the
   probes is a taste verdict nobody downstream re-decides.
-- **A page somebody will read aloud to a vendor**: the design model for the page, for the copy reason above;
-  Opus for the facts behind it, because "every number about this topic" is not a clear spec and a weaker
+- **A page somebody will read aloud to a vendor**: Opus for the page and for the facts behind it, because "every number about this topic" is not a clear spec and a weaker
   model finishes it early and quietly. `CALL.md` has the stages.
 - **Uncertain**: go one tier up. A missed defect costs a release and a tier costs cents.
 
@@ -175,7 +207,7 @@ he moved locating to Haiku at `medium` (his answer after the prompt audit: «Hai
 judgement only: a large or sensitive review, a subtle correctness question. Pass `chips --effort` explicitly:
 without it a worker keeps the effort its chat started with. Never `low`, `xhigh` or `max` (the docs warn
 `max` "can be prone to overthinking", and the operator saw it make workers do far more than asked), and no
-ultracode. `fleet.sh chips` refuses anything but `medium`, `high` or `any`; a `want/` file left by an older run
+ultracode. One exception since 2026-12-23, in ordinary chats: Sonnet `low` for a search that needs judgement (table above). `fleet.sh chips` refuses anything but `medium`, `high` or `any`; a `want/` file left by an older run
 is read `max`/`xhigh` as `high`, `low` as `medium`. The agent files keep
 their own effort, each with its reason. An effort change keeps the prompt cache on
 Opus 5.5 and later, Sonnet 5.5 and later, Haiku 5.5 and Fable 5.1 and later; a model change does not (`code.claude.com/docs/en/prompt-caching`).

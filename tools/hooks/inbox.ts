@@ -1,5 +1,5 @@
 import type { EngineInterface, Next, Register, ToolCallInput, ToolCallResult } from 'claude-code'
-import { PUSH_AFTER_MS, STALE_MS, body, clean, contextOf, continueAnswer, deliveryText, dueReports, excerptOf, explainPrompt, isAnswer, isItem, isRec, isReport, itemId, namesSource, overlaps, ownedBy, safe, sourceTag, toResult, undeliverable, type Answer, type Item, type Report } from '../skills/inbox/core.mts'
+import { PUSH_AFTER_MS, STALE_MS, body, clean, contextOf, continueAnswer, deliveryText, dueReports, excerptOf, explainPrompt, isAnswer, isItem, isRec, isReport, itemId, namesSource, overlaps, ownedBy, safe, sourceTag, toResult, undeliverable, type Answer, type Item, type Picture, type Report } from '../skills/inbox/core.mts'
 import { find as secretIn } from './secret-guard.ts'
 import { deliveredYes, heardYes, notePrompt, noteTurnStart } from './push-guard.ts'
 import { configDir as claudeDir, deliveredPairs, readHeard, unframe, writeHeard, type Pair } from './consent.ts'
@@ -42,24 +42,49 @@ async function active($: D): Promise<{ dir: string; root: string; session: strin
 // вопрос, нужно писать телеграм»), not only in chats the inbox watches: the inbox's folder when Telegram is set up
 // (notify.json) and the full inbox path does not take this chat (off, or a chat it does not watch), not the inbox chat,
 // muted or a hold chat. MAKARASTY_PHONE_ASK: minutes before the push (default 5), `off` turns it off.
+// A dialog, a box, and since 2026-12-23 a question on the last line of a reply: 76 of those in 7 days, none reached him.
 export const PHONE_ASK_MIN = 5
 async function phoneAfterMs($: D): Promise<number | undefined> {
   const v = ((await $.env.get('MAKARASTY_PHONE_ASK')) ?? '').trim()
   if (/^(off|0|no|false)$/iu.test(v)) return undefined
   return (Number(v) > 0 ? Number(v) : PHONE_ASK_MIN) * 60000
 }
-async function phoneOnly($: D): Promise<{ dir: string; root: string; session: string } | undefined> {
-  if ((await phoneAfterMs($)) === undefined) return undefined
+type Chat = { dir: string; root: string; session: string }
+async function phoneOnly($: D): Promise<Chat | undefined> {
+  return (await phoneGate($)).to
+}
+// `why`: he or a setting keeps this chat off the phone. No Telegram, the inbox chat and a watched chat are no skip.
+async function phoneGate($: D): Promise<{ to?: Chat; why?: string; dir?: string }> {
   const dir = await claudeDir($)
-  if (!has(dir) || !(await bot($, dir).catch(() => undefined))) return undefined
+  if (!has(dir) || !(await bot($, dir).catch(() => undefined))) return {}
   const root = `${dir}/makarasty/inbox`, session = await $.session.id()
-  if ((await $.fs.read(`${root}/self`).catch(() => '')).trim() === session) return undefined
+  if ((await $.fs.read(`${root}/self`).catch(() => '')).trim() === session) return {}
   const a = { dir, root, session }
   const full = await active($).catch(() => undefined)
-  if (full && (await enrolled($, full).catch(() => false))) return undefined // the inbox path asks it, and pushes it itself
-  if ((await muted($, a).catch(() => false)) || (await holding($, a).catch(() => false))) return undefined
-  return a
+  if (full && (await enrolled($, full).catch(() => false))) return {} // the inbox path asks it, and pushes it itself
+  if ((await phoneAfterMs($)) === undefined) return { dir, why: 'MAKARASTY_PHONE_ASK=off' }
+  if (await muted($, a).catch(() => false)) return { dir, why: 'the chat is muted' }
+  if (await holding($, a).catch(() => false)) return { dir, why: 'a hold chat' }
+  return { to: a }
 }
+// The same for a question he is being asked now: a skip gets its line in telegram/push.jsonl. Not awaited, the dialog must not wait for it.
+async function phoneFor($: D): Promise<Chat | undefined> {
+  const g = await phoneGate($)
+  if (has(g.why) && has(g.dir)) void cli($, g.dir, ['skipped', await $.session.id(), g.why]).catch(() => undefined)
+  return g.to
+}
+// A question on the last line comes from any process that ends a turn. Not his chat: the headless turn that answers his Telegram
+// messages (its text is sent to him as it is), and a fleet worker (its coordinator asks him), known by its chip in a live run.
+async function nobodysChat($: D, a: Chat): Promise<boolean> {
+  if ((await $.env.get('MAKARASTY_TG_TURN')) !== undefined) return true
+  const run = ((await $.fs.read(`${a.dir}/makarasty/fleet-sessions/${a.session}`).catch(() => '')).split('\n')[0] ?? '').trim()
+  return run !== '' && (await $.fs.exists(`${run}/chips/${a.session}`)) && !(await $.fs.exists(`${run}/FINISHED`))
+}
+
+// The pictures this main turn showed him (SendUserFile), for a question of the same turn: cleared
+// when the next turn starts. MAKARASTY_PHONE_PICTURES=off is read where they are sent (inbox.mts push).
+const PICTURES = 4 // the looks one question compares
+let pictures: Picture[] = []
 
 // The same folder when the inbox is on and this chat IS the inbox (the last chat that ran `inbox.mts list`).
 async function inboxSelf($: D): Promise<{ dir: string; root: string; session: string } | undefined> {
@@ -126,7 +151,7 @@ async function origin($: D, a: { session: string }, msgs: readonly { role: strin
 async function newItem($: D, a: { root: string; session: string }, toolUseId: string | undefined, fields: Pick<Item, 'kind'> & Partial<Item>, before?: (id: string) => Promise<void>): Promise<Item> {
   const now = await $.clock.now()
   const msgs = await $.session.messages().catch(() => [])
-  const item = { id: itemId(a.session, toolUseId ?? String(now)), at: now, ...(await origin($, a, msgs)), context: contextOf(msgs), ...fields }
+  const item = { id: itemId(a.session, toolUseId ?? String(now)), at: now, ...(await origin($, a, msgs)), context: contextOf(msgs), ...(pictures.length && fields.kind !== 'card' ? { pictures } : {}), ...fields }
   await before?.(item.id)
   await $.fs.write(`${a.root}/items/${item.id}.json`, JSON.stringify(item))
   return item
@@ -187,7 +212,7 @@ function startPhone($: D): void {
   })
 }
 async function phoneTick($: D): Promise<void> {
-  const a = await phoneOnly($)
+  const a = await phoneFor($) // muted since it was asked: the loop ends below, with a line that says why
   const after = (await phoneAfterMs($)) ?? Infinity
   let left = false
   if (a) {
@@ -197,7 +222,7 @@ async function phoneTick($: D): Promise<void> {
       if (it.phone !== true) continue
       left = true
       if (now - it.at < after || !(await pushDue($, a.root, it.id, now))) continue
-      await cli($, a.dir, ['push', it.id]).catch(() => undefined)
+      await cli($, a.dir, ['push', it.id], PUSH_MS).catch(() => undefined)
       phonePushed = true
       startTelegram($) // his tap comes back through the poll
     }
@@ -211,6 +236,7 @@ async function phoneTick($: D): Promise<void> {
   if (phonePushed) { phonePushed = false; await telegramTick($).catch(() => undefined) }
 }
 let phonePushed = false
+const PUSH_MS = 300000 // up to four picture uploads, then the question's messages; each has its own limit in inbox.mts
 // An answer from the phone to a phone box that has not entered this chat yet (it waits for the chat's idle moment).
 async function phoneUndelivered($: D, a: { root: string; session: string }): Promise<boolean> {
   for (const f of await $.fs.list(`${a.root}/answers`).catch(() => [])) {
@@ -266,7 +292,7 @@ export const register: Register = (on) => {
     }
     const full = await active($)
     const watched = full && !(await muted($, full).catch(() => false)) && (await enrolled($, full).catch(() => false)) ? full : undefined
-    const phone = watched ? undefined : await phoneOnly($).catch(() => undefined)
+    const phone = watched ? undefined : await phoneFor($).catch(() => undefined)
     const a = watched ?? phone
     if (!a) return next(e)
     if (phone) startPhone($); else startTimer($)
@@ -328,12 +354,21 @@ export const register: Register = (on) => {
     const full = await active($)
     if (full) startTimer($)
     const watched = full && !(await silent($, full)) ? full : undefined
-    const phone = watched ? undefined : await phoneOnly($).catch(() => undefined)
+    const phone = watched ? undefined : await phoneFor($).catch(() => undefined)
     const a = watched ?? phone
     if (a && (await reasked($, a, input.ask).catch(() => 'new')) === 'new') {
       await newItem($, a, input.tool_use_id, { kind: 'choice', ask: input.ask, recap: input.recap, actions: input.actions, ...(phone ? { phone: true } : {}) }).catch(() => undefined)
       if (phone) startPhone($)
     }
+    return r
+  }).catch((_$, e, next) => next(e))
+
+  on('tool.call', { tool: 'SendUserFile' }, async ($, e, next) => {
+    const r = await next(e)
+    if (e.tool !== 'SendUserFile' || has(e.agentId) || r.isError || has(r.deny)) return r // one he was not shown here goes nowhere else
+    const cwd = await $.session.cwd().catch(() => '')
+    const shown = e.files.filter((f) => /\.(png|jpe?g|webp)$/iu.test(f)).map((f): Picture => ({ path: /^(?:[a-z]:)?[\\/]/iu.test(f) ? f : `${cwd}/${f}`, ...(has(e.caption) ? { caption: e.caption } : {}) }))
+    pictures = [...pictures, ...shown].slice(-PICTURES)
     return r
   }).catch((_$, e, next) => next(e))
 
@@ -361,6 +396,7 @@ export const register: Register = (on) => {
 
   on('turn.start', async ($, e, next) => {
     noteTurnStart(deliveredYes(e.text) && (await deliveredHeard($, e.text).catch(() => false))) // push-guard's turn word
+    pictures = []
     wrapRecap = undefined // a subagent's run raises no turn.start: this is the main loop's
     inTurn = true
     await markTurn($, 'busy').catch(() => undefined)
@@ -392,19 +428,26 @@ export const register: Register = (on) => {
     if (mine) void deliverOnce($, mine).catch(() => undefined) // answers that came in while this turn ran
     if (e.isAborted || (e.reason !== 'answer' && e.reason !== 'error')) return r
     const a = await active($).catch(() => undefined)
-    if (!a || (await silent($, a))) return r
     const q = e.reason === 'answer' ? proseQuestion(e.answer ?? '') : undefined
+    const since = (await $.clock.now()) - (e.durationMs ?? 0) - 1000
+    if (!a || (await silent($, a))) {
+      // A chat the inbox does not watch: the question is the phone's, as its dialogs and boxes are.
+      const phone = has(q) ? await phoneFor($).catch(() => undefined) : undefined
+      if (phone && has(q) && !(await nobodysChat($, phone)) && !(await askedSince($, phone, since))) {
+        await fileProse($, phone, e, q, true)
+        startPhone($)
+      }
+      return r
+    }
     // Every working turn of an enrolled chat: a plain reply with no wrap_up is a finish too (2026-11-12: a started tests session's second finish, a 6 min timeout, wrote nothing).
     // Not a turn the person typed (he is in that chat and sees it), not a /loop tick, and not a one-word reply with no recap.
     const quiet = e.reason !== 'error' && !has(recap) && (e.answer ?? '').trim().split(/\s+/u).filter(Boolean).length < 2
     const reports = turnFrom !== 'scheduled-trigger' && turnFrom !== 'composer' && turnFrom !== 'bridge' && !quiet && (await enrolled($, a))
     if (!has(q) && !reports) return r
-    const since = (await $.clock.now()) - (e.durationMs ?? 0) - 1000
-    const asked = (await openItems($, a)).some((it) => it.at >= since && it.kind !== 'card') // a card is no question and no finish
+    const asked = await askedSince($, a, since)
     if (has(q) && !asked) {
       startTimer($)
-      const tail = (e.answer ?? '').trim()
-      if ((await reasked($, a, q).catch(() => 'new')) === 'new') await newItem($, a, `turn-${e.turnId}`, { kind: 'choice', ask: q, recap: tail.length > 700 ? `…${tail.slice(-700)}` : tail, actions: [] }).catch(() => undefined)
+      await fileProse($, a, e, q, false)
     } else if (reports && !asked) {
       const started = await startedBy($, a)
       await finishReport($, a, e, recap, started || e.reason === 'error' || waitsOnPerson(e.answer ?? ''), started).catch(() => undefined)
@@ -499,6 +542,17 @@ export const register: Register = (on) => {
     return next(e)
   }).catch((_$, e, next) => next(e))
 
+}
+
+// The turn already left a dialog or a box open: its last line is not filed a second time. A card is no question and no finish.
+async function askedSince($: D, a: Chat, since: number): Promise<boolean> {
+  return (await openItems($, a)).some((it) => it.at >= since && it.kind !== 'card')
+}
+// A question asked in the text only, as a box with no buttons: the question, and the end of the reply above it.
+async function fileProse($: D, a: Chat, e: { answer?: string; turnId: string }, q: string, phone: boolean): Promise<void> {
+  const answer = (e.answer ?? '').trim(), at = answer.lastIndexOf(q)
+  const tail = (at < 0 ? answer : answer.slice(0, at)).replace(/[\s*_]+$/u, '')
+  if ((await reasked($, a, q).catch(() => 'new')) === 'new') await newItem($, a, `turn-${e.turnId}`, { kind: 'choice', ask: q, recap: tail.length > 700 ? `…${tail.slice(-700)}` : tail, actions: [], ...(phone ? { phone: true } : {}) }).catch(() => undefined)
 }
 
 // The inbox chat's own dialog (metadata.source `inbox:<id>,<id>`): when the person answers every one of those items in
@@ -765,8 +819,9 @@ async function urgentRecently($: D, a: { root: string; session: string }, now: n
 }
 
 // Watched: the inbox started it, or he named it (follow, report on), by its session id or its app id. A chat he opened
-// himself is his: nothing of it is filed, pushed or reported, and nothing goes into it (owner, 2026-11-18: «отдельно я
-// работаю... он мне никак не должен мешать»). An `auto` mark, left by the old 30-minute rule, counts for nothing.
+// himself is his: the inbox chat sees nothing of it, and no button, focus or prompt of the inbox goes into it (owner, 2026-11-18:
+// «отдельно я работаю... он мне никак не должен мешать»). Its questions still reach his phone (phoneOnly), the ones on the last
+// line too since 2026-12-23: «Мне в Telegram не приходит вообще абсолютно все, что я хочу увидеть». An `auto` mark, left by the old 30-minute rule, counts for nothing.
 async function marked($: D, root: string, ids: (string | undefined)[]): Promise<boolean> {
   for (const id of ids) {
     const m = has(id) ? await $.fs.read(`${root}/reports/on/${safe(id)}`).then(String, () => undefined) : undefined
@@ -1069,6 +1124,6 @@ export async function tick($: D): Promise<void> {
       if (now - chan.at >= 600000) chan = { at: now, yes: !/^channels: none/mu.test(((await cli($, a.dir, ['channels']).catch(() => undefined))?.stdout ?? '')) }
       channel = chan.yes
     }
-    if (channel) await cli($, a.dir, ['push', it.id]).catch(() => undefined)
+    if (channel) await cli($, a.dir, ['push', it.id], PUSH_MS).catch(() => undefined)
   }
 }

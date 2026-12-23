@@ -407,20 +407,22 @@ test('token economy: once on startup, clear, resume and compact; MAKARASTY_ECONO
     const ctx = (await $.classic.SessionStart({ source, transcript_path: '/x/t.jsonl' })).additionalContext ?? []
     expect(ctx.filter(c => c === economy)).toHaveLength(1)
   }
-  expect(economy.length).toBeLessThan(700)
+  expect(economy.length).toBeLessThan(750)
   // +150 on 2026-11-17 for the fix-at-the-source line, +210 on 11-18 for chat titles: 6/6 vs 0/6 and 12/12 vs 0/12 [M77];
   // +120 on 11-20 for bare git: 96 guard refusals of a piped commit/push in 14 days.
-  // +220 on 12-02 for the one-line-per-phase narration rule: text between tool calls was 62% of what chats showed him in 14 days [M99].
-  expect(habits).toMatch(/one short line only when the phase changes, starting with «›», in the same message as the next tool call/u)
+  // 2026-12-23: he reads only the final answer, so the one «›» line per phase (12-02 [M99]) became no text at all [M142].
+  expect(habits).toMatch(/Between tool calls write no text: the person reads only the final answer/u)
+  expect(habits).toMatch(/The final answer is the last message: commit, push, CI, cleanup and every check come before it/u)
+  expect(habits).not.toContain('›')
   // +700 on 12-07: check what can be checked, clean up, one line for the app's reminder, a shared-branch push [M100].
   expect(habits).toMatch(/«не проверено» is for what it cannot/u)
   expect(habits).toMatch(/stop the check servers and background runs you started/u)
-  expect(habits).toMatch(/reminder gets one such line/u)
+  expect(habits).toMatch(/reminder gets a few words beside the next tool call/u)
   expect(habits).toMatch(/Another chat's red test does not hold your push/u)
   // 2900 -> 3200 on 2026-12-09 for the background-run sentence (about 65 tokens a session) [M111].
   // 2026-12-11: +1,500 characters over habits, asking, findings and delivery for the owner's picks on his complaints [M122].
   // 2026-12-21: +215 for git discards, prune and a lone push: 126 guard refusals in 14 days a chat could not see coming.
-  expect(habits.length).toBeLessThan(4200)
+  expect(habits.length).toBeLessThan(4300)
   expect(habits).toMatch(/run_in_background and a kill-after limit/u)
 })
 
@@ -548,14 +550,14 @@ test('parallel: size from the code, shape picked unasked, long parts keep one ag
 
 // 2026-11-23: answers in chat with links, a file only on ask or when it cannot fit, scope as named [M88].
 test('delivery: chat answer with links, a file only on ask, scope as named', () => {
-  for (const w of [/the first line is the verdict and what is needed from the person/u, /small table/u, /markdown link \[name\]\(path\)/u, /the one they named included/u, /transcript path/u, /only when the person asks for one/u, /cannot fit a chat answer/u,
+  for (const w of [/the first line is the verdict and what is needed from the person/u, /small table/u, /a link they can click: \[name\]\(path\)/u, /a file they named or must open/u, /transcript path/u, /only when the person asks for one/u, /cannot fit a chat answer/u,
     /says what a file looks like, not that one is made/u, /advice to publish a page/u, /one named file is that file/u, /not a search of every folder/u]) expect(delivery).toMatch(w)
   // 1350 -> 1800 on 2026-12-16: the walk in the running app after mockup picks (T23).
   expect(delivery).toMatch(/walked it in the running app by your links and said ok/u)
   expect(delivery).toMatch(/A small fix never waits for that/u)
-  // 1800 -> 2150 on 2026-12-21: the dashboard shape the owner picked from six formats [M138].
-  for (const w of [/one table row/u, /было → стало/u, /bars of █ in a code block/u, /open items as a table with where each went/u, /A quick answer stays a line or two/u]) expect(delivery).toMatch(w)
-  expect(delivery.length).toBeLessThan(2150)
+  // 2026-12-23: one screen instead of the 12-21 dashboard, which kept the old length [M138] [M142]; the checks stay as a line.
+  for (const w of [/about 150 words/u, /up to six short lines or one small table \(было → стало, both columns about the same thing\), not both/u, /never a fact's limit/u, /«Чем проверено» in one or two lines/u, /then what was not checked/u, /alone on the very last line/u, /options carry the same numbers/u, /A quick answer stays a line or two/u]) expect(delivery).toMatch(w)
+  expect(delivery.length).toBeLessThan(2650)
 })
 
 test('MAKARASTY_FINDINGS=off: no line in subagents, economy alone in a main session', async ($, on) => {

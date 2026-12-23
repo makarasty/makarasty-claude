@@ -444,7 +444,7 @@ async function sendFile(cfg: Config, path: string, as0: string | null, caption: 
     try { r = await fetch(sendUrl, { method: 'POST', body: form, signal: AbortSignal.timeout(180000) }); }
     catch (e) { throw neverSent(e) ? e : await settle(e, sendUrl); }
     const o: unknown = await r.json().catch(() => null);
-    if (prop(o, 'ok') !== true) { const d = prop(o, 'description'); const err = new Error(typeof d === 'string' && d !== '' ? d : `${r.status}`); throw r.ok || r.status >= 500 ? await settle(err, sendUrl) : err; }
+    if (prop(o, 'ok') !== true) { const d = prop(o, 'description'); const err = new Error(typeof d === 'string' && d !== '' ? `${r.status} ${d}` : `${r.status}`); throw r.ok || r.status >= 500 ? await settle(err, sendUrl) : err; }
     return messageId(prop(o, 'result'));
   };
   try {

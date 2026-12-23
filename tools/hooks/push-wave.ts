@@ -12,6 +12,9 @@ import { commitPushQ, isKnownUrls, urlLines } from './push-guard.ts'
 // chat to finish gets one Stop note
 // to push everything, or, for main/master of a repository he has not yet allowed pushes to (push-repos.mts, 2026-12-11), to ask once
 // naming every commit that goes out. MAKARASTY_PUSH_WAVE=off drops it.
+// 2026-12-23: that Stop note was 263 of the 347 messages in 7 days that came after a finished answer («приходит какое-то
+// сообщение после финального вывода, это выглядит странно») [M142]. So a push that needs no word is named on the commit
+// itself, while the turn still works; the Stop note stays for a chat that ended without it.
 export const LIVE_MS = 5 * 60_000
 // A push holds the lock only while its own call runs; a lock older than this is from a chat that died mid-push.
 export const STALE_LOCK_MS = 30 * 60_000
@@ -144,6 +147,24 @@ export async function waveStop($: Dollar, e: { session_id?: string }): Promise<s
   return waveNote(branch, upstream, commits, others, await isKnownUrls($, urlLines(await git($, cwd, 'remote', 'get-url', '--push', '--all', remote))))
 }
 
+export const pushSoon = (remote: string, ref: string): string =>
+  `Committed. When it is the last commit of this task, push before the final answer, alone in its own call: \`git push ${remote} ${ref}\`. ` +
+  'A push left for the end of the turn comes under the answer as one more message.'
+
+// The push line for a commit that just went through; undefined where the push needs his word, has no upstream, or a shell would read the name.
+async function soonNote($: Dollar): Promise<string | undefined> {
+  const cwd = await $.session.cwd().catch(() => '')
+  if (cwd === '') return undefined
+  const [branch, upstream] = ((await git($, cwd, 'rev-parse', '--abbrev-ref', 'HEAD', '@{u}')) ?? '').trim().split(/\r?\n/u)
+  const cut = upstream?.indexOf('/') ?? -1
+  if (branch === undefined || upstream === undefined || cut <= 0) return undefined
+  const remote = upstream.slice(0, cut), dst = upstream.slice(cut + 1)
+  if ([remote, dst, branch].some((n) => !PLAIN_NAME.test(n))) return undefined
+  const main = dst === 'main' || dst === 'master'
+  if (main && !(await isKnownUrls($, urlLines(await git($, cwd, 'remote', 'get-url', '--push', '--all', remote))))) return undefined
+  return pushSoon(remote, branch === 'HEAD' ? `HEAD:${dst}` : branch)
+}
+
 const questionsOf = (qs: unknown): string[] => (isList(qs) ? qs : []).map((q) => (isRecord(q) ? asText(q['question']) : ''))
 const sourceOf = (meta: unknown): string => (isRecord(meta) ? asText(meta['source']) : '')
 
@@ -182,8 +203,12 @@ export const register: Register = (on) => {
     const sid = await $.session.id().catch(() => '')
     const run = async (): Promise<Awaited<ReturnType<typeof next>>> => {
       const r = await next(e)
-      if (COMMIT.test(command) && r.deny === undefined && r.isError !== true) committed.add(sid)
-      return r
+      if (!COMMIT.test(command) || r.deny !== undefined || r.isError === true) return r
+      committed.add(sid)
+      // A subagent's commit is pushed by the chat that started it.
+      if (isPush(command) || asText(field(e, 'agentId')) !== '' || (await $.env.get('MAKARASTY_PUSH_WAVE')) === 'off') return r
+      const note = await soonNote($).catch(() => undefined)
+      return note === undefined ? r : { ...r, context: [...(r.context ?? []), note] }
     }
     if (!isPush(command) || (await $.env.get('MAKARASTY_PUSH_WAVE')) === 'off') return run()
     const cwd = await $.session.cwd().catch(() => '')

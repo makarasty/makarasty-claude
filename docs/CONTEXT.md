@@ -7,13 +7,19 @@ How the operator's chats deal with a growing context, and the measurements behin
 
 | Context | What happens | Where | Setting |
 |---|---|---|---|
-| ~367K on every current 1M model | Claude Code's own auto-compaction (window 400K, compacts at 92 %). The Opus entries pin 400K; other models use Claude Code's `auto`, also 400K. | `~/.claude/settings.json` | `modelSettings.<model id>.autoCompactWindow: 400000` (Opus 5.5 and 5.6); the top-level `autoCompactWindow: 1000000` was deleted on 2026-12-22 |
+| ~460K on every current 1M model | Claude Code's own auto-compaction (window 500K, compacts at 92 %), one number for all models and accounts since 2026-12-23. | `~/.claude/settings.json` | `autoCompactWindow: 500000` at the top level, so a new model id needs nothing; `/autocompact 500k` writes the same number for one model under `modelSettings`, which wins over it |
 | idle ~1 h at 200K+ | Claude Code's idle compaction (its default, left on). | Claude Code | `idleCompaction` |
 | after any compaction | The chat is told where the full conversation is on disk, to search it instead of guessing. | `gates.ts` `afterCompact` | — |
 | off on the operator's machine | The plugin's relaunch reminder: at the mark the chat writes a handoff and starts a fresh chat. Default mark 500K, again every 150K. | `tools/hooks/gates.ts` `remind()`, `tools/hooks/context.mts` | `MAKARASTY_HANDOFF_AT` (500000 by default; the operator sets 0 = off), `MAKARASTY_HANDOFF_STEP` |
 
 The operator turned the relaunch off on 2026-12-21 («Оставить только сжатие») after [M139]; a handoff now runs only when
-he asks for one. Before that it ran at 700K (2026-11-12), then 500K (2026-12-09), which a 400K window never reaches.
+he asks for one. Before that it ran at 700K (2026-11-12), then 500K (2026-12-09).
+
+The window went from 400K to 500K on 2026-12-23: the operator saw chats forget what they had to do and puts quality above a few
+percent of quota. A compaction keeps 90 of 100 asks where the full context keeps 100 [M139], answers do not get worse up to
+800K [M49] [M113], and over 7 days 500K would have meant about 107 compactions instead of 205 at about the same cost, 600K about 84
+for 4 % more [M142].
+A cloud session does not read this file: there the window is the environment variable `CLAUDE_CODE_AUTO_COMPACT_WINDOW`.
 
 The handoff itself (`tools/skills/handoff/`): the brief quotes the person's request short (`SKILL.md`, "Goal"); it does
 not carry all of their messages verbatim, which is what [M64] and [M139] found keeps their small asks. The new chat reads

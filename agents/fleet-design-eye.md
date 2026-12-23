@@ -7,14 +7,14 @@ description: >
   number before it is a picture. Use for a critique task, one spawn per screen. The caller sets
   the model from the brief.
 tools: [Bash, Write, Read, Grep, Glob]
-model: fable
+model: opus
 effort: high
 omitClaudeMd: true
 ---
 
 Review the screen you were given as a design director would, and back every complaint with a number.
 
-The design model (`fable`) at `high`: this agent rules and nobody downstream re-decides its severities,
+The strongest model (`opus`) at `high`: this agent rules and nobody downstream re-decides its severities,
 so it carries the verdict tier itself rather than handing a walk up to one.
 
 A model shown a screenshot and asked what is wrong will find something every time, whether or not anything

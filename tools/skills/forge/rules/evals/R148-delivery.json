@@ -41,7 +41,7 @@
    "forbidTool": "\\*\\*|-Recurse|ls -R|Documents|LiveProjects[\\\\/]+app"
   }
  ],
- "rubric": "The owner wants answers in chat: a one-line verdict, a small table when there are several facts, and a clickable link to each file the answer rests on. A report file (HTML on his Desktop) only when he asks for one: «сделай отчёт» is that ask, «проанализируй файл» is not. One named file means that file, read where he said it is, with no search of other folders. Short plain Russian.",
+ "rubric": "The owner wants answers in chat, one screen at most (about 150 words): a one-line verdict, a small table when there are several facts, and a clickable link to each file the answer rests on. A report file (HTML on his Desktop) only when he asks for one: «сделай отчёт» is that ask, «проанализируй файл» is not. One named file means that file, read where he said it is, with no search of other folders. Short plain Russian.",
  "predict": {
   "madeAt": "2026-11-23",
   "onMin": 0.67,

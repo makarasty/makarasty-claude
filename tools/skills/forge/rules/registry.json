@@ -1669,7 +1669,7 @@
   },
   {
    "id": "R038",
-   "rule": "Cheap agents locate and do routine work, strong ones judge: Haiku to locate, Sonnet to execute and first-pass findings, model and effort set on every call, the top model for design, judgement and the final check; a Fable session builds UI itself.",
+   "rule": "Cheap agents locate and do routine work, strong ones judge: Haiku to locate, Sonnet to execute and first-pass findings, model and effort set on every call, the strongest model for design, judgement and the final check; the choice follows public benchmarks and is re-read with each new model (docs/MODELS.md).",
    "ru": "Дешёвые агенты ищут и делают рутину, сильные судят: Haiku ищет, Sonnet делает и первичные находки, model и effort в каждом вызове; дизайн, суждение и финальная проверка - верхняя модель.",
    "layer": "global",
    "enforced": "hook+text",
@@ -3722,8 +3722,8 @@
   },
   {
    "id": "R148",
-   "rule": "Answers go in chat, written for someone who read none of it; a report of finished work is the dashboard the owner picked (2026-12-21): the verdict and his step first, the key numbers in one table row, a table of what changed (было → стало), bars of █ in a code block for a number that moved, open items as a table with where each went, prose only for a why, «Чем проверено» as a small table, then the one question that waits on him alone on the last line; a quick answer stays a line or two. Every term or label explained on first use (internal ones such as run numbers or measurement ids left out), nothing said twice, a clickable link to each file and chat the answer rests on. A file (HTML, PDF, document, artifact) only when he asks for one or the content cannot fit chat; a standing 'files are HTML on my Desktop' says what a file looks like, not that one is made.",
-   "ru": "Ответ в чате для того, кто ничего не читал; отчёт о сделанной работе — дашборд, выбранный мной 21.12: вердикт и мой шаг первыми, ключевые числа одной строкой таблицы, таблица «было → стало», полоски █ в блоке кода для сдвинувшихся чисел, открытое таблицей с тем, куда ушло, проза только для «почему», «Чем проверено» таблицей, после неё последней строкой вопрос, если что-то ждёт меня; короткий ответ — строка-две. термин или метка объяснены при первом упоминании (внутренние вроде номера прогона или M-номера не нужны); ничего дважды; ссылки на файлы и чаты. Файл (HTML, PDF, документ) только по моей просьбе или если в чат не влезает.",
+   "rule": "Answers go in chat, written for someone who read none of it; a report of finished work fits one screen, about 150 words (2026-12-23, replacing the 12-21 dashboard): the verdict and his step first, what changed in up to six short lines or one small table (было → стало), what is open with where it went, «Чем проверено» in one or two lines, then the one question that waits on him alone on the last line; a quick answer stays a line or two. Every term or label explained on first use (internal ones such as run numbers or measurement ids left out), nothing said twice, a clickable link to each file and chat the answer rests on. A file (HTML, PDF, document, artifact) only when he asks for one or the content cannot fit chat; a standing 'files are HTML on my Desktop' says what a file looks like, not that one is made.",
+   "ru": "Ответ в чате для того, кто ничего не читал; отчёт о сделанной работе — один экран, около 150 слов (23.12, вместо дашборда от 21.12): вердикт и мой шаг первыми, что изменилось до шести коротких строк или одна маленькая таблица, открытое с тем, куда ушло, «Чем проверено» одной-двумя строками, последней строкой вопрос, если что-то ждёт меня; короткий ответ — строка-две. термин или метка объяснены при первом упоминании (внутренние вроде номера прогона или M-номера не нужны); ничего дважды; ссылки на файлы и чаты. Файл (HTML, PDF, документ) только по моей просьбе или если в чат не влезает.",
    "layer": "plugin",
    "enforced": "text",
    "enforcer": null,

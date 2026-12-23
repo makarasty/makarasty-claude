@@ -84,7 +84,9 @@ anyone else. One setup serves every account that shares this config dir. `test` 
   reopening, or setup connecting Telegram.
 - **inbox questions** - a question nobody answered comes to Telegram: after 2 minutes in a chat the inbox watches;
   in any other chat, the inbox on or off, after 5 minutes (`MAKARASTY_PHONE_ASK=<minutes>` changes it, `off` turns it
-  off; a dialog and a wrap_up box, with no timer or poll while none is open). The
+  off; a dialog, a wrap_up box and a question on the last line of a reply, with no timer or poll while none is open).
+  Pictures the chat showed with `SendUserFile` in that turn (the last 4) come before the question, numbered;
+  `MAKARASTY_PHONE_PICTURES=off` keeps them here. Sent, skipped or failed, and why: `telegram/push.jsonl`. The
   asking chat's title above, the question bold, "project · kind · age" under it, a button per option and "❔ Подробнее" (a plain explanation,
   written only when tapped). A tap, a reply, or a plain next message that answers it does; a message ending in "?"
   asks the inbox about it. Several questions come one message each, with "⏭ Later" on each; a multi-select one ticks,
@@ -116,8 +118,8 @@ If a send prints `did not confirm`, the message may have arrived: never send it 
 His taps and messages count as his word, like typing. Details and edge cases: `docs/TELEGRAM.md` in the plugin
 repository.
 
-What leaves the machine for Telegram: these lines, the inbox question with its options, the explanation he asks
-for, the inbox's answers to him, and the files and screenshots he asks for. Never a chat's transcript.
+What leaves the machine for Telegram: these lines, the inbox question with its options, the end of the reply it closes
+(up to 700 characters) and the pictures shown with it, the explanation he asks for, the inbox's answers to him, and the files and screenshots he asks for. Never a chat's whole transcript.
 
 `/clear` drops this chat's marker: the person is at the screen. Closing the chat, or a crash, keeps it.
 

@@ -89,7 +89,7 @@ test('hook: a risky line is saved for before it runs, a safe one is not, and a f
 })
 
 test('hook: git commit is saved for when a pre-commit hook exists (8edf5ce2, 2026-12-02), and not when none does', async ($, on) => {
-  mock.env(on, { TEMP: '/tmp' })
+  mock.env(on, { TEMP: '/tmp', MAKARASTY_PUSH_WAVE: 'off' }) // push-wave asks git for the branch after a commit; only the snapshot's own calls count here
   on('session.id', () => ({ value: 's1' }))
   on('session.cwd', () => ({ value: '/commitrepo' }))
   mock.clock(on, { now: 1_000_000 })

@@ -3,7 +3,7 @@ description: "Astra and the other GPT models of OpenAI's Codex: second opinion o
 argument-hint: [what to check, hear or watch, or the picture to draw]
 ---
 
-Astra is OpenAI's strongest model, on the level of Fable, and runs on the person's ChatGPT plan, a usage pool apart from
+Astra is OpenAI's strongest model and runs on the person's ChatGPT plan, a usage pool apart from
 Claude's. The owner wants her used often, for the calls where a strong second judgement pays, because that pool is small
 (2026-12-17). She judges; Claude explores the repo, builds and tests.
 

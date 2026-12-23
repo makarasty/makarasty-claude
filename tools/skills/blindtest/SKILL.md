@@ -52,7 +52,7 @@ to finish.
 
 ## 2. Judge
 
-On the top model of the chat (`fable`, else `opus`), which also writes the proposals and makes the edits.
+On `opus`, which also writes the proposals and makes the edits.
 
 1. Check every quote a user gave against the page (`document.body.innerText.includes(...)`); a quote that
    is not there is dropped. Check each `done` against the task's done-looks-like; a wrong end screen is

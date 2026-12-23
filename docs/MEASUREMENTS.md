@@ -3108,3 +3108,23 @@ not kept.
 - **Limits:** a phrase list, one reader, not blind; finals include test and subagent-like chats, so rates per real chat differ. Whether
   the app draws buttons under a last-line question was not checked.
 - **Rule:** `turn-end.ts`; `gates.ts` `delivery` (R035, R148). Status: current.
+
+## M142 — Messages after the answer, the text between steps, the size of the window, answers of one screen (2026-12-23)
+- **Why:** the owner: chats forget at 400K; «огромная простыня текста»; the text between steps is read by nobody; messages after the
+  final answer look odd.
+- **Method:** a read-only script over the main transcripts of 7 days (797 desktop chats, headless test chats in the app included).
+- **After the answer:** 347 turns were started by this plugin's own refusal at the turn's end, against 1,092 by a person: 263 the
+  push note (push-wave, incl. 18 behind his last message), 35 unseen labels (204-394 words each), 22 findings without a
+  destination, 27 the rest. 1,509 more turns were started by a task notice.
+- **Between steps:** 1,887 text blocks, 33,024 words, 957 of them starting with «›». Output of all kinds is 13 % of the cost, so the gain
+  of dropping them is reading, not quota.
+- **Window:** 205 compactions, median at 368.7K, leaving 61.8K. The same calls replayed with a compaction at 460K (a 500K
+  window): 107 and no more cost (-1.5 %, within the error); at 552K (600K): 84 and 4.2 % more by list prices. An estimate: growth after a compaction is taken as it was, cache misses are not modelled.
+- **One screen:** six real finals (549-855 words) rewritten by Opus from their facts under the new `delivery` text: 4,180 words to 1,532,
+  63 % less, 231-269 each. A judge (Opus, high, his must-haves as a list) preferred
+  the short one in 5 of 6 (the sixth depended on what he had asked), but 4 of 6 had lost something he would act on. Round 2, after the line
+  "shorten the method, never a fact's limit", on six other finals: the judge preferred the short one 6 of 6, 1 of 6 lost something (a raised
+  test limit). The four plain reports among them: 2,436 words to 1,290, 47 % less, 289-374 each, so above the 250 asked for.
+- **Limits:** one writer, one judge, one run; rewritten from a finished answer, not from a live chat.
+- **Rule:** `gates.ts` `delivery` and `habits`, `push-wave.ts` `pushSoon`, `autoCompactWindow` 500000. To check on live chats after a week:
+  median length of finals and messages after the answer. Status: current.

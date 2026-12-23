@@ -4,7 +4,7 @@ import type { On, ToolCallResult } from 'claude-code'
 import { render, sourceTag } from '../skills/inbox/core.mts'
 import { MESSAGE as PUSH_MESSAGE } from './push-guard.ts'
 import { asText, must } from './narrow.mts'
-import { noReason, promptInput, answersOf, parsed, itemOf } from './test-events.ts'
+import { noReason, promptInput, turnInput, answersOf, parsed, itemOf } from './test-events.ts'
 
 // The world beneath the inbox hook: one disk shared by chat A and the inbox (the CLI's answer and done are played on it),
 // a dialog that answers only when the test says so, and every prompt the hook submits.
@@ -13,7 +13,7 @@ const plain = (p: string): string => p.replace(/^[A-Za-z]:/u, '').replaceAll('\\
 const Q = 'Какую базу взять для отчётов?'
 const QUESTIONS = [{ question: Q, header: 'База', multiSelect: false, options: [{ label: 'Postgres', description: 'та, что уже в проекте' }, { label: 'SQLite', description: 'файл рядом с отчётом' }] }]
 
-function world(on: On, o: { on?: boolean; session?: string; self?: string; children?: string[]; now?: number; noChannel?: boolean; watched?: boolean; env?: Record<string, string>; failWrite?: (path: string) => boolean; dropPrompt?: () => boolean; explained?: () => number } = {}) {
+function world(on: On, o: { on?: boolean; session?: string; self?: string; children?: string[]; now?: number; noChannel?: boolean; watched?: boolean; env?: Record<string, string>; failWrite?: (path: string) => boolean; dropPrompt?: () => boolean; explained?: () => number; fileFails?: boolean } = {}) {
   const disk = new Map<string, string>()
   if (o.on !== false) disk.set('/cfg/makarasty/inbox.on', 'x')
   if (o.watched !== false) disk.set('/cfg/makarasty/inbox/reports/on/local_aaaa', '2026-11-18T00:00:00Z') // he named it (follow); his own chats are not watched
@@ -68,6 +68,7 @@ function world(on: On, o: { on?: boolean; session?: string; self?: string; child
       dialog.shown++
       return new Promise<ToolCallResult>((r, j) => { answerDialog = r; next.signal.addEventListener('abort', () => { dialog.closed++; j(new Error('closed')) }) })
     }
+    if (e.tool === 'SendUserFile' && o.fileFails === true) return { isError: true, result: 'no such file' }
     if (e.tool === 'mcp__ccd_session__start_session') return { result: 'Proposed "Чистка логов" (task_id: task_ab12cd34)' }
     return { result: 'Shown in the next-step box.' }
   })
@@ -544,6 +545,91 @@ test('phone ask, inbox on and the chat not watched: a phone item', async ($, on)
   const call = $.tool.call({ tool: 'AskUserQuestion', questions: QUESTIONS, tool_use_id: 'p6' })
   await w.until(() => w.items().length === 1 && w.dialog.shown === 1, 'filed')
   expect(must(w.items()[0]).phone).toBe(true)
+  w.answerDialog({ result: { questions: QUESTIONS, answers: { [Q]: 'Postgres' } } })
+  await call
+})
+
+// 2026-12-23: 76 questions in 7 days stood on the last line of a reply only, and none of them reached his phone.
+test('phone ask: a question on the last line of a chat nobody watches goes to Telegram after 5 min, once, and his typing closes it', { timeoutMs: 20000 }, async ($, on) => {
+  const w = world(on, { watched: false })
+  w.disk.set('/cfg/makarasty/notify.json', TG)
+  on('turn.complete', (_$, e) => ({ text: e.answer }))
+  await $.turn.complete(turnInput('Логи починил.\n\nОстался временный лог, 32 байта. Удалить его?'))
+  expect(w.items().map((i) => [i.kind, i.ask, i.phone, i.actions])).toEqual([['choice', 'Удалить его?', true, []]])
+  expect(must(w.items()[0]).recap).toBe('Логи починил.\n\nОстался временный лог, 32 байта.')
+  for (let i = 0; i < 19; i++) await w.clock.advance(15000)
+  expect(pushes(w)).toEqual([])
+  await w.clock.advance(15000)
+  await w.until(() => pushes(w).length === 1, 'pushed')
+  await $.prompt.submit(promptInput({ text: 'удали', origin: { kind: 'composer' } }))
+  await w.until(() => w.cli.some((c) => c[0] === 'done' && c[1] === 'chatA~turn-t1'), 'closed by his typing')
+})
+
+test('phone ask: no last-line item for a subagent, a statement, a fleet worker, the headless Telegram turn, or beside an open box; a coordinator has one', async ($, on) => {
+  const env: Record<string, string> = {}
+  const w = world(on, { on: false, env })
+  w.disk.set('/cfg/makarasty/notify.json', TG)
+  on('turn.complete', (_$, e) => ({ text: e.answer }))
+  await $.turn.complete(turnInput('Удалить?', { agentId: 'a1' }))
+  await $.turn.complete(turnInput('Готово, тесты зелёные.'))
+  w.disk.set('/cfg/makarasty/fleet-sessions/chatA', '/work/.fleet/r1\n')
+  w.disk.set('/work/.fleet/r1/chips/chatA', '03')
+  await $.turn.complete(turnInput('Взять следующую задачу?'))
+  expect(w.items()).toEqual([])
+  w.disk.delete('/work/.fleet/r1/chips/chatA') // the coordinator registers no chip
+  await $.tool.call({ tool: 'mcp__ccd_turn__wrap_up', ask: 'Запушить ветку?', recap: 'Готово.', actions: [{ label: 'Да' }], tool_use_id: 'w5' })
+  await $.turn.complete(turnInput('Запушить ветку в master?'))
+  expect(w.items().map((i) => i.id)).toEqual(['chatA~w5'])
+  await w.clock.advance(60000)
+  await $.turn.complete(turnInput('Все задачи закрыты. Собрать отчёт?', { turnId: 't2' }))
+  expect(w.items().map((i) => i.id)).toEqual(['chatA~w5', 'chatA~turn-t2'])
+})
+
+test('phone ask: the headless Telegram turn files no last-line question', async ($, on) => {
+  const w = world(on, { on: false, env: { MAKARASTY_TG_TURN: '1' } })
+  w.disk.set('/cfg/makarasty/notify.json', TG)
+  on('turn.complete', (_$, e) => ({ text: e.answer }))
+  await $.turn.complete(turnInput('Прислать ещё?'))
+  expect(w.items()).toEqual([])
+})
+
+test('phone ask: a muted chat files nothing, and the skip is handed to the push log', async ($, on) => {
+  const w = world(on, { on: false })
+  w.disk.set('/cfg/makarasty/notify.json', TG)
+  w.disk.set('/cfg/makarasty/inbox/muted/local_aaaa', 'x')
+  on('turn.complete', (_$, e) => ({ text: e.answer }))
+  await $.turn.complete(turnInput('Удалить его?'))
+  await w.until(() => w.cli.length === 1, 'logged')
+  expect([w.items(), w.cli]).toEqual([[], [['skipped', 'chatA', 'the chat is muted']]])
+})
+
+const show = (files: string[], more: { caption?: string; agentId?: string } = {}) => ({ tool: 'SendUserFile' as const, files, status: 'normal' as const, tool_use_id: 'f1', ...more })
+test('phone ask: the pictures shown in the turn go with its question, the last four, absolute; the next turn starts with none', async ($, on) => {
+  const w = world(on, { on: false })
+  w.disk.set('/cfg/makarasty/notify.json', TG)
+  on('turn.start', (_$, e) => ({ turnId: e.turnId }))
+  on('turn.complete', (_$, e) => ({ text: e.answer }))
+  await $.tool.call(show(['C:\\shots\\old.png', 'C:/shots/a.PNG', 'notes.html']))
+  await $.tool.call(show(['shots/b.jpg', '/tmp/c.webp', 'd.jpeg'], { caption: 'карточки' }))
+  await $.tool.call(show(['C:/shots/sub.png'], { agentId: 'a1' })) // a subagent's is not shown to him by this chat
+  await $.turn.complete(turnInput('Какой вариант взять?'))
+  const cap = { caption: 'карточки' }
+  expect(must(w.items()[0]).pictures).toEqual([{ path: 'C:/shots/a.PNG', caption: undefined }, { path: 'C:\\work\\reports-app/shots/b.jpg', ...cap }, { path: '/tmp/c.webp', ...cap }, { path: 'C:\\work\\reports-app/d.jpeg', ...cap }])
+  await $.turn.start({ text: 'дальше', turnId: 't2' })
+  await $.tool.call({ tool: 'mcp__ccd_turn__wrap_up', ask: 'Запушить ветку?', recap: 'Готово.', actions: [{ label: 'Да' }], tool_use_id: 'w6' })
+  expect(must(w.items().find((i) => i.id === 'chatA~w6')).pictures).toBeUndefined()
+})
+
+test('phone ask: a picture goes with a dialog too; one the tool refused does not', async ($, on) => {
+  const o = { on: false, fileFails: true }
+  const w = world(on, o)
+  w.disk.set('/cfg/makarasty/notify.json', TG)
+  await $.tool.call(show(['C:/shots/no.png']))
+  o.fileFails = false
+  await $.tool.call(show(['C:/shots/yes.png']))
+  const call = $.tool.call({ tool: 'AskUserQuestion', questions: QUESTIONS, tool_use_id: 'p7' })
+  await w.until(() => w.items().length === 1 && w.dialog.shown === 1, 'filed')
+  expect(must(w.items()[0]).pictures?.map((p) => p.path)).toEqual(['C:/shots/yes.png'])
   w.answerDialog({ result: { questions: QUESTIONS, answers: { [Q]: 'Postgres' } } })
   await call
 })

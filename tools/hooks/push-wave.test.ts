@@ -1,7 +1,7 @@
 import { expect, mock, test } from 'claude-code/testing'
 import type { Engine } from 'claude-code/testing'
 import type { On } from 'claude-code'
-import { LIVE_MS, OLD_MS, STALE_LOCK_MS, encode, hold, waveNote } from './push-wave.ts'
+import { LIVE_MS, OLD_MS, STALE_LOCK_MS, encode, hold, pushSoon, waveNote } from './push-wave.ts'
 import { turnOpen } from './turn-open.mts'
 import { commitPushQ } from './push-guard.ts'
 import { asText, field } from './narrow.mts'
@@ -107,6 +107,28 @@ test('the last chat that committed is sent to push every unpushed commit, once p
   expect(note).toContain('`git push origin feature`')
   expect(files.get('/work/app/.git/makarasty-push-wave')).toBe('aaaaaaaa1111')
   expect(await stop($)).toBeUndefined() // the same HEAD: the wave was already sent
+})
+
+// 2026-12-23: the Stop note came under a finished answer 263 times in 7 days, so the push is named on the commit itself [M142].
+test('a commit says to push before the final answer where no word is needed; not on a new master, a subagent, a commit that pushes, or the switch', async ($, on) => {
+  const o: World = { commits: [C1] }
+  const files = world(on, o)
+  const notes = async (more: Record<string, unknown> = {}): Promise<unknown> => field(await $.tool.call({ tool: 'Bash', command: 'git commit -m x -- a.ts', ...more }), 'context') ?? []
+  expect(await notes()).toEqual([pushSoon('origin', 'feature')])
+  expect(await notes({ command: 'git commit -m x -- a.ts && git push origin feature' })).not.toContain(pushSoon('origin', 'feature'))
+  expect(await notes({ agentId: 'a1' })).toEqual([])
+  o.branch = 'master'
+  o.url = 'https://github.com/Owner/App.git'
+  expect(await notes()).toEqual([])
+  files.set('/home/.claude/makarasty/push-repos/github.com%2Fowner%2Fapp.json', '{}')
+  expect(await notes()).toEqual([pushSoon('origin', 'master')])
+  o.branch = 'x;rm'
+  expect(await notes()).toEqual([])
+})
+
+test('MAKARASTY_PUSH_WAVE=off: a commit carries no push line', async ($, on) => {
+  world(on, { commits: [C1], env: { MAKARASTY_PUSH_WAVE: 'off' } })
+  expect(field(await $.tool.call({ tool: 'Bash', command: 'git commit -m x -- a.ts' }), 'context') ?? []).toEqual([])
 })
 
 test('a push to master is asked once, naming the commits', async ($, on) => {

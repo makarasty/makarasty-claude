@@ -32,7 +32,10 @@ export type Item = {
   context?: string | undefined; explain?: string | undefined; host?: string | undefined; account?: string | undefined; found?: string | undefined
   // A phone-only ask (inbox off, or a chat it does not watch): Telegram only, never the inbox chat.
   phone?: boolean | undefined
+  // What the chat showed him in the turn of the question (SendUserFile): sent to the phone before it, numbered from 1.
+  pictures?: Picture[] | undefined
 }
+export type Picture = { path: string; caption?: string | undefined }
 export type Answer = { id: string; at: number; by: 'inbox' | 'chat'; answers?: Record<string, string> | undefined; choice?: string | undefined; standing?: boolean | undefined }
 
 // The p50 wait is 3.0 min: most asks are answered in the chat before this.
@@ -390,6 +393,7 @@ const optionsOf = (x: unknown): Option[] | undefined => (Array.isArray(x) ? x.fi
 export const questionsOf = (x: unknown): Question[] | undefined => (Array.isArray(x)
   ? x.filter(isRec).map((q): Question => ({ question: textOr(q['question']), header: text(q['header']), options: optionsOf(q['options']), multiSelect: typeof q['multiSelect'] === 'boolean' ? q['multiSelect'] : undefined }))
   : undefined)
+const picturesOf = (x: unknown): Picture[] | undefined => (Array.isArray(x) ? x.filter(isRec).flatMap((p) => (typeof p['path'] === 'string' ? [{ path: p['path'], caption: text(p['caption']) }] : [])) : undefined)
 /** A typed copy of an item file, or undefined when it is not one (no id, at, cwd or a known kind). */
 export function toItem(x: unknown): Item | undefined {
   if (!isItem(x)) return undefined
@@ -398,7 +402,7 @@ export function toItem(x: unknown): Item | undefined {
     id: x.id, kind: x.kind, at: x.at, cwd: x.cwd, session: textOr(r['session']), chat: textOr(r['chat']), questions: questionsOf(r['questions']), ask: text(r['ask']),
     actions: Array.isArray(r['actions']) ? r['actions'].filter((a): a is string => typeof a === 'string') : undefined, recap: text(r['recap']), title: text(r['title']), brief: text(r['brief']),
     background: text(r['background']), taskId: text(r['taskId']), context: text(r['context']), explain: text(r['explain']), host: text(r['host']),
-    account: text(r['account']), found: text(r['found']), phone: r['phone'] === true,
+    account: text(r['account']), found: text(r['found']), phone: r['phone'] === true, pictures: picturesOf(r['pictures']),
   }
 }
 /** A typed copy of a report file, or undefined when it has no id or at. */

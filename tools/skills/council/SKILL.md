@@ -1,5 +1,5 @@
 ---
-description: "Fable, Opus and Astra (GPT) judge one plan, decision, screen or work alone, then one verdict. Only when asked. council, all the models / консилиум, собери консилиум, пусть все модели посмотрят. Not one opinion (kaguya, codex), attacks (redteam), diff bugs (review)."
+description: "Opus, Sonnet and Astra (GPT) judge one plan, decision, screen or work alone, then one verdict. Only when asked. council, all the models / консилиум, собери консилиум, пусть все модели посмотрят. Not one opinion (kaguya, codex), attacks (redteam), diff bugs (review)."
 argument-hint: [what to judge: nothing for the latest work | a plan, file, screen or question] [--fix]
 ---
 
@@ -20,7 +20,7 @@ anything starts that her seat will be empty and when it frees, so the person can
 | Seat | How | Its side, beside the whole question |
 |---|---|---|
 | Opus | `Agent`, `subagent_type: Explore`, `model: "opus"`, `effort: "high"` | Does it hold against what is really there: it opens the code, the data, the docs |
-| Fable | the same with `model: "fable"` | Is it the right thing: a simpler shape, the assumption it rests on, what is missing |
+| Sonnet | the same with `model: "sonnet"` | Is it the right thing: a simpler shape, the assumption it rests on, what is missing |
 | Astra | `node "${CLAUDE_SKILL_DIR}/../codex/codex.mts" ask --from <brief> --effort high`, in the background; `--image` for a screen | What happens in use: the person in front of it, the odd case, half a year later |
 
 Change a side when the target asks for it (a screen: first glance of a newcomer, the craft, the fit with the rest of the app).
@@ -42,7 +42,7 @@ refuted (by what), or it stays open (what would settle it). Do not count votes: 
 point only one seat saw that holds is what the council was called for.
 
 **One more round, only for a disagreement that changes the decision** and that the sources do not settle: give each seat the
-opposing argument without its author and ask whether it holds its pick, and why. Opus and Fable by `SendMessage`, Astra
+opposing argument without its author and ask whether it holds its pick, and why. Opus and Sonnet by `SendMessage`, Astra
 by a new `ask` with both arguments. Then decide. No rounds for a score: repeated scoring did not converge [M83].
 
 ## 4. With `--fix`

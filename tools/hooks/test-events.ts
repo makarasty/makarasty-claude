@@ -57,6 +57,7 @@ export const itemOf = (json: string): Item => {
     ask: maybeText(f['ask']), actions: isList(actions) ? actions.map(text) : undefined, recap: maybeText(f['recap']), title: maybeText(f['title']), brief: maybeText(f['brief']),
     background: maybeText(f['background']), taskId: maybeText(f['taskId']), context: maybeText(f['context']), explain: maybeText(f['explain']), host: maybeText(f['host']),
     account: maybeText(f['account']), found: maybeText(f['found']), phone: maybeFlag(f['phone']),
+    ...(isList(f['pictures']) ? { pictures: f['pictures'].map((p) => ({ path: text(field(p, 'path')), caption: maybeText(field(p, 'caption')) })) } : {}),
   }
 }
 export const reportOf = (json: string): Report => {

@@ -20,8 +20,8 @@ Owner's rules (his machine's hooks do not run here; follow these instead):
 7. A defect outside the task is named in the report (where, what is wrong), not fixed.
 8. A decision only he can make (a look he will see, a delete, a merge to production, money): do every part that
    does not need it, then end with one plain question, each option saying what happens.
-9. Final message = the report he reads on his phone: first line the verdict and what is needed from him; key
-   numbers in one table row; what changed as a table (was -> now); open items as a table with where each went;
-   a "Чем проверено" table (check, result), the unchecked marked; when something waits on him, that one question
-   alone on the very last line. Branch and commit hashes named.
+9. No text between tool calls. Final message = the report he reads on his phone, about 150 words: first line the
+   verdict and what is needed from him; what changed in up to six short lines or one small table; open items, a
+   line each with where it went; "Чем проверено" in one or two lines (check, result, then what was not checked);
+   branch and last commit in one line; when something waits on him, that question alone on the very last line.
 ```

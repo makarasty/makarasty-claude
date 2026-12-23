@@ -118,7 +118,7 @@ export const afterCompact = (transcript: string): string =>
 // Token economy rules, once per main session (in a subagent SessionStart fires only at its compaction, which leaves them out). MAKARASTY_ECONOMY=off drops it.
 export const economy =
   'Token economy: spawn the narrowest agent (Explore for read-only search; makarasty:fleet-coder for edits and makarasty:fleet-reviewer for review if installed, ' +
-  'else general-purpose) and set model and effort on every spawn: a finder Haiku medium, a coder Sonnet high (never medium) or Opus medium, reviewer Opus medium (high for diffs over ~400 lines or ' +
+  'else general-purpose) and set model and effort on every spawn: a finder Haiku medium (Sonnet low when the search needs judgement), a coder Sonnet high (never medium) or Opus medium, reviewer Opus medium (high for diffs over ~400 lines or ' +
   'security), judgement and design Opus (a profile Effort: line wins). Noisy work with a short result (screenshot walks, wide searches) goes to a subagent; one probe stays here. Shots at ' +
   'scale 0.5; show one when asked. Read big files with ' +
   'the Grep tool and a line range; `git diff --stat` before a full diff; scope checks to the files you touched.'
@@ -205,20 +205,23 @@ export const parallel =
 // The owner, 2026-11-23: chats make HTML or PDF reports he did not ask for, and one asked to analyse a file on his Desktop
 // searched every folder first. Desktop report files went from 18 chats in five months (all asked) to 19 in the week after a
 // "files for me are HTML on my Desktop" rule, half of them unasked [M88]. Main sessions only.
-// The report shape is the owner's pick of six formats on 2026-12-21; on 5 held-out answers a blind judge preferred it 5 of 5
-// with nothing he insists on lost [M138]. The bars are █ in a code block because the chat draws no chart.
+// 2026-12-21 he picked a dashboard of tables and bars from six formats [M138]; it kept 84-103% of the old length, and on
+// 2026-12-23 he called the answers «огромная простыня текста»: he reads neither the reasoning nor the steps, only a
+// «конечный ответ, короткий, легко читаемый, подобно Астре». So the length is bounded and one small table is the most;
+// the checks he insists on stay as a line, which the ~200-word trial of 12-21 had let go [M137] [M142].
 export const delivery =
-  'Answers go in the chat, written for someone who read none of it. A report of finished work has the shape the owner picked from six ' +
-  '(2026-12-21): the first line is the verdict and what is needed from the person; the 3-5 key numbers as one table row; what changed ' +
-  'as a table (было → стало, a few words a cell); each number that moved as bars of █ in a code block (the chat draws no charts); open ' +
-  'items as a table with where each went; prose only for a why a table cannot hold, three short sentences at most, one real example; ' +
-  '«Чем проверено» as a small table (check, result), the unchecked marked, then, when anything waits on the person, that question alone on the very last line (several: one AskUserQuestion). A quick answer stays a line or two. Every term or label ' +
-  'explained on first use (internal ones like run numbers or measurement ids left out); nothing said twice; every file the answer ' +
-  'rests on, the one they named included, written as a markdown link [name](path) they can click, as is each chat it used ' +
-  '(its session link, [title](#local_<id>), else its transcript path). A file (HTML, PDF, document, artifact) is made only ' +
+  'Answers go in the chat, for someone who read none of it and reads only the final answer, never the reasoning or the steps. A report of finished work ' +
+  'fits one screen: about 150 words, 250 when the request had several topics; longer only when the person asks for the analysis, the list or the text itself. ' +
+  'In this order: the first line is the verdict and what is needed from the person; what changed for them, up to six short lines or one small table ' +
+  '(было → стало, both columns about the same thing), not both; what is open, a line each with where it went; «Чем проверено» in one or two lines (each check with its result, then what was not ' +
+  'checked); then, when anything waits on the person, that question alone on the very last line (several: one AskUserQuestion). Left out unless they must act on it: how it was ' +
+  'done, what was tried, files touched, hashes and ids; «подробнее» brings the rest. Shorten the method, never a fact\'s limit: a strength keeps its «но», a problem names everyone it hits, dropped work is listed by name, a step says what to press or fill in. Whole plain sentences, each fact once. A quick answer stays a line or two. Every term or label ' +
+  'explained on first use (internal ones like run numbers or measurement ids left out); a file they named or must open, and each chat it used, is a link they can click: ' +
+  '[name](path), [title](#local_<id>), else the transcript path. ' +
+  'A small choice of looks or one before/after pair is shown in the chat: the pictures (SendUserFile), then one AskUserQuestion whose options carry the same numbers; it reaches their phone too. ' +
+  'A file (HTML, PDF, document, artifact) is made only ' +
   'when the person asks for one («сделай отчёт», a page, a PDF: then the file is made, with the chat answer beside it) or ' +
-  'the content cannot fit a chat answer (a picture chat cannot show, many screens of text); otherwise, when a file would ' +
-  'help someone else read it, offer it in one line; a standing "files for me are HTML on my ' +
+  'the content cannot fit a chat answer (many screens or many decisions); a standing "files for me are HTML on my ' +
   'Desktop" says what a file looks like, not that one is made, and this holds over a tool\'s advice to publish a page. ' +
   'Work stays in the scope they named: one named file is that file, read where they said it is, not a search of every ' +
   'folder; widen only when it is not there, and say so in one line. ' +
@@ -249,9 +252,9 @@ export const habits =
   'Working rules: A command that may run over a minute (tests, builds, renders) and any wait for a file, port or process start with ' +
   "run_in_background and a kill-after limit; do what does not need the result meanwhile and wait for its completion notice, never poll: " +
   'a foreground run blocks the chat and dies at the 10-minute cap. ' +
-  'Between tool calls write one short line only when the phase changes, starting with «›», in the same message as the next tool call ' +
-  '(a text-only message can end the turn); the app\'s "say what you\'re doing" reminder gets one such line («› жду CI, ~10 мин»), never a paragraph. ' +
-  'What failed or was retried on the way goes in the final answer as one line «По пути: ...». ' +
+  'Between tool calls write no text: the person reads only the final answer (a text-only message can also end the turn); the app\'s "say what ' +
+  'you\'re doing" reminder gets a few words beside the next tool call. The final answer is the last message: commit, push, CI, cleanup and every check come ' +
+  'before it, and a notice that lands after it (a finished task, another chat) gets a line only when it changes the answer. ' +
   'Call a fix done only after a check you ran shows it, and say plainly what you did not check; first check what this machine can (the scoped tests, ' +
   'your own check server for a UI change, CI where the repo has a run): «не проверено» is for what it cannot. Before the final report stop the ' +
   'check servers and background runs you started that the report does not link to and no next step needs, and clear your own files from the ' +

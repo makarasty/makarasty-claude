@@ -11,8 +11,12 @@ guessing. Long is fine when it explains; a short text that needs your hidden con
 
 - **Chat text** is the default for an answer in the conversation: a one-line verdict, a small table for several facts,
   a link to each file and chat it rests on. Sections 2 and 4 apply there too.
+- **A small look is chat too**: a choice of 2-4 looks of one screen or element, or one before/after pair. Send the pictures
+  with `SendUserFile` (`display: "render"`, one file per look, in order), then one AskUserQuestion whose options start with
+  the pictures' numbers («1. ...», «2. ...»). Unanswered, both reach his Telegram, the pictures numbered the same way. Never
+  real patient or client data on such a picture.
 - **A page** when the person asks for one (a report, «отчёт», a file, page, HTML or PDF), or when the answer cannot
-  fit chat: a picture chat cannot show, or many screens of text. A plan or an instruction for later is chat text
+  fit chat: many screens or many decisions, a clip or a chart, or many screens of text. A plan or an instruction for later is chat text
   unless they ask for its page.
 - A standing rule like "files for me are HTML on my Desktop" says what a file looks like, not that every answer
   becomes a file.
@@ -94,6 +98,7 @@ report «что сделано» and a decision page «что решить» are
 back questions with open choices), one comparison per block, and how clips are fitted to one clock with
 `node "${CLAUDE_SKILL_DIR}/clipfit.mts" <out-dir> a.mp4@<event s> b.mp4@<event s> [--gif]` (the moment that matters
 lands at the same second in every clip, all clips end together).
+(One small look goes in the chat, section 1; the variants rule holds there too.)
 **A look the chat decides gets 2-3 variants**, today's one of them, each a separate file on the live screen;
 variants point in different directions, never one idea tuned twice, keep every function today's screen has (moved
 into a menu at most) and show the edge cases (one item and many) (owner, 2026-12-15: «Роли в карточке ... просто
@@ -383,7 +388,7 @@ The exact path of the page, why it is a page, and one line on what the reader ne
 
 ## 6. Before and after screenshots of UI work
 
-For "покажи скриншотами", "как было, как стало", "отчёт со скриншотами": the same page as section 3, with one numbered
+One change is a pair in the chat (section 1). For several, or "отчёт со скриншотами": the same page as section 3, with one numbered
 block per UI change, «Было» on the left and «Стало» on the right, and the answer «блок 23 сделано плохо, переделай».
 A block without a «Было» shot is not a block: he rejected a page of only «after» shots (2026-12-02: «я не вижу
 формата до-после… я хочу увидеть слева было, справа стало») and a page with much text and little to look at («много
@@ -502,8 +507,8 @@ wires that. The report is in the person's language: `report --lang en` for a per
 
 ### Done when (section 6)
 
-Every UI change has a numbered block with a before and an after shot (or the reason there is none), the report
-page is on the Desktop and its path given, any baseline worktree is removed, and the receiver is stopped.
+One change: its pair is in the chat. Several: every UI change has a numbered block with a before and an after shot (or the
+reason there is none), the report page is on the Desktop and its path given, any baseline worktree is removed, and the receiver is stopped.
 
 ## 7. The walk in the running app
 
