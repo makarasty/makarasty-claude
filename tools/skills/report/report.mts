@@ -12,7 +12,7 @@ import { pathToFileURL } from 'node:url';
 import { decodeRaw, type Raw8 } from './crop.mts';
 import { ASK, mergeDay, onDesktop, projectOf } from './day.mts';
 import { jsonIn, pageHtml } from './shell.mts';
-import { startVoice } from './voice.mts';
+import { hasOxi, startVoice } from './voice.mts';
 import type { Voice } from './voice.mts';
 import { STATUS_MARKS } from '../../hooks/status-marks.mts';
 
@@ -1085,6 +1085,10 @@ if (entry !== undefined && entry !== '' && import.meta.url === pathToFileURL(rea
   for (const n of r.notes) console.error(`NOTE ${n}`);
   if (r.errors.length > 0) {
     for (const e of r.errors) console.error(`ERROR ${e}`);
+    process.exit(1);
+  }
+  if (r.kind === 'decide' && voice === null && process.env['REPORT_VOICE'] !== 'off' && hasOxi()) {
+    console.error('ERROR this page would have no microphone: OxiYapper is set up here, but its program was not found. Set OXIYAPPER_EXE to OxiYapper.exe and build again (REPORT_VOICE=off builds without it).');
     process.exit(1);
   }
   const dir = dirname(resolve(out));

@@ -3,7 +3,7 @@
 // microphone the whole path on a file:// page: press, record, stop, text in the field, saved and copied. With OxiYapper on
 // this machine and its sample models/jfk.wav the last case uses the real thing.
 // Usage: node voice-selftest.mts   (exit 1 when any case behaves wrong; REPORT_PLAYWRIGHT names a folder with playwright)
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { request } from 'node:http';
 import type { OutgoingHttpHeaders, Server } from 'node:http';
 import { once } from 'node:events';
@@ -28,6 +28,25 @@ const check = (name: string, ok: boolean, detail = ''): void => {
 };
 const dir = mkdtempSync(join(tmpdir(), 'report-voice-test-'));
 const KEY = 'a'.repeat(64);
+
+// ---- where OxiYapper is ----
+if (process.platform === 'win32') {
+  // A chat whose registry has no entry (the Claude app gives some a private copy): reg.exe is out of reach here.
+  const was = { root: process.env['SystemRoot'], claude: process.env['CLAUDE_CONFIG_DIR'], exe: process.env['OXIYAPPER_EXE'] };
+  const put = (k: string, v: string | undefined): void => { if (v === undefined) Reflect.deleteProperty(process.env, k); else process.env[k] = v; };
+  put('SystemRoot', dir);
+  put('CLAUDE_CONFIG_DIR', dir);
+  put('OXIYAPPER_EXE', undefined);
+  const none = findOxi();
+  mkdirSync(join(dir, 'makarasty'));
+  writeFileSync(join(dir, 'makarasty', 'voice-app'), process.execPath);
+  const last = findOxi();
+  writeFileSync(join(dir, 'makarasty', 'voice-app'), join(dir, 'gone.exe'));
+  check('program: without the registry entry the path another chat found is used, a dead one is not', none === '' && last === process.execPath && findOxi() === '', `${none} | ${last}`);
+  put('SystemRoot', was.root);
+  put('CLAUDE_CONFIG_DIR', was.claude);
+  put('OXIYAPPER_EXE', was.exe);
+}
 
 // ---- what is read from OxiYapper ----
 const toml = 'version = 2\n[audio]\nnormalize = false\ntrim = true\n\n[model]\nid = "podlodka" # mine\ncustom_path = \'C:\\m\\x.bin\'\nlanguage = "uk"\n[ui]\nid = "no"\n';

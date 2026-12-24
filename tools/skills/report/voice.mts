@@ -42,7 +42,15 @@ const readOr = (file: string): string => {
 };
 
 // ---- OxiYapper on this machine ----
-/** OxiYapper.exe: OXIYAPPER_EXE, else the program its own "start with Windows" entry names; '' when there is none. */
+/** A file of this plugin in the person's Claude folder, the same one for every chat. */
+const kept = (name: string): string => join(env('CLAUDE_CONFIG_DIR') === '' ? join(homedir(), '.claude') : env('CLAUDE_CONFIG_DIR'), 'makarasty', name);
+
+/** OxiYapper is set up here, so a page with questions without a microphone is a defect and not a choice. */
+export const hasOxi = (): boolean => env('APPDATA') !== '' && existsSync(join(env('APPDATA'), 'OxiYapper'));
+
+/** OxiYapper.exe: OXIYAPPER_EXE, else the program its own "start with Windows" entry names, else where a chat last found it;
+ * '' when there is none. The Claude app gives some chats a private copy of the registry without that entry, and their pages came
+ * out with no microphone (2026-12-24), so a chat that sees the entry keeps the path for the others. */
 export function findOxi(): string {
   const set = env('OXIYAPPER_EXE');
   if (set !== '') return existsSync(set) ? set : '';
@@ -50,7 +58,18 @@ export function findOxi(): string {
   const reg = join(env('SystemRoot'), 'System32', 'reg.exe');
   const r = spawnSync(reg, ['query', String.raw`HKCU\Software\Microsoft\Windows\CurrentVersion\Run`, '/v', 'OxiYapper'], { encoding: 'utf8', windowsHide: true });
   const exe = /REG_SZ\s+"?([^"\r\n]+\.exe)/iu.exec(r.stdout)?.[1] ?? '';
-  return exe !== '' && existsSync(exe) ? exe : '';
+  const file = kept('voice-app');
+  const last = readOr(file).trim();
+  if (exe === '' || !existsSync(exe)) return last !== '' && existsSync(last) ? last : '';
+  if (exe !== last) {
+    try {
+      mkdirSync(dirname(file), { recursive: true });
+      writeFileSync(file, exe);
+    } catch {
+      // The next chat that sees the entry keeps it.
+    }
+  }
+  return exe;
 }
 
 /** One value of config.toml, quotes off; '' when it is not there. */
@@ -213,8 +232,7 @@ export function helper(key: string, transcribe: Transcribe, idleMs = IDLE_MS, ah
 // ---- starting it ----
 /** The key every page of this machine carries: made once, so a page built last week still works. */
 function keyOf(): string {
-  const claude = env('CLAUDE_CONFIG_DIR');
-  const file = join(claude === '' ? join(homedir(), '.claude') : claude, 'makarasty', 'voice.key');
+  const file = kept('voice.key');
   const old = readOr(file).trim();
   if (/^[\da-f]{64}$/u.test(old)) return old;
   const key = randomBytes(32).toString('hex');

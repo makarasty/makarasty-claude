@@ -550,7 +550,19 @@ export async function boxRefusal($: { env: { get(k: string): Promise<string | un
   return refs.length ? `${refs.slice(0, 5).map((t) => `«${t}»`).join(', ')}${REF_TAIL.replace('then ask again', 'then call wrap_up again')}` : undefined
 }
 
+// The owner, 2026-12-24, about two question screenshots a chat had saved on his Desktop: «Это не должно так работать», every
+// chat asks him in a format of its own. A picture for a question is shown in the chat; the Desktop holds the report skill's pages.
+export const LOOSE_PICTURE =
+  'Not sent: this picture lies loose on the Desktop. Save it in your scratchpad and send it from there, and move the Desktop copy you made to ' +
+  'the Recycle Bin; pictures of a question are shown in the chat, followed by one AskUserQuestion with the same numbers. Many screens or ' +
+  'decisions go on one page of the makarasty-tools:report skill. A copy stays on the Desktop only when the person asked for it there.'
+export const loosePicture = (files: unknown): boolean => isList(files) && files.some((f) => /[\\/]Desktop[\\/][^\\/]+\.(?:png|jpe?g|webp|gif)$/iu.test(str(f)))
+
 export const register: Register = (on) => {
+  on('tool.call', { tool: 'SendUserFile' }, async ($, e, next) =>
+    e.tool === 'SendUserFile' && loosePicture(e.files) && (await $.env.get('MAKARASTY_ASK_GUARD')) !== 'off' ? { deny: LOOSE_PICTURE } : next(e),
+  ).catch((_$, e, next) => next(e))
+
   on('tool.call', { tool: 'AskUserQuestion' }, async ($, e, next) => {
     if (e.tool !== 'AskUserQuestion' || (await $.env.get('MAKARASTY_ASK_GUARD')) === 'off') return next(e)
     if (pointsAbove(e.questions)) return { deny: ELSEWHERE }

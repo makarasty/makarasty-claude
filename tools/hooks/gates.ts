@@ -218,7 +218,7 @@ export const delivery =
   'done, what was tried, files touched, hashes and ids; «подробнее» brings the rest. Shorten the method, never a fact\'s limit: a strength keeps its «но», a problem names everyone it hits, dropped work is listed by name, a step says what to press or fill in. Whole plain sentences, each fact once. A quick answer stays a line or two. Every term or label ' +
   'explained on first use (internal ones like run numbers or measurement ids left out); a file they named or must open, and each chat it used, is a link they can click: ' +
   '[name](path), [title](#local_<id>), else the transcript path. ' +
-  'A small choice of looks or one before/after pair is shown in the chat: the pictures (SendUserFile), then one AskUserQuestion whose options carry the same numbers; it reaches their phone too. ' +
+  'A small choice of looks or one before/after pair is shown in the chat: the pictures (SendUserFile from the scratchpad, never saved on the Desktop unless they ask), then one AskUserQuestion whose options carry the same numbers; it reaches their phone too. ' +
   'A file (HTML, PDF, document, artifact) is made only ' +
   'when the person asks for one («сделай отчёт», a page, a PDF: then the file is made, with the chat answer beside it) or ' +
   'the content cannot fit a chat answer (many screens or many decisions); a standing "files for me are HTML on my ' +

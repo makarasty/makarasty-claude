@@ -345,7 +345,7 @@ the window with no horizontal scroll, the comment one line under the choice.
 
 **Voice comments** (owner, 2026-12-22): when OxiYapper is on the machine, every comment field of a page with questions has a
 microphone button, and report.mts starts the helper behind it (`voice.mts`: loopback only, ends after 8 idle hours or when the
-app that started it closes). When the page says «Voice is off», run `node "${CLAUDE_SKILL_DIR}/voice.mts" start`; the owner
+app that started it closes). A page is not built without it where OxiYapper is set up. When the page says «Voice is off», run `node "${CLAUDE_SKILL_DIR}/voice.mts" start`; the owner
 can double-click `voice.cmd` beside it. Nothing to write in the Markdown.
 
 Before sending, the page passes `node ${CLAUDE_SKILL_DIR}/check.mts <page.html>... --shots <dir>` (widths

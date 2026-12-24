@@ -2,7 +2,7 @@ import { expect, mock, test } from 'claude-code/testing'
 import type { Engine } from 'claude-code/testing'
 import type { On } from 'claude-code'
 import { actorHint, bareActor } from './actor.mts'
-import { BEHAVIOUR, BOX, COMMAND, DEFERRED, ELSEWHERE, MESSAGE, NOT_DROPPED, NO_COST, OTHER_CHAT, SELF, TYPED_PICK, UNSEEN, WALL_HINT, REF_HINT, actedAtStop, answersAsk, elsewhereAtStop, elsewhereReminder, asksSelf, behaviour, continueBox, continueQuestions, costless, defers, freeAnswers, freshLedger, holdsCommand, investigated, leftAtStop, noCost, noteActed, noteFree, notePassed, noteRefusal, onlyContinue, openReminder, pointsAbove, refsOf, reminder, sendsToChat, stakedOne, typedPick, unseenTerms, walls } from './ask-guard.ts'
+import { BEHAVIOUR, BOX, COMMAND, DEFERRED, ELSEWHERE, MESSAGE, LOOSE_PICTURE, NOT_DROPPED, NO_COST, OTHER_CHAT, SELF, TYPED_PICK, UNSEEN, WALL_HINT, REF_HINT, actedAtStop, answersAsk, elsewhereAtStop, elsewhereReminder, asksSelf, behaviour, continueBox, continueQuestions, costless, defers, freeAnswers, freshLedger, holdsCommand, investigated, leftAtStop, noCost, noteActed, noteFree, notePassed, noteRefusal, onlyContinue, openReminder, pointsAbove, refsOf, reminder, sendsToChat, stakedOne, typedPick, unseenTerms, walls } from './ask-guard.ts'
 import { asking } from './gates.ts'
 import { must } from './narrow.mts'
 import { promptInput } from './test-events.ts'
@@ -804,4 +804,13 @@ test('actor: the dialog is shown and the note rides on the answer; two notes at 
   expect(await $.tool.call({ tool: 'mcp__ccd_turn__wrap_up', recap: 'r', ask: 'Как применить правку?', actions: [{ label: 'Применю сам' }, { label: 'Claude применяет' }] })).toEqual({ result: 'ok', context: [actorHint(optionsOf('Применю сам'))] })
   expect(await $.tool.call({ tool: 'mcp__ccd_turn__wrap_up', recap: 'r', ask: 'Как применить правку?', actions: [{ label: 'Claude применяет' }, { label: 'Нет' }] })).toEqual({ result: 'ok' })
   expect(passed).toHaveLength(5)
+})
+
+test('a picture lying loose on the Desktop is not sent; one from the scratchpad, a page or a project folder there is', async ($, on) => {
+  world(on, SHAPE)
+  const send = (...files: string[]) => $.tool.call({ tool: 'SendUserFile', files, status: 'normal' })
+  expect(await send('C:/Users/dev/Desktop/Вопрос 1.png')).toEqual({ deny: LOOSE_PICTURE })
+  expect(await send('C:/t/a.png', 'C:\\Users\\dev\\Desktop\\b.JPG')).toEqual({ deny: LOOSE_PICTURE })
+  for (const ok of ['C:/t/scratchpad/a.png', 'C:/Users/dev/Desktop/❓ Тема.html', 'C:/Users/dev/Desktop/app/shots/a.png'])
+    expect([ok, 'deny' in (await send(ok))]).toEqual([ok, false])
 })

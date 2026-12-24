@@ -1,5 +1,14 @@
 # Changelog
 
+## makarasty-tools 1.20.209 — 2026-12-24
+
+- **Every page with questions has the microphone** (owner: «Какой-то чат это использует с улучшениями, какой-то нет»). The dictation
+  program was looked up in the registry, and the Claude app gives some chats a private copy of it without that entry: their pages came out
+  with no microphone and no word about it. A chat that sees the entry now keeps the path for the others, and report.mts refuses to build a
+  question page without a microphone where OxiYapper is set up.
+- **Question screenshots no longer land loose on the Desktop** (owner: «Это не должно так работать»). SendUserFile refuses a picture lying
+  directly on the Desktop; pictures of a question go from the scratchpad into the chat, with one question under them.
+
 ## makarasty-tools 1.20.208 — 2026-12-23
 
 - The Telegram watcher, when it restarts for a new version, keeps the poll for its next start: an open chat with the old code took it over and
