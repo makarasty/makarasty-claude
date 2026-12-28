@@ -3,6 +3,7 @@ import { register as router } from './router.ts'
 import { register as gitGuard } from './git-guard.ts'
 import { register as killGuard } from './kill-guard.ts'
 import { register as pathGuard } from './path-guard.ts'
+import { register as rootGuard } from './root-guard.ts'
 import { register as systemGuard } from './system-guard.ts'
 import { register as reads } from './reads.ts'
 import { register as searchGuard } from './search-guard.ts'
@@ -67,6 +68,7 @@ export const register: Register = (on, options) => {
   paneGuard(on, options)
   // After the guards that name a real danger: a command both refuse is told its worse problem first.
   pathGuard(on, options)
+  rootGuard(on, options)
   // Before the inbox: a refused question never becomes an inbox item.
   askGuard(on, options)
   // Last: it waits on the dialog beneath, so every guard above has already let the call through.

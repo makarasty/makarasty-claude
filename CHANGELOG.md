@@ -1,5 +1,13 @@
 # Changelog
 
+## makarasty-tools 1.20.212 — 2026-12-28
+
+- **root-guard: no folder in the wrong place** (owner: «чтобы их нельзя было так криво создавать, а если создал криво, то уведомлять»). A
+  `mkdir`, `New-Item`, `git clone` or Write that would make a new folder at a drive root is refused before it runs. What a script leaves by
+  itself at a drive root, in the home folder or under a mangled name (`[x.u.slice(0`, `{if(i`) is seen by listing those folders before and
+  after the command, and the chat that ran it is told to clean it. Found on this machine: `C:\cases\999739989\info`, a page address a script
+  took for a path. Not seen: what a background command makes after its call has returned. `MAKARASTY_ROOT_GUARD=off`.
+
 ## makarasty-tools 1.20.211 — 2026-12-28
 
 - **A rule's verdict no longer mistakes chance for a result.** With 2 runs a prompt `rules.mts --evals` said "pays" or "hurts" of a text compared
