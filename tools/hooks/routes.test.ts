@@ -1,13 +1,15 @@
 import { expect, mock, test } from 'claude-code/testing'
 import type { On } from 'claude-code'
-import { LICENSE, MAIN, SUB, briefDeny, briefLacksDone, briefLicensesAsk, unrouted } from './routes.ts'
+import { LICENSE, MAIN, SUB, briefLacksDone, briefLicensesAsk, doneLine, unrouted } from './routes.ts'
 import { FOLLOW_UP } from './gates.ts'
+import { asText, field } from './narrow.mts'
 
+let gotBrief = '' // the brief as the tool got it
 // The plugin's hooks module (gates.ts registers routes.ts and calls it from its one Stop hook) runs above these stubs.
 function world(on: On, env: Record<string, string> = {}) {
   const ran: string[] = []
   for (const ev of ['Stop', 'SubagentStop'] as const) on(`classic.${ev}`, () => ({}))
-  on('tool.call', (_$, e) => { ran.push(e.tool); return { result: 'ok' } })
+  on('tool.call', (_$, e) => { ran.push(e.tool); gotBrief = asText(field(e, 'prompt')); return { result: 'ok' } })
   mock.env(on, { CLAUDE_CONFIG_DIR: '/cfg', MAKARASTY_SCREEN: 'off', ...env })
   mock.clock(on, { now: 1_000_000 })
   on('session.id', () => ({ value: 's1' }))
@@ -51,15 +53,20 @@ test('SubagentStop: a report that skips an item with no blocker is sent back onc
   expect((await $.classic.SubagentStop({ agent_id: 'a1', agent_transcript_path: '', agent_type: 'general-purpose', stop_hook_active: false, last_assistant_message: 'sunup не разбирал: нет доступа к его репо.' })).block).toBeUndefined()
 })
 
-test('a brief with three items and no "done when" is refused; with one, or with fewer items, it goes; off by env', async ($, on) => {
+test('a brief with three items and no "done when" goes with that line added; one that has it goes as written', async ($, on) => {
   const brief = 'Group thirdparty. Tools:\n1. ponytail\n2. mattpocock-skills\n3. sunup\nVerdict for ponytail: ON / OFF.'
   expect(briefLacksDone(brief)).toBe(true)
   expect(briefLacksDone(`${brief}\nDone when: a verdict with evidence for each of ponytail, mattpocock-skills, sunup.`)).toBe(false)
   expect(briefLacksDone('Find the caller of foo.\n- in src\n- in tests')).toBe(false)
   const ran = world(on)
-  expect(await $.tool.call({ tool: 'Agent', description: '', prompt: brief })).toEqual({ deny: briefDeny(brief) })
-  await $.tool.call({ tool: 'Agent', description: '', prompt: `${brief}\nГотово, когда: вердикт по каждому из трёх.` })
-  expect(ran).toEqual(['Agent'])
+  await $.tool.call({ tool: 'Agent', description: '', prompt: brief })
+  expect(gotBrief).toBe(`${brief}\n\n${doneLine(brief)}`)
+  await $.tool.call({ tool: 'mcp__ccd_session__start_session', prompt: 'Do it.', background: brief })
+  expect(gotBrief).toBe(`Do it.\n\n${doneLine(brief)}`)
+  const closed = `${brief}\nГотово, когда: вердикт по каждому из трёх.`
+  await $.tool.call({ tool: 'Agent', description: '', prompt: closed })
+  expect(gotBrief).toBe(closed)
+  expect(ran).toEqual(['Agent', 'mcp__ccd_session__start_session', 'Agent'])
 })
 
 // Real refused briefs, 2026-11-11..24 [M76]: 87 of 88 refusals had three list lines and no "Done when". Paths shortened.
@@ -90,10 +97,9 @@ test('briefs that already say where they end, or list files and questions, are n
   // Seven session briefs of 2026-12-22 closed inside their last bullet; the same verb about the work itself is no end.
   expect(briefLacksDone('Rules:\n- Fix the login form.\n- Add a test for it.\n- Commit on your branch. Finish with a report in Russian: what was done item by item.')).toBe(false)
   expect(briefLacksDone('Rules:\n- Fix the login form.\n- Add a test for it.\n- Finish the report page and close the dialog with a button.')).toBe(true)
-  const msg = briefDeny(STILL_REFUSED)
-  expect(msg).toContain('Done when: Review plugin alpha for hooks; Review plugin beta for hooks; Review plugin gamma for hooks - each done')
+  expect(doneLine(STILL_REFUSED)).toContain('Done when: Review plugin alpha for hooks; Review plugin beta for hooks; Review plugin gamma for hooks - each done')
+  expect(briefLacksDone(doneLine(STILL_REFUSED))).toBe(false)
   const ran = world(on)
-  expect(await $.tool.call({ tool: 'Agent', description: '', prompt: STILL_REFUSED })).toEqual({ deny: msg })
   await $.tool.call({ tool: 'Agent', description: '', prompt: REAL_REFUSED.research })
   expect(ran).toEqual(['Agent'])
 })

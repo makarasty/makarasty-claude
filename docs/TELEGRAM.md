@@ -18,7 +18,8 @@ The person's own bot (`/makarasty-tools:notify setup`) carries, both ways:
 
 Nothing else is sent: no per-edit or per-agent noise (owner, 2026-11-17). The owner picked the compact look B3:
 the question bold, "project · kind · age" small under it; since 2026-12-01 a small «спрашивает чат «<sidebar title>»» line
-above it, so a chat's question is never read as the assistant's (C35). An answered message collapses to one grey line
+above it, so a chat's question is never read as the assistant's (C35); since 2026-12-28 the question again right above the buttons
+when the context is over 400 characters (C67). An answered message collapses to one grey line
 "question — answer", kept rather than deleted so history scrolls back easily.
 
 ## Who does what

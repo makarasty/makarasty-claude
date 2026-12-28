@@ -1,5 +1,17 @@
 # Changelog
 
+## makarasty-tools 1.20.210 — 2026-12-28
+
+- **A question on the phone stands right above its buttons** (owner: «нужно нажать «да», «нет», но я вопроса не вижу»). Since 1.20.207 the
+  words above a question asked in text are the chat's whole answer, and the question, only on the first line, was off the screen by the
+  buttons. Over 400 characters of context it is written again before the last line. The whole stays under Telegram's 4096 characters.
+- «да/нет» in the small line only when the buttons are yes and no; «Какой кружок?» with its own buttons says «вопрос».
+- **A brief that does not say where it ends is sent with that line added,** not refused: 10 session starts and 15 subagents in 7 days failed
+  on it first [M143].
+- The "start it now" note comes only when the person asks for a session, not when they name one («отказы для запуска новых чатов»), and
+  also for «запусти параллельный чат».
+- Session rules: a bug a chat's own checks find in the work it delivers, and the next step of a given plan, are done, not asked.
+
 ## makarasty-tools 1.20.209 — 2026-12-24
 
 - **Every page with questions has the microphone** (owner: «Какой-то чат это использует с улучшениями, какой-то нет»). The dictation

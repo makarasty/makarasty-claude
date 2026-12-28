@@ -3128,3 +3128,18 @@ not kept.
 - **Limits:** one writer, one judge, one run; rewritten from a finished answer, not from a live chat.
 - **Rule:** `gates.ts` `delivery` and `habits`, `push-wave.ts` `pushSoon`, `autoCompactWindow` 500000. To check on live chats after a week:
   median length of finals and messages after the answer. Status: current.
+
+## M143 — Phone questions without a visible question, refused session starts (2026-12-28)
+- **Why:** the owner: «нужно нажать «да», «нет», но я вопроса не вижу»; «очень часто refuse, отказы для запуска новых чатов».
+- **Method:** the phone log (`telegram/log.jsonl`) and every transcript touched since 2026-12-21 (8,626 files, 25.5 GB, a script; forked copies
+  counted once by time and text).
+- **Phone:** 113 questions. Median length 222 characters on 12-21, 386, 378 and 360 on 12-22..24, 1500 (where the log cuts) on 12-28, after
+  1.20.207 put the whole answer above a question asked in text. One question came 4 times in 34 minutes, another 3 times in 50.
+- **Session starts:** 12 refusals «This tool isn't available in a Code Mode session that has been in Auto», in 8 chats, all 8 in Code Mode; 21
+  chats that did start, request or propose a session, none in Code Mode. Of the chats begun since 12-21 on the accounts dev and dev2, 24 of 28 run in it, on
+  main none. `CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=1` in the user settings turns it on; with it off a Code Mode chat cannot be resumed (docs,
+  code-mode). 10 more starts were refused by this plugin for a brief with no "done when", 8 by the app on a turn he did not begin, 4 by the auto mode check.
+- **Other refusals of this plugin in the same week:** 356 budget-guard (a second heavy run), 142 leftovers at the turn's end, 94 git-guard, 86 push-guard,
+  49 push-wave. Not judged one by one.
+- **Limits:** what the phone screen showed is a rendering of the real message in a browser at 390 px, not a photo of his phone.
+- **Rule:** `render.mts` `phoneHtml`, `routes.ts` `doneLine`, `cards.ts` `SEPARATE`. Status: current.

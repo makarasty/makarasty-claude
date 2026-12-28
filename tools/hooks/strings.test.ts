@@ -65,7 +65,10 @@ test('a box carries its turn recap under the question on the phone; an ask or a 
   const box = phoneAsk(item({ recap: 'Max merged in `13955cd9ac`; cleanup waits for you.' }), at, 'ru')
   expect(box.html).toBe('<b>Push the branch?</b>\nMax merged in <code>13955cd9ac</code>; cleanup waits for you.\n<i>proj · да/нет · 3 мин</i>')
   expect(box.short).toBe('Push the branch?')
-  expect(phoneAsk(item({ recap: 'x'.repeat(2500) }), at).html).toContain(`${'x'.repeat(1300)}…\n<i>`)
+  // Over a screen of context the question stands again right above the buttons (owner, 2026-12-28: «я вопроса не вижу»).
+  expect(phoneAsk(item({ recap: 'x'.repeat(2500) }), at).html).toContain(`${'x'.repeat(1300)}…\n\n<b>Push the branch?</b>\n<i>`)
+  const most = phoneAsk(item({ ask: `${'q'.repeat(599)}?`, recap: Array.from({ length: 40 }, () => 'w'.repeat(200)).join('\n\n') }), at).html
+  expect(most.replace(/<[^>]+>/gu, '').length).toBeLessThan(4096)
   expect(phoneAsk(item({ kind: 'card', title: 'T', recap: 'r' }), at).html).not.toContain('\nr\n')
 })
 
@@ -156,4 +159,5 @@ test('a question with no buttons of its own gets them from its words, or says to
   const free = phoneAsk(item({ ask: 'Какой снег берём?', actions: [] }), at, 'ru')
   expect([free.options, free.reply, free.message.meta, free.message.note]).toEqual([[], true, 'proj · вопрос · 3 мин', 'ответь своими словами: реплаем на это сообщение'])
   expect(phoneAsk(item({ ask: 'Удалить лог?' }), at, 'ru').options).toEqual(['Yes', 'No']) // the chat's own buttons win
+  expect(phoneAsk(item({ ask: 'Какой кружок?', actions: ['Жёлтый', 'Фиолетовый'] }), at, 'ru').message.meta).toBe('proj · вопрос · 3 мин')
 })

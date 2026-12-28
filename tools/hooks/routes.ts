@@ -83,12 +83,11 @@ const closes = (prompt: string): boolean => {
 const taskItems = (prompt: string): string[] =>
   [...prompt.replace(/```[\s\S]*?```/gu, '').matchAll(ITEM)].map((m) => (m[1] ?? '')).filter((l) => !notTask(l))
 const head = (l: string) => l.replace(/[*_`]/gu, '').split(/\s+/u).slice(0, 5).join(' ').replace(/[,.:;]+$/u, '')
-// The refusal names the one line to add, built from the brief's own items, so a retry is one line.
-export function briefDeny(prompt: string): string {
+// The line a brief that says nowhere where it ends gets, built from its own items. Until 2026-12-28 the brief was refused with
+// this very line to add: 10 session starts and 15 subagents in 7 days failed on it first (owner: «очень часто отказы для запуска»).
+export function doneLine(prompt: string): string {
   const its = taskItems(prompt)
-  const line = `Done when: ${its.slice(0, 4).map(head).join('; ')}${its.length > 4 ? '; ...' : ''} - each done, with what proves it.`
-  return `Not sent: this brief lists ${its.length} items and says nowhere where it ends. Add this one line at the end, edit it if needed, ` +
-    `and send again (the rest of the brief stays as it is): "${line}" Any of "Return ...", "Report ...", "Done when ..." closes it.`
+  return `Done when: ${its.slice(0, 4).map(head).join('; ')}${its.length > 4 ? '; and every other item above' : ''} - each done, with what proves it, or named open with why.`
 }
 // "If it is a product call, ask the owner" licensed the Schedule call question on a grep [M76].
 export const LICENSE =
@@ -148,8 +147,8 @@ export const register: Register = (on) => {
     const prompt = `${asText(i['prompt'])}
 ${asText(i['background'])}`
     if (!((await $.env.get('MAKARASTY_ROUTES')) === 'off')) {
-      if (!/^makarasty:fleet-/u.test(asText(i['subagent_type'])) && briefLacksDone(prompt)) return { deny: briefDeny(prompt) }
       if (briefLicensesAsk(prompt)) return { deny: LICENSE }
+      if (!/^makarasty:fleet-/u.test(asText(i['subagent_type'])) && briefLacksDone(prompt)) return next(Object.assign({ ...e }, { prompt: `${asText(i['prompt'])}\n\n${doneLine(prompt)}` }))
     }
     return next(e)
   }).catch((_$, e, next) => next(e))

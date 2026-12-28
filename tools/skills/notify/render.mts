@@ -59,6 +59,9 @@ export function rich(s: string, md = false): string {
     .replace(/\uE000(\d+)\uE001/gu, (_all: string, i: string) => held[Number(i)] ?? '')
 }
 
+// A context longer than this pushes the question off a phone's screen (about 12 lines).
+const SCREEN = 400
+
 /**
  * The phone message of an inbox item, the owner's pick B3 (2026-11-17): the question first and bold, so a lock screen shows
  * it; "project · kind · age" small under it, and a note under that when the phone cannot answer it whole.
@@ -67,8 +70,11 @@ export function phoneHtml(m: { from?: string | undefined; question: string; cont
   // Who asks, above the question (owner, 2026-12-01: a chat's "мои коммиты" and the assistant's "я" read as one speaker).
   // The context (a box's turn recap) under the question: 2026-12-09 the owner could not answer a box whose recap the
   // desktop showed and the phone did not, and ask-guard counts the recap's words as seen.
-  const context = m.context === undefined || m.context === '' ? '' : `${mdToTg(m.context)}\n`
-  return `${m.from === undefined || m.from === '' ? '' : `<i>${esc(m.from)}</i>\n`}<b>${rich(cut(m.question, 600).replace(/\*\*/gu, ''), true)}</b>\n${context}<i>${esc(m.meta)}${m.note === undefined || m.note === '' ? '' : esc(`\n${m.note}`)}</i>`
+  // Then the question once more, right above the buttons: since 1.20.207 the context is the chat's whole answer, and the first
+  // line is off the screen by the time the buttons show. Owner, 2026-12-28: «нужно нажать «да», «нет», но я вопроса не вижу».
+  const question = `<b>${rich(cut(m.question, 600).replace(/\*\*/gu, ''), true)}</b>\n`
+  const context = m.context === undefined || m.context === '' ? '' : `${mdToTg(m.context, 700, 3700 - 2 * Math.min(m.question.length, 600))}\n${m.context.length > SCREEN ? `\n${question}` : ''}`
+  return `${m.from === undefined || m.from === '' ? '' : `<i>${esc(m.from)}</i>\n`}${question}${context}<i>${esc(m.meta)}${m.note === undefined || m.note === '' ? '' : esc(`\n${m.note}`)}</i>`
 }
 
 /**
@@ -195,15 +201,15 @@ export const mdHtml = (md: string, max: number): string => fit(paragraphs(md), m
 /**
  * A model's Markdown answer as Telegram HTML: **bold**, `code`, links, tables, ``` blocks, # headings as bold, - lists as •.
  * Short: the first paragraphs up to about `head` characters are shown, the rest folds into an expandable quote; the whole is
- * kept under 3800. Converted paragraph by paragraph, so a cut never lands inside a tag.
+ * kept under `max` (Telegram refuses a message over 4096). Converted paragraph by paragraph, so a cut never lands inside a tag.
  */
-export function mdToTg(md: string, head = 700): string {
+export function mdToTg(md: string, head = 700, max = 3700): string {
   const shown: string[] = []
   const folded: string[] = []
   let n = 0
   for (const p of paragraphs(md)) { if (n + p.length <= head || shown.length === 0) shown.push(p); else folded.push(p); n += p.length }
   const top = fit(shown, 2000)
   const first = top === '' ? esc(cut(md.trim(), 1500)) : top
-  const rest = folded.length > 0 ? fit(folded, 3700 - first.length) : ''
+  const rest = folded.length > 0 ? fit(folded, max - first.length) : ''
   return rest === '' ? first : `${first}\n<blockquote expandable>${rest}</blockquote>`
 }

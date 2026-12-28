@@ -209,7 +209,9 @@ export function phoneAsk(item: Item, now = Date.now(), lang?: string, account?: 
   // A one-question multi-select ask is answered on the phone too: ticks, then Done (`multi`).
   const options = only === undefined ? (item.kind === 'choice' ? ((item.actions ?? []).length > 0 ? item.actions ?? [] : proseOptions(first)) : []) : (only.options ?? []).map((o) => o.label)
   const noteText = item.kind === 'ask' && qs.length > 1 ? t(lang, 'moreQuestions', { n: qs.length - 1 }) : item.kind === 'card' ? t(lang, 'cardNote') : options.length === 0 ? t(lang, 'replyNote') : ''
-  const kind = t(lang, { ask: 'kindAsk', choice: options.length > 0 ? 'kindChoice' : 'kindAsk', card: 'kindCard' }[item.kind])
+  // «да/нет» only where the buttons are that: until 2026-12-28 every question with buttons said so, «Какой кружок?» too.
+  const yesNo = options.length === 2 && /^(?:да|так|yes)(?!\p{L})/iu.test(options[0] ?? '') && /^(?:нет|ні|no)(?!\p{L})/iu.test(options[1] ?? '')
+  const kind = t(lang, { ask: 'kindAsk', choice: yesNo ? 'kindChoice' : 'kindAsk', card: 'kindCard' }[item.kind])
   const message = { from: from(item, lang), question: first, context: item.kind === 'choice' ? (item.recap ?? '') : '', meta: `${where(item, account)} · ${kind} · ${age(lang ?? 'en', now - item.at)}`, note: noteText }
   return { item: item.id, html: phoneHtml(message), message, short: cut(first, 90), options, reply: only !== undefined || item.kind === 'choice', ...acct(account), ...(only?.multiSelect === true ? { multi: true } : {}) }
 }

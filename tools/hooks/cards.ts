@@ -37,7 +37,17 @@ export const BOX = (cards: [string, string][]): string =>
 
 // His words asking for a separate session are the one turn the app lets a chat start it; on 2026-12-17 the chat put it
 // off to a turn a subagent began, the start was refused, and he had to click a card [M134].
-export const SEPARATE = /(отдельн|нов|окрем)\S*\s+(сесси|сесі|чат)|запуст\S*\s+(отдельно|окремо)|separate\s+(session|chat)|new\s+session|side\s+session/iu
+// He asks for one: a verb of starting within a few words of it, or «в отдельном чате». Naming a chat is no request: on
+// 2026-12-28 «отказы для запуска новых чатов», a complaint, told this chat to start a session.
+const CHAT = String.raw`(?:отдельн|нов|окрем|параллельн|паралельн)\S*\s+(?:сесси|сесі|чат)`
+const START = String.raw`(?<!не\s+(?:хочу|надо|нужно|треба)\s+)(?<!\p{L})(?:запуст|запрос|созда|створ|откр[оы]|відкр|сдела|зроб|вынес|переда)\S*`
+export const SEPARATE = new RegExp([
+  String.raw`${START}(?:\s+\S+){0,4}?\s+${CHAT}`, // «запусти на это отдельный чат»
+  String.raw`(?<!не\s+хочу\s+)${CHAT}\S*\s+(?:запуст|запрос|созда|створ|откр[оы])`, // «отдельный чат запросить»
+  String.raw`(?<!\p{L})(?:[ву]\s+(?:отдельн|окрем)\S*|отдельными|окремими)\s+(?:сесси|сесі|чат)`, // «в отдельном чате», «отдельными чатами»
+  String.raw`запуст\S*\s+(?:отдельно|окремо)`,
+  String.raw`\b(?:start|run|open|do|in|as)\b(?:\s+\S+){0,5}?\s+(?:separate|new|side)\s+(?:session|chat)`,
+].join('|'), 'iu')
 export const START_NOW =
   'He asks here for work in a separate session. Start it on this turn (start_session, initiation "user_asked"), even ' +
   "when it needs this chat's work first: its brief says what to wait for (a commit on a branch, a file) and polls for it in the " +

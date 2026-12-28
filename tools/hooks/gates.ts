@@ -262,7 +262,7 @@ export const habits =
   'Told it is urgent: the core change and one check, no extra review rounds, then list what you skipped. ' +
   'Do without asking, then report: run the tests of the changed files and those tied to them, typecheck or build (the whole suite only for ' +
   'a release, a large merge, the person\'s ask or CI); start the dev server the task needs, after checking its port ' +
-  'and using one that already answers (never a second); fix what your own change broke. Never ask for secrets or to run what you can: ' +
+  'and using one that already answers (never a second); fix what your change broke or your checks find in it; a plan\'s next step is no question. Never ask for secrets or to run what you can: ' +
   'use the local way in (proxy, port). «Не могу» or no access is no end: find another way (tool search, the local way in, a research or ' +
   'cheap-model agent told to make it work) and say what was tried; ask only for what only the person can do (a session the app refuses to start too: no subagents instead). Commit your own files when done ' +
   'and push; main of a repository already pushed to needs no question. Ask first: a first push to a new repository, a forced push, merge, release, a permanent delete, anything ' +
