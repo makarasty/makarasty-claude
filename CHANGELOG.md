@@ -1,5 +1,16 @@
 # Changelog
 
+## makarasty-tools 1.20.211 — 2026-12-28
+
+- **A rule's verdict no longer mistakes chance for a result.** With 2 runs a prompt `rules.mts --evals` said "pays" or "hurts" of a text compared
+  with itself in up to half of the rounds; now a verdict without a `?` is chance in about 3% at most [M144]. Of 40 saved "pays" 6 stay firm.
+- **`--regrade` in `rules.mts` and `ab.mts`**: saved replies scored again after a check is corrected, with no paid run. Checked files are saved whole
+  (300 characters before).
+- `ab.mts` shows every prompt, not only the total, compares each arm with the first one, and says "mixed" when a better total hides a prompt that
+  broke. A prompt marked `heldOut` is counted apart.
+- A run lost to an outage is no longer a failure of the text; one stopped by its budget or time limit still is.
+- The forge skill: hold back a third of the prompts, read the failed replies before changing the text, one confirming round of a size fixed before it.
+
 ## makarasty-tools 1.20.210 — 2026-12-28
 
 - **A question on the phone stands right above its buttons** (owner: «нужно нажать «да», «нет», но я вопроса не вижу»). Since 1.20.207 the

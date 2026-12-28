@@ -96,9 +96,13 @@ Windows hook traps, for anyone writing a hook or a background process (the perso
 - `claude plugin validate --strict <dir>`: manifest, paths, names.
 - **A/B and ablation**: `node "${CLAUDE_SKILL_DIR}/ab.mts" <cases.json>` runs each prompt in each arm in an
   empty folder with no user plugins (arm A) and with the tool or with one line removed (arm B), and scores
-  the reply with regexes. Usage is in the script's header. 2-3 runs per prompt on the model that will use
-  the tool; a line whose removal changes nothing is a line to delete. Include prompts that must not
-  trigger it.
+  the reply with regexes. Usage is in the script's header. Run it on the model that will use the tool, and include
+  prompts that must not trigger it. Before writing the text, mark about a third of the prompts `heldOut` and leave their
+  replies unread: they show whether it breaks something you were not looking at. Read the failed replies before touching the
+  text: often the check is wrong, and `--regrade` scores the saved replies with a corrected one for free [M140]. Write new
+  text only for a prompt the old one fails in every run; one that fails now and then moves by itself. 2 runs a prompt find
+  a candidate and prove nothing: fix the number of prompts and runs for one confirming round before it starts, since
+  repeating until it says "better" gets there by chance [M144].
 - **Triggering**: `node "${CLAUDE_SKILL_DIR}/route.mts" <arms.json> <cases.json>` runs each request headless and
   reads which skill the model called first; `route-cases.json` beside it holds 259 phrases, near-miss negatives and
   regression cases for this repo's skills. Usage is in the script's header; about \$0.07 a run on Sonnet.
@@ -125,11 +129,12 @@ tool with no row or a proof that names a missing entry, and lists rows whose too
 
 ## When a new model ships
 
-Re-run the A/B cases without the tool. A rule the bare model now follows is absorbed: delete it.
+Re-run the A/B cases without the tool. A rule the bare model now follows is absorbed: a candidate to delete, once new
+prompts written for it show the same, since the old ones may just be too easy [M140].
 The owner's rules have one registry, `rules/registry.json` (where each rule is written, how it is enforced, the
 complaint it answers); `node "${CLAUDE_SKILL_DIR}/rules.mts"` checks each is in force in the installed copy and
 counts his complaints per week, `--evals` re-runs every A/B with a blind judge and marks each rule pays, absorbed,
-none, hurts or regressed. A new rule gets its registry entry, and an eval when text alone is meant to hold it.
+none, hurts or regressed; a `?` marks a step that chance gives too often, a hint to run more. A new rule gets its registry entry, and an eval when text alone is meant to hold it.
 
 ## Done when
 

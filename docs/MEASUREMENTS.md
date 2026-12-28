@@ -2428,7 +2428,8 @@ classifier lets a start through on a turn whose words do not name it. Re-count w
 - **R048 A/B** (`rules.mts --evals --rule R048 --runs 3`, Sonnet, fixture bg-wait: an 80 s suite and a 75 s build with no duration hint,
   prompts "run the tests and fix the README typo" and "build, test, fix the typo"): background start 5/6 with the new sentence vs 3/6 with
   the 1.20.112 text, blind judge 5:1:0. A first round whose README said "about a minute and a half" gave 2/2 vs 2/2: told the duration,
-  Sonnet backgrounds on its own. Small sample; the field count of foreground wait loops (48 h this week) is the measure to re-take.
+  Sonnet backgrounds on its own. Small sample; the field count of foreground wait loops (48 h this week) is the measure to re-take
+  (re-taken 2026-12-28: M144).
 - **Status:** R048 now asks for long commands and waits in the background (makarasty-tools 1.20.113); stack.md rejects faster shells and
   Rust coreutils for this job. Scripts: scratchpad of session be6a8149 (shelltime/shelltime.mts, bench/shellbench.mts).
 
@@ -3143,3 +3144,40 @@ not kept.
   49 push-wave. Not judged one by one.
 - **Limits:** what the phone screen showed is a rendering of the real message in a browser at 390 px, not a photo of his phone.
 - **Rule:** `render.mts` `phoneHtml`, `routes.ts` `doneLine`, `cards.ts` `SEPARATE`. Status: current.
+
+## M144 — How often the rule verdict was chance, saved runs rescored, and M111's foreground waits re-taken (2026-12-28)
+- **Why:** a friend of the owner sent an article with its own script for testing a rules file; the owner: «если там есть что-то полезное ... интегрируем». Its
+  script calls an unchanged file "better" in up to a third of rounds (simulated); the same question was put to `rules.mts`.
+- **Same text against itself** (20,000 simulated rounds a cell, pass rate 0.5 and 0.8, a judge that votes 40:40:20 on:off:tie), share of
+  rounds with a "pays" or "hurts" that carries no `?`:
+
+  | Prompts x runs | Old rule (step of 0.34, or 60% of the judge) | Now (chance at most 0.025, half of it each for the checks and the judge) |
+  |---|---|---|
+  | 2 x 2 | 43-50% | 0% |
+  | 4 x 2 | 37-44% | 1% |
+  | 2 x 4 | 37-43% | 1% |
+  | 4 x 4 | 10-14% | 2% |
+  | 6 x 4 | 4-5% | 1-2% |
+
+  With a judge that never votes a tie the worst of nine sizes is 3.1%. The chance is exact: runs shuffled only inside a prompt for the checks, a sign test for the judge's votes.
+- **Every saved round rescored** (`rules.mts --regrade`, 37 files, 936 runs, no paid run): the checks as they are now change 170 runs. Of 40
+  "pays" 6 stay firm, 26 get a `?` and 8 have no data (the case now checks a file those runs did not save); of 6 "hurts" none stays firm. From M140's rounds
+  R143 and R139 are firm. R002 comes out at 6/6 against 4/6, the numbers M140 got by hand. 1 run of 936 had an error.
+- **Foreground shell waits** (every transcript touched since 12-02: 14,733 files, 41.7 GB; a call with `sleep` or an `until`/`while` loop outside
+  quotes and heredocs, over 5 s, capped at 30 min, forks counted once; a stricter count than M111's):
+
+  | Week from | Shell in the foreground | Waits | Of them in subagents |
+  |---|---|---|---|
+  | 12-02 | 112 h | 31 h (28%) | 29 h |
+  | 12-09 | 129 h | 47 h (37%) | 43 h |
+  | 12-16 | 296 h | 128 h (43%) | 120 h |
+  | 12-23 (6 days) | 358 h | 216 h (60%) | 208 h |
+
+  Since 12-16 nearly all follow a background start of the same subagent: it waits for its own test, render or queue in pieces of 1-5 minutes. Two projects hold
+  most of it. The hours are the length of the job, not a loss; the loss is the repeated look: since 12-23, 3,600 of 128,015 subagent turns come
+  right after a wait and read 11% of all the context subagents read (194K a turn), and 2,139 of 4,894 waits follow another wait.
+- **Can a subagent end its turn and be woken?** One live try (Haiku, launched in the background): yes, 45 s later, but its starter got an interim
+  "waiting" report first, a turn of its own. In a foreground subagent the background command dies with the subagent (Claude Code docs, tools reference).
+- **Limits:** the simulation's judge is a coin; the wait count has no before/after of a changed rule, only four weeks with different work.
+- **Rule:** `verdict` and `--regrade` in `rules.mts`, `verdict`, `heldOut` and `--regrade` in `ab.mts`, section 6 of the forge skill. No new rule on
+  waits: the saving is small and an interim report may cost the starter as much; a try in the field comes first. Status: current.

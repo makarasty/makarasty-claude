@@ -3,6 +3,8 @@
 //
 //   node rules.mts                       in force + complaints per week (free, about a minute)
 //   node rules.mts --evals [--rule R03]  plus the A/B runs and a blind judge (claude -p, minutes)
+//   node rules.mts --regrade <results.json> [--rule R03]  saved runs against the checks as they are now: free, writes nothing,
+//                                                       no comparison with earlier rounds (`regressed`)
 //   node rules.mts --selftest
 //   flags: --runs 2  --model sonnet  --judge opus  --jobs 4  --days 35  --dry  --no-field
 //
@@ -14,7 +16,7 @@
 //                                                    registered in the installed index.ts, not switched off, and its
 //                                                    decision function still refuses the canonical bad input
 //   field: {"regex": "...", "since": "YYYY-MM-DD"}   the owner's own messages matching it, distinct chats per week
-//   eval: "evals/<id>.json"                          A/B case file (see evals/README.md)
+//   eval: "evals/<id>.json"                          A/B case file (its fields: EvalCase below)
 // Results: ~/.claude/makarasty/rules/<stamp>.json, one line per rule appended to history.jsonl.
 import { spawn } from 'node:child_process';
 import { createReadStream, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync, appendFileSync, cpSync } from 'node:fs';
@@ -24,6 +26,8 @@ import { dirname, join, resolve } from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import assert from 'node:assert/strict';
+import type { Pair } from './ab.mts';
+import { chance, counts, FIRM, signChance } from './ab.mts';
 
 interface Canary {
     readonly fn: string;
@@ -143,6 +147,8 @@ interface RunRow extends Scored {
     readonly reply: unknown;
     readonly files: Readonly<Record<string, string | null>>;
     readonly error: string | undefined;
+    // The checked files were saved whole; rows from before 1.20.211 hold their first 300 characters.
+    readonly whole: boolean;
 }
 
 interface Tally {
@@ -153,8 +159,8 @@ interface Tally {
 
 interface Verdict {
     readonly verdict: string;
-    readonly onRate: number;
-    readonly offRate: number;
+    readonly onRate: number | undefined;
+    readonly offRate: number | undefined;
     readonly judgeOn: number;
 }
 
@@ -170,9 +176,14 @@ interface Judged {
 
 type JudgeCounts = Record<Judged['winner'], number>;
 
-interface EvalResult {
+interface Tallies {
     readonly on: Tally;
     readonly off: Tally;
+    readonly prompts: Pair[];
+    readonly errors: number;
+}
+
+interface EvalResult extends Tallies {
     readonly judge: JudgeCounts;
     readonly cost: number;
     readonly judgeWhy: string[];
@@ -713,7 +724,8 @@ async function runOne(c: EvalCase, p: Prompt, armName: ArmName, i: number, o: Op
         // 2026-12-09: R019 had no allowed tools, so the arm told to look first wrote its calls as text in a loop and was
         // scored as a 30x-cost failure of the rule; such a run measures the case, not the rule, and stays out of the tally.
         const textCall = /<invoke name="/u.test(asText(parsed.reply)) ? TEXT_CALL : undefined;
-        const error = !filled(parsed.error) && r.code !== 0 && r.code !== null ? `exit ${r.code}: ${r.err.trim().split('\n').pop() ?? ''}` : parsed.error ?? textCall;
+        const late = r.code === null ? /timeout after \d+s$/u.exec(r.err)?.[0] : undefined;
+        const error = late ?? (!filled(parsed.error) && r.code !== 0 && r.code !== null ? `exit ${r.code}: ${r.err.trim().split('\n').pop() ?? ''}` : parsed.error ?? textCall);
         const s = { ...parsed, error };
         const files: Record<string, string | null> = {};
         for (const f of p.files ?? []) {
@@ -721,9 +733,7 @@ async function runOne(c: EvalCase, p: Prompt, armName: ArmName, i: number, o: Op
             files[f.file] = existsSync(q) ? readFileSync(q, 'utf8') : null;
         }
         const sc = scoreRun(p, s, files);
-        // The start of each checked file, so a failed file check can be read afterwards.
-        const seen = Object.fromEntries(Object.entries(files).map(([k, v]) => [k, v === null ? null : v.slice(0, 300)]));
-        const row: RunRow = { case: c.id, prompt: p.id, arm: armName, i, ...sc, cost: s.cost, ms: Date.now() - t0, fanout: s.fanout, width: s.width, tools: s.tools, reply: s.reply, files: seen, error: s.error };
+        const row: RunRow = { case: c.id, prompt: p.id, arm: armName, i, ...sc, cost: s.cost, ms: Date.now() - t0, fanout: s.fanout, width: s.width, tools: s.tools, reply: s.reply, files, error: s.error, whole: true };
         console.error(`  [${c.id}/${p.id}] ${armName}#${i} ${sc.pass ? 'pass' : `FAIL ${sc.why.join(',')}`} ${Math.round(row.ms / 1000)}s`);
         return row;
     } finally {
@@ -757,8 +767,10 @@ async function judge(c: EvalCase, p: Prompt, on: RunRow, off: RunRow, o: Opts): 
     }
 }
 
-// pays: the rule moves the outcome; absorbed: the bare model already does it (a rule to drop); none: no effect.
-export function verdict(e: { readonly on: Pick<Tally, 'pass' | 'runs'>; readonly off: Pick<Tally, 'pass' | 'runs'>; readonly judge: { readonly on: number; readonly off: number; readonly tie: number } }, prev?: Prev): Verdict {
+// pays: the rule moves the outcome; absorbed: the bare model already does it on these prompts; none: no effect seen.
+// `prompts`: a is the on arm, b the off arm.
+export function verdict(e: { readonly on: Pick<Tally, 'pass' | 'runs'>; readonly off: Pick<Tally, 'pass' | 'runs'>; readonly prompts: readonly Pair[]; readonly errors: number; readonly judge: { readonly on: number; readonly off: number; readonly tie: number } }, prev?: Prev): Verdict {
+    if (e.on.runs === 0 || e.off.runs === 0) return { verdict: 'no data', onRate: e.on.runs > 0 ? e.on.pass / e.on.runs : undefined, offRate: e.off.runs > 0 ? e.off.pass / e.off.runs : undefined, judgeOn: 0 };
     const onR = e.on.pass / e.on.runs;
     const offR = e.off.pass / e.off.runs;
     const j = e.judge;
@@ -768,13 +780,16 @@ export function verdict(e: { readonly on: Pick<Tally, 'pass' | 'runs'>; readonly
     let v = onR - offR >= 0.34 || (judgeOn >= 0.6 && onR >= offR) ? 'pays' : offR - onR >= 0.34 || judgeOff >= 0.6 ? 'hurts' : offR >= 0.8 && onR - offR < 0.2 ? 'absorbed' : 'none';
     // A drop counts only over 8+ runs on both sides: 4 runs swing by a third on their own.
     if (prev !== undefined && (prev.onRuns ?? 0) >= 8 && e.on.runs >= 8 && prev.onRate - onR >= 0.34) v = 'regressed';
-    // A verdict resting on the judge alone over fewer than 4 pairs is a hint, not a result.
-    if ((v === 'pays' || v === 'hurts') && Math.abs(onR - offR) < 0.34 && pairs < 4) v += '?';
+    // '?': chance alone gives a step this big too often, or runs were lost to errors. A hint to run more, not a result [M144].
+    const flipped = e.prompts.map((p) => ({ a: p.b, aRuns: p.bRuns, b: p.a, bRuns: p.aRuns }));
+    const odds = v === 'pays' ? Math.min(chance(e.prompts), signChance(j.on, j.off)) : v === 'hurts' ? Math.min(chance(flipped), signChance(j.off, j.on)) : 0;
+    // Two chances to look good, the checks and the judge: each needs half.
+    if ((v === 'pays' || v === 'hurts') && (odds > (pairs > 0 ? FIRM / 2 : FIRM) || e.errors > 0)) v += '?';
     return { verdict: v, onRate: Number(onR.toFixed(2)), offRate: Number(offR.toFixed(2)), judgeOn: Number(judgeOn.toFixed(2)) };
 }
 
-export function predictionHeld(pred: Prediction | undefined, v: { readonly onRate: number; readonly offRate: number }): boolean | undefined {
-    if (pred === undefined) return undefined;
+export function predictionHeld(pred: Prediction | undefined, v: { readonly onRate: number | undefined; readonly offRate: number | undefined }): boolean | undefined {
+    if (pred === undefined || v.onRate === undefined || v.offRate === undefined) return undefined;
     return (pred.onMin === undefined || v.onRate >= pred.onMin) && (pred.offMax === undefined || v.offRate <= pred.offMax);
 }
 
@@ -830,6 +845,29 @@ function parseEval(j: unknown, fallbackId: string): EvalCase {
 
 export const TEXT_CALL = 'a tool call written as text: the case allows no tool the arm reached for';
 
+const words = (r: RunRow): number => asText(r.reply).split(/\s+/u).filter(Boolean).length;
+export function tally(rows: readonly RunRow[]): Tallies {
+    const of = (arm: ArmName, prompt?: string): RunRow[] => rows.filter((r) => r.arm === arm && counts(r) && (prompt === undefined || r.prompt === prompt));
+    const passed = (rs: readonly RunRow[]): number => rs.filter((r) => r.pass).length;
+    const sum = (arm: ArmName): Tally => {
+        const rs = of(arm);
+        return { runs: rs.length, pass: passed(rs), words: Math.round(rs.reduce((a, r) => a + words(r), 0) / (rs.length > 0 ? rs.length : 1)) };
+    };
+    const prompts = [...new Set(rows.map((r) => r.prompt))].map((p) => ({ a: passed(of('on', p)), aRuns: of('on', p).length, b: passed(of('off', p)), bRuns: of('off', p).length }));
+    return { on: sum('on'), off: sum('off'), prompts, errors: rows.filter((r) => !counts(r)).length };
+}
+
+// A saved run against the case as it is now. A file saved cut keeps its old result; a file the run never saved cannot be
+// checked, so the run leaves the counts.
+export function rescore(row: RunRow, p: Prompt): RunRow {
+    const unsaved = (p.files ?? []).find((f) => row.files[f.file] === undefined)?.file;
+    if (unsaved !== undefined && !filled(row.error)) return { ...row, pass: false, why: [`${unsaved} was not saved`], error: `${unsaved} was not saved` };
+    const cut = row.whole ? [] : (p.files ?? []).map((f) => f.file).filter((f) => row.files[f]?.length === 300);
+    const s = scoreRun({ ...p, files: p.files?.filter((f) => !cut.includes(f.file)) }, row, row.files);
+    const why = [...s.why, ...row.why.filter((w) => cut.some((f) => w.startsWith(`${f} lacks `) || w.startsWith(`${f} has `)))];
+    return { ...row, pass: why.length === 0, why };
+}
+
 async function evalRule(rule: Rule & { readonly eval: string }, o: Opts): Promise<EvalResult | undefined> {
     const c = parseEval(JSON.parse(readFileSync(resolve(HERE, 'rules', rule.eval), 'utf8')), rule.id);
     const jobs: [Prompt, ArmName, number][] = [];
@@ -850,14 +888,9 @@ async function evalRule(rule: Rule & { readonly eval: string }, o: Opts): Promis
         }
     }
     const js = await pool(pairs, o.jobs, ([p, on, off]) => judge(c, p, on, off, o));
-    const words = (r: RunRow): number => asText(r.reply).split(/\s+/u).filter(Boolean).length;
-    const sum = (arm: ArmName): Tally => {
-        const rs = rows.filter((r) => r.arm === arm && r.error !== TEXT_CALL);
-        return { runs: rs.length, pass: rs.filter((r) => r.pass).length, words: Math.round(rs.reduce((a, r) => a + words(r), 0) / (rs.length > 0 ? rs.length : 1)) };
-    };
     const judged: JudgeCounts = { on: 0, off: 0, tie: 0, error: 0 };
     for (const j of js) judged[j.winner]++;
-    return { on: sum('on'), off: sum('off'), judge: judged, cost: Number(rows.reduce((a, r) => a + r.cost, 0).toFixed(3)), judgeWhy: js.map((j) => `${j.winner}: ${j.why ?? ''}`), predict: c.predict, rows };
+    return { ...tally(rows), judge: judged, cost: Number(rows.reduce((a, r) => a + r.cost, 0).toFixed(3)), judgeWhy: js.map((j) => `${j.winner}: ${j.why ?? ''}`), predict: c.predict, rows };
 }
 
 // ---- main ---------------------------------------------------------------------------------------------
@@ -880,7 +913,56 @@ interface Result {
     rule: string | undefined;
     inForce: InForceResult;
     field?: Counts;
-    eval?: Verdict & { on: Tally; off: Tally; judge: JudgeCounts; judgeWhy: string[]; cost: number; predict: Prediction | undefined; predictionHeld: boolean | undefined; rows: RunRow[] };
+    eval?: Verdict & { on: Tally; off: Tally; errors: number; judge: JudgeCounts; judgeWhy: string[]; cost: number; predict: Prediction | undefined; predictionHeld: boolean | undefined; rows: RunRow[] };
+}
+
+function parseRow(x: unknown): RunRow {
+    const r = isRecord(x) ? x : {};
+    const files = isRecord(r['files']) ? r['files'] : {};
+    return {
+        case: asText(r['case']), prompt: asText(r['prompt']), arm: r['arm'] === 'on' ? 'on' : 'off', i: numOf(r['i']) ?? 0, pass: r['pass'] === true, why: list(r['why']).map(asText),
+        cost: numOf(r['cost']) ?? 0, ms: numOf(r['ms']) ?? 0, fanout: numOf(r['fanout']) ?? 0, width: numOf(r['width']) ?? 0, tools: list(r['tools']).map(asText), reply: r['reply'],
+        files: Object.fromEntries(Object.entries(files).map(([k, v]) => [k, str(v) ?? null])), error: str(r['error']), whole: r['whole'] === true,
+    };
+}
+
+// The judge's votes stay: it read the replies, not the checks.
+function regrade(file: string, only: readonly string[] | undefined): void {
+    const saved: unknown = JSON.parse(readFileSync(file, 'utf8'));
+    const reg: unknown = JSON.parse(readFileSync(join(HERE, 'rules', 'registry.json'), 'utf8'));
+    const rules = list(isRecord(reg) ? reg['rules'] : undefined).flatMap((x) => parseRule(x) ?? []);
+    const table: Record<string, string>[] = [];
+    for (const r of list(isRecord(saved) ? saved['results'] : undefined)) {
+        const e = isRecord(r) ? r['eval'] : undefined;
+        if (!isRecord(r) || !isRecord(e)) continue;
+        const id = asText(r['id']);
+        const rule = rules.find((x) => x.id === id);
+        if (only !== undefined && !only.includes(id)) continue;
+        if (!filled(rule?.eval)) {
+            console.log(`${id}: no case file any more, left out`);
+            continue;
+        }
+        const c = parseEval(JSON.parse(readFileSync(resolve(HERE, 'rules', rule.eval), 'utf8')), id);
+        const rows: RunRow[] = [];
+        let gone = 0;
+        for (const row of list(e['rows']).map(parseRow)) {
+            const p = c.prompts.find((q) => q.id === row.prompt);
+            if (p === undefined) {
+                console.log(`${id}/${row.prompt} ${row.arm}#${row.i}: the prompt is gone from the case, left out`);
+                gone++;
+                continue;
+            }
+            const now = rescore(row, p);
+            if (now.pass !== row.pass) console.log(`${id}/${row.prompt} ${row.arm}#${row.i}: ${now.pass ? 'FAIL -> pass' : `pass -> FAIL ${now.why.join(', ')}`}`);
+            rows.push(now);
+        }
+        const j = isRecord(e['judge']) ? e['judge'] : {};
+        // Votes are saved without their prompt, so with a prompt gone none of them can be used.
+        const judged = gone > 0 ? { on: 0, off: 0, tie: 0 } : { on: numOf(j['on']) ?? 0, off: numOf(j['off']) ?? 0, tie: numOf(j['tie']) ?? 0 };
+        const t = tally(rows);
+        table.push({ id, 'on/off': `${t.on.pass}/${t.on.runs} vs ${t.off.pass}/${t.off.runs}`, judge: `${judged.on}:${judged.off}:${judged.tie}`, errors: String(t.errors), was: asText(e['verdict']), now: verdict({ ...t, judge: judged }).verdict });
+    }
+    console.table(table);
 }
 
 async function main(argv: readonly string[]): Promise<void> {
@@ -895,6 +977,12 @@ async function main(argv: readonly string[]): Promise<void> {
     const flag = (n: string, d: string): string => val(n) ?? d;
     const o: Opts = { runs: Number(flag('--runs', '2')), model: flag('--model', 'sonnet'), judge: flag('--judge', 'opus'), jobs: Number(flag('--jobs', '4')), dry: argv.includes('--dry') };
     const only = val('--rule')?.split(',');
+    if (argv.includes('--regrade')) {
+        const saved = val('--regrade');
+        if (!filled(saved) || saved.startsWith('--')) throw new Error('--regrade needs a results file of an earlier --evals run');
+        regrade(saved, only);
+        return;
+    }
     const reg: unknown = JSON.parse(readFileSync(join(HERE, 'rules', 'registry.json'), 'utf8'));
     const all = list(isRecord(reg) ? reg['rules'] : undefined).flatMap((x) => parseRule(x) ?? []);
     const rules = all.filter((r) => only === undefined || only.includes(r.id));
@@ -919,7 +1007,7 @@ async function main(argv: readonly string[]): Promise<void> {
             const e = await evalRule({ ...r, eval: r.eval }, o);
             if (e !== undefined) {
                 const v = verdict(e, prevBy.get(r.id));
-                res.eval = { ...v, on: e.on, off: e.off, judge: e.judge, judgeWhy: e.judgeWhy, cost: e.cost, predict: e.predict, predictionHeld: predictionHeld(e.predict, v), rows: e.rows };
+                res.eval = { ...v, on: e.on, off: e.off, errors: e.errors, judge: e.judge, judgeWhy: e.judgeWhy, cost: e.cost, predict: e.predict, predictionHeld: predictionHeld(e.predict, v), rows: e.rows };
             }
         }
         results.push(res);
@@ -937,6 +1025,7 @@ async function main(argv: readonly string[]): Promise<void> {
         'on/off': r.eval === undefined ? '-' : `${r.eval.on.pass}/${r.eval.on.runs} vs ${r.eval.off.pass}/${r.eval.off.runs}`,
         judge: r.eval === undefined ? '-' : `${r.eval.judge.on}:${r.eval.judge.off}:${r.eval.judge.tie}`,
         words: r.eval === undefined ? '-' : `${r.eval.on.words} vs ${r.eval.off.words}`,
+        errors: r.eval === undefined ? '-' : r.eval.errors,
         verdict: r.eval?.verdict ?? '-',
         predicted: r.eval?.predictionHeld === undefined ? '-' : r.eval.predictionHeld ? 'held' : 'MISSED',
     })));
@@ -980,16 +1069,30 @@ function selftest(): void {
     const fw = parseStream([ag('m1'), ag('m1', 'Task'), ag('m1', 'Read'), ag('m2'), '{"type":"result","result":"x"}'].join('\n'));
     assert.deepEqual([fw.fanout, fw.width], [2, 3], 'fanout: subagents per response, width: any calls; split events joined by message.id');
     assert.deepEqual(scoreRun({ minFanout: 2 }, { tools: [], reply: '', fanout: 1 }, {}).why, ['fanout 1 < 2'], 'one subagent at a time fails minFanout');
-    const e = (on: number, off: number, j: { on: number; off: number; tie: number }): Parameters<typeof verdict>[0] => ({ on: { pass: on, runs: 4 }, off: { pass: off, runs: 4 }, judge: j });
-    assert.equal(verdict(e(4, 1, { on: 0, off: 0, tie: 0 })).verdict, 'pays', 'script score moves');
-    assert.equal(verdict(e(2, 2, { on: 3, off: 1, tie: 0 })).verdict, 'pays', 'judge prefers on');
+    const e = (on: number, off: number, j: { on: number; off: number; tie: number }): Parameters<typeof verdict>[0] => ({ on: { pass: on, runs: 4 }, off: { pass: off, runs: 4 }, prompts: [{ a: on, aRuns: 4, b: off, bRuns: 4 }], errors: 0, judge: j });
+    assert.equal(verdict(e(4, 0, { on: 0, off: 0, tie: 0 })).verdict, 'pays', 'script score moves');
+    assert.equal(verdict(e(4, 1, { on: 0, off: 0, tie: 0 })).verdict, 'pays?', 'one more pass in four is chance too often');
+    assert.equal(verdict({ ...e(4, 0, { on: 0, off: 0, tie: 0 }), errors: 1 }).verdict, 'pays?', 'a lost run keeps the mark');
+    assert.equal(verdict(e(2, 2, { on: 7, off: 0, tie: 0 })).verdict, 'pays', 'judge prefers on, seven of seven');
+    assert.equal(verdict(e(2, 2, { on: 3, off: 1, tie: 0 })).verdict, 'pays?', 'three votes to one is a hint');
+    assert.equal(verdict({ ...e(0, 0, { on: 0, off: 0, tie: 0 }), on: { pass: 0, runs: 0 } }).verdict, 'no data');
+    assert.deepEqual([verdict({ ...e(4, 0, { on: 0, off: 0, tie: 0 }), off: { pass: 0, runs: 0 } })].map((x) => [x.onRate, x.offRate, predictionHeld({ onMin: 1 }, x)]), [[1, undefined, undefined]], 'an outage is no rate of 0');
     assert.equal(verdict(e(2, 2, { on: 2, off: 0, tie: 0 })).verdict, 'pays?', 'two pairs are a hint only');
     assert.equal(verdict(e(4, 4, { on: 1, off: 1, tie: 2 })).verdict, 'absorbed', 'bare model already does it');
-    assert.equal(verdict(e(1, 4, { on: 0, off: 3, tie: 1 })).verdict, 'hurts', 'rule makes it worse');
+    assert.equal(verdict(e(0, 4, { on: 0, off: 0, tie: 0 })).verdict, 'hurts', 'rule makes it worse');
     assert.equal(verdict(e(2, 2, { on: 1, off: 1, tie: 2 })).verdict, 'none');
     assert.equal(verdict(e(1, 0, { on: 0, off: 0, tie: 0 }), { onRate: 1, onRuns: 8 }).verdict, 'none', 'four runs are too few to call a regression');
-    const e8 = (on: number, off: number): Parameters<typeof verdict>[0] => ({ on: { pass: on, runs: 8 }, off: { pass: off, runs: 8 }, judge: { on: 0, off: 0, tie: 0 } });
+    const e8 = (on: number, off: number): Parameters<typeof verdict>[0] => ({ on: { pass: on, runs: 8 }, off: { pass: off, runs: 8 }, prompts: [{ a: on, aRuns: 8, b: off, bRuns: 8 }], errors: 0, judge: { on: 0, off: 0, tie: 0 } });
     assert.equal(verdict(e8(2, 0), { onRate: 1, onRuns: 8 }).verdict, 'regressed', 'on arm fell since the last run');
+    const row = (o: Partial<RunRow>): RunRow => ({ case: 'c', prompt: 'p', arm: 'on', i: 0, pass: false, why: [], cost: 0, ms: 0, fanout: 0, width: 0, tools: [], reply: '', files: {}, error: undefined, whole: false, ...o });
+    const t = tally([row({ pass: true }), row({ error: 'exit 1: overloaded' }), row({ error: 'timeout after 900s' }), row({ arm: 'off', error: TEXT_CALL })]);
+    assert.deepEqual([t.on.runs, t.on.pass, t.off.runs, t.errors, t.prompts], [2, 1, 0, 2, [{ a: 1, aRuns: 2, b: 0, bRuns: 0 }]], 'an outage is no run, a run cut at its time limit is a failed one');
+    const fix: Prompt = { id: 'p', text: '', expect: 'верси', files: [{ file: 'a', has: 'z' }] };
+    assert.equal(rescore(row({ reply: 'версия', why: ['expect'], files: { a: 'xyz' } }), fix).pass, true, 'a corrected check passes the saved reply');
+    assert.deepEqual(rescore(row({ reply: 'версия', why: ['a lacks z'], files: { a: 'x'.repeat(300) } }), fix).why, ['a lacks z'], 'a file saved cut keeps its old result');
+    assert.equal(rescore(row({ reply: 'версия', files: { a: 'x'.repeat(300) } }), fix).pass, true, 'and its old pass');
+    assert.deepEqual(rescore(row({ reply: 'версия', files: { a: 'x'.repeat(300) }, whole: true }), fix).why, ['a lacks z'], 'a whole file of that length is checked');
+    assert.equal(counts(rescore(row({ reply: 'версия' }), fix)), false, 'a file the run never saved is no evidence');
     assert.equal(predictionHeld({ onMin: 0.75, offMax: 0.5 }, { onRate: 1, offRate: 0.25 }), true);
     assert.equal(predictionHeld({ onMin: 0.75 }, { onRate: 0.5, offRate: 0 }), false);
     console.log('rules.mts selftest done');
