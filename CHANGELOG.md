@@ -1,5 +1,10 @@
 # Changelog
 
+## makarasty-tools 1.20.216 — 2026-12-29
+
+- **handoff: writing to a running cloud chat without Remote Control**, with `claude -p "<text>" --cloud <id>`; `/model` sent that way switches its
+  model. Tried on a finished LifeLines cloud chat: the message was answered, and the chat went from Opus 5.6 to Sonnet 5.6.
+
 ## makarasty-tools 1.20.215 — 2026-12-29
 
 - **handoff: a merge train for finished cloud work** (`train.md`, `train.mts`). It joins the ready branches without a checkout, starts the review, the

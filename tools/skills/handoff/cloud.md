@@ -88,10 +88,11 @@ prints no session id; it comes in the app's note when the session's first turn e
 - Read what it said with `mcp__claude-code-remote__list_events` (`session_id` from the note, `limit` 3 or 4: the
   final report; 8 and more is mostly tool output). Later turns send no note unless this chat messaged it; read
   them when the person asks or a branch watch fires. Never poll `list_events` in a loop.
-- A follow-up (review findings, a next item) goes with `SendMessage` (`to`: its `session_…` id). It is one-way:
-  the result says delivery is unconfirmed, yet it arrived and was acted on (2026-12-21); the cloud session
-  cannot answer by SendMessage, so read its answer with `list_events`. No Remote Control for this (his rule:
-  phone work goes through the Telegram bot).
+- A follow-up (review findings, a next item, an answer) goes with `claude -p "<text>" --cloud <session_… id> --output-format json`: no Remote Control
+  needed, `"ok":true` means queued, and the answer is read as above. `/model <id>` sent the same way switches a running chat's
+  model (both seen working 2026-12-29). In Git Bash put `MSYS_NO_PATHCONV=1` in front, or `/model` arrives as a Windows path.
+  The CLI must be signed in to the account that owns the chat, or it says "Session not found": `claude auth status`, and a
+  `CLAUDE_CONFIG_DIR` per extra account. `SendMessage` reaches only chats that `ListAgents` lists, which needs Remote Control.
 - To wake on its pushes without a note: a background loop with a time limit on `git ls-remote origin
   cloud/<slug>` that ends when the head is still for 20 minutes.
 - Its pushed branch is checked before "done" is relayed: `git fetch origin`, `git log origin/<branch>`, the scoped
