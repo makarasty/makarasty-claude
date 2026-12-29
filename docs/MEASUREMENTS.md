@@ -3201,6 +3201,7 @@ not kept.
   and 114, so 103 and 92 minutes of waiting. The suites themselves took 8-12 minutes in ten sessions; the database suites 13-33 in five. The rest was
   waiting for the slowest branch, a session that joined by hand, and runs one after another.
 - **After:** the joined commit to the last green check in 16 and 17 minutes (22 to the pushed branch when the laptop was loaded).
+- **Later the same night**, with the suites cut by measured seconds (12 and 6 parts, a vitest process starting in 1 s instead of 12.5): 14 and 9 minutes.
 - **Also seen:** a builder told to run wide tests took 27 minutes for three small fixes; two told to leave them to the train took 5 each.
 - **What the train caught with every test green:** two lists that lost a person's filters, a date cut in half in a question, a build over its size limit.
 - **Limits:** five trains, one project, one evening; two of the five were red and cost another 14-17 minutes each after the fix. Not blind: the author ran both.

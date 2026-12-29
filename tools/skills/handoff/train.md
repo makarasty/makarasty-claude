@@ -1,7 +1,7 @@
 # The merge train: finished cloud work to the main branch in about 20 minutes
 
 Read from `cloud.md` when several cloud chats finish work for one branch, or when one waits for a long full test run. Before it (2026-12-29)
-ready code took 92-103 minutes to reach the branch; two trains took 16 and 17 from the joined commit to the last green check [M146].
+ready code took 92-103 minutes to reach the branch; trains take 9-17 from the joined commit to the last green check [M146].
 The time had gone to waiting: for the slowest branch of a batch, for a session that joined by hand, and for runs one after another.
 
 ## How it goes
