@@ -428,8 +428,8 @@
   },
   {
    "id": "R009",
-   "rule": "Before a whole-repo typecheck or whole-suite test run, list live node processes; if one is live and free RAM cannot fit a second, wait (CPU load is no reason to wait); never a full typecheck and a full suite at once.",
-   "ru": "Перед полным typecheck или всем набором тестов проверь живые node. Идёт такой же и RAM не хватит - жди (загрузка CPU не повод). Typecheck и весь набор вместе - никогда.",
+   "rule": "Before a whole-repo typecheck or whole-suite test run, list live node processes; if one is live and free RAM cannot fit a second, wait (CPU load is no reason to wait); a full typecheck and a full suite together only with 12 GB of RAM free (owner, 2026-12-29).",
+   "ru": "Перед полным typecheck или всем набором тестов проверь живые node. Идёт такой же и RAM не хватит - жди (загрузка CPU не повод). Typecheck и весь набор вместе - только при 12 ГБ свободной памяти.",
    "layer": "global",
    "enforced": "hook+text",
    "enforcer": "tools/hooks/budget-guard.ts (refuses a heavy run while another is live and under 12 GB of RAM is free)",
