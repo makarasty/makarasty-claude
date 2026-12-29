@@ -3194,3 +3194,14 @@ not kept.
 - **Looked like waste, is not:** 11,608 empty failures, nearly all `git merge-base --is-ancestor` answering "no" at once.
 - **Limits:** no before/after yet: count the refusals again after two weeks. Two runs started in the same second both see the free RAM.
 - **Rule:** `ROOM_MB` in `budget-guard.ts`, `objectIn` in `object-guard.ts`. Status: current.
+
+## M146 — From ready code to the main branch: a batch joined by hand against the merge train (2026-12-29)
+- **Why:** the owner: «проанализируем, почему мы тратим так много времени, и ускорим в разы любыми методами».
+- **Before** (two LifeLines batches of the same day, from commit and report times): code ready 15 and 22 minutes after the start, in the branch after 118
+  and 114, so 103 and 92 minutes of waiting. The suites themselves took 8-12 minutes in ten sessions; the database suites 13-33 in five. The rest was
+  waiting for the slowest branch, a session that joined by hand, and runs one after another.
+- **After:** the joined commit to the last green check in 16 and 17 minutes (22 to the pushed branch when the laptop was loaded).
+- **Also seen:** a builder told to run wide tests took 27 minutes for three small fixes; two told to leave them to the train took 5 each.
+- **What the train caught with every test green:** two lists that lost a person's filters, a date cut in half in a question, a build over its size limit.
+- **Limits:** five trains, one project, one evening; two of the five were red and cost another 14-17 minutes each after the fix. Not blind: the author ran both.
+- **Rule:** `tools/skills/handoff/train.md`. Status: current.

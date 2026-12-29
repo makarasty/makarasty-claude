@@ -107,3 +107,5 @@ origin/<base>...origin/cloud/<slug>`, an Opus reviewer for a large one), send fi
 merge what passes as the repository's own rules allow (a repository where he lets chats push the default branch,
 like this one, needs no question; a production branch always does). Cloud sessions spend his plan usage in parallel: say the count before
 starting more than three.
+
+Several of them finish work for one branch, or its full test run is long: join and prove it with the merge train, `train.md` beside this file.

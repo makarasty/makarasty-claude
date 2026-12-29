@@ -1,5 +1,11 @@
 # Changelog
 
+## makarasty-tools 1.20.215 — 2026-12-29
+
+- **handoff: a merge train for finished cloud work** (`train.md`, `train.mts`). It joins the ready branches without a checkout, starts the review, the
+  checks and every test part at once, and waits for verdicts on that exact commit. Ready code had waited 92-103 minutes for the main branch; two trains
+  took 16 and 17 [M146]. Settings per project in `~/.claude/makarasty/trains/`.
+
 ## makarasty-tools 1.20.214 — 2026-12-29
 
 - **budget-guard lets a second heavy run start when 12 GB of RAM is free**, and says how much is free when it refuses. It never looked at the RAM: 471
