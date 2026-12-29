@@ -1206,9 +1206,23 @@ function interrupted(selves: readonly string[], boot = Number(process.env['INBOX
       const message = asRec(e['message'])
       const content = message['content']
       const text = typeof content === 'string' ? content : Array.isArray(content) ? asList(content).map(blockText).join('\n') : ''
-      for (const m of text.matchAll(/(?:agentId: |running in background with ID: )([a-z0-9]+)/gu)) started.add(m[1] ?? '')
-      for (const m of text.matchAll(/<task-id>([a-z0-9]+)<\/task-id>[\s\S]*?<status>(completed|killed|stopped|failed)<\/status>/gu)) ended.add(m[1] ?? '')
-      if (e['type'] === 'user' && e['isMeta'] !== true) open = true
+      // Ids from the tool's own result, not the message text: in a Code Mode chat that text is empty (2026-12-29: three cut chats were missed).
+      const result = asRec(e['toolUseResult'])
+      const id = str(result['backgroundTaskId']) || (result['status'] === 'async_launched' ? str(result['agentId']) : '')
+      if (id !== '') started.add(id)
+      if (str(result['message']).startsWith('Successfully stopped task')) ended.add(str(result['task_id']))
+      // A report counts once the chat got it (a prompt or an attachment); one only queued at the power-off was never read.
+      const prompt = asRec(e['attachment'])['prompt']
+      const got = `${text}\n${typeof prompt === 'string' ? prompt : asList(prompt).map(blockText).join('\n')}`
+      for (const m of got.matchAll(/<task-id>([a-z0-9]+)<\/task-id>([\s\S]*?)<\/task-notification>/gu)) {
+        const task = m[1] ?? ''
+        if (/<status>(?:completed|killed|stopped|failed)<\/status>/u.test(m[2] ?? '')) ended.add(task)
+        // another agent's message woke a finished one
+        else if ((m[2] ?? '').includes('is working again')) { started.add(task); ended.delete(task) }
+      }
+      // He pressed stop himself: nothing was cut.
+      if (e['type'] === 'user' && text.startsWith('[Request interrupted by user')) open = false
+      else if (e['type'] === 'user' && e['isMeta'] !== true) open = true
       else if (e['type'] === 'assistant') {
         if (message['stop_reason'] === 'end_turn') open = false
         limit = e['isApiErrorMessage'] === true && /limit|429/iu.test(text)

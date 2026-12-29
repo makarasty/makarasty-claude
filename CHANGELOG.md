@@ -1,5 +1,12 @@
 # Changelog
 
+## makarasty-tools 1.20.213 — 2026-12-29
+
+- **`inbox.mts interrupted` finds the chats a power-off cut while only their background work ran.** After the power-off of 2026-12-29 it named
+  1 of 4. In a Code Mode chat the text of a background start is empty, so the ids now come from the tool's own result. A report counts as given
+  only when the chat got it: one still queued at the power-off does not, nor does an agent that another agent's message woke again.
+- A turn he stopped himself is no longer listed as cut. Not covered: a chat that waited only on a Monitor.
+
 ## makarasty-tools 1.20.212 — 2026-12-28
 
 - **root-guard: no folder in the wrong place** (owner: «чтобы их нельзя было так криво создавать, а если создал криво, то уведомлять»). A
