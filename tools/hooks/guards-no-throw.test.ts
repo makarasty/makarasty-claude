@@ -4,6 +4,7 @@ import { denial as deleteDenial } from './delete-guard.ts'
 import { denial as killDenial } from './kill-guard.ts'
 import { denial as systemDenial } from './system-guard.ts'
 import { denial as pathDenial } from './path-guard.ts'
+import { denial as objectDenial } from './object-guard.ts'
 
 // Commands from real sessions that once made a guard throw (and the hook then let the line through), and the shapes around them.
 const REAL = [
@@ -13,7 +14,7 @@ const REAL = [
   'node -e "const o=require(\'os\');console.log(o.freemem())"; powershell -NoProfile -Command "Get-CimInstance Win32_Process -Filter \\"Name=\'node.exe\'\\" | Where-Object { $_.CommandLine -match \'tsc\' }"',
   'bash -c "echo \\"$(git status) \\"$(date)\\"\\""', "sh -c 'x=\"$(echo \"a b\")\"; git status'", 'git stash && cmd //c "echo \\"$(cygpath -w \\"$x\\")\\""',
 ]
-const BITS = ["'", '"', '`', '$(', ')', '(', '{', '}', '|', ';', '&', '<<', '<<<', '\n', '\u0001', '\u00010\u0001', '\u0002', '\u0003', '\u0004', '\u0005', '\\', '<(', '$', '${IFS}', ' -c ', ' cmd //c ', ' bash -c ', ' git ', ' <<EOF\n', '\nEOF\n']
+const BITS = ["'", '"', '`', '$(', ')', '(', '{', '}', '|', ';', '&', '<<', '<<<', '\n', '\u0001', '\u00010\u0001', '\u0002', '\u0003', '\u0004', '\u0005', '\\', '<(', '$', '${IFS}', ' -c ', ' cmd //c ', ' bash -c ', ' git ', ' <<EOF\n', '\nEOF\n', '[object Object]']
 const ENV = { cwd: 'C:\\Users\\dev\\proj', home: 'C:\\Users\\dev', tmp: 'C:\\Users\\dev\\AppData\\Local\\Temp' }
 
 // Every guard on one line, in both shells; the names of the ones that threw.
@@ -21,7 +22,7 @@ function threw(c: string): string[] {
   const out: string[] = []
   for (const tool of ['Bash', 'PowerShell']) {
     for (const [name, run] of [['git', () => gitDenial(c, false, tool, { cwd: ENV.cwd, tmp: [ENV.tmp] })], ['delete', () => deleteDenial(c, tool, ENV, [])],
-      ['kill', () => killDenial(c, false, tool)], ['system', () => systemDenial(c, false, tool)], ['path', () => pathDenial(c, false)]] as const) {
+      ['kill', () => killDenial(c, false, tool)], ['system', () => systemDenial(c, false, tool)], ['path', () => pathDenial(c, false)], ['object', () => objectDenial(c, false, tool)]] as const) {
       try { run() } catch { out.push(`${name}/${tool}`) }
     }
   }

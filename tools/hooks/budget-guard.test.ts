@@ -1,5 +1,5 @@
 import { expect, mock, test } from 'claude-code/testing'
-import { check, heavy, isWindows, LIST_MS, parse, STALE_SECONDS, WIN_LIST, type Proc, TOOLS } from './budget-guard.ts'
+import { check, freeRam, heavy, isWindows, LIST_MS, parse, ROOM_MB, STALE_SECONDS, WIN_LIST, type Proc, TOOLS } from './budget-guard.ts'
 import { must } from './narrow.mts'
 
 const NONE: Proc[] = []
@@ -57,6 +57,18 @@ test('a heavy run with another heavy run live is refused, and the refusal names 
   expect(why).toContain('Scope your run to one file or project')
   expect(why).toContain('MAKARASTY_BUDGET_GUARD=off')
   for (const c of HEAVY) expect([c, (check(c, 'Bash', {}, LIVE_VITEST) ?? '') !== '']).toEqual([c, true])
+})
+
+test('with room in RAM a second heavy run starts; without it, or with the amount unknown, it is refused', () => {
+  expect(check('npm test', 'Bash', {}, LIVE_VITEST, ROOM_MB)).toBeNull()
+  expect(check('npm test', 'Bash', {}, LIVE_VITEST, ROOM_MB - 1)).toContain('12.0 GB of RAM is free, a second one starts from 12')
+  expect(check('npm test', 'Bash', {}, LIVE_VITEST, 3000)).toContain('pid 4321')
+  expect(check('npm test', 'Bash', {}, LIVE_VITEST)).not.toContain('GB of RAM is free')
+  // room does not excuse a background run with no limit
+  expect(check('npm test', 'Bash', { run_in_background: true }, LIVE_VITEST, 30_000)).toContain('no kill-after limit')
+  expect(freeRam('free\t18090\r\n4321\t60\tnode vitest.mjs run\r\n')).toBe(18090)
+  expect(freeRam('4321\t60\tnode free\t5\n')).toBeUndefined()
+  expect(parse('free\t18090\r\n4321\t60\tnode a.js\r\n')).toEqual([{ pid: 4321, age: 60, cmd: 'node a.js' }])
 })
 
 test('live runs of every kind count, and show shortened', () => {
@@ -279,6 +291,23 @@ test('the node --test fixture exemption needs a made folder, a test file written
   expect(heavy(w('fx', 'fx/a.test.js', 'cd . && node --test')).length).toBe(1)
   // the same folder, then the repo
   expect(heavy(w('fx', 'fx/a.test.js', 'cd fx && node --test; cd .. && node --test')).length).toBe(1)
+})
+
+test('hook: the free RAM read with the listing decides', async ($, on) => {
+  let free = 20_000
+  mock.env(on, { OS: 'Windows_NT' })
+  on('session.id', () => ({ value: 'parent' }))
+  on('session.cwd', () => ({ value: 'C:\\work' }))
+  mock.clock(on, { now: 1_000_000 })
+  on('fs.exists', () => ({ value: false }))
+  on('fs.read', () => ({ deny: 'ENOENT' }))
+  on('fs.write', () => ({ value: undefined }))
+  on('fs.list', () => ({ deny: 'ENOENT' }))
+  on('tool.call', () => ({ result: 'ran' }))
+  on('process.run', () => ({ value: { exitCode: 0, stdout: `free\t${free}\r\n4321\t60\tnode node_modules/vitest/vitest.mjs run\r\n`, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }))
+  expect((await $.tool.call({ tool: 'Bash', command: 'npx vitest run' })).deny).toBeUndefined()
+  free = 5000
+  expect((await $.tool.call({ tool: 'Bash', command: 'npx vitest run' })).deny).toContain('4.9 GB of RAM is free')
 })
 
 test('hook: a listing that takes 14 s on a machine short of RAM still blocks a second heavy run', async ($, on) => {

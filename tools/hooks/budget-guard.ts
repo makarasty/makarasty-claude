@@ -4,7 +4,7 @@ import { psStart } from './shell-words.ts'
 
 // Enforces the "Verify budget" rule: a whole-repo typecheck or whole-suite test run costs gigabytes, and several agent
 // sessions share one machine's RAM. On a Bash, PowerShell or Monitor call that is a HEAVY verify run it refuses when
-//   1. another heavy verify run is already live on the machine (wait for it, or scope this one), or
+//   1. another heavy verify run is already live and the free RAM would not hold a second (wait for it, or scope this one), or
 //   2. the run goes to the background with no kill-after limit (a hung run holds its RAM for hours).
 // Shape borrowed from git-guard and delete-guard: a function hook, a small lexer, an exported pure `check`. Unlike them
 // it spawns one process, the listing, and only after the line itself has shown it is a heavy run, so `git status` and
@@ -319,19 +319,23 @@ const SHOW = 3
 // error for hours): it is named in a refusal, never a reason for one.
 export const STALE_SECONDS = 3600
 const list = (ps: Proc[]): string => `${ps.slice(0, SHOW).map((p) => `pid ${p.pid} \`${short(p.cmd)}\``).join(', ')}${ps.length > SHOW ? ` and ${ps.length - SHOW} more` : ''}`
+// A second heavy run starts when this much RAM is free: 6 GB for it and 6 for what the live one may still take. One LifeLines typecheck or
+// suite peaks at 3-6.8 GB (its docs/agents/verify-budget.md). The owner, 2026-12-29, after 471 refusals in 14 days that never looked at the RAM: a second
+// run may start when the memory is enough. An unknown amount refuses, as before.
+export const ROOM_MB = 12_288
 // null = let it run, otherwise why not. `processes`: what the machine runs now (pid + command line), or undefined when the
 // listing failed or timed out, which skips the first rule (fail open) and leaves the second.
-export function check(command: string, tool: string, input: { run_in_background?: boolean } = {}, processes?: Proc[]): string | null {
+export function check(command: string, tool: string, input: { run_in_background?: boolean } = {}, processes?: Proc[], freeMb?: number): string | null {
   const runs = heavy(command, tool)
   if (!runs.length) return null
   const why: string[] = []
   const live = (processes ?? []).filter((p) => analyze(argv(p.cmd), true, false).heavy)
   // A run of unknown age counts, as before the age was read.
   const old = live.filter((p) => p.age !== undefined && p.age > STALE_SECONDS), fresh = live.filter((p) => !old.includes(p))
-  if (fresh.length) {
+  if (fresh.length && (freeMb === undefined || freeMb < ROOM_MB)) {
     // 2026-12-21: 76 refusals in 14 days, 55 of them a second hit in the same session: a retry on a guess, not a wait that ends with the run.
     const pids = fresh.map((p) => p.pid)
-    why.push(`another heavy verify run is live on this machine: ${list(fresh)}. ` +
+    why.push(`another heavy verify run is live on this machine: ${list(fresh)}. ` + (freeMb === undefined ? '' : `${(freeMb / 1024).toFixed(1)} GB of RAM is free, a second one starts from ${ROOM_MB / 1024}. `) +
       'Sessions on this machine share its RAM and a whole-repo typecheck or suite costs gigabytes each. Scope your run to one file or project ' +
       '(`vitest run src/x.test.ts`, `tsc --noEmit -p packages/a`, `-t`, `--related`), or wait for it with one background call that ends when it does, then run yours: ' +
       (tool === 'PowerShell' ? `\`Wait-Process -Id ${pids.join(',')} -Timeout 1800\`` : `\`timeout 1800 sh -c 'while tasklist | grep -qwE "${pids.join('|')}"; do sleep 20; done'\``) +
@@ -347,6 +351,12 @@ export function check(command: string, tool: string, input: { run_in_background?
   if (!why.length) return null
   if (old.length) why.push(`${list(old)} has run over an hour and looks hung: tell the user (it is not counted against you)`)
   return `Blocked by makarasty-tools budget-guard: ${why.join('. Also, ')}. MAKARASTY_BUDGET_GUARD=off turns this off.`
+}
+
+// The listing's first row on Windows, `free<TAB>MB`; undefined anywhere else.
+export function freeRam(out: string): number | undefined {
+  const mb = /^free\t(\d+)\s*$/mu.exec(out)?.[1]
+  return mb === undefined ? undefined : Number(mb)
 }
 
 // ps's `etime` (`[[dd-]hh:]mm:ss`) in seconds.
@@ -377,8 +387,8 @@ export const isWindows = (os?: string, comspec?: string, sysroot?: string): bool
 // made cheaper; it is paid once per heavy run, never for other lines. Earlier (2026-10-20) the WQL filter plus -Property
 // beat a Where-Object filter (310 ms vs 360 ms, no -Property). `tasklist /v` takes 12-14 s and has no
 // command lines; `wmic` is gone from this build. One `-Command` string, no double quotes, so no quoting survives to break it.
-// The middle column is seconds since CreationDate, empty when CIM has none.
-export const WIN_LIST = "Get-CimInstance Win32_Process -Property ProcessId,CommandLine,CreationDate -Filter 'Name=''node.exe'' OR Name=''bun.exe'' OR Name=''python.exe'' OR Name=''java.exe'' OR Name=''cargo.exe'' OR Name=''pytest.exe''' | ForEach-Object { '' + $_.ProcessId + [char]9 + $(if ($_.CreationDate) { [int]((Get-Date) - $_.CreationDate).TotalSeconds } else { '' }) + [char]9 + $_.CommandLine }"
+// The middle column is seconds since CreationDate, empty when CIM has none. The first row is the free RAM.
+export const WIN_LIST = "$m = (Get-CimInstance Win32_OperatingSystem -Property FreePhysicalMemory).FreePhysicalMemory; if ($m) { 'free' + [char]9 + [int][math]::Floor($m / 1024) }; Get-CimInstance Win32_Process -Property ProcessId,CommandLine,CreationDate -Filter 'Name=''node.exe'' OR Name=''bun.exe'' OR Name=''python.exe'' OR Name=''java.exe'' OR Name=''cargo.exe'' OR Name=''pytest.exe''' | ForEach-Object { '' + $_.ProcessId + [char]9 + $(if ($_.CreationDate) { [int]((Get-Date) - $_.CreationDate).TotalSeconds } else { '' }) + [char]9 + $_.CommandLine }"
 
 // 8 s until 2026-12-22: with 0-3 GB of RAM free PowerShell alone took 4.7-13.4 s to start, so the guard gave up on the machine
 // it is there for. The wait is paid only before a heavy run.
@@ -393,17 +403,17 @@ export const register: Register = on => {
     if (!heavy(command, e.tool).length) return next(e)
     if ((await $.env.get('MAKARASTY_BUDGET_GUARD')) === 'off') return next(e)
     const bg = (e.tool === 'Bash' || e.tool === 'PowerShell') && e.run_in_background === true
-    let procs: Proc[] | undefined
+    let procs: Proc[] | undefined, freeMb: number | undefined
     try {
       const win = isWindows(await $.env.get('OS'), await $.env.get('ComSpec'), await $.env.get('SystemRoot'))
       const r = await $.process.run(win ? ['powershell', '-NoProfile', '-NonInteractive', '-Command', WIN_LIST] : ['ps', '-eo', 'pid=,etime=,args='], { timeoutMs: LIST_MS })
-      if (r.exitCode === 0) procs = parse(r.stdout, win)
+      if (r.exitCode === 0) { procs = parse(r.stdout, win); freeMb = freeRam(r.stdout) }
       // This session's own processes are not told apart; the listing runs before the call starts, so only an earlier
       // background run of this session shows up, which is a live heavy run all the same.
     } catch {
       // The listing failed or timed out: the call runs (fail open). A guard of RAM, not of data, must not block honest work.
     }
-    const deny = check(command, e.tool, { run_in_background: bg }, procs)
+    const deny = check(command, e.tool, { run_in_background: bg }, procs, freeMb)
     return deny != null && deny !== '' ? { deny } : next(e)
   }).catch((_$, e, next) => next(e))
 }

@@ -67,6 +67,7 @@ export const register: Register = (on, options) => {
   readBeforeEdit(on, options)
   paneGuard(on, options)
   // After the guards that name a real danger: a command both refuse is told its worse problem first.
+  // Also registers object-guard.
   pathGuard(on, options)
   rootGuard(on, options)
   // Before the inbox: a refused question never becomes an inbox item.

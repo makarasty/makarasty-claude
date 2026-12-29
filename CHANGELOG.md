@@ -1,5 +1,14 @@
 # Changelog
 
+## makarasty-tools 1.20.214 — 2026-12-29
+
+- **budget-guard lets a second heavy run start when 12 GB of RAM is free**, and says how much is free when it refuses. It never looked at the RAM: 471
+  refusals in 14 days, a small project waiting for another project's tests [M145]. Windows only; where the amount is unknown it refuses as before. Two
+  runs started in the same second both see the free RAM.
+- **object-guard: a command that holds `[object Object]` is not run**, and the refusal says how to write it. A REPL script had put a number into
+  `${{raw: n}}`, which takes a string: three checks never started and an agent was left waiting hours for their logs. 43 such commands in two days, all
+  refused in a replay, and none of 28 that hold the word as text [M145]. `MAKARASTY_OBJECT_GUARD=off`.
+
 ## makarasty-tools 1.20.213 — 2026-12-29
 
 - **`inbox.mts interrupted` finds the chats a power-off cut while only their background work ran.** After the power-off of 2026-12-29 it named

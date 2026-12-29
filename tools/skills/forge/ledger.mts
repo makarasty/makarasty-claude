@@ -89,7 +89,7 @@ export function inventory(repo: string = REPO): Map<string, string[]> {
     for (const d of readdirSync(join(repo, 'tools/skills'), { withFileTypes: true })) {
         if (d.isDirectory() && existsSync(join(repo, 'tools/skills', d.name, 'SKILL.md'))) tools.set(`skill:${d.name}`, [`tools/skills/${d.name}/`]);
     }
-    for (const f of ['index.ts', 'gates.ts']) {
+    for (const f of ['index.ts', 'gates.ts', 'path-guard.ts']) {
         for (const n of registered(readFileSync(join(repo, 'tools/hooks', f), 'utf8'))) tools.set(`hook:${n}`, [`tools/hooks/${n}.ts`]);
     }
     const root: unknown = JSON.parse(readFileSync(join(repo, 'hooks/hooks.json'), 'utf8'));

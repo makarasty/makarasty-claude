@@ -3181,3 +3181,16 @@ not kept.
 - **Limits:** the simulation's judge is a coin; the wait count has no before/after of a changed rule, only four weeks with different work.
 - **Rule:** `verdict` and `--regrade` in `rules.mts`, `verdict`, `heldOut` and `--regrade` in `ab.mts`, section 6 of the forge skill. No new rule on
   waits: the saving is small and an interim report may cost the starter as much; a try in the field comes first. Status: current.
+
+## M145 — What chats spend time on for nothing: refusals that never read the RAM, commands with an object in them (2026-12-29)
+- **Why:** the owner: «проанализируем, в принципе, все. Возможно, какие-то чаты ... просто тратят время и не работают».
+- **Sample:** every transcript touched in the 14 days to 2026-12-29 (11,339 files, 364,741 tool calls with a result, forks counted once).
+- **budget-guard:** 471 refusals in 142 chats and subagents, 329 of them a repeat in the same one. The guard did not read the free RAM, so how many had room is
+  not known. Peaks of one LifeLines typecheck or suite: 3-6.8 GB (its verify-budget page, measured there), hence 12 GB for a second one.
+- **`[object Object]` in a command** (every transcript, any date): 43 commands on 12-28 and 12-29 in four projects, none earlier. `${{raw: 1}}` gives
+  `[object Object]`, `${{raw: '1'}}` gives `1` (tried live). One left three checks unstarted and a wait of up to 6 h for their logs; the
+  same agent, woken, sent three more within half a minute (`$({raw: [...]})`).
+- **Replay of object-guard** over all 71 commands that hold the word: the 43 refused, the 28 that hold it as text (page checks, notes, commit messages) run.
+- **Looked like waste, is not:** 11,608 empty failures, nearly all `git merge-base --is-ancestor` answering "no" at once.
+- **Limits:** no before/after yet: count the refusals again after two weeks. Two runs started in the same second both see the free RAM.
+- **Rule:** `ROOM_MB` in `budget-guard.ts`, `objectIn` in `object-guard.ts`. Status: current.

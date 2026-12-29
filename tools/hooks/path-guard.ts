@@ -1,5 +1,6 @@
 import type { Register } from 'claude-code'
 import { asText, field } from './narrow.mts'
+import { register as objectGuard } from './object-guard.ts'
 import { heredocs } from './shell-words.ts'
 
 // Git Bash eats the backslashes of an unquoted word: `cd C:\Users\mky\x` becomes `cd C:Usersmkyx` and fails with "cannot change to".
@@ -41,7 +42,8 @@ export function denial(command: string, off: boolean): string | null {
   return word === null ? null : MESSAGE(word)
 }
 
-export const register: Register = on => {
+export const register: Register = (on, options) => {
+  objectGuard(on, options)
   on('tool.call', { tool: 'Bash' }, async ($, e, next) => {
     let deny: string | null = null
     try { deny = denial(asText(field(e, 'command')), (await $.env.get('MAKARASTY_PATH_GUARD')) === 'off') } catch {

@@ -432,7 +432,7 @@
    "ru": "Перед полным typecheck или всем набором тестов проверь живые node. Идёт такой же и RAM не хватит - жди (загрузка CPU не повод). Typecheck и весь набор вместе - никогда.",
    "layer": "global",
    "enforced": "hook+text",
-   "enforcer": "tools/hooks/budget-guard.ts (refuses a heavy run while another is live)",
+   "enforcer": "tools/hooks/budget-guard.ts (refuses a heavy run while another is live and under 12 GB of RAM is free)",
    "complaints": [
     "C04",
     "cl10"
