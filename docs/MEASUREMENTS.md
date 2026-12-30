@@ -3217,8 +3217,9 @@ not kept.
   returned: the transcript has the `enqueue` and no `dequeue`, no turn began in the minutes it was watched. One chat, one try.
 - **The app's tools answer in the parked process** (another plugin's `get_session` and `list_sessions` calls are in its transcript), and `send_message` is on
   the app's allowed list of every chat looked at (two), but it refuses the chat itself. Hence the hand-over by a second chat of that account.
-- **Not proven live:** the hand-over, a letter into a running chat, `--open`. Auto mode refused the live runs (stopping the test chat's process, the
-  second `send`, two test chats on this account), so they rest on the hook tests and the selftest with played chats.
+- **Live, after the owner's yes (two Haiku test chats on one account):** `send` into a running chat that was idle: delivered after 5 s, the chat wrote the asked
+  file. A hand-over letter: the carrier's hook passed it on in 2.6 s with no model turn there, and the receiver wrote its file. One try each.
+- **Not proven live:** the hand-over into a chat that is really parked (needs a second chat with this plugin on that account).
 - **Other ways, the same day:** `SendMessage` by name dev2 → dev after his first prompt: accepted ("in that session's inbox"); by app id on one account: queued
   and readable. A background command's end started a turn in the chat that ran it. `--cloud`: 2026-12-29, `tools/skills/handoff/cloud.md`.
   By name it went both ways between dev2 and dev (the hub chat's report); a name taken earlier failed once the state mark in it had changed.

@@ -7,7 +7,7 @@
 - **`inbox.mts start … --brief <file>`** keeps the first message with the start and retries a queued start by itself. A chat just started on another
   account is parked by the app until its first prompt, so `SendMessage` does not see it and a plugin's prompt only queues there [M147]: another running
   chat of that account hands the message over with the app's own `send_message`.
-- **Not proven live yet:** the first live try stopped at that parking, and the runs after the fix were refused by auto mode. Tested with played chats only.
+- Live: a letter into a running chat arrived in 5 s, and a hand-over between two test chats in 2.6 s. **Not proven yet:** the hand-over into a parked chat.
 - `coordinate.md` has a table of which way reaches which chat; its "then SendMessage" after a start was wrong.
 
 ## makarasty-tools 1.20.216 — 2026-12-29
