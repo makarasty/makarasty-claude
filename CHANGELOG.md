@@ -1,5 +1,12 @@
 # Changelog
 
+## makarasty-tools 1.20.218 — 2026-12-30
+
+- **New skill `catch-up`** («кетчап», "catch up"): an old chat checks each of its open items against the repository and the other chats of every account,
+  says whether it is still needed, and goes on with what is left. Without it a chat retold its old plan as the state of things [M148].
+- The idea is Theo's `catch-up` (t3dotgg/tstack, MIT). Kept: "still needed?" first, clear evidence before dropping. Changed: it looks into other chats, and
+  closing, pushing and archiving wait for the person's yes. Built on the scripts of `history` and `unfinished`; no new script.
+
 ## makarasty-tools 1.20.217 — 2026-12-30
 
 - **inbox: a mailbox between chats, `inbox.mts send <chat> <file>`.** The plugin in the target chat enters the message between turns, once, with the inbox

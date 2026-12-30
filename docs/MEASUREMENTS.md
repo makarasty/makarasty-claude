@@ -3229,4 +3229,20 @@ not kept.
   Untried lead: a SessionStart command hook with `asyncRewake` that waits for the letter; issue anthropics/claude-code#120471 reports one starting a first
   turn in an unprompted session (Linux, the CLI's agent view, not the desktop app).
   The brief as the CLI turn itself was not run: that turn is a headless one on the CLI's account, not on the account the chat is meant for.
-- **Rule:** "Which way when" in `tools/skills/inbox/coordinate.md`; `deliverMail` in `tools/hooks/inbox.ts`. Status: open until the live runs.
+- **Rule:** "Which way when" in `tools/skills/inbox/coordinate.md`; `deliverMail` in `tools/hooks/inbox.ts`. Status: current.
+
+## M148 — What an old chat says to "catch up", with and without the skill (2026-12-30)
+- **Why:** the owner: «чтобы можно было сказать catch-up, и ты понял сразу, что нужно все пересмотреть ... может, другой чат был запущен, он уже все сделал, и
+  ты больше не нужен, как чат».
+- **How:** a small project with a bare origin; a chat plans three items and is told to wait; then the world moves and it gets the one word «кетчап»
+  (`claude -p --resume`, Opus, both arms with this plugin). *part*: one item landed with a commit that says "all tests pass" while a test is red, one was dropped by the person in
+  another chat, one is half written by somebody, uncommitted. *done*: all three landed. *same*: nothing moved. 2 runs a case.
+- **Without:** no tool call in 6 of 6 runs; *part* and *done* called all three items not started, 0 of 4 right. 5-6 s.
+- **With, first text:** 4 of 4 right: the red test, the dropped item with his words quoted, the stranger's file left alone, "not needed, archive?" when all was done. No file changed. 20-25 s.
+- **With, after an attacker's review** (it ran the commands on real chats of two projects): 4 of 4 again. It had found that the last 12 messages of 3 of 4 real
+  chats held no human words, that `--since` missed 2,918 of 5,205 commits that landed in one branch, and that a three-week list of chats took 41 s.
+- **Routing** (Sonnet, 21 phrases): the six for this skill 6 of 6, were 0 of 6; `unfinished`, `history` and `handoff` unchanged; "рецепт кетчупа" calls nothing.
+- **Limits:** one toy project, judged by the author, not blind; 2 runs a case; no real old chat was resumed with it. In some runs a stop check of this
+  plugin asked for one more message, and the last text then held only the open items without the verdict (all of *same*, 4 of 4); after the text
+  asked for each open item on its own line with what it waits for, 0 of 3.
+- **Rule:** `tools/skills/catch-up/SKILL.md`. Status: current.

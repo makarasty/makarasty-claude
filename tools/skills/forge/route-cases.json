@@ -302,4 +302,13 @@
 {"id":"council-neg-1","text":"спроси астру про этот план","gold":"makarasty-tools:codex","lang":"ru","style":"near-miss"},
 {"id":"council-ru-3","text":"хочу ревью с разных сторон, чтобы мы использовали мнение других моделей тоже","gold":"makarasty-tools:council","lang":"ru","style":"goal"},
 {"id":"council-neg-2","text":"пусть несколько агентов с разных сторон попробуют развалить мою схему","gold":"makarasty-tools:redteam","lang":"ru","style":"near-miss"},
-{"id":"council-neg-3","text":"проверь эту ветку на баги перед мержем","gold":"makarasty-tools:review","lang":"ru","style":"near-miss"}]
+{"id":"council-neg-3","text":"проверь эту ветку на баги перед мержем","gold":"makarasty-tools:review","lang":"ru","style":"near-miss"},
+{"id":"catch-up-en-1","text":"catch up","gold":"makarasty-tools:catch-up","lang":"en","style":"terse"},
+{"id":"catch-up-en-2","text":"A lot has changed since we last talked here. Could you check whether what this chat was doing is still needed?","gold":"makarasty-tools:catch-up","lang":"en","style":"polite"},
+{"id":"catch-up-en-3","text":"I left this thread for a week and others kept working, bring yourself up to date before going on","gold":"makarasty-tools:catch-up","lang":"en","style":"goal"},
+{"id":"catch-up-ru-1","text":"кетчап","gold":"makarasty-tools:catch-up","lang":"ru","style":"terse"},
+{"id":"catch-up-ru-2","text":"много чего поменялось пока ты не работал, пересмотри что осталось, может уже всё готово","gold":"makarasty-tools:catch-up","lang":"ru","style":"dictated"},
+{"id":"catch-up-ru-3","text":"этот чат вообще ещё нужен или другой уже всё сделал","gold":"makarasty-tools:catch-up","lang":"ru","style":"goal"},
+{"id":"catch-up-neg-1","text":"что осталось незакрытым в остальных чатах этого проекта","gold":"makarasty-tools:unfinished","lang":"ru","style":"near-miss"},
+{"id":"catch-up-neg-2","text":"в каком чате мы решали, как называть ветки?","gold":"makarasty-tools:history","lang":"ru","style":"near-miss"},
+{"id":"catch-up-neg-3","text":"напиши рецепт домашнего кетчупа","gold":"none","lang":"ru","style":"near-miss"}]
