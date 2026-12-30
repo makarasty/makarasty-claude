@@ -1,5 +1,10 @@
 # Changelog
 
+## makarasty-tools 1.20.219 — 2026-12-30
+
+- **handoff: a cloud merge commit names the owner too.** Counted in LifeLines on 2026-12-30: 9 merge commits of 2026-12-29 had no `Co-authored-by`,
+  because `git merge --no-edit` leaves it out; rule 4 of the cloud brief now says so.
+
 ## makarasty-tools 1.20.218 — 2026-12-30
 
 - **New skill `catch-up`** («кетчап», "catch up"): an old chat checks each of its open items against the repository and the other chats of every account,
