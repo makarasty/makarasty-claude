@@ -3262,3 +3262,18 @@ not kept.
   started them. That run was not seen working.
 - **Limits:** a few short runs on Haiku; a long worker, a closed app and a hit limit were not tried. Sign-ins are the person's, one per account.
 - **Rule:** "Work on another account" in `tools/skills/inbox/coordinate.md`; `account-selftest.mts` (17 checks). Status: current.
+
+## M150 — Where an answer from the phone waits, and which questions come without an answer button (2026-12-30)
+- **Why:** the owner: «когда я отвечаю в Телеграме, ответы приходят не мгновенно», and questions with "Подробнее" alone.
+- **How:** the live files of the bridge: `answers/` against `delivered/` (2026-12-29 and 30), `telegram/log.json` (100 updates), `watcher.log`, and
+  every item pushed since 2026-12-16 run through `phoneAsks` before and after the change. The transcripts of the chats whose answers were dropped.
+- **Tap to answer file:** handling took 0.1-9.8 s, mostly about 0.5 s. **Answer file to the chat:** a live dialog 0.4-3.1 s; a box 1.4-18.2 s, mean 8.2 s
+  (23 answers), the spread of a 15 s timer.
+- **Watcher restarts:** eight plugin updates between 12-29 20:29 and 12-30 13:38 UTC, 19-62 s each from stop to start.
+- **Dropped answers:** five of 2026-12-23 to 12-28, "the chat went on to a new turn since". In the four with a later turn in the transcript it was a task
+  notice, another chat's message or this plugin's own prompt before he wrote anything; one said itself that the question was still his.
+- **Buttons:** 14 of 76 pushed questions had none, 6 after the change; five of the six ask for free words, one joins a choice and a push permission.
+  One of the six had two wrong buttons before (names of buttons on a page it told him to open).
+- **After:** a real `claude -p` chat with the plugin took two boxes answered on disk after 0.2 and 0.8 s. The live watcher, restarted by a version change, was back
+  15 s after it stopped (44 s the time before); for most of that the old process still holds its last poll.
+- **Limits:** one person's questions; the button rules were written on these same 76, so new wording will miss.

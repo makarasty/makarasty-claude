@@ -213,6 +213,13 @@ export const outdated = (was: { root: string; version: string }, now: { root: st
   now.root === was.root ? (now.version === was.version ? undefined : `plugin updated to ${now.version}`) : `plugin moved to ${now.root ?? '(none)'}`
 const versionOf = (root: string): string => /"version"\s*:\s*"([^"]+)"/u.exec(readOr(join(root, '.claude-plugin', 'plugin.json'), ''))?.[1] ?? ''
 
+// Starts the task again once this process is gone. The minute trigger alone left nobody polling for up to a minute after each plugin
+// update, eight times in a day (2026-12-29 to 30 [M150]), and a tap waited. Not at once: IgnoreNew drops a start while this run still counts as running.
+const AGAIN = "const [p,t]=process.argv.slice(1);let n=0;const f=()=>{try{process.kill(+p,0);if(n++<240)return void setTimeout(f,250)}catch{}setTimeout(()=>require('node:child_process').spawnSync('schtasks',['/Run','/TN',t],{windowsHide:true}),500)};f()"
+export function startAgain(pid: number, task = TASK): void {
+  spawn(process.execPath, ['-e', AGAIN, String(pid), task], { detached: true, stdio: 'ignore', windowsHide: true }).on('error', () => undefined).unref()
+}
+
 /** The resident poll. Returns the exit code: 0 a clean stop (plugin moved or updated, signal), 1 hung or failing. */
 export async function runWatcher(o: { root: string; pluginRoot?: () => string | undefined; api?: string }): Promise<number> {
   const cfg = configDir()
@@ -268,6 +275,8 @@ export async function runWatcher(o: { root: string; pluginRoot?: () => string | 
     // No lease.
   }
   rmSync(join(tg, 'watcher.lock'), { force: true })
+  // A test gives its own api: no task of his is touched.
+  if (renewing && process.platform === 'win32' && o.api === undefined) startAgain(process.pid)
   log(`stop, code ${code}`)
   return code
 }

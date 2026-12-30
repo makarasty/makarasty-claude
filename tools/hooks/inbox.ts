@@ -188,9 +188,16 @@ export const STARTED_BRIEF = 'This chat was started from the person\'s inbox, an
 export async function startInboxTimer($: M): Promise<void> {
   startMail($)
   if (!timer && ((await active($).catch(() => undefined)) || (await inboxSelf($).catch(() => undefined)))) startTimer($)
+  // A phone question left open by the copy before a reload or a restart: without its loop it never went to the phone.
+  if (phoneTimer) return
+  const a = await phoneOnly($).catch(() => undefined)
+  if (!a) return
+  const now = await $.clock.now()
+  if ((await openItems($, a)).some((it) => it.phone === true && now - it.at < STALE_MS)) startPhone($)
 }
 function startTimer($: D): void {
   startTelegram($) // its own 1 s timer: this one can be busy for a minute, and a tap must not wait behind it
+  startSoon($)
   if (timer) return
   let busy = false
   timer = $.clock.every(TICK_MS, () => {
@@ -200,10 +207,30 @@ function startTimer($: D): void {
   })
 }
 
+// His answer enters the chat within a second or two of his tap: a new file changes the time of answers/, one look a second. The 15 s
+// tick alone held a box's answer 1-18 s, 8 s on average (23 answers of 2026-12-29 and 30 [M150]). A chat that is busy just then takes it at its
+// turn's end, or on the tick.
+const SOON_MS = 1000
+let soonTimer: ReturnType<D['clock']['every']> | undefined
+let answersAt: number | undefined
+function startSoon($: D): void {
+  soonTimer ??= $.clock.every(SOON_MS, () => { void soonTick($).catch(() => undefined) })
+}
+async function soonTick($: D): Promise<void> {
+  const dir = await claudeDir($)
+  if (!has(dir)) return
+  const at = await $.fs.stat(`${dir}/makarasty/inbox/answers`).then((s) => s.mtimeMs, () => 0)
+  if (at === answersAt) return
+  answersAt = at
+  const a = (await active($)) ?? (await phoneOnly($))
+  if (a) await deliverOnce($, a)
+}
+
 // The phone-only loop runs only while this chat has a phone ask open, or an answer from the phone still to enter it; then it
 // stops with its Telegram poll (a chat with no open question has no timer). It starts the poll once an ask is pushed.
 let phoneTimer: ReturnType<D['clock']['every']> | undefined
 function startPhone($: D): void {
+  startSoon($)
   if (phoneTimer) return
   let busy = false
   phoneTimer = $.clock.every(TICK_MS, () => {
@@ -232,6 +259,7 @@ async function phoneTick($: D): Promise<void> {
   if (left) return
   phoneTimer?.cancel(); phoneTimer = undefined
   if (timer) return
+  soonTimer?.cancel(); soonTimer = undefined
   stopTelegram()
   // One last poll: its sweep collapses the phone message of a question answered here, so no tap lands on it later.
   if (phonePushed) { phonePushed = false; await telegramTick($).catch(() => undefined) }
@@ -258,12 +286,12 @@ async function pushDue($: D, root: string, id: string, now: number): Promise<boo
 // The arguments of a tool the engine's table does not type (an MCP tool's are `[argument: string]: unknown`), read the guarded way.
 const fieldOf = (e: object, key: string): unknown => (isRec(e) ? e[key] : undefined)
 const textOf = (v: unknown): string | undefined => (typeof v === 'string' ? v : undefined)
-const labelsOf = (v: unknown): string[] => (Array.isArray(v)
-  ? v.filter(isRec).flatMap((x) => {
-    const label = textOf(x['label']) ?? textOf(x['action']) ?? ''
-    return label === '' ? [] : [label]
-  })
-  : [])
+// A box whose only buttons are the app's own (`action: "archive"`) has no words of its chat: the phone makes its own from the question
+// (2026-12-30: «Архивировать этот чат?» came with one button, "archive").
+const labelsOf = (v: unknown): string[] => {
+  const xs = Array.isArray(v) ? v.filter(isRec) : []
+  return xs.some((x) => has(textOf(x['label']))) ? xs.map((x) => filled(textOf(x['label'])) ?? textOf(x['action'])).filter(has) : []
+}
 
 function parseAnswer(text: string): Answer | undefined {
   try {

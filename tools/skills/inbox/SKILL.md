@@ -59,7 +59,7 @@ one line and restart it. A watchdog missing from the task list means this chat r
    The inbox watches the chats it started and the ones he named, never asks which, and never takes a chat because
    it is active: he changes it in words: "следи за X" (`follow`), "замьють X" (`mute`).
    "## Not asked" and "## Answered but not sent" list questions their chat no longer waits for (he wrote there, it is
-   archived or muted, over 12 h old, its chat began a new turn since, a push box whose commit is on the remote) and
+   archived or muted, over 12 h old, its chat began a new turn since (his own answer still goes to it), a push box whose commit is on the remote) and
    cards whose work is done (a session already runs it, he wrote in its chat after it, or card and chat sat a day
    untouched): one line per chat, as printed, never asked. Each thing is shown once: a question
    in its dialog only (not also in the text), a report once, never re-told unless he asks.

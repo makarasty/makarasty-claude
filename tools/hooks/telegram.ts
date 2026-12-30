@@ -252,7 +252,8 @@ async function handle($: D, dir: string, b: { token: string; me: string }, u: Up
     const msg = cq.message?.message_id ?? 0
     const a = await openAsk($, `${tg}/asks/${msg}.json`)
     if (!a) { await ack(t(L, 'ackClosed')); await call($, b.token, 'editMessageReplyMarkup', { chat_id: b.me, message_id: msg, reply_markup: { inline_keyboard: [] } }).catch(() => undefined); return 'tap-closed' }
-    if (cq.data === 'm') { await ack(t(L, 'ackExplain')); await explain($, dir, b, msg, a); return 'more' }
+    // Not awaited: the model may take a minute, and his next tap must not wait behind it.
+    if (cq.data === 'm') { await ack(t(L, 'ackExplain')); void explain($, dir, b, msg, a).catch(() => undefined); return 'more' }
     // Answered in the app meanwhile: say so at once, and the message collapses with it (a tick included).
     if (await $.fs.exists(`${dir}/makarasty/inbox/answers/${a.item}.json`)) {
       await ack(t(L, 'ackAnsweredApp'))
@@ -399,6 +400,13 @@ async function routePlain($: D, tg: string, root: string, text: string, now: num
   return { hits, more: !hits.length || /^\s*MORE\s*$/mu.test(r.text) }
 }
 
+// Why an answer did not go to its chat (core.mts undeliverable), in his language; any other text stays as it came.
+const WHY: [RegExp, string][] = [[/^the chat is muted/u, 'whyMuted'], [/^the chat is archived/u, 'whyArchived'], [/^you wrote in that chat/u, 'whyTyped'], [/^the question is .* old$/u, 'whyOld'], [/^the commit is already on/u, 'whyPushed']]
+function whyIn(L: string, why: string): string {
+  const key = WHY.find(([re]) => re.test(why))?.[1]
+  return key === undefined ? why : t(L, key)
+}
+
 // The keyboard of an open ask as it stands: ticks of a multi-select, "Later" of one question of several.
 function keyboardOf(a: Ask, more: boolean, L: string) { return phoneKeyboard(a.options, more, L, { multi: a.multi, sel: a.sel, later: a.later }) }
 
@@ -439,16 +447,16 @@ async function answer($: D, dir: string, b: { token: string; me: string }, msg: 
   const r = await $.process.run(['node', `${$.plugin.root}/skills/inbox/inbox.mts`, 'answer', a.item], { stdin, timeoutMs: 20000, env: nodeEnv($.plugin.root, { CLAUDE_CONFIG_DIR: dir }) }).catch(() => undefined)
   const line = `${r?.stdout ?? ''}\n${r?.stderr ?? ''}`.trim().split('\n').filter(Boolean).pop()?.replace(/^inbox: /u, '') ?? t(L, 'outFailed')
   const sent = r?.exitCode === 0 && !line.includes('NOT SENT')
-  const outcome = sent ? label : line.includes('already answered') ? t(L, 'outAlready', { pick: label }) : t(L, 'outNotSent', { pick: label, why: line.replace(/^answered \S+, NOT SENT to the chat: /u, '') })
+  const outcome = sent ? label : line.includes('already answered') ? t(L, 'outAlready', { pick: label }) : t(L, 'outNotSent', { pick: label, why: whyIn(L, line.replace(/^answered \S+, NOT SENT to the chat: /u, '')) })
   await call($, b.token, 'editMessageText', { chat_id: b.me, message_id: msg, text: collapsed(a.short, outcome, a.account), parse_mode: 'HTML' }).catch(() => undefined)
   if (replyId !== undefined && replyId !== 0 && !sent) await send($, b, esc(outcome), replyTo(replyId)).catch(() => undefined)
   await close($, `${dir}/makarasty/telegram/asks/${msg}.json`, a)
 }
 
 // "❔ Подробнее": the explanation the inbox already made, or a small model's now; the buttons stay, without this one.
-async function explain($: D, dir: string, b: { token: string; me: string }, msg: number, a: Ask): Promise<void> {
+async function explain($: D, dir: string, b: { token: string; me: string }, msg: number, asked: Ask): Promise<void> {
   const L = await lang($, dir)
-  const file = `${dir}/makarasty/inbox/items/${a.item}.json`
+  const file = `${dir}/makarasty/inbox/items/${asked.item}.json`
   const it = await readItem($, file)
   let text = it?.explain
   if (it && !has(text)) {
@@ -457,9 +465,12 @@ async function explain($: D, dir: string, b: { token: string; me: string }, msg:
     const cur = has(text) ? await readItem($, file) : undefined
     if (cur && has(text)) await $.fs.write(file, JSON.stringify({ ...cur, explain: text }))
   }
-  const body = explainHtml(L, a.html, has(text) ? redact(text, t(L, 'hidden')).slice(0, 1500) : undefined)
-  await call($, b.token, 'editMessageText', { chat_id: b.me, message_id: msg, text: body, parse_mode: 'HTML', reply_markup: keyboardOf(a, false, L) }).catch(() => undefined)
+  // Read again after the model's wait: he may have answered (the message has collapsed, leave it) or ticked an option meanwhile.
+  const a = await openAsk($, `${dir}/makarasty/telegram/asks/${msg}.json`)
+  if (!a) return
+  const body = explainHtml(L, asked.html, has(text) ? redact(text, t(L, 'hidden')).slice(0, 1500) : undefined)
   await $.fs.write(`${dir}/makarasty/telegram/asks/${msg}.json`, JSON.stringify({ ...a, html: body, more: true }))
+  await call($, b.token, 'editMessageText', { chat_id: b.me, message_id: msg, text: body, parse_mode: 'HTML', reply_markup: keyboardOf(a, false, L) }).catch(() => undefined)
 }
 
 // An ask answered on the computer, gone, or past the inbox's 12 h: collapsed, so no tap lands on a closed item.

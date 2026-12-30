@@ -42,6 +42,7 @@ export const STRINGS: Record<'en' | 'ru', Record<string, string>> = {
     outAlready: '{pick} (already answered)',
     outNotSent: '{pick} (not sent: {why})',
     outFailed: 'failed',
+    whyMuted: 'the chat is muted', whyArchived: 'the chat is archived', whyTyped: 'you wrote in that chat after the question', whyOld: 'the question is over 12 h old', whyPushed: 'the commit is already on the remote',
     // one question of several: answer the rest now, this one later; a multi-select question: tick, then Done
     later: '⏭ Later',
     laterAnswer: 'Later: the person will look at this one himself when he can. Go on with the other answers; do not wait for this one and do not ask it again now.',
@@ -108,6 +109,7 @@ export const STRINGS: Record<'en' | 'ru', Record<string, string>> = {
     outAlready: '{pick} (уже было отвечено)',
     outNotSent: '{pick} (не отправлено: {why})',
     outFailed: 'не получилось',
+    whyMuted: 'чат заглушён', whyArchived: 'чат в архиве', whyTyped: 'после вопроса ты уже написал в самом чате', whyOld: 'вопросу больше 12 часов', whyPushed: 'коммит уже на сервере git',
     later: '⏭ Позже',
     laterAnswer: 'Позже: посмотрю сам, когда смогу. Продолжай по остальным ответам, этот не жди и сейчас не переспрашивай.',
     outLater: 'позже',

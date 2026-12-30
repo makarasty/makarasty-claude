@@ -389,7 +389,7 @@ function onRemote(it: Item): string | undefined {
 // say now. A live dialog (the chat still waits in it; its answer returns into it, no new message) keeps only the muted and archived
 // rules. A card has no age rule of its own: it leaves once a session runs it, he wrote in its chat after it, or it and its chat
 // sat a day untouched (2026-11-18: cards started from another place, or done another way, were asked again 40-110 h later).
-// `answering`: the card rules are off, so an inbox answer to a card still goes back and its chat withdraws the card.
+// `answering`: the card and new-turn rules are off, so an inbox answer to a card still goes back and its chat withdraws the card.
 function stale(it: Item, byHost: ReadonlyMap<string, ChatRec>, answering = false): string | undefined {
   const card = it.kind === 'card' && !answering
   const live = it.kind === 'card' || (it.kind === 'ask' && it.found !== 'scan')
@@ -400,8 +400,10 @@ function stale(it: Item, byHost: ReadonlyMap<string, ChatRec>, answering = false
     started: run === undefined ? undefined : `${some(run.title, '(no title)')}, ${run.host} on ${run.profile}`,
     pushed: it.kind === 'choice' ? onRemote(it) : undefined,
     typedAfter: (!live || card) && typedSince(it.session, it.at),
-    // its own turn's frames come before the box; 30 s of slack for the clocks
-    later: !live && c !== undefined && c.frame > it.at + 30e3,
+    // its own turn's frames come before the box; 30 s of slack for the clocks. Never for his answer, nor for a question meant for his phone:
+    // the new turn is a background task's notice or another chat's message (his own typing is `typedAfter`), and it answers nothing.
+    // Five answers of his were dropped by it, 2026-12-23 to 12-28.
+    later: !live && !answering && it.phone !== true && c !== undefined && c.frame > it.at + 30e3,
     idle: card && c !== undefined ? Date.now() - c.last : undefined,
   })
 }

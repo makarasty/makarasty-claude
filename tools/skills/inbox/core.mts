@@ -173,26 +173,57 @@ const from = (item: Item, lang?: string): string => (chatName(item) === '' ? '' 
 export type PhoneAsk = { item: string; html: string; message: { from: string; question: string; context?: string; meta: string; note: string }; short: string; options: string[]; reply: boolean; account?: string; q?: string; of?: number; later?: boolean; multi?: boolean }
 
 // Words that ask for more than a yes: not after a comma, where "что", "как", "где" join clauses ("совпал ли с тем, что выше").
-const ASKS_WHAT = /(?<!,\s*)(?<!\p{L})(?:как(?:ой|ая|ое|ие|ого|ую|им|их|ом)?|что|чего|кто|кого|где|куда|откуда|когда|сколько|почему|зачем|чей|чья|чем|який|яка|яке|які|яку|як|що|хто|де|куди|коли|скільки|чому|what|which|who|where|when|why|how)(?!\p{L})/iu
-const FREE = /номер|например|наприклад|ответь|скажи|напиши|пришли|by number|for example/iu
+const ASKS_WHAT = /(?<!,\s*)(?<!\p{L})(?:как(?:ой|ая|ое|ие|ого|ую|им|их|ом)|как(?!\s+есть)|что|чего|кто|кого|где|куда|откуда|когда|сколько|почему|зачем|чей|чья|чем|який|яка|яке|які|яку|як|що|хто|де|куди|коли|скільки|чому|what|which|who|where|when|why|how)(?!\p{L}|-(?:то|нибудь|либо|небудь))/iu
+const FREE = /номер|например|наприклад|ответь|скажи|напиши|пришли|вставь|by number|for example/iu
+const INFINITIVE = /(?<!\p{L})\p{L}+(?:ть|ти|чь|ться|тись)(?!\p{L})/iu
+// "1, 2 или 3?" at the end of a question.
+const NUMBERS = /(?<![\p{L}\d.,]\s?)(\d{1,2}(?:\s*,\s*\d{1,2})*)\s*,?\s+(?:или|либо|чи|або|or)\s+(\d{1,2})\s*\)?\s*\?+$/iu
+const numbersOf = (q: string): string[] => { const m = NUMBERS.exec(q); return m === null ? [] : [...(m[1] ?? '').split(/\s*,\s*/u), m[2] ?? ''] }
+// One side of an "или" as a button: what stands after the question's own words, with no "который..." clause.
+const side = (s: string): string => s.replace(/,\s*(?:котор|який|яка|яке|які|which|that)[\s\S]*$/iu, '').replace(/^[\s,]+|[\s,]+$/gu, '')
 /**
  * The buttons of a question a chat wrote only in its text (no box, so no labels; owner, 2026-12-23: «там нет выбора, там есть
- * только сам текст»): the «quoted» options it lists, the two sides of its one "или", or yes and no in its own language. None
- * when it asks for free words: a wrong button is worse than a reply.
+ * только сам текст»): the word it asks to write back, the «quoted» or numbered options it lists, the two sides of its one "или",
+ * or yes and no in its own language. None when it asks for free words: a wrong button is worse than a reply.
+ * 14 of 76 questions pushed in two weeks had none, most of them plain choices [M150].
  */
 export function proseOptions(ask: string): string[] {
   const q = ask.replace(/[*`]/gu, '').trim()
   const or = /(?<!\p{L})(?:или|либо|чи|або|or)(?!\p{L})/giu
   const quoted = [...q.matchAll(/[«"“]([^«»"“”]{1,40})[»"”]/gu)].map((m) => (m[1] ?? '').trim())
-  if (FREE.test(q)) return []
+  const word = /(?:напиши|ответь|скажи)(?:те)?\s+[«"“]([^«»"”]{1,40})[»"”]/iu.exec(q)?.[1]
+  if (word !== undefined && quoted.length === 1) return [word.charAt(0).toUpperCase() + word.slice(1)]
+  // An example in brackets asks for nothing.
+  if (FREE.test(q.replace(/\([^()]*\)/gu, ' '))) return []
   if (quoted.length > 1 && quoted.length < 7 && or.test(q)) return [...new Set(quoted)]
   or.lastIndex = 0
-  // Two questions in one ("заходили вы, и можно ли отключить вход?"): one yes would answer both.
-  if (ASKS_WHAT.test(q) || /[,;]\s*(?:и|а|і|та|and)\s/iu.test(q)) return []
-  const sides = q.replace(/\?+$/u, '').split(or).map((s) => s.replace(/^[\s,]+|[\s,]+$/gu, ''))
-  if (sides.length > 2) return []
-  if (sides.length === 2) return sides.every((s) => s !== '' && s.length <= 40 && !/[:;,.]\s/u.test(s)) ? sides.map((s) => s.charAt(0).toUpperCase() + s.slice(1)) : []
+  const clauses = q.split(/[,;]\s*(?:и|а|і|та|and)\s/iu)
+  // Two questions in one ("заходили вы, и можно ли отключить вход?"): one yes would answer both. A plan of several steps ("Исправить
+  // это, и выпустить релиз?") is one question.
+  if (clauses.length > 1 && !(new RegExp(`^${INFINITIVE.source}`, 'iu').test(q) && clauses.every((c) => INFINITIVE.test(c)) && !/(?<!\p{L})(?:ли|чи)(?!\p{L})/iu.test(q))) return []
+  const numbers = numbersOf(q)
+  if (numbers.length > 0) return numbers
+  const parts = q.replace(/\?+$/u, '').split(or)
+  if (parts.length > 2) return []
+  // The first side stands after the question's own words: after the colon, or in a "какой, где, кто" question after the last comma.
+  const [left = '', right] = parts
+  let first = side(left.slice(left.lastIndexOf(':') + 1))
+  if (right !== undefined && ASKS_WHAT.test(first)) first = first.includes(',') ? side(first.slice(first.lastIndexOf(',') + 1)) : ''
+  if (right === undefined && ASKS_WHAT.test(q)) return []
+  const sides = right === undefined ? [] : [first, side(right)]
+  if (sides.length === 2) return sides.every((s) => s !== '' && s.length <= 40 && !/[:;,.]\s/u.test(s) && !ASKS_WHAT.test(s)) ? sides.map((s) => s.charAt(0).toUpperCase() + s.slice(1)) : []
   return /[іїєґ]/iu.test(q) ? ['Так', 'Ні'] : /[а-яё]/iu.test(q) ? ['Да', 'Нет'] : ['Yes', 'No']
+}
+
+/** A box's buttons: its own, plus what its question offers and they lack: a number of "1, 2 или 3" (a box holds few buttons; 2026-12-24
+ *  he had to type "3"), or the "no" beside a single button. A box with none gets them from its words. */
+export function boxOptions(ask: string, actions: readonly string[]): string[] {
+  if (actions.length === 0) return proseOptions(ask)
+  const named = (n: string): boolean => actions.some((a) => new RegExp(`(?<!\\d)${n}(?!\\d)`, 'u').test(a))
+  const numbers = numbersOf(ask.replace(/[*`]/gu, '').trim())
+  if (numbers.some(named)) return [...actions, ...numbers.filter((n) => !named(n))]
+  const [yes = '', no] = actions.length === 1 ? proseOptions(ask) : []
+  return no !== undefined && /^(?:да|так|yes)$/iu.test(yes) ? [...actions, no] : [...actions]
 }
 
 /**
@@ -207,7 +238,7 @@ export function phoneAsk(item: Item, now = Date.now(), lang?: string, account?: 
   const only = item.kind === 'ask' && qs.length === 1 ? qs[0] : undefined
   const first = (item.kind === 'ask' ? qs[0]?.question : item.kind === 'choice' ? item.ask : t(lang, 'cardQuestion', { title: item.title ?? '' })) ?? ''
   // A one-question multi-select ask is answered on the phone too: ticks, then Done (`multi`).
-  const options = only === undefined ? (item.kind === 'choice' ? ((item.actions ?? []).length > 0 ? item.actions ?? [] : proseOptions(first)) : []) : (only.options ?? []).map((o) => o.label)
+  const options = only === undefined ? (item.kind === 'choice' ? boxOptions(first, item.actions ?? []) : []) : (only.options ?? []).map((o) => o.label)
   const noteText = item.kind === 'ask' && qs.length > 1 ? t(lang, 'moreQuestions', { n: qs.length - 1 }) : item.kind === 'card' ? t(lang, 'cardNote') : options.length === 0 ? t(lang, 'replyNote') : ''
   // «да/нет» only where the buttons are that: until 2026-12-28 every question with buttons said so, «Какой кружок?» too.
   const yesNo = options.length === 2 && /^(?:да|так|yes)(?!\p{L})/iu.test(options[0] ?? '') && /^(?:нет|ні|no)(?!\p{L})/iu.test(options[1] ?? '')

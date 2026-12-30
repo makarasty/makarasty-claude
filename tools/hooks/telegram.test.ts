@@ -27,7 +27,7 @@ const buttons = (markup: unknown): { text: string; callback_data: string }[][] =
 // o.config: notify.json text (null: none). o.steal: another session overwrites the poll claim at once. o.getUpdates: the
 // n-th getUpdates answer (status and body); by default the same `updates` list every time, as Telegram does until the offset moves.
 // o.model: the small model's reply to a prompt (default: the explanation text).
-function world(o: { refuseRich?: boolean; config?: string | null; profile?: string | null; steal?: boolean; failWrite?: (p: string) => boolean; env?: Record<string, string>; getUpdates?: (n: number) => [number, object]; model?: (prompt: string) => string; young?: boolean } = {}) {
+function world(o: { refuseRich?: boolean; config?: string | null; profile?: string | null; steal?: boolean; failWrite?: (p: string) => boolean; env?: Record<string, string>; getUpdates?: (n: number) => [number, object]; model?: (prompt: string) => string; slowModel?: Promise<void>; answered?: string; young?: boolean } = {}) {
   const NOW = 1_000_000_000 + ++worlds * 100_000_000 // a module that keeps state between tests never sees a time it has paused until
   let t = NOW
   const disk = new Map<string, string>()
@@ -79,13 +79,13 @@ function world(o: { refuseRich?: boolean; config?: string | null; profile?: stri
         expect(argv[1]).toMatch(/skills\/inbox\/inbox\.mts$/u)
         runs.push({ argv: argv.slice(2), stdin: init?.stdin })
         log.push(`run:${argv[2]}`)
-        return done({ exitCode: 0, stdout: `inbox: answered ${argv[3]}\n`, stderr: '', isStdoutTruncated: false, isStderrTruncated: false })
+        return done({ exitCode: 0, stdout: `${o.answered ?? `inbox: answered ${argv[3]}`}\n`, stderr: '', isStdoutTruncated: false, isStderrTruncated: false })
       },
     },
     plugin: { root: '/plugin/tools' },
     session: { id: () => done('chatA') },
     clock: { now: () => done(t), sleep: (ms: number) => { t += ms; return done(undefined) }, every: () => ({ cancel() { /* the 3 s timer after traffic is not run here */ } }) },
-    model: { complete: (r: { prompt: string }) => { completions.push(r.prompt); return done({ isAnswered: true as const, text: o.model ? o.model(r.prompt) : 'Чат делает выгрузку и спрашивает, какую базу взять.' }) } },
+    model: { complete: async (r: { prompt: string }) => { completions.push(r.prompt); await o.slowModel; return done({ isAnswered: true as const, text: o.model ? o.model(r.prompt) : 'Чат делает выгрузку и спрашивает, какую базу взять.' }) } },
   }
   // The poll uses a few parts of the engine (fs, env, http, process, clock, model, session), the double has those and no more: the one place a test hands it a narrower object than the engine.
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion
@@ -467,6 +467,28 @@ test('"Подробнее" with no explanation yet: a small model writes it into
   expect(w.json(`${TG}/asks/101.json`)).toMatchObject({ more: true })
   expect(w.json(`${TG}/asks/101.json`)['closed']).toBeUndefined()
   expect(w.runs).toEqual([])
+})
+
+// The model may take a minute: his next tap is answered meanwhile, and the late explanation does not reopen the question.
+test('"Подробнее" does not hold his next tap, and leaves a question he answered meanwhile alone', async () => {
+  let finish: (() => void) | undefined
+  const w = world({ slowModel: new Promise<void>((resolve) => { finish = resolve }) })
+  w.item('chatB~t1'); w.ask(101)
+  w.feed([tap(7, 42, 101, 'm'), tap(8, 42, 101, 'a1')])
+  await w.tick()
+  expect(w.runs.filter((r) => r.argv[0] === 'answer').length).toBe(1)
+  finish?.()
+  await w.wait()
+  expect(w.sent('editMessageText').length).toBe(1)
+  expect(typeof w.json(`${TG}/asks/101.json`)['closed']).toBe('number')
+})
+
+test('an answer that did not go to its chat says why in his language', async () => {
+  const w = world({ answered: 'inbox: answered chatB~t1, NOT SENT to the chat: the question is 13 h old' })
+  w.item('chatB~t1'); w.ask(101)
+  w.feed([tap(7, 42, 101, 'a1')])
+  await w.tick()
+  expect(w.nth('editMessageText')['text']).toContain('SQLite (не отправлено: вопросу больше 12 часов)')
 })
 
 test('"Подробнее" under a question with a table: the edit is a rich message, and lines when Telegram refuses it', async () => {

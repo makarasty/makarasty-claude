@@ -41,6 +41,11 @@ function world(on: On, o: { on?: boolean; session?: string; self?: string; child
     const names = [...disk.keys()].filter((k) => k.startsWith(dir) && !k.slice(dir.length).includes('/')).map((k) => k.slice(dir.length))
     return names.length ? { value: names.map((name) => ({ name, kind: 'file' as const, size: 1, mtimeMs: 0, isLink: false })) } : { deny: 'ENOENT' }
   })
+  // A folder's time moves with each file made in it, as on disk; a folder nobody wrote to is not there.
+  on('fs.stat', (_$, e) => {
+    const n = [...disk.keys()].filter((k) => k.startsWith(`${plain(e.path)}/`)).length
+    return n > 0 ? { value: { kind: 'dir' as const, size: 0, mtimeMs: n, isLink: false } } : { deny: 'ENOENT' }
+  })
   // The CLI, played on the same disk: `wait` answers once an answer file is there, `done` creates one only if none is.
   on('process.run', async (_$, e) => {
     // push-guard reads the repository for a push to master (is it a known one?): this world has none, so git finds no repository.
@@ -152,6 +157,30 @@ test('an end-of-turn box answered in the inbox reaches chat A as a prompt with t
   expect(w.submitted[0]).toContain('"Запушить ветку fix-login?" from the inbox (makarasty-tools inbox): "Да, пушь"')
   await w.clock.advance(15000) // delivered once
   expect(w.submitted.length).toBe(1)
+})
+
+// 2026-12-30: his taps on boxes waited for the 15 s tick, 8 s on average.
+for (const on1 of [true, false]) {
+  test(`a box answered on the phone enters the chat within two seconds, the inbox ${on1 ? 'on' : 'off'}`, async ($, on) => {
+    const w = world(on, { on: on1, watched: false })
+    w.disk.set('/cfg/makarasty/notify.json', TG)
+    w.disk.set('/cfg/makarasty/inbox/turns/chatA', 'idle 1')
+    await $.tool.call({ tool: 'mcp__ccd_turn__wrap_up', recap: 'r', ask: 'Запушить ветку?', actions: [{ label: 'Да' }, { label: 'Нет' }], tool_use_id: 'soon1' })
+    await w.clock.advance(3000)
+    expect(w.submitted).toEqual([])
+    w.inboxAnswers('chatA~soon1', { choice: 'Да' })
+    await w.clock.advance(1000)
+    await w.clock.advance(1000)
+    await w.until(() => w.submitted.length === 1, 'entered')
+    await w.clock.advance(20000)
+    expect(w.submitted.length).toBe(1)
+  })
+}
+
+test('a box whose only button is the app\'s own ("commit") keeps no raw action name', async ($, on) => {
+  const w = world(on)
+  await $.tool.call({ tool: 'mcp__ccd_turn__wrap_up', recap: 'r', ask: 'Закоммитить правки?', actions: [{ action: 'commit' }], tool_use_id: 'raw1' })
+  expect(must(w.items()[0]).actions).toEqual([])
 })
 
 test('after 2 minutes an open item gets a plain explanation and one push', async ($, on) => {
@@ -508,6 +537,16 @@ test('phone ask: a plugin reload dropped the phone timer, and his typing still c
   w.disk.set('/cfg/makarasty/inbox/items/chatA~w9.json', JSON.stringify({ id: 'chatA~w9', kind: 'choice', at: 1_000_000, session: 'chatA', cwd: 'C:/work/x', chat: 'c', ask: 'Запушить?', actions: ['Да'], phone: true }))
   await $.prompt.submit(promptInput({ text: 'не пушь пока', origin: { kind: 'composer' } }))
   await w.until(() => w.cli.some((c) => c[0] === 'done' && c[1] === 'chatA~w9'), 'closed by his typing')
+})
+
+test('phone ask: a question the copy before a reload left open still goes to the phone', async ($, on) => {
+  const w = world(on, { on: false })
+  on('turn.complete', (_$, e) => ({ text: e.answer }))
+  w.disk.set('/cfg/makarasty/notify.json', TG)
+  w.disk.set('/cfg/makarasty/inbox/items/chatA~r1.json', JSON.stringify({ id: 'chatA~r1', kind: 'choice', at: 1_000_000, session: 'chatA', cwd: 'C:/work/x', chat: 'c', ask: 'Запушить?', actions: ['Да'], phone: true }))
+  await $.turn.complete(turnInput('Готово.')) // calls startInboxTimer, as session.start does after a reload
+  for (let i = 0; i < 21; i++) await w.clock.advance(15000)
+  await w.until(() => pushes(w).length === 1, 'pushed')
 })
 
 test('phone ask: MAKARASTY_PHONE_ASK=off: the dialog alone, nothing filed', async ($, on) => {

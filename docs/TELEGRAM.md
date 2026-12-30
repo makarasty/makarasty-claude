@@ -59,7 +59,7 @@ box: about 61 MB for node plus 10 MB for the hidden console, 0 ms CPU over 20 s 
   Claude Code loads it (a folder marketplace in place, else the install cache) and runs nothing when it is disabled.
 - `watcher.lock` ("<pid> <ms>", touched every 10 s): one watcher per config dir; a lock untouched for a minute is dead.
 - Exits for a fresh start: the plugin moved (update) or its version changed (loaded in place, it never moves), a tick ran 3 min, or 120 ticks failed in a row; a clean exit
-  writes `polled` = `0 watcher`, so a chat takes over at once; an exit for new code keeps the lease a minute for the next watcher. Inbox off: it idles and holds no lease.
+  writes `polled` = `0 watcher`, so a chat takes over at once; an exit for new code keeps the lease a minute for the next watcher and starts the task again itself (`startAgain`), not at the next minute. Inbox off: it idles and holds no lease.
 - Each Bot API request has a 30 s limit (node's own would wait 300 s for headers after sleep or a dropped network).
 - "❔ Подробнее" in the watcher is a `claude -p --model haiku` with `--safe-mode --tools "" --strict-mcp-config
   --no-session-persistence` in an empty temp folder: the engine's call has no tools either, and the prompt is another
@@ -146,6 +146,12 @@ Answers in his own way
 39. A multi-select question (`multi`): a tap ticks or unticks (`sel` in the ask file, the keyboard redrawn), "✅ Done"
     (callback `d`) sends the ticked labels joined by ", ". Until 1.20.37 a one-question multi-select had no buttons and
     one of several took a single tap.
+41. A box's answer enters its chat within a second or two of the tap (`inbox.ts` `soonTick`: one look a second at the time of
+    `answers/`); a chat in the middle of a turn takes it when the turn ends. Until 1.20.223 it waited for the 15 s tick [M150].
+42. A question written only in a reply's text gets its buttons from its words (`core.mts` `proseOptions`), and a box that offers
+    less than its question ("1, 2 или 3?" with two buttons) gets the rest (`boxOptions`). A question that asks for free words has none.
+43. A background task's notice or another chat's message starts a new turn in the asking chat: his answer still goes there, and a
+    question not yet sent still reaches his phone. Only his own typing in that chat, a mute, the archive or 12 h stop it.
 40. Asks saved before 1.20.37 have no `multi` or `later`: their taps work as before, and `s`/`d` on them are "closed".
 28. Until 1.19.63 `inbox.mts telegram` sat after the item-id check and exited "needs an item id": no free message was
     ever answered with the inbox chat closed. The inbox selftest now runs it.

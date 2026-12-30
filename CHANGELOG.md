@@ -1,5 +1,17 @@
 # Changelog
 
+## makarasty-tools 1.20.223 — 2026-12-30
+
+- **An answer from the phone enters its chat at once.** A box's answer waited for a 15 s timer, 8 s on average; the chat now looks every second [M150].
+  A chat in the middle of a turn still takes it when the turn ends. Chats already open need `/reload-plugins`.
+- **The Telegram watcher restarts itself after a plugin update.** It waited for the task's minute trigger, and a tap made then waited with it.
+- **A tap on "Подробнее" no longer holds the taps after it** while the explanation is written, and a late explanation does not reopen an answered question.
+- **Questions come with answers to tap.** 14 of 76 had only "Подробнее"; now numbers ("1, 2 или 3"), "или" after a colon, plans of several steps and
+  "напишите «готово»" give buttons. A box with fewer buttons than its question gets the missing ones; the raw word "archive" is no button any more.
+- **His answer is no longer dropped because the chat woke by itself.** A background task's notice counted as "the chat went on", and five answers never
+  arrived. Such a question also reaches the phone now. Why an answer was not sent is said in his language.
+- A phone question open at a plugin reload or a restart is still sent.
+
 ## makarasty-tools 1.20.222 — 2026-12-30
 
 - **ask-guard: no chat asks whether to archive it.** The app's own prompt has a finished chat ask that; three did in three days, two were answered «Нет» from the

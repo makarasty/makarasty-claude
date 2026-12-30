@@ -871,6 +871,10 @@ console.log(JSON.stringify({ type: 'result', is_error: false, result: 'READY' })
     check('done: a card he wrote in its chat after is not asked', l.stdout.includes('card "Карточка typed": you wrote in that chat after the card') && !l.stdout.includes('id: ds4~typed'), l.stdout)
     check('done: a push box whose commit is on the branch it names is not asked; unpushed, or on no named branch, it is', l.stdout.includes('the commit is already on origin/master') && !l.stdout.includes('id: ds6~pushed') && l.stdout.includes('id: ds6~unpushed') && l.stdout.includes('id: ds6~onother'), l.stdout)
     check('done: a box whose chat began a new turn since is not asked; one from that same turn is', l.stdout.includes('the chat went on to a new turn since') && !l.stdout.includes('id: ds7~later') && l.stdout.includes('id: ds7~sameturn'), l.stdout)
+    // His answer goes to a box whose chat a background task's notice woke meanwhile (five were dropped, 2026-12-23 to 12-28).
+    box('7', 'woken', 'Какой вид берём?', { phone: true })
+    const wk = D(['answer', 'ds7~woken', '3'])
+    check('done: an answer to a box whose chat went on to a new turn by itself is sent', wk.status === 0 && !wk.stdout.includes('NOT SENT') && !existsSync(join(root, 'skipped', 'ds7~woken')), wk.stdout)
     check('done: still asked: a fresh card, an old card of a working chat, a live dialog of an idle chat he wrote in', ['ds5~fresh', 'ds3~oldlive', 'ds8~dialog'].every((i) => l.stdout.includes(`id: ${i}`) && (closedAs(i) ?? '') === ''), l.stdout)
     check('done: the not-asked list is shown once', !D(['list']).stdout.includes('## Not asked'))
     // An inbox answer to a card goes back even once its session runs (the card's chat withdraws the card on it).

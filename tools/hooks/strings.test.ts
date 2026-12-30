@@ -1,5 +1,5 @@
 import { expect, test } from 'claude-code/testing'
-import { phoneAsk, phoneAsks, proseOptions, type Item } from '../skills/inbox/core.mts'
+import { boxOptions, phoneAsk, phoneAsks, proseOptions, type Item } from '../skills/inbox/core.mts'
 import { collapsed, flatTables, mdToTg, phoneKeyboard, rich, tgText } from '../skills/notify/render.mts'
 import { STRINGS, langOf, t } from '../skills/notify/strings.mts'
 import { must } from './narrow.mts'
@@ -152,7 +152,24 @@ test('a question with no buttons of its own gets them from its words, or says to
   expect(proseOptions('Обновишь BIOS сейчас или подождём записи?')).toEqual(['Обновишь BIOS сейчас', 'Подождём записи'])
   expect(proseOptions('Какой вариант строить: «Сохраняет сам» (рекомендую), «Строка с выбором» или «Окно»?')).toEqual(['Сохраняет сам', 'Строка с выбором', 'Окно'])
   for (const free of ['Какой снег и какой блок берём, например «1 и А»?', 'Ответьте по номерам от 1 до 5: ок или что не так?', 'Как вам новые экраны?', 'Когда сотрудник уходит, показывать приёмы?',
-    '10 декабря заходили вы, и можно ли отключить вход по паролю?', 'Что сделать: запустить сводку или взяться за улучшения?']) expect(proseOptions(free)).toEqual([])
+    '10 декабря заходили вы, и можно ли отключить вход по паролю?', 'Исправить баг, и можно ли удалить лог?', 'Какой верх берём (1, 2 или 3), и разрешаете запушить в main?',
+    'Прокликайте звуки в окне расширения: какие оставить, а какие заменить?', 'Поставьте его и задайте по вопросу: в каком из них сигнала не было?',
+    'Откройте страницу, нажмите «Accept recommendations» или выберите своё, затем «Copy answers» и вставьте сюда: что берём?']) expect(proseOptions(free)).toEqual([])
+  // Real questions of 2026-12-28..30 that reached the phone with "Подробнее" alone.
+  expect(proseOptions('Что сделать: запустить сводку или взяться за улучшения?')).toEqual(['Запустить сводку', 'Взяться за улучшения'])
+  expect(proseOptions('Починить пункты 1, 2 и 4 сразу в общей ветке, а в пункте 3 исправить текст, оставив доступ как есть?')).toEqual(['Да', 'Нет'])
+  expect(proseOptions('Исправить в форке плагина, чтобы песни играли и при упавшем yt-cipher, и выпустить новый релиз?')).toEqual(['Да', 'Нет'])
+  expect(proseOptions('Влить работу Роста, когда её проверки станут зелёными, и отдать облачным чатам семь задач (например, паузы пациентов)?')).toEqual(['Да', 'Нет'])
+  expect(proseOptions('Что показывать в списках на телефоне: 1, 2 или 3?')).toEqual(['1', '2', '3'])
+  expect(proseOptions('Вопрос прежний: в каком браузере вы открываете чаты с ИИ, в Brave или в Firefox?')).toEqual(['В Brave', 'В Firefox'])
+  expect(proseOptions('Кто пишет плагин: отдельный агент, которого ты разрешаешь запустить, или Claude прямо в этом чате?')).toEqual(['Отдельный агент', 'Claude прямо в этом чате'])
+  expect(proseOptions('Колокольчик оставляем таким или что-то в нём поменять?')).toEqual(['Колокольчик оставляем таким', 'Что-то в нём поменять'])
+  expect(proseOptions('Включите Remote Control у этого чата и напишите «готово», тогда я разошлю ответы?')).toEqual(['Готово'])
+  // A box that offers less than its question.
+  expect(boxOptions('Какой вид первого окна берём: 1, 2 или 3?', ['Вариант 2', 'Вариант 1'])).toEqual(['Вариант 2', 'Вариант 1', '3'])
+  expect(boxOptions('Разрешаешь её там?', ['Я нажал там'])).toEqual(['Я нажал там', 'Нет'])
+  expect(boxOptions('Какой кружок?', ['Жёлтый'])).toEqual(['Жёлтый'])
+  expect(boxOptions('Запушить?', ['Да', 'Не сейчас'])).toEqual(['Да', 'Не сейчас'])
   const at = 1_000_000 + 3 * 60000
   const yes = phoneAsk(item({ ask: 'Удалить лог?', actions: [] }), at, 'ru')
   expect([yes.options, yes.message.meta, yes.message.note]).toEqual([['Да', 'Нет'], 'proj · да/нет · 3 мин', ''])

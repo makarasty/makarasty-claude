@@ -450,7 +450,7 @@ test('a submit that fails is not marked delivered: it is tried again at the next
   w.disk.set(`${R}/turns/chatA`, 'idle 1')
   await $.tool.call(box('Запушить ветку fix-login?', 'p2'))
   answerFor(w, 'chatA~p2')
-  await w.clock.advance(15000)
+  await w.clock.advance(1000) // the look every second tries first
   await w.until(() => w.disk.has(`${R}/answers/chatA~p2.json`))
   expect(w.submitted).toEqual([])
   expect(delivered(w, 'chatA~p2')).toBe(false)
@@ -602,7 +602,7 @@ test('one answer per delivery: the second goes at a later tick, never together',
   await $.tool.call(box('Запушить ветку fix-login?', 'o1'))
   await $.tool.call(box('Какая сенса верная: 1.8 или 1.3?', 'o2'))
   answerFor(w, 'chatA~o1'); answerFor(w, 'chatA~o2')
-  await w.clock.advance(15000)
+  await w.clock.advance(1000)
   await w.until(() => w.submitted.length === 1, 'first')
   expect(delivered(w, 'chatA~o2') && delivered(w, 'chatA~o1')).toBe(false)
   await w.clock.advance(15000)
