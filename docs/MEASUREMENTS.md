@@ -3257,5 +3257,8 @@ not kept.
 - **Why `-p` and not `--bg`:** `--bg` refused the second folder with "Workspace not trusted" until a person accepts it there; its permission prompts wait for somebody; and the
   end of `-p` run as a background command is itself the notice to the chat that started it.
 - **Does not work:** answering a worker's starter by app id ("No agent named"); a name copied without its emoji mark; `claude -p --cloud "<task>"` ("interactive only").
+- **A third account, the same day:** after one sign-in by the owner a worker on dev (Sonnet) answered in 20 s and created a cloud run there: accepted, no connector attached
+  with `clear_mcp_connections: true`. At its time the run got no machine, "Too many tasks at once": the account had about 30 running, by the count of the chat that
+  started them. That run was not seen working.
 - **Limits:** a few short runs on Haiku; a long worker, a closed app and a hit limit were not tried. Sign-ins are the person's, one per account.
 - **Rule:** "Work on another account" in `tools/skills/inbox/coordinate.md`; `account-selftest.mts` (17 checks). Status: current.

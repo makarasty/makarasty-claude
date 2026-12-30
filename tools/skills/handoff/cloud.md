@@ -43,6 +43,10 @@ A repository with no GitHub remote cannot go to the cloud: say so in one line an
   ("owner/name") only for a repository he named. `mcp__ccd_session__list_start_targets` first: its `cloud` part
   says whether a start can work (`available`, the environments, or why not: `no_github_remote`, `not_on_screen`,
   seen 2026-12-21 for a chat started by another chat, which then got no repository either; a card still went up).
+- **Many tasks, or a chosen model**: RemoteTrigger `create` (the `schedule` skill's tool), one entry per task with `run_once_at` a few minutes ahead; the shape of
+  the body is `body()` in `train.mts`. `clear_mcp_connections: true` beside `name`, or every connector of the account is attached, the writing ones too [M149].
+  About 30 run at once on one account; the rest get "Too many tasks at once" and wait for a place, so a started entry is not yet a working one: read `list_runs`
+  and `get_run_log`. More than that is split over accounts, each through a worker there (`../inbox/coordinate.md`, "Work on another account").
 
 Who presses what: on a turn his own message started, `initiation: "user_asked"` starts it at once (his standing
 answer: a needed card is started, not left, 2026-12-08). On a turn a background notice or another session

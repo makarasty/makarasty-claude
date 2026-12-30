@@ -1,5 +1,10 @@
 # Changelog
 
+## makarasty-tools 1.20.221 — 2026-12-30
+
+- **handoff: cloud runs start with no connectors.** The merge train sets `clear_mcp_connections`; `cloud.md` says how to start many runs with a chosen model, and that
+  about 30 run at once on one account while the rest wait for a place [M149].
+
 ## makarasty-tools 1.20.220 — 2026-12-30
 
 - **inbox: `account.mts`, work on another account from any chat.** `run` starts a headless session signed in to that account and prints its answer; `say` goes on

@@ -78,7 +78,8 @@ VERDICT: BLOCKED ${sha}
 BLOCKED only for a fault that harms a person, data, permissions or a number. Below it: Blocking (proof and the smallest fix), Not blocking, What you did not read. End the commit message with: Co-authored-by: ${c.coAuthor}`;
 
 const body = (c: Config, name: string, model: string, prompt: string): object => ({
-  name, enabled: true, run_once_at: new Date(Date.now() + 60_000).toISOString().replace(/\.\d+Z/u, 'Z'),
+  // without clear_mcp_connections every connector of the account is attached, the ones that write too
+  name, enabled: true, clear_mcp_connections: true, run_once_at: new Date(Date.now() + 60_000).toISOString().replace(/\.\d+Z/u, 'Z'),
   job_config: { ccr: { environment_id: c.environment, product_surface: 'PRODUCT_SURFACE_CODE_REMOTE',
     session_context: { model, sources: [{ git_repository: { url: c.url } }], allowed_tools: ['preset:default', 'Bash', 'BashOutput', 'Read', 'Write', 'Edit', 'Glob', 'Grep'] },
     events: [{ data: { uuid: randomUUID(), session_id: '', type: 'user', parent_tool_use_id: null, message: { role: 'user', content: prompt } } }] } },
