@@ -92,7 +92,7 @@ prints no session id; it comes in the app's note when the session's first turn e
   needed, `"ok":true` means queued, and the answer is read as above. `/model <id>` sent the same way switches a running chat's
   model (both seen working 2026-12-29). In Git Bash put `MSYS_NO_PATHCONV=1` in front, or `/model` arrives as a Windows path.
   The CLI must be signed in to the account that owns the chat, or it says "Session not found": `claude auth status`, and a
-  `CLAUDE_CONFIG_DIR` per extra account. `SendMessage` reaches only chats that `ListAgents` lists, which needs Remote Control.
+  `CLAUDE_CONFIG_DIR` per extra account. To start cloud work on another account: a worker there (`../inbox/coordinate.md`, "Work on another account"). `SendMessage` reaches only chats that `ListAgents` lists, which needs Remote Control.
 - To wake on its pushes without a note: a background loop with a time limit on `git ls-remote origin
   cloud/<slug>` that ends when the head is still for 20 minutes.
 - Its pushed branch is checked before "done" is relayed: `git fetch origin`, `git log origin/<branch>`, the scoped

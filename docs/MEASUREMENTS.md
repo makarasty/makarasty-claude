@@ -3246,3 +3246,16 @@ not kept.
   plugin asked for one more message, and the last text then held only the open items without the verdict (all of *same*, 4 of 4); after the text
   asked for each open item on its own line with what it waits for, 0 of 3.
 - **Rule:** `tools/skills/catch-up/SKILL.md`. Status: current.
+
+## M149 — A worker on another account instead of a chat in its window (2026-12-30)
+- **Why:** the owner, after M147: «мне не нравится этот способ, найди способ в разы лучше. Как общаться между аккаунтами и как это запускать?»
+- **The idea:** an account's config folder keeps its own sign-in and links `sessions`, `projects`, `plugins`, `skills`, `makarasty` to `~/.claude` (Windows junctions).
+  The links are ours, not documented: Claude Code documents a config folder per account, and a `sessions` link was reported for Linux only (claude-code issue 92135).
+- **Seen live, CLI 2.1.358:** from a chat on dev2, `claude --bg` on the main account started with its whole brief in 1 s, `ListAgents` listed it, a `SendMessage` reached it in
+  seconds; its transcript names the main account's organization. `claude -p` through the dev2 folder had the owner's CLAUDE.md and the plugin's skills, listed 17 sessions of all
+  accounts, took a message in the middle of its turn, and had RemoteTrigger, so it can start cloud runs of its own account (only `list` was called).
+- **Why `-p` and not `--bg`:** `--bg` refused the second folder with "Workspace not trusted" until a person accepts it there; its permission prompts wait for somebody; and the
+  end of `-p` run as a background command is itself the notice to the chat that started it.
+- **Does not work:** answering a worker's starter by app id ("No agent named"); a name copied without its emoji mark; `claude -p --cloud "<task>"` ("interactive only").
+- **Limits:** a few short runs on Haiku; a long worker, a closed app and a hit limit were not tried. Sign-ins are the person's, one per account.
+- **Rule:** "Work on another account" in `tools/skills/inbox/coordinate.md`; `account-selftest.mts` (17 checks). Status: current.

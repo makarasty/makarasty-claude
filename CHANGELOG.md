@@ -1,5 +1,11 @@
 # Changelog
 
+## makarasty-tools 1.20.220 — 2026-12-30
+
+- **inbox: `account.mts`, work on another account from any chat.** `run` starts a headless session signed in to that account and prints its answer; `say` goes on
+  with it; `list` shows the accounts; `setup` prepares a new one, with one sign-in by the person. No window, no second chat, no click: a start took 1 s where the
+  chat made through the app waited 93 s for its first message [M149]. The mailbox and `start` stay for chats in the app's windows.
+
 ## makarasty-tools 1.20.219 — 2026-12-30
 
 - **handoff: a cloud merge commit names the owner too.** Counted in LifeLines on 2026-12-30: 9 merge commits of 2026-12-29 had no `Co-authored-by`,

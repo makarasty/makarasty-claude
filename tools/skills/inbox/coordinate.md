@@ -46,10 +46,19 @@ Messages reach chats of other accounts too: a fleet coordinator on another accou
      or click instead; say the window flip in one line.
   3. `inbox.mts track <chat> <profile> <project> <task>`; each reply: `inbox.mts note <chat> <status> <one line>`.
   A queued `start` (a Claude window in front) runs within 10 min by itself: say "запустится в течение 10 минут".
+- **Work on another account: a worker, the first choice** [M149]. `account.mts list` shows the accounts, their sign-in and last known weekly use; then, as a
+  background command, `node "${CLAUDE_SKILL_DIR}/account.mts" run <account> <project folder> <name> <brief.md> [--model] [--effort]`. It is a headless
+  session signed in to that account, with the person's rules, plugins and skills; no window opens and no chat of that account is needed. The command ends with
+  the worker's answer and that wakes this chat. While it works: `SendMessage` to its name. After: `account.mts say <worker id> <file>` goes on in the same session.
+  Nobody can answer a permission prompt there, so what would ask is refused and named in its answer: his yes is asked here, not in the brief.
+  Cloud runs on that account: the brief tells a cheap worker to create them with RemoteTrigger (`../handoff/cloud.md`), which this chat only has for its own account.
+  It ends when the app of the chat that started it closes; `say` picks it up again. An account with no sign-in: `account.mts setup <account>`, one sign-in by him.
+  `inbox.mts start` stays for a chat he wants to see and talk to in that account's window.
 - **Which way when** (a message into another chat; [M147]):
 
   | the chat | the way | known limits |
   |---|---|---|
+  | a worker of any account | `SendMessage` to its name while it works, `account.mts say` after | see above |
   | this account, any | `SendMessage` to its app id (`local_…`) | says "queued" while it works |
   | another account, prompted at least once | `SendMessage` to its name from `ListAgents` | take the name right before the send: its state mark (🟡, 🔵) changes and the old name is "not reachable"; by app id: "not found"; held when the permission modes differ |
   | another account, running, but not listed or busy for long | `inbox.mts send <app id or title> <file> [--wait <s>]` | goes in between turns; its plugin must be 1.20.217 or newer (else exit 4 says so) |
