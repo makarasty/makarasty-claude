@@ -65,7 +65,7 @@ The final message fits one screen and is for someone who forgot this chat. It op
 - **Needed**: what is left and what was done about it now.
 - **Partly**: another chat has the rest. Name it, and keep here only what it does not hold.
 - **Not needed**: who did the work and the check that shows it, what of this chat still lies around (uncommitted files, a
-  server, a branch), then ask whether to archive it. Only clear evidence closes a chat; on a borderline call it is needed.
+  server, a branch). Never ask whether to archive it. Only clear evidence closes a chat; on a borderline call it is needed.
 
 Then one sentence on what the chat is for, what changed since then (item, was, now, who), and what is left, each open
 item on its own line with what it waits for; done items share a line when there are many. Nothing moved: say so first, with

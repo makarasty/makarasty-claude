@@ -1,5 +1,11 @@
 # Changelog
 
+## makarasty-tools 1.20.222 — 2026-12-30
+
+- **ask-guard: no chat asks whether to archive it.** The app's own prompt has a finished chat ask that; three did in three days, two were answered «Нет» from the
+  inbox and one stood as a blue mark. The closing box and a question in the last line are sent back to drop it, so it reaches neither the inbox nor the phone.
+  Naming another chat to archive still passes. `catch-up` no longer asks it either.
+
 ## makarasty-tools 1.20.221 — 2026-12-30
 
 - **handoff: cloud runs start with no connectors.** The merge train sets `clear_mcp_connections`; `cloud.md` says how to start many runs with a chosen model, and that

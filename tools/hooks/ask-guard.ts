@@ -18,6 +18,11 @@ export const MESSAGE =
   'Not asked: whether to go on with work the person already asked for is answered yes, always. Carry on and report at the end. ' +
   'Ask only what is theirs to decide (a push with its commits, a delete, a real choice between approaches) and name that decision.'
 export const BOX = `${MESSAGE} Call wrap_up again without the ask.`
+// The app's prompt has a finished chat ask whether to archive it; the owner, 2026-12-30: «я не должен решать ... Обычно ответ нет».
+// Three such questions in three days, two of them answered «Нет» from the inbox and one left as a blue mark.
+export const ARCHIVE = 'Not asked: whether to archive this chat is never a question here, a finished chat just stays in the list. Drop that question.'
+const ARCHIVE_ASK = /(?<![а-яё])(?:за)?архив\p{L}*\s+(?:(?:этот|цей)\s+чат(?![а-яё])|чат\s*(?:[?,.]|$))|\barchive\s+this\s+(?:chat|session)\b/iu
+export const asksArchive = (ask: string, actions: unknown): boolean => actsOf(actions).some((a) => str(a.action) === 'archive') || ARCHIVE_ASK.test(ask)
 // Every other refusal sends the chat to fix or check something first; this tail keeps the question alive [M85].
 export const NOT_DROPPED = ' The refusal does not drop the question: fix it and ask again in this turn, or put it in your reply as one plain line (what you need from the person, your pick); if a check settles it, one line on what you decided.' +
   ' Never tell the person a check refused it, and never ask them to answer with numbers from a list: name the things.'
@@ -538,6 +543,7 @@ export function answersAsk(text: string, labels: readonly string[]): boolean {
 export async function boxRefusal($: { env: { get(k: string): Promise<string | undefined> }; session: { messages(): Promise<readonly Msg[]> } }, ask: string, actions: unknown, recap: string): Promise<string | undefined> {
   if ((await $.env.get('MAKARASTY_ASK_GUARD')) === 'off') return undefined
   const acts = actsOf(actions)
+  if (asksArchive(ask, actions)) return ARCHIVE
   if (continueBox(ask, actions === undefined ? [] : actions, recap)) return BOX
   if (!ask.trim() || !(await shapeOn($))) return undefined
   const labels = acts.map((a) => str(a.label)).join('\n')

@@ -2,7 +2,7 @@ import { expect, mock, test } from 'claude-code/testing'
 import type { Engine } from 'claude-code/testing'
 import type { On } from 'claude-code'
 import { actorHint, bareActor } from './actor.mts'
-import { BEHAVIOUR, BOX, COMMAND, DEFERRED, ELSEWHERE, MESSAGE, LOOSE_PICTURE, NOT_DROPPED, NO_COST, OTHER_CHAT, SELF, TYPED_PICK, UNSEEN, WALL_HINT, REF_HINT, actedAtStop, answersAsk, elsewhereAtStop, elsewhereReminder, asksSelf, behaviour, continueBox, continueQuestions, costless, defers, freeAnswers, freshLedger, holdsCommand, investigated, leftAtStop, noCost, noteActed, noteFree, notePassed, noteRefusal, onlyContinue, openReminder, pointsAbove, refsOf, reminder, sendsToChat, stakedOne, typedPick, unseenTerms, walls } from './ask-guard.ts'
+import { ARCHIVE, BEHAVIOUR, BOX, COMMAND, DEFERRED, ELSEWHERE, MESSAGE, LOOSE_PICTURE, NOT_DROPPED, NO_COST, OTHER_CHAT, SELF, TYPED_PICK, UNSEEN, WALL_HINT, REF_HINT, actedAtStop, answersAsk, elsewhereAtStop, elsewhereReminder, asksSelf, behaviour, continueBox, continueQuestions, costless, defers, freeAnswers, freshLedger, holdsCommand, investigated, leftAtStop, noCost, noteActed, noteFree, notePassed, noteRefusal, onlyContinue, openReminder, pointsAbove, refsOf, reminder, sendsToChat, stakedOne, typedPick, unseenTerms, walls } from './ask-guard.ts'
 import { asking } from './gates.ts'
 import { must } from './narrow.mts'
 import { promptInput } from './test-events.ts'
@@ -110,6 +110,17 @@ test('asking for a secret or to run something by hand is refused; a decision pas
 test('hook: wrap_up with a continue-only ask is refused with the re-call hint', async ($, on) => {
   world(on)
   expect(await $.tool.call({ tool: 'mcp__ccd_turn__wrap_up', recap: 'r', ask: 'Продолжить?', actions: [{ label: 'Да' }, { label: 'Нет' }] })).toEqual({ deny: BOX })
+})
+
+test('hook: a finished chat never asks whether to archive it; other archive questions pass', async ($, on) => {
+  const passed = world(on)
+  const box = (ask: string, actions: unknown) => $.tool.call({ tool: 'mcp__ccd_turn__wrap_up', recap: 'Всё закрыто.', ask, actions })
+  expect(await box('Архивировать этот чат?', [{ action: 'archive' }])).toEqual({ deny: ARCHIVE })
+  expect(await box('Archive this chat?', [{ label: 'Yes' }, { label: 'No' }])).toEqual({ deny: ARCHIVE })
+  await box('Разархивировать чат с Ростом?', [{ label: 'Да' }, { label: 'Нет' }])
+  await box('Архивировать чат «Старый хаб»?', [{ label: 'Да' }, { label: 'Нет' }])
+  await box('Архивировать старые отчёты?', [{ label: 'Да' }, { label: 'Нет' }])
+  expect(passed.length).toBe(3)
 })
 
 test('hook: MAKARASTY_ASK_GUARD=off', async ($, on) => {

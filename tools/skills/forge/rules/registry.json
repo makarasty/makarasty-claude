@@ -4747,6 +4747,38 @@
      "has": "walked it in the running app by your links and said ok"
     }
    ]
+  },
+  {
+   "id": "R168",
+   "rule": "A finished chat never asks whether to archive it; it stays in the list until the owner clears the list himself.",
+   "ru": "Законченный чат не спрашивает, архивировать ли его: он просто остаётся в списке.",
+   "layer": "plugin",
+   "enforced": "hook",
+   "enforcer": "tools/hooks/ask-guard.ts asksArchive",
+   "complaints": [
+    "C71"
+   ],
+   "complaintChats": 3,
+   "conflicts": [],
+   "status": "active",
+   "sources": [
+    {
+     "file": "tools/hooks/ask-guard.ts",
+     "anchor": "asksArchive",
+     "date": "2026-12-30"
+    },
+    {
+     "file": "docs/COMPLAINTS.md",
+     "anchor": "C71",
+     "date": "2026-12-30"
+    }
+   ],
+   "inForce": [
+    {
+     "hook": "ask-guard",
+     "env": "MAKARASTY_ASK_GUARD"
+    }
+   ]
   }
  ],
  "industry": [
