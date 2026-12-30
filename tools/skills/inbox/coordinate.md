@@ -51,7 +51,7 @@ Messages reach chats of other accounts too: a fleet coordinator on another accou
   | the chat | the way | known limits |
   |---|---|---|
   | this account, any | `SendMessage` to its app id (`local_…`) | says "queued" while it works |
-  | another account, prompted at least once | `SendMessage` to its name from `ListAgents` | by app id: "not found"; held when the permission modes differ |
+  | another account, prompted at least once | `SendMessage` to its name from `ListAgents` | take the name right before the send: its state mark (🟡, 🔵) changes and the old name is "not reachable"; by app id: "not found"; held when the permission modes differ |
   | another account, running, but not listed or busy for long | `inbox.mts send <app id or title> <file> [--wait <s>]` | goes in between turns; its plugin must be 1.20.217 or newer; **not proven live** |
   | another account, never prompted (just started) | `start … --brief <file>`, or `send` | the app parks it: a second running chat of that account with plugin 1.20.217+ must hand the letter over; **not proven live**; with none it says so (exit 4) and the letter waits 12 h |
   | no process holds it | `send … --open` | shows it in its window and goes back; **not proven live** |

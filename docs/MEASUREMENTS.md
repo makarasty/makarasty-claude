@@ -3221,5 +3221,8 @@ not kept.
   second `send`, two test chats on this account), so they rest on the hook tests and the selftest with played chats.
 - **Other ways, the same day:** `SendMessage` by name dev2 → dev after his first prompt: accepted ("in that session's inbox"); by app id on one account: queued
   and readable. A background command's end started a turn in the chat that ran it. `--cloud`: 2026-12-29, `tools/skills/handoff/cloud.md`.
+  By name it went both ways between dev2 and dev (the hub chat's report); a name taken earlier failed once the state mark in it had changed.
+  Untried lead: a SessionStart command hook with `asyncRewake` that waits for the letter; issue anthropics/claude-code#120471 reports one starting a first
+  turn in an unprompted session (Linux, the CLI's agent view, not the desktop app).
   The brief as the CLI turn itself was not run: that turn is a headless one on the CLI's account, not on the account the chat is meant for.
 - **Rule:** "Which way when" in `tools/skills/inbox/coordinate.md`; `deliverMail` in `tools/hooks/inbox.ts`. Status: open until the live runs.
