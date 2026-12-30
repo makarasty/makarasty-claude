@@ -3219,7 +3219,10 @@ not kept.
   the app's allowed list of every chat looked at (two), but it refuses the chat itself. Hence the hand-over by a second chat of that account.
 - **Live, after the owner's yes (two Haiku test chats on one account):** `send` into a running chat that was idle: delivered after 5 s, the chat wrote the asked
   file. A hand-over letter: the carrier's hook passed it on in 2.6 s with no model turn there, and the receiver wrote its file. One try each.
-- **Not proven live:** the hand-over into a chat that is really parked (needs a second chat with this plugin on that account).
+- **Live, a never-prompted chat on another account:** `send --open` from dev2 to the parked test chat on dev at 13:55:32. It waited until the owner opened
+  another dev chat (process 13:57:00), whose hook passed the letter on; at 13:57:06 the test chat began its first turn. Its Haiku model asked the owner
+  before writing the asked file, since the letter says it carries no consent; he answered, and the file was written. One try.
+- **Not proven live:** `--open` on a chat no process holds. With no second running chat of that account the letter waits, up to 12 h.
 - **Other ways, the same day:** `SendMessage` by name dev2 → dev after his first prompt: accepted ("in that session's inbox"); by app id on one account: queued
   and readable. A background command's end started a turn in the chat that ran it. `--cloud`: 2026-12-29, `tools/skills/handoff/cloud.md`.
   By name it went both ways between dev2 and dev (the hub chat's report); a name taken earlier failed once the state mark in it had changed.
