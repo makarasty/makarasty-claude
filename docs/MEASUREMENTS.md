@@ -3206,3 +3206,20 @@ not kept.
 - **What the train caught with every test green:** two lists that lost a person's filters, a date cut in half in a question, a build over its size limit.
 - **Limits:** five trains, one project, one evening; two of the five were red and cost another 14-17 minutes each after the fix. Not blind: the author ran both.
 - **Rule:** `tools/skills/handoff/train.md`. Status: current.
+
+## M147 — Why a chat just started on another account cannot be written to, and what a plugin timer can do there (2026-12-30)
+- **Why:** the owner: «найти, как писать сообщения в эти чаты и больше не трогать меня». A hub had to ask him three times to paste one line.
+- **The cause** (CLI 2.1.358): the app starts the imported chat's process at once ("Warming session"), and Claude Code's record of it
+  (`~/.claude/sessions/<pid>.json`) carries `"spare": true` until the first prompt; then it is gone and `promptedAt` is there. `ListAgents` does not list
+  such a chat: `SendMessage` by name said "No agent named …", by app id from another account "not found". Seen on two started chats. On 2026-11-12 the
+  same start was listed after 13 s [M70], so this is newer. A chat warmed the same way that had prompts of his before is listed.
+- **A plugin prompt does not start it:** in the parked chat the plugin's timer ran and took the letter 6 s after it was posted, but `$.prompt.submit` never
+  returned: the transcript has the `enqueue` and no `dequeue`, no turn began in the minutes it was watched. One chat, one try.
+- **The app's tools answer in the parked process** (another plugin's `get_session` and `list_sessions` calls are in its transcript), and `send_message` is on
+  the app's allowed list of every chat looked at (two), but it refuses the chat itself. Hence the hand-over by a second chat of that account.
+- **Not proven live:** the hand-over, a letter into a running chat, `--open`. Auto mode refused the live runs (stopping the test chat's process, the
+  second `send`, two test chats on this account), so they rest on the hook tests and the selftest with played chats.
+- **Other ways, the same day:** `SendMessage` by name dev2 → dev after his first prompt: accepted ("in that session's inbox"); by app id on one account: queued
+  and readable. A background command's end started a turn in the chat that ran it. `--cloud`: 2026-12-29, `tools/skills/handoff/cloud.md`.
+  The brief as the CLI turn itself was not run: that turn is a headless one on the CLI's account, not on the account the chat is meant for.
+- **Rule:** "Which way when" in `tools/skills/inbox/coordinate.md`; `deliverMail` in `tools/hooks/inbox.ts`. Status: open until the live runs.

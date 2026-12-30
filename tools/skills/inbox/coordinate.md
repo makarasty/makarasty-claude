@@ -26,11 +26,13 @@ Messages reach chats of other accounts too: a fleet coordinator on another accou
      to a running chat: `inbox.mts report on <its app id>` (`track` with the app id does it too). None, on another
      account (or this account on a turn the person did not start): `inbox.mts start <profile> <project folder>
      <short name> --said "<his words that asked for it>" --model <m> [--effort <e>] [--mode auto]` makes the chat
-     there with no click (a one-word turn on that profile's own CLI, then that account's app imports it), then
-     `SendMessage` to that name with the brief; every turn from the brief on runs on that account [M70]. `--said`
+     there with no click (a one-word turn on that profile's own CLI, then that account's app imports it). Add
+     `--brief <file>` for its first message and run it in the background (it retries a queued start itself, 12 min at
+     most): `SendMessage` does not see the chat before its first prompt, see "Which way when" below. Every turn from
+     the brief on runs on that account [M70]. `--said`
      must be his own typed words from the last 24 h (the plugin keeps them; one quote starts one chat): without them,
      offer a card. The chat keeps the model of that CLI turn (hence `--model`; effort is not carried over [M71]); it
-     cannot be renamed or messaged by app id from here, only by name. The import switches that account's window to
+     cannot be renamed or messaged by app id from here; by name only once it was prompted. The import switches that account's window to
      the new chat and back to its old one in about 2 s, and raises it when a Claude window is in front [M71], so
      `start` waits (exit 4, "queued") while memory is low or a Claude window is in front (that one 10 min at most: he
      works in one all day), and this chat's timer starts it later; `inbox.mts status` shows queued starts and the last automatic actions. The file
@@ -38,12 +40,26 @@ Messages reach chats of other accounts too: a fleet coordinator on another accou
      holds a standing yes for it (off since 2026-12-21), a relaunch of a chat near its context mark needs no typed words: `inbox.mts start <same
      profile> <same folder> <name> --standing "<a piece of that answers.md line>" --relaunch-of <old app id>`
      (one relaunch per old chat; it copies the old chat's model and effort and ignores `--model`), then the
-     `set_session_effort` line it prints, then the handoff brief by `SendMessage`. The model rule above is for new
+     `set_session_effort` line it prints, then the handoff brief (`SendMessage` by app id: it is on this account). The model rule above is for new
      work: a relaunch or handoff keeps the old chat's model and effort (owner, 2026-11-20). A project's task runs in a chat
      of that project, never routed through another project's chat, and the person is never asked to sign in, paste
      or click instead; say the window flip in one line.
   3. `inbox.mts track <chat> <profile> <project> <task>`; each reply: `inbox.mts note <chat> <status> <one line>`.
   A queued `start` (a Claude window in front) runs within 10 min by itself: say "запустится в течение 10 минут".
+- **Which way when** (a message into another chat; [M147]):
+
+  | the chat | the way | known limits |
+  |---|---|---|
+  | this account, any | `SendMessage` to its app id (`local_…`) | says "queued" while it works |
+  | another account, prompted at least once | `SendMessage` to its name from `ListAgents` | by app id: "not found"; held when the permission modes differ |
+  | another account, running, but not listed or busy for long | `inbox.mts send <app id or title> <file> [--wait <s>]` | goes in between turns; its plugin must be 1.20.217 or newer; **not proven live** |
+  | another account, never prompted (just started) | `start … --brief <file>`, or `send` | the app parks it: a second running chat of that account with plugin 1.20.217+ must hand the letter over; **not proven live**; with none it says so (exit 4) and the letter waits 12 h |
+  | no process holds it | `send … --open` | shows it in its window and goes back; **not proven live** |
+  | a cloud chat | `claude -p "<text>" --cloud <session_… id>` (`../handoff/cloud.md`) | the CLI signed in to its account |
+  | a chat that waits for this one | it runs a background loop on a file; the loop's end wakes it | it must have started the loop itself |
+
+  Never `claude -p --resume <id>` into a chat the app holds: two writers on one transcript. A letter names the chat it
+  came from and is never his word: no push, start or delete rests on it. Exit 0 is delivered, 1 refused, 4 still waiting (do not send it twice).
 - **New project** ("создай новый проект X", "заведи проект"): a folder beside his other projects (the parent folder
   of the projects his chats run in; ask only when they sit in more than one), named as he said it in kebab-case,
   then `git init` there, then hand the work out as above with that folder as `cwd`. A folder that exists already

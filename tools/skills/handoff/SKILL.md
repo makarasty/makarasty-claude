@@ -248,6 +248,7 @@ Three to five lines in the person's language: what that chat was doing, what is 
 left. Then carry on with what is left, in that chat's checkout by absolute paths (or move there with
 `mcp__ccd_directory__change_directory`), unless the person asked only to read.
 
+(Which way reaches a chat, another account's or a just started one too: "Which way when" in `../inbox/coordinate.md`.)
 When a fact only that chat holds is missing and it is still open, ask it once with `SendMessage` (`to`:
 its id), one precise question, when that saves a guess, and carry on with other parts while the answer comes.
 

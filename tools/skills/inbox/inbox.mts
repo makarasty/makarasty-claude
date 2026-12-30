@@ -32,6 +32,14 @@
 //                                           the other consent, for a chat relaunching itself at ~700K context: <words> (15+ chars) must be
 //                                           in a line of <config>/makarasty/answers.md about a relaunch at a context mark (NNNK); the old chat must be live,
 //                                           on <profile>, in <folder>; one standing start per old chat. Not together with --said.
+//                                           --brief <file> (either form): the first message, entered through the mailbox once the chat is there;
+//                                           then a queued start is tried again every 20 s for 12 min, so run it in the background.
+//   node inbox.mts send <chat> [file|-] [--wait <s>] [--open]
+//                                           a message into any chat of any account (app id, session id or title), one never prompted too:
+//                                           its own plugin enters it between turns; into a chat never prompted, which the app
+//                                           keeps parked, another chat of that account hands it over. Waits (90 s) and says: 0 delivered, 1 refused, 4 still
+//                                           waiting (it stays for 12 h). --open: a chat with no process is opened in its window first, which
+//                                           then goes back to the chat it showed. The inbox chat sends only on the person's word.
 //   node inbox.mts start --drain            retry queued starts, oldest first (and failed ones under 3 tries, 10 min apart); stops after the first that runs
 //   node inbox.mts starts                   queued and recent starts
 //   node inbox.mts children <local_id>     app ids of the chats that chat started, one per line
@@ -54,8 +62,8 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { asList, asRec, errCode, errMsg, isRec, num, parse, str, strList } from '../lib/json.mts'
 import type { Rec } from '../lib/json.mts'
-import { REPORT_TTL_MS, TTL_MS, UNSEEN_REPORT_TTL_MS, clean, contextOf, expired, itemId, normalizeAnswer, phoneAsks, questionsOf, render, renderReports, safe, sourceTag, toItem, toReport, undeliverable } from './core.mts'
-import type { Item, Report } from './core.mts'
+import { isMail, REPORT_TTL_MS, TTL_MS, UNSEEN_REPORT_TTL_MS, clean, contextOf, expired, itemId, normalizeAnswer, phoneAsks, questionsOf, render, renderReports, safe, sourceTag, STALE_MS, toItem, toReport, undeliverable } from './core.mts'
+import type { Item, Mail, Report } from './core.mts'
 import { mdToTg, note, phoneKeyboard } from '../notify/render.mts'
 import { langOf, t } from '../notify/strings.mts'
 // The colour mark a chat's own hook puts before its title (the separate stacklight plugin): the phone label, the "Инбокс"
@@ -508,6 +516,8 @@ type Journal = {
   key: string; profile: string; folder: string; name: string; said: string; saidId: string; standing?: string | undefined; relaunchOf?: string | undefined
   model: string; effort: string; mode: string; sid: string; state: string; at: string; updated: string; note: string
   attempts?: number | undefined; cliDone?: boolean | undefined; effortTodo?: string | undefined
+  // The first message, kept until the chat is there (a queued start may be finished by another process), then the file it was posted as.
+  brief?: string | undefined; from?: Mail['from'] | undefined; mail?: string | undefined
 }
 function toJournal(r: Rec | undefined): Journal | undefined {
   if (r === undefined) return undefined
@@ -517,6 +527,7 @@ function toJournal(r: Rec | undefined): Journal | undefined {
     key, profile, folder, name, said: str(r['said']), saidId: str(r['saidId']), standing: opt(r['standing']), relaunchOf: opt(r['relaunchOf']),
     model: str(r['model']), effort: str(r['effort']), mode: str(r['mode']), sid: str(r['sid']), state, at: str(r['at']), updated: str(r['updated']), note: str(r['note']),
     attempts: typeof r['attempts'] === 'number' ? r['attempts'] : undefined, cliDone: r['cliDone'] === true ? true : undefined, effortTodo: opt(r['effortTodo']),
+    brief: opt(r['brief']), from: toFrom(r['from']), mail: opt(r['mail']),
   }
 }
 const attemptsOf = (j: Journal): number => ((j.attempts ?? 0) > 0 ? (j.attempts ?? 1) : 1)
@@ -632,9 +643,180 @@ function lockTake(profile: string): { f: string; token: string } | undefined {
   }
   return undefined
 }
-const nextLine = (name: string, profile: string): void => { say(`next: SendMessage to "${name}" with the brief; that turn runs on ${profile}'s account`) }
+const nextLine = (host: string, profile: string): void => { say(`next: inbox.mts send ${host} <brief file> (SendMessage does not see it before its first prompt); that turn runs on ${profile}'s account`) }
 
-type StartArgs = { profile: string; folder: string; name: string; said?: string | undefined; standing?: string | undefined; relaunchOf?: string | undefined; model?: string | undefined; effort?: string | undefined; mode?: string | undefined }
+// ---- the mailbox: a message into any chat (core.mts Mail; the chat's own hook enters it) ----
+const toFrom = (x: unknown): Mail['from'] | undefined => (isRec(x) && typeof x['title'] === 'string' ? { title: x['title'], host: opt(x['host']), profile: opt(x['profile']) } : undefined)
+const mailDir = (): string => join(base, 'mail')
+const MAIL_KEEP_MS = 7 * 24 * 3600e3
+function sender(): Mail['from'] {
+  const host = env('CLAUDE_CODE_HOST_SESSION_ID')
+  const c = host === '' ? undefined : chats().find((x) => x.host === host)
+  return { title: some(c?.title, host, 'a chat without a name'), ...(host === '' ? {} : { host }), ...(c === undefined ? {} : { profile: c.profile }) }
+}
+/** Writes the letter and returns its path; its state lands beside it. */
+function post(to: { host: string; session: string | undefined }, text: string, from: Mail['from'], more: Partial<Mail> = {}): string {
+  const box = join(mailDir(), safe(to.host))
+  mkdirSync(box, { recursive: true })
+  const at = Date.now()
+  const m: Mail = { id: `${at}-${randomUUID().slice(0, 8)}`, at, until: at + STALE_MS, host: to.host, session: to.session, from, text, ...more }
+  const path = join(box, `${m.id}.json`)
+  // renamed into place: the hook never reads half a letter
+  writeFileSync(`${path}.tmp`, JSON.stringify(m))
+  renameSync(`${path}.tmp`, path)
+  return path
+}
+const mailState = (path: string): string => readOr(path.replace(/json$/u, 'state')).trim()
+function sweepMail(): void {
+  let boxes: string[] = []
+  try { boxes = readdirSync(mailDir()) } catch { return }
+  for (const b of boxes) for (const f of readdirSync(join(mailDir(), b))) {
+    const p = join(mailDir(), b, f)
+    if (Date.now() - (statSync(p, { throwIfNoEntry: false })?.mtimeMs ?? Date.now()) > MAIL_KEEP_MS) rmSync(p, { force: true })
+  }
+}
+/** The chats a process holds now, by app id: Claude Code's own session records whose pid is alive. `spare`: parked until its first prompt. */
+function liveHosts(): Map<string, { spare: boolean; started: number }> {
+  const dir = join(configDir(), 'sessions')
+  const out = new Map<string, { spare: boolean; started: number }>()
+  let files: string[] = []
+  try { files = readdirSync(dir) } catch { return out }
+  for (const f of files) {
+    if (!f.endsWith('.json')) continue
+    const r = readRec(join(dir, f))
+    const host = str(r?.['hostSessionId'])
+    if (host === '') continue
+    try { process.kill(num(r?.['pid']), 0) } catch (e) { if (errCode(e) !== 'EPERM') continue }
+    out.set(host, { spare: r?.['spare'] === true, started: num(r?.['startedAt']) })
+  }
+  return out
+}
+/** That chat's running process reads its mailbox (the hook says so at its start and at a plugin reload). */
+const readsMail = (host: string, live = liveHosts()): boolean => {
+  const p = live.get(host)
+  return p !== undefined && Number(readOr(join(base, 'mail-on', safe(host)))) >= p.started
+}
+// The chat that window shows (the app stamps lastFocusedAt), to send the window back to it after another was opened there.
+function frontOf(profile: string): { host: string; url: string } | undefined {
+  const front = chats().filter((c) => c.profile === profile).sort((x, y) => y.focused - x.focused)[0]
+  return front !== undefined && front.focused > 0 ? { host: front.host, url: `claude://claude.ai/epitaxy/${front.host}` } : undefined
+}
+// A window is moved by the start's own rule: not while he has a Claude window in front, for 10 min at most.
+const mayFlip = (since: number): boolean => gateVerdict() === 'other' || Date.now() - since >= START_WAIT_MS
+/** Opens a chat in its window and sends the window back to the chat it showed once a process holds the new one (12 s at most). */
+async function visit(prof: Prof, host: string): Promise<void> {
+  const back = frontOf(prof.name)
+  if (!launch(prof, `claude://claude.ai/epitaxy/${host}`)) return
+  for (let i = 0; i < 24 && !liveHosts().has(host); i++) await sleep(500)
+  await sleep(1e3)
+  if (back !== undefined && back.host !== host) launch(prof, back.url)
+}
+/** Hands a letter for a parked chat to another chat of the same account: its hook passes it on with the app's own send_message. */
+async function handOver(m: Mail, to: string, via: string): Promise<string> {
+  const path = post({ host: via, session: undefined }, m.text, m.from, { forward: to, until: Date.now() + 20e3 })
+  for (let i = 0; i < 60 && !/^(?:delivered|skipped)/u.test(mailState(path)); i++) await sleep(500)
+  return mailState(path)
+}
+/** A letter for a parked chat, given to a running chat of its account that reads its mailbox (no other chat is opened for it). Returns why it did not go, if so. */
+async function passOn(path: string, prof: Prof, host: string, tried: Set<string>, live: ReturnType<typeof liveHosts>): Promise<string | undefined> {
+  const self = readOr(join(root, 'self')).trim()
+  const via = chats().find((c) => c.profile === prof.name && c.host !== host && !tried.has(c.host) && readsMail(c.host, live) && c.cli !== self && !isMuted({ session: some(c.cli), host: c.host }))
+  const m = readRec(path)
+  if (via === undefined || !isMail(m)) return tried.size > 0 ? undefined : 'it was never prompted, and no running chat of its account reads the mailbox yet (one started or reloaded since plugin 1.20.217 does)'
+  tried.add(via.host)
+  const statePath = path.replace(/json$/u, 'state')
+  writeFileSync(statePath, `taken ${Date.now()} by ${via.host}`)
+  const got = await handOver(m, host, via.host)
+  if (!got.startsWith('taken')) writeFileSync(statePath, got.startsWith('delivered') ? got : 'retry')
+  return got === '' ? `${via.host} did not pick it up` : got
+}
+function whyWaiting(host: string): string {
+  const live = liveHosts()
+  if (!live.has(host)) return 'no process holds that chat; --open starts it'
+  return readsMail(host, live) ? 'it is in a turn' : 'its plugin is older than the mailbox (/reload-plugins there; SendMessage works)'
+}
+/** Waits for the letter's state and says it. Exit: 0 delivered, 1 refused, 4 still waiting. */
+async function awaitMail(path: string, host: string, waitMs: number, open = false): Promise<number> {
+  const t0 = Date.now()
+  const prof = profileOf(host)
+  const tried = new Set<string>()
+  let opened = false
+  let looked = -Infinity
+  let why: string | undefined
+  for (;;) {
+    const s = mailState(path)
+    if (s.startsWith('delivered')) {
+      say(`inbox: delivered to ${host} after ${Math.round((Date.now() - t0) / 1e3)} s`)
+      return 0
+    }
+    if (s.startsWith('skipped')) {
+      console.error(`inbox: not delivered to ${host}: ${s.slice(8)}`)
+      return 1
+    }
+    if (Date.now() - t0 >= waitMs) break
+    if (prof !== undefined && !s.startsWith('taken') && Date.now() - looked > 5e3) {
+      looked = Date.now()
+      const live = liveHosts()
+      if (!live.has(host) && open && !opened && mayFlip(t0)) {
+        opened = true
+        await visit(prof, host)
+      } else if (live.get(host)?.spare === true) why = (await passOn(path, prof, host, tried, live)) ?? why
+    }
+    await sleep(500)
+  }
+  if (mailState(path).startsWith('taken')) say(`inbox: ${host}: taken but not confirmed: look in that chat before sending it again`)
+  else say(`inbox: not delivered yet to ${host}: ${why ?? whyWaiting(host)}. The message stays 12 h and goes in by itself; do not send it again`)
+  return 4
+}
+function sendCmd(id: string | undefined, rest: readonly string[]): number | Promise<number> {
+  let file: string | undefined
+  let open = false
+  let waitS = 90
+  let bad = !has(id)
+  for (let i = 0; i < rest.length; i++) {
+    const a = rest[i] ?? ''
+    if (a === '--open') open = true
+    else if (a === '--wait') {
+      waitS = Number(rest[++i])
+      if (!(waitS >= 0)) bad = true
+    } else if (file === undefined && (a === '-' || !a.startsWith('--'))) file = a
+    else bad = true
+  }
+  if (bad || id === undefined || (file !== undefined && file !== '-' && !existsSync(file))) {
+    console.error('inbox: usage: send <app id | session id | title> [<file> | -] [--wait <seconds>] [--open]  (the text from an existing file, or stdin)')
+    return 2
+  }
+  // The inbox chat writes into a chat only on his word (the hook holds SendMessage the same way; `heard` is his word of this turn).
+  if (existsSync(join(base, 'inbox.on')) && readOr(join(root, 'self')).trim() === env('CLAUDE_CODE_SESSION_ID') && Date.now() - (Number(readOr(join(root, 'heard')).trim()) || 0) > 30 * 60e3) {
+    console.error('inbox: this chat is the inbox: it writes into another chat only on the person\'s own command, and he has not given one in this turn')
+    return 1
+  }
+  const all = chats().filter((c) => !c.archived)
+  const q = id.toLowerCase()
+  const by = [all.filter((c) => c.host === id || c.cli === id), all.filter((c) => c.title.toLowerCase() === q), all.filter((c) => c.title.toLowerCase().includes(q))].find((x) => x.length > 0) ?? []
+  const [to] = by
+  if (to === undefined || by.length > 1) {
+    console.error(to === undefined ? `inbox: no chat matches ${id}` : `inbox: several chats match, name one by its app id:\n${by.map(chatLine).join('\n')}`)
+    return 1
+  }
+  if (to.host === env('CLAUDE_CODE_HOST_SESSION_ID')) {
+    console.error('inbox: that is this chat')
+    return 1
+  }
+  if (isMuted({ session: some(to.cli), host: to.host })) {
+    console.error(`inbox: the person muted ${to.host}: nothing goes into it`)
+    return 1
+  }
+  const text = file === undefined || file === '-' ? stdin() : readFileSync(file, 'utf8').trim()
+  if (text === '') {
+    console.error('inbox: the message is empty')
+    return 2
+  }
+  sweepMail()
+  return awaitMail(post({ host: to.host, session: to.cli }, text, sender()), to.host, waitS * 1e3, open)
+}
+
+type StartArgs = { brief?: string | undefined; profile: string; folder: string; name: string; said?: string | undefined; standing?: string | undefined; relaunchOf?: string | undefined; model?: string | undefined; effort?: string | undefined; mode?: string | undefined }
 // `stopped`: the start went past the gates (or hit a gate or RAM wait that holds for all): --drain stops there.
 type Started = { code: number; stopped: boolean }
 type Ledger = { at: string; verb: string; profile: string; folder: string; name: string; key: string; consent: string; relaunchOf: string; said: string; saidId: string; gate: string; freemem: number | string; result: string; ms: number }
@@ -667,7 +849,8 @@ async function startOne(a: StartArgs): Promise<Started> {
   if (prior !== undefined && (prior.state === 'imported' || prior.state === 'done')) {
     if (Date.now() - Date.parse(prior.updated) < 24 * 3600e3) {
       say(`inbox: already started local_${prior.sid} in profile ${profile}, folder ${folder} (${prior.state})`)
-      nextLine(name, profile)
+      if (prior.mail === undefined) nextLine(`local_${prior.sid}`, profile)
+      else say(`inbox: its first message was sent already (${some(mailState(prior.mail), 'waiting')})`)
       return end(0, `already ${prior.state}`)
     }
     // a day later the same name is a new start
@@ -682,7 +865,7 @@ async function startOne(a: StartArgs): Promise<Started> {
     }
     led.saidId = c.id ?? ''
     led.said = (c.line ?? said).slice(0, 60)
-    j = { key, profile, folder, name, said: led.said, saidId: c.id ?? '', ...(has(relaunchOf) ? { standing: led.said, relaunchOf } : {}), model: model ?? '', effort: effort ?? '', mode: mode ?? '', sid: randomUUID(), state: 'queued', at: new Date().toISOString(), updated: '', note: '' }
+    j = { key, profile, folder, name, said: led.said, saidId: c.id ?? '', ...(has(relaunchOf) ? { standing: led.said, relaunchOf } : {}), model: model ?? '', effort: effort ?? '', mode: mode ?? '', sid: randomUUID(), state: 'queued', at: new Date().toISOString(), updated: '', note: '', ...(has(a.brief) ? { brief: a.brief, from: sender() } : {}) }
     if (!dry) saveJournal(j)
   } else {
     j = prior
@@ -707,12 +890,9 @@ async function startOne(a: StartArgs): Promise<Started> {
   const urlOf = (): string => `claude://resume?session=${j.sid}`
   // `-p`, not `--bg`: the start is a chat in that account's app window, made from a one-word turn that has ended; `--bg` picks its own id and keeps a process the app would write beside.
   const cliArgv = (): [string, ...string[]] => [bundledCli(prof), '-p', 'Reply with the single word READY.', '--session-id', j.sid, '-n', name, ...(j.model === '' ? [] : ['--model', j.model]), ...(j.effort === '' ? [] : ['--effort', j.effort]), ...(j.mode === '' ? [] : ['--permission-mode', j.mode])]
-  // The chat that window shows (the app stamps lastFocusedAt): opened again after the import, so the window flips to the new
-  // chat and straight back. Read after the CLI turn (up to 180 s): the person may have switched chats meanwhile.
-  const backOf = (): { host: string; url: string } | undefined => {
-    const front = chats().filter((c) => c.profile === profile).sort((x, y) => y.focused - x.focused)[0]
-    return front !== undefined && front.focused > 0 ? { host: front.host, url: `claude://claude.ai/epitaxy/${front.host}` } : undefined
-  }
+  // Opened again after the import, so the window flips to the new chat and straight back. Read after the CLI turn (up to
+  // 180 s): the person may have switched chats meanwhile.
+  const backOf = (): { host: string; url: string } | undefined => frontOf(profile)
   let argv = linkArgv(prof, urlOf())
   if (dry) {
     // writes nothing: no journal, no mark, no ledger row
@@ -749,7 +929,13 @@ async function startOne(a: StartArgs): Promise<Started> {
         saveJournal(j)
         say(`next: ${j.effortTodo} (before the brief; denied once by auto mode: send it again)`)
       }
-      nextLine(name, profile)
+      if (!has(j.brief)) {
+        nextLine(host(), profile)
+        return
+      }
+      j.mail = post({ host: host(), session: j.sid }, j.brief, j.from ?? sender())
+      delete j.brief
+      saveJournal(j)
     }
     const imported = (): void => {
       j.state = 'imported'
@@ -852,7 +1038,7 @@ async function startOne(a: StartArgs): Promise<Started> {
   } finally { if (readOr(lock.f).startsWith(lock.token)) rmSync(lock.f, { force: true }) }
 }
 
-const START_FLAGS = ['--said', '--standing', '--relaunch-of', '--model', '--effort', '--mode']
+const START_FLAGS = ['--brief', '--said', '--standing', '--relaunch-of', '--model', '--effort', '--mode']
 async function startCmd(id: string | undefined, rest: readonly string[]): Promise<number> {
   if (dispatchOff()) {
     console.error('inbox: dispatch is off: offer a card')
@@ -889,7 +1075,7 @@ async function startCmd(id: string | undefined, rest: readonly string[]): Promis
   const standing = has(o['standing'])
   const relaunch = has(o['relaunch-of'])
   if (!has(id) || !existsSync(join(profilesDir(), id, 'claude-code-sessions')) || !has(folder) || !existsSync(folder) || name === '' || !(said || (standing && relaunch)) || (said && (standing || relaunch)) || standing !== relaunch) {
-    console.error('inbox: usage: start <profile> <folder> <chat name> --said "<his words>" | --standing "<words of answers.md>" --relaunch-of <app id> [--model m] [--effort e] [--mode default|plan|auto]  |  start --drain  (a profile under Claude-Profiles, an existing folder)')
+    console.error('inbox: usage: start <profile> <folder> <chat name> --said "<his words>" | --standing "<words of answers.md>" --relaunch-of <app id> [--model m] [--effort e] [--mode default|plan|auto] [--brief <file>]  |  start --drain  (a profile under Claude-Profiles, an existing folder)')
     return 2
   }
   let model = o['model']
@@ -912,7 +1098,19 @@ async function startCmd(id: string | undefined, rest: readonly string[]): Promis
     const oldEffort = str(old?.['effort'])
     if (oldEffort !== '') effort = oldEffort
   }
-  return (await startOne({ profile: id, folder, name, said: o['said'], standing: o['standing'], relaunchOf, model, effort, mode })).code
+  const file = o['brief']
+  const brief = file === undefined ? undefined : readOr(file).trim()
+  if (brief === '') {
+    console.error(`inbox: --brief ${file ?? ''}: no such file, or it is empty`)
+    return 2
+  }
+  const ask: StartArgs = { profile: id, folder, name, said: o['said'], standing: o['standing'], relaunchOf, model, effort, mode, brief }
+  let { code } = await startOne(ask)
+  if (brief === undefined) return code
+  // One command from start to work: only a running inbox chat finishes a queued start, and there may be none.
+  for (const t0 = Date.now(); code === 4 && Date.now() - t0 < START_WAIT_MS + 120e3; { code } = await startOne(ask)) await sleep(20e3)
+  const j = toJournal(readRec(join(root, 'starts', `${sha1(`${id}|${folder}|${name}`)}.json`)))
+  return code === 0 && j?.mail !== undefined ? awaitMail(j.mail, `local_${j.sid}`, 90e3) : code
 }
 
 // ---- job: long work he asked for from the phone ----
@@ -1844,6 +2042,7 @@ function main(): number | Promise<number> {
   }
   if (cmd === 'open') return cmdOpen(id)
   if (cmd === 'start') return startCmd(id, rest)
+  if (cmd === 'send') return sendCmd(id, rest)
   console.error(`inbox: unknown command ${String(cmd)}`)
   return 2
 }

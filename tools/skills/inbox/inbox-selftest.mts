@@ -287,7 +287,7 @@ try {
   const nJ = readdirSync(join(root, 'starts')).length
   const nU = usedN()
   const fin = S(['start', 'acct2', tmp, 'fin', '--said', 'anything at all'], { INBOX_FG: 'claude', INBOX_FREEMEM: '1' })
-  check('a start whose journal is done prints its host and starts nothing', fin.status === 0 && fin.stdout.includes('local_aaaaaaaa-0000-0000-0000-000000000001') && fin.stdout.includes('next: SendMessage to "fin"') && readdirSync(join(root, 'starts')).length === nJ && usedN() === nU, fin.stdout + fin.stderr)
+  check('a start whose journal is done prints its host and starts nothing', fin.status === 0 && fin.stdout.includes('local_aaaaaaaa-0000-0000-0000-000000000001') && fin.stdout.includes('next: inbox.mts send local_aaaaaaaa-0000-0000-0000-000000000001') && readdirSync(join(root, 'starts')).length === nJ && usedN() === nU, fin.stdout + fin.stderr)
   jw('stale-done', { state: 'done', sid: 'aaaaaaaa-0000-0000-0000-000000000009', updated: new Date(Date.now() - 25 * 3600e3).toISOString() })
   const again = S(['start', 'acct2', tmp, 'stale-done', '--said', 'eighth quote words'], { ...OPEN, INBOX_FG: 'claude' })
   check('a done journal older than 24 h no longer short-circuits: a new start, a new journal', again.status === 4 && jstate('stale-done') === 'queued' && jget('stale-done')['sid'] !== 'aaaaaaaa-0000-0000-0000-000000000009' && usedN() === nU + 1, again.stdout + again.stderr)
@@ -303,7 +303,7 @@ try {
   // flip-back": on a loaded box node needs over 1 s to get there (both checks failed so, 2026-12-22). The CLI waits 30 s.
   const SLOW_START = 15000
   const imp = await SA(['start', 'acct2', tmp, 'imp', '--said', 'anything at all'], { ...OPEN, ...win }, join(seen, `local_${sid3}.json`), SLOW_START)
-  check('cli-done: no CLI turn, the import is seen, finish reports switched on, state done, flip-back sent', imp.status === 0 && imp.out.includes(`started local_${sid3}`) && imp.out.includes(`window sent back to ${backHost}`) && imp.out.includes('next: SendMessage') && jstate('imp') === 'done' && existsSync(join(root, 'reports', 'on', `local_${sid3}`)) && lastRow()['result'] === 'done', imp.out)
+  check('cli-done: no CLI turn, the import is seen, finish reports switched on, state done, flip-back sent', imp.status === 0 && imp.out.includes(`started local_${sid3}`) && imp.out.includes(`window sent back to ${backHost}`) && imp.out.includes(`next: inbox.mts send local_${sid3}`) && jstate('imp') === 'done' && existsSync(join(root, 'reports', 'on', `local_${sid3}`)) && lastRow()['result'] === 'done', imp.out)
   const imp2 = await SA(['start', 'acct2', tmp, 'imp2', '--said', 'anything at all'], { ...OPEN, ...win, INBOX_FG: 'other,other,claude' }, join(seen, `local_${sid4}.json`), SLOW_START)
   check('the flip-back runs whatever the foreground reads after the import', imp2.status === 0 && imp2.out.includes(`window sent back to ${backHost}`) && jstate('imp2') === 'done', imp2.out)
   // The effort step: printed and kept for `starts` when the start is on the account of the chat running it, not on another one.
@@ -325,6 +325,61 @@ try {
   writeFileSync(join(seen, `local_${sid7}.json`), '{}')
   const imp5 = S(['start', 'acct2', tmp, 'imp4', '--said', 'anything at all'], { ...OPEN, INBOX_FG: 'claude' })
   check('a retry finds it imported meanwhile: done, no flip-back, no link, no gate needed', imp5.status === 0 && imp5.stdout.includes('imported meanwhile') && jstate('imp4') === 'done' && existsSync(join(root, 'reports', 'on', `local_${sid7}`)), imp5.stdout + imp5.stderr)
+  // ---- the mailbox: `send`, and `start --brief` ----
+  const boxOf = (h: string): string => join(tmp, 'makarasty', 'mail', h)
+  const letters = (h: string): string[] => (existsSync(boxOf(h)) ? readdirSync(boxOf(h)).filter((x) => x.endsWith('.json')) : [])
+  const mateSid = '99999999-0000-0000-0000-000000000009'
+  const mate = `local_${mateSid}`
+  writeFileSync(join(seen, `${mate}.json`), JSON.stringify({ cliSessionId: mateSid, cwd: tmp, title: 'Mate: reports' }))
+  const MB = { ...OPEN, CLAUDE_CODE_SESSION_ID: 'senderChat', CLAUDE_CODE_HOST_SESSION_ID: backHost }
+  const note1 = join(tmp, 'brief.md'); writeFileSync(note1, 'Почини выгрузку отчётов.\n')
+  const s1 = S(['send', 'mate: reports', note1, '--wait', '0'], MB)
+  const let1 = readJ(join(boxOf(mate), nth(letters(mate), 0)))
+  check('send writes one letter for the chat, says it waits and why (4)', s1.status === 4 && letters(mate).length === 1 && let1['text'] === 'Почини выгрузку отчётов.' && let1['session'] === mateSid && asRec(let1['from'])['host'] === backHost && s1.stdout.includes('no process holds that chat'), s1.stdout + s1.stderr)
+  // The chat's hook, played: it marks the letter while send waits.
+  const answer = (h: string, what: string): Promise<void> => new Promise((done) => {
+    const timer = setInterval(() => {
+      const f = letters(h).find((x) => !existsSync(join(boxOf(h), x.replace(/json$/u, 'state'))))
+      if (f === undefined) return
+      clearInterval(timer); writeFileSync(join(boxOf(h), f.replace(/json$/u, 'state')), what); done()
+    }, 50)
+  })
+  writeFileSync(join(boxOf(mate), nth(letters(mate), 0).replace(/json$/u, 'state')), 'delivered 1')
+  const [s2] = await Promise.all([SA(['send', mate, note1, '--wait', '20'], MB, join(tmp, 'x1')), answer(mate, 'delivered 5')])
+  check('send says delivered once the chat took it (0)', s2.status === 0 && s2.out.includes(`delivered to ${mate}`), s2.out)
+  const [s3] = await Promise.all([SA(['send', mateSid, note1, '--wait', '20'], MB, join(tmp, 'x1')), answer(mate, 'skipped the chat is muted')])
+  check('send says what the chat refused (1)', s3.status === 1 && s3.out.includes('the chat is muted'), s3.out)
+  const before = letters(mate).length
+  mkdirSync(join(root, 'muted'), { recursive: true }); writeFileSync(join(root, 'muted', mate), 'x')
+  const s4 = S(['send', mate, note1, '--wait', '0'], MB); rmSync(join(root, 'muted', mate))
+  const s5 = S(['send', 'no such chat', note1], MB), s6 = S(['send', backHost, note1], MB), s7 = S(['send', mate, join(tmp, 'nofile')], MB)
+  check('send refuses a muted chat, an unknown one, itself and a missing file, and writes nothing', s4.status === 1 && s5.status === 1 && s6.status === 1 && s7.status === 2 && letters(mate).length === before, s4.stderr + s5.stderr + s6.stderr + s7.stderr)
+  const asInbox = { ...MB, CLAUDE_CODE_SESSION_ID: readFileSync(join(root, 'self'), 'utf8').trim() }
+  rmSync(join(root, 'heard'), { force: true })
+  const s8 = S(['send', mate, note1, '--wait', '0'], asInbox); const n8 = letters(mate).length
+  writeFileSync(join(root, 'heard'), String(Date.now()))
+  const s9 = S(['send', mate, note1, '--wait', '0'], asInbox); rmSync(join(root, 'heard'))
+  check('the inbox chat sends only in a turn he spoke in', s8.status === 1 && n8 === before && s8.stderr.includes('this chat is the inbox') && s9.status === 4 && letters(mate).length === before + 1, s8.stderr + s9.stdout)
+  // A chat parked by the app until its first prompt: another chat of its account that reads its mailbox hands the letter over.
+  const viaSid = '88888888-0000-0000-0000-000000000008'
+  const via = `local_${viaSid}`
+  writeFileSync(join(seen, `${via}.json`), JSON.stringify({ cliSessionId: viaSid, cwd: tmp, title: 'Via' }))
+  mkdirSync(join(tmp, 'sessions'), { recursive: true }); mkdirSync(join(tmp, 'makarasty', 'mail-on'), { recursive: true })
+  writeFileSync(join(tmp, 'sessions', '1.json'), JSON.stringify({ pid: process.pid, hostSessionId: mate, spare: true, startedAt: 5 }))
+  writeFileSync(join(tmp, 'sessions', '2.json'), JSON.stringify({ pid: process.pid, hostSessionId: via, startedAt: 5 }))
+  const p0 = S(['send', mate, note1, '--wait', '1'], { ...MB, INBOX_FG: 'claude' })
+  check('a parked chat and no chat that can hand over: waits (4) and says why', p0.status === 4 && p0.stdout.includes('never prompted'), p0.stdout + p0.stderr)
+  writeFileSync(join(tmp, 'makarasty', 'mail-on', via), '6')
+  const [handed] = await Promise.all([SA(['send', mate, note1, '--wait', '30'], { ...MB, INBOX_FG: 'claude' }, join(tmp, 'x1')), answer(via, 'delivered 9')])
+  const fwd = readJ(join(boxOf(via), nth(letters(via), 0)))
+  check('a parked chat: the letter goes to a chat of its account that reads its mailbox, marked to forward, and the sender hears delivered', handed.status === 0 && fwd['forward'] === mate && fwd['text'] === 'Почини выгрузку отчётов.' && asRec(fwd['from'])['host'] === backHost, handed.out)
+  rmSync(join(tmp, 'sessions'), { recursive: true, force: true })
+  const sidB = 'eeeeeeee-0000-0000-0000-00000000000b'
+  const hostB = `local_${sidB}`
+  jw('brf', { state: 'cli-done', sid: sidB, brief: 'Первое задание', from: { title: 'Hub' } }); writeFileSync(join(seen, `${hostB}.json`), JSON.stringify({ cliSessionId: sidB }))
+  const [b1] = await Promise.all([SA(['start', 'acct2', tmp, 'brf', '--said', 'x', '--brief', note1], { ...MB, INBOX_FG: 'claude' }, join(tmp, 'x1')), answer(hostB, 'delivered 7')])
+  const b2 = S(['start', 'acct2', tmp, 'brf', '--said', 'x', '--brief', note1], MB)
+  check('start --brief: the brief kept in the journal is posted once the chat is there, and a repeat posts no second one', b1.status === 0 && b1.out.includes(`delivered to ${hostB}`) && letters(hostB).length === 1 && readJ(join(boxOf(hostB), nth(letters(hostB), 0)))['text'] === 'Первое задание' && jget('brf')['brief'] === undefined && b2.status === 0 && b2.stdout.includes('sent already'), b1.out + b2.stdout + b2.stderr)
   // The one-word CLI turn takes the next account at a limit, as the Telegram turn does (owner, 2026-12-15: «Да, научи»).
   const accFake = join(tmp, 'fake-claude-acc.mjs'), accLog = join(tmp, 'fake-claude-acc.log')
   writeFileSync(accFake, `import { appendFileSync } from 'node:fs'

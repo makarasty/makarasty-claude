@@ -1,5 +1,5 @@
 import type { EngineInterface, Next, Register, ToolCallInput, ToolCallResult } from 'claude-code'
-import { PUSH_AFTER_MS, STALE_MS, body, clean, contextOf, continueAnswer, deliveryText, dueReports, excerptOf, explainPrompt, isAnswer, isItem, isRec, isReport, itemId, namesSource, overlaps, ownedBy, safe, sourceTag, toResult, undeliverable, type Answer, type Item, type Picture, type Report } from '../skills/inbox/core.mts'
+import { PUSH_AFTER_MS, STALE_MS, body, clean, contextOf, continueAnswer, deliveryText, dueReports, excerptOf, explainPrompt, isAnswer, isItem, isMail, isRec, isReport, itemId, mailText, namesSource, overlaps, ownedBy, safe, sourceTag, toResult, undeliverable, type Answer, type Item, type Picture, type Report } from '../skills/inbox/core.mts'
 import { find as secretIn } from './secret-guard.ts'
 import { deliveredYes, heardYes, notePrompt, noteTurnStart } from './push-guard.ts'
 import { configDir as claudeDir, deliveredPairs, readHeard, unframe, writeHeard, type Pair } from './consent.ts'
@@ -185,7 +185,8 @@ let briefed = false
 export const STARTED_BRIEF = 'This chat was started from the person\'s inbox, and he reads it there, not here: put every question to him in AskUserQuestion (it reaches his inbox), and end your last turn with one summary in his language of at most 5 short lines, no labels, the decision he must take first. Nothing else after it, and do not repeat it.'
 // Called from router.ts's session.start too (one unmatched hook per event and module): it runs again when the plugin
 // reloads (an update), which drops this timer, so the inbox chat is not left without its wake.
-export async function startInboxTimer($: D): Promise<void> {
+export async function startInboxTimer($: M): Promise<void> {
+  startMail($)
   if (!timer && ((await active($).catch(() => undefined)) || (await inboxSelf($).catch(() => undefined)))) startTimer($)
 }
 function startTimer($: D): void {
@@ -424,6 +425,7 @@ export const register: Register = (on) => {
       return r
     }
     turnCompleted = true
+    void mailOnce($).catch(() => undefined) // a letter that came in while this turn ran
     const mine = await markTurn($, 'idle').catch(() => undefined)
     if (mine) void deliverOnce($, mine).catch(() => undefined) // answers that came in while this turn ran
     if (e.isAborted || (e.reason !== 'answer' && e.reason !== 'error')) return r
@@ -1041,16 +1043,19 @@ function deliverOnce($: D, a: { dir: string; root: string; session: string }): P
 // plugin reload in the middle of a turn does not lose it. No file yet: busy until this module has seen a turn end, or for 30 min.
 const BUSY_MAX_MS = 3 * 3600000 // a "busy" older than this is a chat that died, not a turn
 const UNKNOWN_BUSY_MS = 30 * 60000
+const SUBMIT_GAP_MS = 10000
+let lastSubmit = -Infinity
 let turnCompleted = false
 let firstSeen: number | undefined
 async function markTurn($: D, state: 'busy' | 'idle'): Promise<{ dir: string; root: string; session: string } | undefined> {
-  const a = await active($)
-  if (a) await $.fs.write(`${a.root}/turns/${safe(a.session)}`, `${state} ${await $.clock.now()}`)
-  return a
+  const dir = await claudeDir($) // in every chat, the inbox on or off: the mailbox waits for a turn's end too
+  if (has(dir)) await $.fs.write(`${dir}/makarasty/inbox/turns/${safe(await $.session.id())}`, `${state} ${await $.clock.now()}`)
+  return active($)
 }
 async function chatBusy($: D, a: { root: string; session: string }): Promise<boolean> {
   if (inTurn) return true
   const now = await $.clock.now()
+  if (now - lastSubmit < SUBMIT_GAP_MS) return true // an answer and a letter must not go in together: the second would land mid-turn
   const m = /^(busy|idle) (\d+)/u.exec((await $.fs.read(`${a.root}/turns/${safe(a.session)}`).catch(() => '')).trim())
   if (m) return m[1] === 'busy' && now - Number(m[2]) < BUSY_MAX_MS
   firstSeen ??= now
@@ -1085,8 +1090,84 @@ async function deliverAnswers($: D, a: { dir: string; root: string; session: str
     const text = deliveryText(it, ans)
     deliveredFrom.set(text.trim(), id)
     try { await $.prompt.submit({ text }) } catch { deliveredFrom.delete(text.trim()); return }
+    lastSubmit = await $.clock.now()
     await $.fs.write(`${a.root}/delivered/${id}`, String(await $.clock.now())).catch(() => undefined)
     return
+  }
+}
+
+// The mailbox (core.mts Mail): letters other chats left for this one with `inbox.mts send`. Runs in every chat from session.start, the
+// inbox on or off, also in a chat the app has only warmed up: that one can hand letters over, but takes its own only after its first prompt.
+type M = D & Pick<EngineInterface, 'tool'>
+const MAIL_MS = 5000
+let mailTimer: ReturnType<D['clock']['every']> | undefined
+let mailing: Promise<void> | undefined
+function startMail($: M): void {
+  if (mailTimer) return
+  mailTimer = $.clock.every(MAIL_MS, () => { void mailOnce($).catch(() => undefined) })
+  void mailOn($).catch(() => undefined)
+}
+// "This chat reads its mailbox": `send` picks a chat to hand a letter over by this file.
+async function mailOn($: D): Promise<void> {
+  const dir = await claudeDir($)
+  const id = filled(await $.env.get('CLAUDE_CODE_HOST_SESSION_ID'))
+  if (has(dir) && has(id) && (await $.env.get('CLAUDE_CODE_CHILD_SESSION')) !== '1') await $.fs.write(`${dir}/makarasty/mail-on/${safe(id)}`, String(await $.clock.now()))
+}
+// The app parked this process until its first prompt (Claude Code's own session record says `spare`): a prompt submitted here would only queue.
+async function parked($: D, dir: string, session: string): Promise<boolean> {
+  for (const f of await $.fs.list(`${dir}/sessions`).catch(() => [])) {
+    if (!f.name.endsWith('.json')) continue
+    const r = await readRec($, `${dir}/sessions/${f.name}`)
+    if (r?.['sessionId'] === session && r['spare'] === true) return true
+  }
+  return false
+}
+// The app's tool says what happened: "(delivery: delivered | queued | unconfirmed | undelivered; ...)". Unconfirmed may still arrive, so it stays taken.
+async function forwardMail($: M, to: string, text: string): Promise<string | undefined> {
+  const r = await $.tool.call({ tool: 'mcp__ccd_session_mgmt__send_message', session_id: to, message: text })
+  const said = r.deny ?? r.text ?? (typeof r.result === 'string' ? r.result : JSON.stringify(r.result ?? ''))
+  const how = /\(delivery: (\w+)/u.exec(said)?.[1]
+  return how === 'delivered' || how === 'queued' ? `delivered ${await $.clock.now()}` : how === 'unconfirmed' ? undefined : `skipped ${said.replace(/\s+/gu, ' ').slice(0, 300)}`
+}
+function mailOnce($: M): Promise<void> {
+  mailing ??= deliverMail($).finally(() => { mailing = undefined })
+  return mailing
+}
+async function deliverMail($: M): Promise<void> {
+  const dir = await claudeDir($)
+  if (!has(dir)) return
+  const session = await $.session.id(), host = filled(await $.env.get('CLAUDE_CODE_HOST_SESSION_ID'))
+  const a = { root: `${dir}/makarasty/inbox`, session }
+  for (const box of new Set([host, session].filter(has).map((x) => `${dir}/makarasty/mail/${safe(x)}`))) {
+    const names = (await $.fs.list(box).catch(() => [])).map((f) => f.name)
+    for (const name of names.filter((n) => n.endsWith('.json')).sort()) {
+      const state = `${box}/${name.slice(0, -5)}.state`
+      const mark = (what: string): Promise<void> => $.fs.write(state, what)
+      if (names.includes(name.replace(/json$/u, 'state')) && !(await $.fs.read(state).catch(() => '')).startsWith('retry')) continue
+      const m = await readJSON($, `${box}/${name}`)
+      if (!isMail(m)) continue
+      // A `claude -p` run from this chat inherits its app id: a letter to the chat is not for that child.
+      if (m.session !== session && (host === undefined || m.host !== host || (await $.env.get('CLAUDE_CODE_CHILD_SESSION')) === '1')) continue
+      const now = await $.clock.now()
+      if (now > m.until) { await mark('skipped expired'); continue }
+      const text = mailText(m, `${$.plugin.root}/skills/inbox/inbox.mts`)
+      if (has(m.forward)) {
+        await mark(`taken ${now}`)
+        const what = await forwardMail($, m.forward, text).catch((err: unknown) => `skipped ${String(err)}`)
+        if (what !== undefined) await mark(what)
+        continue
+      }
+      if (await muted($, a)) { await mark('skipped the chat is muted'); continue }
+      if ((await chatBusy($, a)) || (await parked($, dir, session))) return
+      // Taken before it goes in: a reload between the two leaves it taken, so it is never entered twice.
+      await mark(`taken ${now}`)
+      try {
+        const r = await $.prompt.submit({ text })
+        lastSubmit = await $.clock.now()
+        await mark(r.drop === undefined ? `delivered ${lastSubmit}` : 'skipped a hook of that chat refused it')
+      } catch { await mark(`retry ${now}`) }
+      return
+    }
   }
 }
 

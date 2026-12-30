@@ -1,5 +1,15 @@
 # Changelog
 
+## makarasty-tools 1.20.217 — 2026-12-30
+
+- **inbox: a mailbox between chats, `inbox.mts send <chat> <file>`.** The plugin in the target chat enters the message between turns, once, with the inbox
+  on or off; it says which chat wrote it and never counts as the person's word. Muted chats get nothing; the inbox chat still sends only on his word.
+- **`inbox.mts start … --brief <file>`** keeps the first message with the start and retries a queued start by itself. A chat just started on another
+  account is parked by the app until its first prompt, so `SendMessage` does not see it and a plugin's prompt only queues there [M147]: another running
+  chat of that account hands the message over with the app's own `send_message`.
+- **Not proven live yet:** the first live try stopped at that parking, and the runs after the fix were refused by auto mode. Tested with played chats only.
+- `coordinate.md` has a table of which way reaches which chat; its "then SendMessage" after a start was wrong.
+
 ## makarasty-tools 1.20.216 — 2026-12-29
 
 - **handoff: writing to a running cloud chat without Remote Control**, with `claude -p "<text>" --cloud <id>`; `/model` sent that way switches its
