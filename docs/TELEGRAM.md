@@ -24,9 +24,9 @@ when the context is over 400 characters (C67). An answered message collapses to 
 
 ## One message
 
-Since 2027-01-01 (C73) a question is one message whatever it holds: the question in bold, its details, each option with its name, its
-picture and the words the chat gave it (`description` of a dialog's option, `line` of a box's button), the question again, one line
-that says what to do («👇 Нажми вариант…», or «✍️ Кнопок нет…»), the buttons. Options marked 1, 2, 3 or A, B stand in that order, the
+Since 2027-01-01 (C73) a question is one message whatever it holds: its pictures in one grid on top (the owner's pick, 2027-01-01:
+today's look, the options' in their order, the rest), the question in bold, its details, each option with its name and the words the
+chat gave it (`description` of a dialog's option, `line` of a box's button), in a long message the question again, one line that says what to do («👇 Нажми вариант…», or «✍️ Кнопок нет…»), the buttons. Options marked 1, 2, 3 or A, B stand in that order, the
 chat's pick has a ⭐ in place of "(Recommended)". With pictures it is a rich message (`sendRichMessage`): an album takes no buttons and
 a photo's caption ends at 1024 characters. Local files go as `attach://p0`, in the form itself; the Bot API page says nothing of that, the live
 bot took it and kept the pictures on an edit that names their `file_id` (`media` in the ask file) [M151]. Refused: the question goes alone at once,

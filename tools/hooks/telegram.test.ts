@@ -195,6 +195,14 @@ test('a dialog of two questions, one message each: the first tap only collapses 
 })
 
 // 2026-11-27: he answered by writing his next message, not by Telegram's Reply, and the question stayed up.
+test('a question with pictures on top reaches the small model as its words, not as an empty line', async () => {
+  const w = world({ model: () => 'ANSWER 1' })
+  w.item('chatB~t1'); w.ask(101, { html: `<tg-collage><img src="tg://photo?id=p0"><img src="tg://photo?id=p1"></tg-collage>\n<i>спрашивает чат «X»</i>\n<b>${Q}</b>\n<i>meta</i>` })
+  w.feed([say(7, 'sqlite')])
+  await w.tick()
+  expect(w.completions[0]).toContain(`#1 спрашивает чат «X» · ${Q} (options:`)
+})
+
 test('a plain message that is one of the options: answered with that option, collapsed, a 👍, no inbox turn', async () => {
   const w = world({ model: () => 'ANSWER 1' })
   w.item('chatB~t1'); w.ask(101)

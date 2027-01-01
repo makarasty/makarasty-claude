@@ -1,5 +1,10 @@
 # Changelog
 
+## makarasty-tools 1.20.225 — 2027-01-01
+
+- **The pictures of a phone question stand in one grid above it** (owner's pick of three looks, «2, сеткой»): today's look first, then the options' in their
+  order, the rest last; a tap opens one. The text and the buttons follow. With each picture at its option (1.20.224) the same question was 1.7 times as tall [M151].
+
 ## makarasty-tools 1.20.224 — 2027-01-01
 
 - **A question comes to Telegram as one message** (owner: «я не сразу понимаю, что мне делать … картинок он присылает в разы больше»): the question,

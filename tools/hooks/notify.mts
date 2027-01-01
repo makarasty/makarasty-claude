@@ -411,7 +411,7 @@ const MARK: Record<Kind, string> = { done: '✅ ', wait: '⚠️ ', fail: '❌ '
 async function sendWith(cfg: Config, html: string, excerpt = '', kind?: Kind, extra: object = {}, pictures: readonly { path: string; title: string }[] = []): Promise<Result> {
   const body = (kind ? MARK[kind] : '') + html + (excerpt && withExcerpt(cfg) ? `\n<blockquote expandable>${mdHtml(excerpt, 3000)}</blockquote>` : '');
   const fields = { ...(kind === 'done' ? { disable_notification: true } : {}), ...extra };
-  const named = withPictures(body, (n) => `[photo] ${basename(pictures[n]?.path ?? '')}`);
+  const named = withPictures(body, (n) => `[photo] ${basename(pictures[n]?.path ?? '')}\n`);
   const dry = process.env['NOTIFY_DRY_RUN'];
   if (dry != null && dry !== '') {
     try { appendFileSync(dry, named.replace(/\n/gu, ' | ') + '\n'); logOut(0, named, 'text'); return { sent: ['dry-run'], failed: [], message_id: 0 }; }

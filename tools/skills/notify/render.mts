@@ -73,39 +73,39 @@ export function headline(question: string): [string, string] {
   const end = mark !== null && (line < 0 || line > 160) ? mark.index + 1 : line < 0 ? q.length : line
   return [q.slice(0, end).trim(), q.slice(end).trim()]
 }
-/** One option in the text, or a picture that draws none: its name, its pictures (numbers of the message's own) and its
- *  words. The name stands above: under a picture it read as the name of the next one. */
-export type PhoneOption = { label: string; about?: string | undefined; pictures?: number[] }
+/** One option in the text: its name and the words the chat gave it. */
+export type PhoneOption = { label: string; about?: string | undefined }
 
 const PIC = /<img src="tg:\/\/photo\?id=p(\d+)">/gu
-// Several pictures of one option stand side by side, so the next option is not pushed a screen away.
-const shots = (ids: readonly number[] = []): string => {
-  const imgs = ids.map((n) => `<img src="tg://photo?id=p${n}">`).join('')
-  return ids.length === 0 ? '' : ids.length === 1 ? `${imgs}\n` : `<tg-collage>${imgs}</tg-collage>\n`
+// The owner's pick of three looks (2027-01-01, «2, сеткой»): every picture small in one grid above the text, a tap opens it. With
+// each at its option the same question was 1.7 times as tall [M151].
+const grid = (n: number): string => {
+  const imgs = Array.from({ length: n }, (_x, i) => `<img src="tg://photo?id=p${i}">`).join('')
+  return n === 0 ? '' : n === 1 ? `${imgs}\n` : `<tg-collage>${imgs}</tg-collage>\n`
 }
 /** Each picture of a message replaced: by its name in the log and a dry run, by nothing where a message cannot hold one. */
 export const withPictures = (html: string, as: (n: number) => string): string => html.replace(/<\/?tg-collage>/gu, '').replace(PIC, (_all: string, n: string) => as(Number(n)))
 
 /**
  * The phone message of an inbox item, the owner's pick B3 (2026-11-17): the question first and bold, so a lock screen shows
- * it; "project · kind · age" small under it. Since 2027-01-01 the options stand in it too, each with its own picture and
+ * it; "project · kind · age" small under it. Since 2027-01-01 its pictures and options stand in it too, each option with
  * the words the chat gave it, and the last line says what to do (owner: «я не сразу понимаю, что мне делать … картинок он
  * присылает в разы больше … очень сложно выбрать»).
  */
-export function phoneHtml(m: { from?: string | undefined; question: string; context?: string | undefined; meta: string; note?: string | undefined; todo?: string | undefined; choices?: readonly PhoneOption[] | undefined; loose?: readonly PhoneOption[] | undefined }): string {
+export function phoneHtml(m: { from?: string | undefined; question: string; context?: string | undefined; meta: string; note?: string | undefined; todo?: string | undefined; choices?: readonly PhoneOption[] | undefined; pictures?: number | undefined; caption?: string | undefined }): string {
   // Who asks, above the question (owner, 2026-12-01: a chat's "мои коммиты" and the assistant's "я" read as one speaker).
   // The context (a box's turn recap) under the question: 2026-12-09 the owner could not answer a box whose recap the
   // desktop showed and the phone did not, and ask-guard counts the recap's words as seen.
   const [head, rest] = headline(cut(m.question, 900).replace(/\*\*/gu, ''))
-  const option = (o: PhoneOption): string => `${o.label === '' ? '' : `<b>${esc(cut(bare(o.label), 120))}</b>${bare(o.label) === o.label.trim() ? '' : ' ⭐'}\n`}${shots(o.pictures)}${o.about === undefined || o.about === '' ? '' : `${rich(cut(o.about, 300))}\n`}`
-  const listed = [...(m.loose ?? []), ...(m.choices ?? [])].map(option).join('\n')
+  const option = (o: PhoneOption): string => `<b>${esc(cut(bare(o.label), 120))}</b>${bare(o.label) === o.label.trim() ? '' : ' ⭐'}\n${o.about === undefined || o.about === '' ? '' : `${rich(cut(o.about, 300))}\n`}`
+  const listed = [...(m.caption === undefined || m.caption === '' ? [] : [`${rich(cut(m.caption, 300))}\n`]), ...(m.choices ?? []).map(option)].join('\n')
   const size = m.question.length + listed.replace(/<[^>]+>/gu, '').length
   const context = m.context === undefined || m.context === '' ? '' : `${mdToTg(m.context, 700, Math.max(300, 3100 - size))}\n`
   // The question once more, right above the buttons, when what stands between is long: its first line is off the screen by the
   // time the buttons show. Owner, 2026-12-28: «нужно нажать «да», «нет», но я вопроса не вижу».
-  const again = rest.length + (m.context ?? '').length + listed.replace(/<[^>]+>/gu, '').length > SCREEN || listed.includes('<img')
+  const again = rest.length + (m.context ?? '').length + listed.replace(/<[^>]+>/gu, '').length > SCREEN
   return [
-    m.from === undefined || m.from === '' ? '' : `<i>${esc(m.from)}</i>\n`,
+    grid(m.pictures ?? 0), m.from === undefined || m.from === '' ? '' : `<i>${esc(m.from)}</i>\n`,
     `<b>${rich(head, true)}</b>\n`, rest === '' ? '' : `${rich(rest, true)}\n`, context, listed === '' ? '' : `\n${listed}\n`,
     `<i>${esc(m.meta)}${m.note === undefined || m.note === '' ? '' : esc(`\n${m.note}`)}</i>`,
     again ? `\n\n<b>${rich(cut(head, 200), true)}</b>` : '', m.todo === undefined || m.todo === '' ? '' : `\n${esc(m.todo)}`,

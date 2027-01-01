@@ -183,17 +183,19 @@ test('a question with no buttons of its own gets them from its words, or says to
 
 // 2027-01-01, owner: «я не сразу понимаю, что мне делать … картинок он присылает в разы больше … очень сложно выбрать то, что
 // нравится». The pictures came as separate messages, none of an option's words came at all.
-test('a look to choose: one message, each option under its own picture with its words, the pick starred, what to do last', () => {
+test('a look to choose: one message, its pictures in a grid on top in the order of the options, their words, the pick starred, what to do last', () => {
   const at = 1_000_000 + 3 * 60000
   const file = (n: string) => ({ path: `C:/shots/${n}.png`, caption: 'Хаб: как сейчас, вариант 1, вариант 2, оба на телефоне' })
   const one = phoneAsk(item({ ask: 'Какой вид хаба оставить?', actions: ['2, платформа', '1, карточки'], lines: { '2, платформа': 'Одна широкая, по нажатию список.', '1, карточки': 'Семь карточек.' }, pictures: [file('0-now'), file('1-cards'), file('2-pad'), file('3-phone')] }), at, 'ru')
   expect(one.options).toEqual(['1, карточки', '2, платформа'])
   expect(one.best).toBe(1)
   expect(must(one.pictures).map((p) => [p.path.slice(9), p.title])).toEqual([['0-now.png', 'Как сейчас'], ['1-cards.png', '1, карточки'], ['2-pad.png', '2, платформа'], ['3-phone.png', 'Ещё картинки']])
-  expect(one.html).toContain('<b>Как сейчас</b>\n<img src="tg://photo?id=p0">\n')
-  expect(one.html).toContain('<b>1, карточки</b>\n<img src="tg://photo?id=p1">\nСемь карточек.\n\n<b>2, платформа</b>\n<img src="tg://photo?id=p2">\nОдна широкая, по нажатию список.\n')
-  expect(one.html.endsWith('<b>Какой вид хаба оставить?</b>\n👇 Нажми вариант или ответь своими словами')).toBe(true)
+  expect(one.html.startsWith('<tg-collage><img src="tg://photo?id=p0"><img src="tg://photo?id=p1"><img src="tg://photo?id=p2"><img src="tg://photo?id=p3"></tg-collage>\n')).toBe(true)
+  expect(one.html).toContain('<b>Какой вид хаба оставить?</b>\n\n<b>1, карточки</b>\nСемь карточек.\n\n<b>2, платформа</b>\nОдна широкая, по нажатию список.\n')
+  expect(one.html.endsWith('</i>\n👇 Нажми вариант или ответь своими словами')).toBe(true)
   expect(phoneKeyboard(one.options, false, 'ru', { best: one.best }).inline_keyboard.flat().map((b) => b.text)).toEqual(['1, карточки', '⭐ 2, платформа'])
+  const all = phoneAsk(item({ ask: 'Какой вид ставим?', actions: ['1', '2'], pictures: [{ path: 'C:/shots/looks.png', caption: '1 слева, 2 справа' }] }), at, 'ru')
+  expect(all.html.startsWith('<img src="tg://photo?id=p0">\n<b>Какой вид ставим?</b>\n\n1 слева, 2 справа\n')).toBe(true)
   const sent = tgText(one.html, false, ['attach://p0', 'attach://p1'])
   expect(sent).toMatchObject({ rich_message: { media: [{ id: 'p0', media: { type: 'photo', media: 'attach://p0' } }, { id: 'p1', media: { type: 'photo', media: 'attach://p1' } }] } })
   expect(JSON.stringify(tgText(one.html, true))).not.toContain('<img')

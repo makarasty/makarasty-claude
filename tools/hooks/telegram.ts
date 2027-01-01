@@ -1,6 +1,6 @@
 import type { EngineInterface } from 'claude-code'
 import { explainPrompt, isTelegramPrompt, STALE_MS, TG_PROMPT, telegramWords, type Item } from '../skills/inbox/core.mts'
-import { collapsed, esc, explainHtml, helpHtml, needsRich, note, phoneKeyboard, statusHtml, tgText } from '../skills/notify/render.mts'
+import { collapsed, esc, explainHtml, helpHtml, needsRich, note, phoneKeyboard, statusHtml, tgText, withPictures } from '../skills/notify/render.mts'
 import { STRINGS, langOf, t } from '../skills/notify/strings.mts'
 import type { InboundFile, TgUpdate } from '../skills/inbox/tg-types.mts'
 import { writeHeard, type Pair } from './consent.ts'
@@ -379,7 +379,7 @@ async function routePlain($: D, tg: string, root: string, text: string, now: num
   }
   if (!open.length) return { hits: [], more: true }
   open.sort((x, y) => x.msg - y.msg).splice(0, Math.max(0, open.length - 8))
-  const plain = (h: string) => h.split('\n').slice(0, 2).join(' · ').replace(/<[^>]+>/gu, '').replace(/&lt;/gu, '<').replace(/&gt;/gu, '>').replace(/&amp;/gu, '&')
+  const plain = (h: string) => withPictures(h, () => '').trimStart().split('\n').slice(0, 2).join(' · ').replace(/<[^>]+>/gu, '').replace(/&lt;/gu, '<').replace(/&gt;/gu, '>').replace(/&amp;/gu, '&')
   const prompt = [
     'Questions are waiting on the person\'s phone, numbered (question · project · position):',
     ...open.map((o, n) => `#${n + 1} ${redact(plain(o.a.html), hidden)}${o.a.options.length ? ` (options: ${o.a.options.map((x) => JSON.stringify(x)).join(' | ')})` : ''}`),

@@ -3289,4 +3289,6 @@ not kept.
 - **Bot API:** `sendRichMessage` took local files as `attach://p0` with a keyboard, four pictures in 3.0 to 6.5 s; an edit by `file_id` kept them, an edit to plain text removed them.
 - **Blind readers, two each way:** as it came the question was first known on the second screen and the good and bad sides of the options were "not stated";
   as it is now on the first screen, with the sides of both named. All four pressed the right button.
+- **The owner's pick (2027-01-01, «2, сеткой»):** the same question drawn 390 px wide is 1785 px tall with each picture at its option, 1080 px with all four in a
+  grid on top; that is what 1.20.225 sends (live bot: 2.0 and 5.4 s). Of the grid one reader (Haiku) missed half of a picture that held two screens.
 - **Limits:** the rules were written on these same 31, so a new wording can miss; a picture tied to nothing stays on the computer. Looked at in a drawn copy of Telegram, not on his phone.

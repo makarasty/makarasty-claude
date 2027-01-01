@@ -144,7 +144,7 @@ try {
   let at0 = sentN()
   put(item({ id: 'chatA~pic', questions: looks, pictures: shown }))
   const pp = run(['push', 'chatA~pic'])
-  check('the pictures stand in the question itself, each under the name of its option, in the order of the numbers', pp.status === 0 && since(at0).length === 1 && /<b>1, узкие<\/b> \| \[photo\] 1-a\.png \| Больше на экране\. .*<b>2, широкие<\/b> \| \[photo\] 2-c\.webp \| Видно адрес\./u.test(nth(since(at0), 0)), since(at0).join(' / '))
+  check('the pictures stand above the question in the same message, in the order of the numbers, then each option with its words', pp.status === 0 && since(at0).length === 1 && /\[photo\] 1-a\.png \| \[photo\] 2-c\.webp \|.*<b>1, узкие<\/b> \| Больше на экране\. .*<b>2, широкие<\/b> \| Видно адрес\./u.test(nth(since(at0), 0)), since(at0).join(' / '))
   check('push log: the missing picture by its number, then the question with the count', logged('chatA~pic').length === 2 && logged('chatA~pic')[0]?.['picture'] === 2 && str(logged('chatA~pic')[0]?.['why']).includes('no such file') && logged('chatA~pic')[1]?.['pictures'] === 2 && logged('chatA~pic')[1]?.['of'] === 3, events('chatA~pic'))
   at0 = sentN()
   put(item({ id: 'chatA~nopic', questions: looks, pictures: shown }))
