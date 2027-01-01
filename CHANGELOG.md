@@ -1,5 +1,10 @@
 # Changelog
 
+## makarasty-tools 1.20.226 — 2027-01-01
+
+- **Under the grid a line says what its pictures are:** "По порядку: как сейчас, 1, 2, ещё" (owner: «Добавить»). A picture with no number drawn in it was
+  known only by its place. No line for one picture, or when nothing ties the pictures to the options.
+
 ## makarasty-tools 1.20.225 — 2027-01-01
 
 - **The pictures of a phone question stand in one grid above it** (owner's pick of three looks, «2, сеткой»): today's look first, then the options' in their

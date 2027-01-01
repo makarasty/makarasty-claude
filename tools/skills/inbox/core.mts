@@ -173,7 +173,7 @@ const where = (item: Item, account?: string): string => (account === undefined |
 const acct = (account?: string): { account?: string } => (account === undefined || account === '' ? {} : { account })
 const from = (item: Item, lang?: string): string => (chatName(item) === '' ? '' : t(lang, 'fromChat', { name: chatName(item) }))
 
-export type PhoneAsk = { item: string; html: string; message: { from: string; question: string; context?: string; meta: string; note: string; todo: string; choices?: PhoneOption[]; pictures?: number; caption?: string }; short: string; options: string[]; best?: number; pictures?: { path: string; title: string }[]; reply: boolean; account?: string; q?: string; of?: number; later?: boolean; multi?: boolean }
+export type PhoneAsk = { item: string; html: string; message: { from: string; question: string; context?: string; meta: string; note: string; todo: string; choices?: PhoneOption[]; pictures?: number; order?: string; caption?: string }; short: string; options: string[]; best?: number; pictures?: { path: string; title: string }[]; reply: boolean; account?: string; q?: string; of?: number; later?: boolean; multi?: boolean }
 
 // Words that ask for more than a yes: not after a comma, where "что", "как", "где" join clauses ("совпал ли с тем, что выше").
 const ASKS_WHAT = /(?<!,\s*)(?<!\p{L})(?:как(?:ой|ая|ое|ие|ого|ую|им|их|ом)|как(?!\s+есть)|что|чего|кто|кого|где|куда|откуда|когда|сколько|почему|зачем|чей|чья|чем|який|яка|яке|які|яку|як|що|хто|де|куди|коли|скільки|чому|what|which|who|where|when|why|how)(?!\p{L}|-(?:то|нибудь|либо|небудь))/iu
@@ -242,7 +242,7 @@ const isYesNo = (o: readonly Option[]): boolean => o.length === 2 && /^(?:да|�
 // One question as one message: its pictures, what it asks, each option with its words, and last, above the buttons, what to do.
 // The pictures are numbered p0, p1, ... in the order they stand (notify.mts ask uploads them under those names): the look of today,
 // those of no option, the options' own in the order of the options, the rest.
-function oneAsk(q: Ask1, pics: readonly Chosen[], lang: string | undefined): { message: Pick<PhoneAsk['message'], 'question' | 'todo' | 'choices' | 'pictures' | 'caption'>; options: string[]; best?: number; pictures?: { path: string; title: string }[] } {
+function oneAsk(q: Ask1, pics: readonly Chosen[], lang: string | undefined): { message: Pick<PhoneAsk['message'], 'question' | 'todo' | 'choices' | 'pictures' | 'order' | 'caption'>; options: string[]; best?: number; pictures?: { path: string; title: string }[] } {
   const options = inOrder(q.options)
   const drawn = pics.some((p) => p.option !== undefined)
   const place = (p: Chosen): [number, string] => {
@@ -252,6 +252,15 @@ function oneAsk(q: Ask1, pics: readonly Chosen[], lang: string | undefined): { m
     return drawn && p.mark === undefined ? [options.length, t(lang, 'lookMore')] : [-1, p.mark ?? '']
   }
   const pictures = pics.map((p) => ({ path: p.path, place: place(p) })).sort((a, b) => a.place[0] - b.place[0]).map((p) => ({ path: p.path, title: p.place[1] }))
+  // "По порядку: как сейчас, 1, 2": an option by its number, or by its words when it has none; several pictures of one as "A ×2".
+  const runs: { name: string; n: number }[] = []
+  for (const { title } of pictures) {
+    const name = title === t(lang, 'lookNow') ? title.toLowerCase() : title === '' || title === t(lang, 'lookMore') ? t(lang, 'lookMore').toLowerCase() : optionMark(title) ?? cut(title, 24)
+    const prev = runs.at(-1)
+    if (prev?.name === name) prev.n += 1
+    else runs.push({ name, n: 1 })
+  }
+  const order = pictures.length > 1 && pictures.some((p) => p.title !== '') ? t(lang, 'gridOrder', { list: runs.map((r) => (r.n > 1 ? `${r.name} ×${r.n}` : r.name)).join(', ') }) : undefined
   // One picture of all the options says what it is in its caption; beside several marked ones the caption only repeats them.
   const captions = new Set(pics.map((p) => p.caption ?? ''))
   const caption = captions.size === 1 && pics.every((p) => p.option === undefined && p.now !== true && p.mark === undefined) ? [...captions][0] : undefined
@@ -260,7 +269,7 @@ function oneAsk(q: Ask1, pics: readonly Chosen[], lang: string | undefined): { m
   const listed = choices.some((c) => (c.about ?? '') !== '' || bare(c.label).length > 38)
   const best = options.findIndex((o) => RECOMMENDED.test(o.label) || o.label === q.best)
   const todo = t(lang, options.length === 0 ? 'todoWrite' : q.multi === true ? 'todoTick' : isYesNo(options) ? 'todoYesNo' : 'todoPick')
-  return { message: { question: q.question, todo, ...(listed ? { choices } : {}), ...(pictures.length > 0 ? { pictures: pictures.length } : {}), ...(caption === undefined ? {} : { caption }) }, options: options.map((o) => o.label), ...(best >= 0 ? { best } : {}), ...(pictures.length > 0 ? { pictures } : {}) }
+  return { message: { question: q.question, todo, ...(listed ? { choices } : {}), ...(pictures.length > 0 ? { pictures: pictures.length } : {}), ...(order === undefined ? {} : { order }), ...(caption === undefined ? {} : { caption }) }, options: options.map((o) => o.label), ...(best >= 0 ? { best } : {}), ...(pictures.length > 0 ? { pictures } : {}) }
 }
 
 // The questions of an item as they are asked on the phone.

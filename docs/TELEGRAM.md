@@ -25,7 +25,7 @@ when the context is over 400 characters (C67). An answered message collapses to 
 ## One message
 
 Since 2027-01-01 (C73) a question is one message whatever it holds: its pictures in one grid on top (the owner's pick, 2027-01-01:
-today's look, the options' in their order, the rest), the question in bold, its details, each option with its name and the words the
+today's look, the options' in their order, the rest) and a line that names them («По порядку: как сейчас, 1, 2»), the question in bold, its details, each option with its name and the words the
 chat gave it (`description` of a dialog's option, `line` of a box's button), in a long message the question again, one line that says what to do («👇 Нажми вариант…», or «✍️ Кнопок нет…»), the buttons. Options marked 1, 2, 3 or A, B stand in that order, the
 chat's pick has a ⭐ in place of "(Recommended)". With pictures it is a rich message (`sendRichMessage`): an album takes no buttons and
 a photo's caption ends at 1024 characters. Local files go as `attach://p0`, in the form itself; the Bot API page says nothing of that, the live

@@ -92,7 +92,7 @@ export const withPictures = (html: string, as: (n: number) => string): string =>
  * the words the chat gave it, and the last line says what to do (owner: «я не сразу понимаю, что мне делать … картинок он
  * присылает в разы больше … очень сложно выбрать»).
  */
-export function phoneHtml(m: { from?: string | undefined; question: string; context?: string | undefined; meta: string; note?: string | undefined; todo?: string | undefined; choices?: readonly PhoneOption[] | undefined; pictures?: number | undefined; caption?: string | undefined }): string {
+export function phoneHtml(m: { from?: string | undefined; question: string; context?: string | undefined; meta: string; note?: string | undefined; todo?: string | undefined; choices?: readonly PhoneOption[] | undefined; pictures?: number | undefined; order?: string | undefined; caption?: string | undefined }): string {
   // Who asks, above the question (owner, 2026-12-01: a chat's "мои коммиты" and the assistant's "я" read as one speaker).
   // The context (a box's turn recap) under the question: 2026-12-09 the owner could not answer a box whose recap the
   // desktop showed and the phone did not, and ask-guard counts the recap's words as seen.
@@ -105,7 +105,8 @@ export function phoneHtml(m: { from?: string | undefined; question: string; cont
   // time the buttons show. Owner, 2026-12-28: «нужно нажать «да», «нет», но я вопроса не вижу».
   const again = rest.length + (m.context ?? '').length + listed.replace(/<[^>]+>/gu, '').length > SCREEN
   return [
-    grid(m.pictures ?? 0), m.from === undefined || m.from === '' ? '' : `<i>${esc(m.from)}</i>\n`,
+    // Under the grid, what its pictures are (owner, 2027-01-01, «Добавить»): one without its number drawn in it is known only by its place.
+    grid(m.pictures ?? 0), m.order === undefined ? '' : `<i>${esc(m.order)}</i>\n`, m.from === undefined || m.from === '' ? '' : `<i>${esc(m.from)}</i>\n`,
     `<b>${rich(head, true)}</b>\n`, rest === '' ? '' : `${rich(rest, true)}\n`, context, listed === '' ? '' : `\n${listed}\n`,
     `<i>${esc(m.meta)}${m.note === undefined || m.note === '' ? '' : esc(`\n${m.note}`)}</i>`,
     again ? `\n\n<b>${rich(cut(head, 200), true)}</b>` : '', m.todo === undefined || m.todo === '' ? '' : `\n${esc(m.todo)}`,

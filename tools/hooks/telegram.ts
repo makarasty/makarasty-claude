@@ -379,7 +379,8 @@ async function routePlain($: D, tg: string, root: string, text: string, now: num
   }
   if (!open.length) return { hits: [], more: true }
   open.sort((x, y) => x.msg - y.msg).splice(0, Math.max(0, open.length - 8))
-  const plain = (h: string) => withPictures(h, () => '').trimStart().split('\n').slice(0, 2).join(' · ').replace(/<[^>]+>/gu, '').replace(/&lt;/gu, '<').replace(/&gt;/gu, '>').replace(/&amp;/gu, '&')
+  // Above the words of a question with several pictures stands the line that names them.
+  const plain = (h: string) => withPictures(h, () => '').trimStart().split('\n').slice(0, h.startsWith('<tg-collage>') ? 3 : 2).join(' · ').replace(/<[^>]+>/gu, '').replace(/&lt;/gu, '<').replace(/&gt;/gu, '>').replace(/&amp;/gu, '&')
   const prompt = [
     'Questions are waiting on the person\'s phone, numbered (question · project · position):',
     ...open.map((o, n) => `#${n + 1} ${redact(plain(o.a.html), hidden)}${o.a.options.length ? ` (options: ${o.a.options.map((x) => JSON.stringify(x)).join(' | ')})` : ''}`),
