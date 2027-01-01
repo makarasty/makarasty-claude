@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
-import { boxOptions, phoneAsk, phoneAsks, proseOptions, type Item } from '../skills/inbox/core.mts'
-import { collapsed, flatTables, mdToTg, phoneKeyboard, rich, tgText } from '../skills/notify/render.mts'
+import { boxOptions, phoneAsks, proseOptions, type Item, type PhoneAsk } from '../skills/inbox/core.mts'
+import { collapsed, explainHtml, flatTables, headline, mdToTg, phoneKeyboard, rich, tgText } from '../skills/notify/render.mts'
 import { STRINGS, langOf, t } from '../skills/notify/strings.mts'
 import { must } from './narrow.mts'
 
@@ -33,12 +33,14 @@ test('both languages carry the same keys', () => {
 })
 
 const item = (extra: Partial<Item> = {}): Item => ({ id: 'c~1', kind: 'choice', at: 1_000_000, session: 'c', cwd: 'C:\\work\\proj', chat: '', ask: 'Push the branch?', actions: ['Yes', 'No'], ...extra })
+const phoneAsk = (...a: Parameters<typeof phoneAsks>): PhoneAsk => must(phoneAsks(...a)[0])
+const EN = '\n👇 Tap yes or no, or answer in your own words', RU = '\n👇 Нажми «да» или «нет» или ответь своими словами'
 
 // 2026-12-01: a chat's «мои коммиты» and the Telegram assistant's «я» read as one speaker; the folder name said nothing.
 test('a phone question opens with the chat that asks, by its title without the session suffix; no title, no line', () => {
   const at = 1_000_000 + 3 * 60000
   const named = item({ chat: 'Max: замена ESLint (1a2b3c4d)' })
-  expect(phoneAsk(named, at, 'ru').html).toBe('<i>спрашивает чат «Max: замена ESLint»</i>\n<b>Push the branch?</b>\n<i>proj · да/нет · 3 мин</i>')
+  expect(phoneAsk(named, at, 'ru').html).toBe('<i>спрашивает чат «Max: замена ESLint»</i>\n<b>Push the branch?</b>\n<i>proj · да/нет · 3 мин назад</i>' + RU)
   expect(phoneAsk(named, at, 'en').message.from).toBe('chat "Max: замена ESLint" asks')
   const two = phoneAsks(item({ kind: 'ask', chat: 'Max: x', questions: [{ question: 'Q1' }, { question: 'Q2' }] }), at, 'ru')
   expect(two.every((a) => a.html.startsWith('<i>спрашивает чат «Max: x»</i>\n<b>Q'))).toBe(true)
@@ -48,14 +50,14 @@ test('a phone question opens with the chat that asks, by its title without the s
 test('phoneAsk: English with no language, Russian with ru, the same decisions in both', () => {
   const en = phoneAsk(item(), 1_000_000 + 3 * 60000)
   const ru = phoneAsk(item(), 1_000_000 + 3 * 60000, 'ru')
-  expect(en.html).toBe('<b>Push the branch?</b>\n<i>proj · yes/no · 3 min</i>')
-  expect(ru.html).toBe('<b>Push the branch?</b>\n<i>proj · да/нет · 3 мин</i>')
+  expect(en.html).toBe('<b>Push the branch?</b>\n<i>proj · yes/no · 3 min ago</i>' + EN)
+  expect(ru.html).toBe('<b>Push the branch?</b>\n<i>proj · да/нет · 3 мин назад</i>' + RU)
   expect({ ...en, html: '', message: null }).toEqual({ ...ru, html: '', message: null })
-  expect(en.message).toEqual({ from: '', question: 'Push the branch?', context: '', meta: 'proj · yes/no · 3 min', note: '' })
+  expect(en.message).toEqual({ from: '', question: 'Push the branch?', context: '', meta: 'proj · yes/no · 3 min ago', note: '', todo: EN.trim() })
   expect(en.options).toEqual(['Yes', 'No'])
   const card = (lang?: string) => phoneAsk(item({ kind: 'card', title: 'Log cleanup' }), 1_000_000 + 2 * 3600e3, lang)
-  expect(card().html).toBe('<b>Start "Log cleanup"?</b>\n<i>proj · card · 2 h\nstart it from the inbox on the computer</i>')
-  expect(card('ru').html).toBe('<b>Запустить «Log cleanup»?</b>\n<i>proj · карточка · 2 ч\nзапуск из инбокса на компьютере</i>')
+  expect(card().html).toBe('<b>Start "Log cleanup"?</b>\n<i>proj · card · 2 h ago\nstart it from the inbox on the computer</i>')
+  expect(card('ru').html).toBe('<b>Запустить «Log cleanup»?</b>\n<i>proj · карточка · 2 ч назад\nзапуск из инбокса на компьютере</i>')
 })
 
 // 2026-12-09: the desktop box showed its recap above the question, the phone showed the question alone, and the owner
@@ -63,10 +65,10 @@ test('phoneAsk: English with no language, Russian with ru, the same decisions in
 test('a box carries its turn recap under the question on the phone; an ask or a card does not', () => {
   const at = 1_000_000 + 3 * 60000
   const box = phoneAsk(item({ recap: 'Max merged in `13955cd9ac`; cleanup waits for you.' }), at, 'ru')
-  expect(box.html).toBe('<b>Push the branch?</b>\nMax merged in <code>13955cd9ac</code>; cleanup waits for you.\n<i>proj · да/нет · 3 мин</i>')
+  expect(box.html).toBe('<b>Push the branch?</b>\nMax merged in <code>13955cd9ac</code>; cleanup waits for you.\n<i>proj · да/нет · 3 мин назад</i>' + RU)
   expect(box.short).toBe('Push the branch?')
   // Over a screen of context the question stands again right above the buttons (owner, 2026-12-28: «я вопроса не вижу»).
-  expect(phoneAsk(item({ recap: 'x'.repeat(2500) }), at).html).toContain(`${'x'.repeat(1300)}…\n\n<b>Push the branch?</b>\n<i>`)
+  expect(phoneAsk(item({ recap: 'x'.repeat(2500) }), at).html).toMatch(/x{1300}…\n<i>proj · yes\/no · 3 min ago<\/i>\n\n<b>Push the branch\?<\/b>\n👇/u)
   const most = phoneAsk(item({ ask: `${'q'.repeat(599)}?`, recap: Array.from({ length: 40 }, () => 'w'.repeat(200)).join('\n\n') }), at).html
   expect(most.replace(/<[^>]+>/gu, '').length).toBeLessThan(4096)
   expect(phoneAsk(item({ kind: 'card', title: 'T', recap: 'r' }), at).html).not.toContain('\nr\n')
@@ -74,15 +76,15 @@ test('a box carries its turn recap under the question on the phone; an ask or a 
 
 test('the account (profile name) is in every meta line and the collapsed line; unknown or empty is left out', () => {
   const at = 1_000_000 + 3 * 60000
-  expect(phoneAsk(item(), at, 'ru', 'dev2').html).toBe('<b>Push the branch?</b>\n<i>proj · dev2 · да/нет · 3 мин</i>')
-  expect(phoneAsk(item(), at, 'en', 'main').message.meta).toBe('proj · main · yes/no · 3 min')
+  expect(phoneAsk(item(), at, 'ru', 'dev2').html).toBe('<b>Push the branch?</b>\n<i>proj · dev2 · да/нет · 3 мин назад</i>' + RU)
+  expect(phoneAsk(item(), at, 'en', 'main').message.meta).toBe('proj · main · yes/no · 3 min ago')
   expect(phoneAsk(item(), at, 'en', 'main').account).toBe('main')
-  expect(phoneAsk(item(), at, 'en', undefined).message.meta).toBe('proj · yes/no · 3 min')
+  expect(phoneAsk(item(), at, 'en', undefined).message.meta).toBe('proj · yes/no · 3 min ago')
   expect(phoneAsk(item(), at, 'en', '').account).toBeUndefined()
   const two = phoneAsks(item({ kind: 'ask', questions: [{ question: 'Q1' }, { question: 'Q2' }] }), at, 'en', 'dev')
-  expect(two.map((a) => a.message.meta)).toEqual(['proj · dev · 1/2 · 3 min', 'proj · dev · 2/2 · 3 min'])
+  expect(two.map((a) => a.message.meta)).toEqual(['proj · dev · question 1 of 2 · 3 min ago', 'proj · dev · question 2 of 2 · 3 min ago'])
   expect(two.every((a) => a.account === 'dev')).toBe(true)
-  expect(phoneAsk(item({ kind: 'card', title: 'T' }), at, 'ru', 'dev2').message.meta).toBe('proj · dev2 · карточка · 3 мин')
+  expect(phoneAsk(item({ kind: 'card', title: 'T' }), at, 'ru', 'dev2').message.meta).toBe('proj · dev2 · карточка · 3 мин назад')
   expect(collapsed('Q?', 'Yes', 'dev2')).toBe('<i>dev2 · Q? — Yes</i>')
   expect(collapsed('Q?', 'Yes')).toBe('<i>Q? — Yes</i>')
   expect(collapsed('Q?', 'Yes', '')).toBe('<i>Q? — Yes</i>')
@@ -172,9 +174,47 @@ test('a question with no buttons of its own gets them from its words, or says to
   expect(boxOptions('Запушить?', ['Да', 'Не сейчас'])).toEqual(['Да', 'Не сейчас'])
   const at = 1_000_000 + 3 * 60000
   const yes = phoneAsk(item({ ask: 'Удалить лог?', actions: [] }), at, 'ru')
-  expect([yes.options, yes.message.meta, yes.message.note]).toEqual([['Да', 'Нет'], 'proj · да/нет · 3 мин', ''])
+  expect([yes.options, yes.message.meta, yes.message.todo]).toEqual([['Да', 'Нет'], 'proj · да/нет · 3 мин назад', RU.trim()])
   const free = phoneAsk(item({ ask: 'Какой снег берём?', actions: [] }), at, 'ru')
-  expect([free.options, free.reply, free.message.meta, free.message.note]).toEqual([[], true, 'proj · вопрос · 3 мин', 'ответь своими словами: реплаем на это сообщение'])
+  expect([free.options, free.reply, free.message.meta, free.message.todo]).toEqual([[], true, 'proj · вопрос · 3 мин назад', '✍️ Кнопок нет: ответь на это сообщение своими словами'])
   expect(phoneAsk(item({ ask: 'Удалить лог?' }), at, 'ru').options).toEqual(['Yes', 'No']) // the chat's own buttons win
-  expect(phoneAsk(item({ ask: 'Какой кружок?', actions: ['Жёлтый', 'Фиолетовый'] }), at, 'ru').message.meta).toBe('proj · вопрос · 3 мин')
+  expect(phoneAsk(item({ ask: 'Какой кружок?', actions: ['Жёлтый', 'Фиолетовый'] }), at, 'ru').message.meta).toBe('proj · вопрос · 3 мин назад')
+})
+
+// 2027-01-01, owner: «я не сразу понимаю, что мне делать … картинок он присылает в разы больше … очень сложно выбрать то, что
+// нравится». The pictures came as separate messages, none of an option's words came at all.
+test('a look to choose: one message, each option under its own picture with its words, the pick starred, what to do last', () => {
+  const at = 1_000_000 + 3 * 60000
+  const file = (n: string) => ({ path: `C:/shots/${n}.png`, caption: 'Хаб: как сейчас, вариант 1, вариант 2, оба на телефоне' })
+  const one = phoneAsk(item({ ask: 'Какой вид хаба оставить?', actions: ['2, платформа', '1, карточки'], lines: { '2, платформа': 'Одна широкая, по нажатию список.', '1, карточки': 'Семь карточек.' }, pictures: [file('0-now'), file('1-cards'), file('2-pad'), file('3-phone')] }), at, 'ru')
+  expect(one.options).toEqual(['1, карточки', '2, платформа'])
+  expect(one.best).toBe(1)
+  expect(must(one.pictures).map((p) => [p.path.slice(9), p.title])).toEqual([['0-now.png', 'Как сейчас'], ['1-cards.png', '1, карточки'], ['2-pad.png', '2, платформа'], ['3-phone.png', 'Ещё картинки']])
+  expect(one.html).toContain('<b>Как сейчас</b>\n<img src="tg://photo?id=p0">\n')
+  expect(one.html).toContain('<b>1, карточки</b>\n<img src="tg://photo?id=p1">\nСемь карточек.\n\n<b>2, платформа</b>\n<img src="tg://photo?id=p2">\nОдна широкая, по нажатию список.\n')
+  expect(one.html.endsWith('<b>Какой вид хаба оставить?</b>\n👇 Нажми вариант или ответь своими словами')).toBe(true)
+  expect(phoneKeyboard(one.options, false, 'ru', { best: one.best }).inline_keyboard.flat().map((b) => b.text)).toEqual(['1, карточки', '⭐ 2, платформа'])
+  const sent = tgText(one.html, false, ['attach://p0', 'attach://p1'])
+  expect(sent).toMatchObject({ rich_message: { media: [{ id: 'p0', media: { type: 'photo', media: 'attach://p0' } }, { id: 'p1', media: { type: 'photo', media: 'attach://p1' } }] } })
+  expect(JSON.stringify(tgText(one.html, true))).not.toContain('<img')
+})
+
+test('an ask: the words of each option stand in the message, "(Recommended)" is a star, only the question itself is bold', () => {
+  const q = { question: 'Удалить черновики, около 100 ГБ?\nЭто пробные кадры. Вернуть нельзя.', options: [{ label: 'Удалить (Recommended)', description: 'Claude удалит всё, чего нет в исходниках.' }, { label: 'Оставить', description: 'Ничего не удаляется.' }] }
+  const one = phoneAsk(item({ kind: 'ask', questions: [q] }), 1_000_000, 'ru')
+  expect(one.html.startsWith('<b>Удалить черновики, около 100 ГБ?</b>\nЭто пробные кадры. Вернуть нельзя.\n\n<b>Удалить</b> ⭐\nClaude удалит всё, чего нет в исходниках.\n\n<b>Оставить</b>\nНичего не удаляется.\n')).toBe(true)
+  expect(one.options).toEqual(['Удалить (Recommended)', 'Оставить']) // a tap still answers with the chat's own label
+  expect(must(phoneKeyboard(one.options, true, 'ru', { best: one.best }).inline_keyboard[0]).map((b) => b.text)).toEqual(['⭐ Удалить', 'Оставить', '❔ Подробнее'])
+  expect(collapsed(one.short, 'Удалить (Recommended)')).toBe('<i>Удалить черновики, около 100 ГБ? — Удалить</i>')
+  expect(headline('Одна строка? И ещё слова.')).toEqual(['Одна строка?', 'И ещё слова.'])
+  expect(headline('Без вопроса')).toEqual(['Без вопроса', ''])
+})
+
+test('the longest question, recap and options stay under the 4096 characters Telegram takes, with the explanation too', () => {
+  const long = (n: number, w: string) => w.repeat(Math.ceil(n / w.length)).slice(0, n)
+  const labels = ['1', '2', '3', '4'].map((n) => `${n}, ${long(150, 'вариант ')}`)
+  const html = phoneAsk(item({ ask: `${long(899, 'слово ')}?`, actions: labels, lines: Object.fromEntries(labels.map((l) => [l, long(400, 'описание ')])), recap: long(3000, 'итог ') }), 1_000_000, 'ru', 'dev2').html
+  const size = (h: string): number => h.replace(/<[^>]+>/gu, '').length
+  expect(size(html)).toBeLessThan(4096)
+  expect(size(explainHtml('ru', html, long(1500, 'пояснение ')))).toBeLessThan(4096)
 })

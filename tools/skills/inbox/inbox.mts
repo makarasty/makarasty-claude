@@ -1889,16 +1889,15 @@ function notify(args: readonly string[], input: string, timeout: number): { ok: 
   return { ok: r.status === 0, said: said.replace(/^notify: /u, '') }
 }
 
-// What the chat showed with the question, numbered as its options are. One that cannot go is logged and never holds the question.
-function pushPictures(item: Item): number {
-  if (/^(off|0|no|false)$/iu.test(env('MAKARASTY_PHONE_PICTURES').trim())) return 0
-  let sent = 0
-  for (const [i, p] of (item.pictures ?? []).entries()) {
-    const r = notify(['file', p.path, '--caption', has(p.caption) ? `${i + 1}. ${p.caption}` : String(i + 1)], '', 45000)
-    if (r.ok) sent++
-    if (!r.ok || r.said !== '') logPush(item.id, 'failed', { picture: i + 1, why: r.said })
-  }
-  return sent
+// The item with the pictures that can go: one that is gone or over Telegram's 10 MB is logged and never holds the question.
+function sendable(item: Item): Item {
+  if (/^(off|0|no|false)$/iu.test(env('MAKARASTY_PHONE_PICTURES').trim())) return { ...item, pictures: undefined }
+  return { ...item, pictures: item.pictures?.filter((p, i) => {
+    const size = statSync(p.path, { throwIfNoEntry: false })?.size
+    const why = size === undefined ? 'no such file' : size > 10 * 1048576 ? `${Math.round(size / 1048576)} MB: a photo is 10 MB at most` : undefined
+    if (why !== undefined) logPush(item.id, 'failed', { picture: i + 1, why })
+    return why === undefined
+  }) }
 }
 
 function cmdPush(id: string): number {
@@ -1931,13 +1930,11 @@ function cmdPush(id: string): number {
     if (!create(mark, JSON.stringify(attempt))) return 0
   } else writeFileSync(mark, JSON.stringify({ ...prev, ...attempt }))
   const L = lang()
-  // `pictures` in the attempt record: they went out before a question that then failed, so a retry sends the question alone.
-  const had = typeof prev?.['pictures'] === 'number' ? prev['pictures'] : undefined
-  const pictures = had ?? pushPictures(item)
-  if (had === undefined && pictures > 0) writeFileSync(mark, JSON.stringify({ ...attempt, pictures }))
   // The sidebar title, not the first prompt: the phone message names the chat that asks.
-  for (const phone of phoneAsks(rename(item, byHost), Date.now(), L, accountName(item.account))) {
-    const r = notify(['ask'], JSON.stringify({ ...phone, keyboard: phoneKeyboard(phone.options, true, L, { multi: phone.multi, later: phone.later }) }), 20000)
+  // A try that failed goes again without the pictures: a slow or broken upload must not keep the question from him.
+  const asks = phoneAsks(rename(prev === undefined ? sendable(item) : { ...item, pictures: undefined }, byHost), Date.now(), L, accountName(item.account))
+  for (const phone of asks) {
+    const r = notify(['ask'], JSON.stringify({ ...phone, keyboard: phoneKeyboard(phone.options, true, L, { multi: phone.multi, later: phone.later, best: phone.best }) }), (phone.pictures?.length ?? 0) > 0 ? 220000 : 20000)
     if (r.ok) continue
     // the attempt record stays: a later tick retries
     logPush(item.id, 'failed', { why: r.said, attempt: attempt.fails })
@@ -1945,7 +1942,10 @@ function cmdPush(id: string): number {
     return 1
   }
   writeFileSync(mark, '')
-  logPush(item.id, 'sent', pictures > 0 ? { pictures } : {})
+  // `of`: how many the chat had shown; the rest were not about the question.
+  const of = item.pictures?.length ?? 0
+  const pictures = asks.reduce((n, a) => n + (a.pictures?.length ?? 0), 0)
+  logPush(item.id, 'sent', of > 0 ? { pictures, of } : {})
   say('inbox: pushed')
   return 0
 }

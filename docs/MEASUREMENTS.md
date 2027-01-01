@@ -3277,3 +3277,16 @@ not kept.
 - **After:** a real `claude -p` chat with the plugin took two boxes answered on disk after 0.2 and 0.8 s. The live watcher, restarted by a version change, was back
   15 s after it stopped (44 s the time before); for most of that the old process still holds its last poll.
 - **Limits:** one person's questions; the button rules were written on these same 76, so new wording will miss.
+
+## M151 — Pictures beside a phone question: which ones belong to it, and whether one message can hold them (2027-01-01)
+- **Why:** the owner: «чат спрашивает, то получается что-то одно, а картинок он присылает в разы больше».
+- **How:** the 31 items of 2026-12-23 to 2027-01-01 that carried pictures, out of 130 on disk, run through `choosePictures`; each result read against its question.
+  The live bot with silent messages, deleted at once. Blind readers (Haiku and Sonnet) on one real question with four pictures, as it came and as it is now.
+- **Before:** 74 pictures kept for 31 questions, each a message of its own. In seven questions none of them was about it (a deletion, a deploy, a
+  browser), and in one of those the right ones had been pushed out by the limit of four. "0-now, 1-cards, 2-pad" arrived as 1, 2, 3 beside
+  the buttons "1" and "2". No option's description was ever sent.
+- **After** (run again after the review's fixes, with one item more: 76 pictures before, 57 after, the same seven with none): the seven take none, two lose one or two, the rest keep theirs; every picture with a number or a letter in its name stands at its option.
+- **Bot API:** `sendRichMessage` took local files as `attach://p0` with a keyboard, four pictures in 3.0 to 6.5 s; an edit by `file_id` kept them, an edit to plain text removed them.
+- **Blind readers, two each way:** as it came the question was first known on the second screen and the good and bad sides of the options were "not stated";
+  as it is now on the first screen, with the sides of both named. All four pressed the right button.
+- **Limits:** the rules were written on these same 31, so a new wording can miss; a picture tied to nothing stays on the computer. Looked at in a drawn copy of Telegram, not on his phone.

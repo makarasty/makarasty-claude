@@ -82,8 +82,9 @@ async function nobodysChat($: D, a: Chat): Promise<boolean> {
 }
 
 // The pictures this main turn showed him (SendUserFile), for a question of the same turn: cleared
-// when the next turn starts. MAKARASTY_PHONE_PICTURES=off is read where they are sent (inbox.mts push).
-const PICTURES = 4 // the looks one question compares
+// when the next turn starts. Which of them the question is about is decided where they are sent (pictures.mts), and
+// MAKARASTY_PHONE_PICTURES=off is read there too (inbox.mts push).
+const PICTURES = 30
 let pictures: Picture[] = []
 
 // The same folder when the inbox is on and this chat IS the inbox (the last chat that ran `inbox.mts list`).
@@ -265,7 +266,7 @@ async function phoneTick($: D): Promise<void> {
   if (phonePushed) { phonePushed = false; await telegramTick($).catch(() => undefined) }
 }
 let phonePushed = false
-const PUSH_MS = 300000 // up to four picture uploads, then the question's messages; each has its own limit in inbox.mts
+const PUSH_MS = 590000 // a dialog's messages, up to 220 s for one with pictures (inbox.mts); the engine refuses over 600000
 // An answer from the phone to a phone box that has not entered this chat yet (it waits for the chat's idle moment).
 async function phoneUndelivered($: D, a: { root: string; session: string }): Promise<boolean> {
   for (const f of await $.fs.list(`${a.root}/answers`).catch(() => [])) {
@@ -291,6 +292,11 @@ const textOf = (v: unknown): string | undefined => (typeof v === 'string' ? v : 
 const labelsOf = (v: unknown): string[] => {
   const xs = Array.isArray(v) ? v.filter(isRec) : []
   return xs.some((x) => has(textOf(x['label']))) ? xs.map((x) => filled(textOf(x['label'])) ?? textOf(x['action'])).filter(has) : []
+}
+// What the box says under each button (`line`): the phone shows it beside the option.
+const linesOf = (v: unknown): Record<string, string> | undefined => {
+  const lines = (Array.isArray(v) ? v.filter(isRec) : []).flatMap((x) => { const [label, line] = [textOf(x['label']), textOf(x['line'])]; return has(label) && has(line) ? [[label, line] as const] : [] })
+  return lines.length ? Object.fromEntries(lines) : undefined
 }
 
 function parseAnswer(text: string): Answer | undefined {
@@ -377,7 +383,7 @@ export const register: Register = (on) => {
 
   on('tool.call', { tool: 'mcp__ccd_turn__wrap_up' }, async ($, e, next) => {
     const r = await next(e)
-    const input = { ask: textOf(fieldOf(e, 'ask')), recap: textOf(fieldOf(e, 'recap')), actions: labelsOf(fieldOf(e, 'actions')), tool_use_id: e.tool_use_id, agentId: e.agentId }
+    const input = { ask: textOf(fieldOf(e, 'ask')), recap: textOf(fieldOf(e, 'recap')), actions: labelsOf(fieldOf(e, 'actions')), lines: linesOf(fieldOf(e, 'actions')), tool_use_id: e.tool_use_id, agentId: e.agentId }
     if (!r.isError && !has(r.deny) && !has(input.agentId)) wrapRecap = (input.recap ?? '').trim()
     if (input.ask === undefined || input.ask.trim() === '' || r.isError || has(r.deny)) return r
     const full = await active($)
@@ -386,7 +392,7 @@ export const register: Register = (on) => {
     const phone = watched ? undefined : await phoneFor($).catch(() => undefined)
     const a = watched ?? phone
     if (a && (await reasked($, a, input.ask).catch(() => 'new')) === 'new') {
-      await newItem($, a, input.tool_use_id, { kind: 'choice', ask: input.ask, recap: input.recap, actions: input.actions, ...(phone ? { phone: true } : {}) }).catch(() => undefined)
+      await newItem($, a, input.tool_use_id, { kind: 'choice', ask: input.ask, recap: input.recap, actions: input.actions, ...(input.lines ? { lines: input.lines } : {}), ...(phone ? { phone: true } : {}) }).catch(() => undefined)
       if (phone) startPhone($)
     }
     return r

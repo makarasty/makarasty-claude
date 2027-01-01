@@ -1,6 +1,6 @@
 import type { EngineInterface } from 'claude-code'
 import { explainPrompt, isTelegramPrompt, STALE_MS, TG_PROMPT, telegramWords, type Item } from '../skills/inbox/core.mts'
-import { collapsed, esc, explainHtml, helpHtml, note, phoneKeyboard, statusHtml, tgText } from '../skills/notify/render.mts'
+import { collapsed, esc, explainHtml, helpHtml, needsRich, note, phoneKeyboard, statusHtml, tgText } from '../skills/notify/render.mts'
 import { STRINGS, langOf, t } from '../skills/notify/strings.mts'
 import type { InboundFile, TgUpdate } from '../skills/inbox/tg-types.mts'
 import { writeHeard, type Pair } from './consent.ts'
@@ -20,7 +20,8 @@ import { filled, has, nodeEnv } from './narrow.mts'
 //   seen.json       the last 300 update ids, written before an update's effects, so a second poller skips them
 //   log.json        the last 100 handled updates: when the poll returned, how long handling took (the latency record)
 //   asks/<msg>.json an open ask on the phone (notify.mts ask writes it): item, html, short, options, reply, at; q + of (one of
-//                   several questions, one message each), multi + sel (ticks), later (a "Later" button), more, closed (ms)
+//                   several questions, one message each), multi + sel (ticks), later (a "Later" button), best (the starred
+//                   option), media (the file_id of each picture), more, closed (ms)
 //   partial/<item>.json  the picks made so far on a dialog of several questions; <item>.json.told: those already told to the chat
 //   inbound/<update>.json  a message for the headless inbox, saved as Telegram sent it (`raw`: every kind, edits and
 //                   reactions included; the turn downloads the files and tells the model), taken, done (ms), until (retry after)
@@ -31,7 +32,7 @@ import { filled, has, nodeEnv } from './narrow.mts'
 
 type D = Pick<EngineInterface, 'env' | 'fs' | 'http' | 'process' | 'plugin' | 'session' | 'clock' | 'model'>
 // multi: a multi-select question (taps tick `sel`, "Done" sends); later: one of several, with a "Later" button.
-type Ask = { item: string; html: string; short: string; account?: string; options: string[]; reply: boolean; at: number; more?: boolean; closed?: number; q?: string; of?: number; multi?: boolean; sel?: number[]; later?: boolean }
+type Ask = { item: string; html: string; short: string; account?: string; options: string[]; reply: boolean; at: number; more?: boolean; closed?: number; q?: string; of?: number; multi?: boolean; sel?: number[]; later?: boolean; best?: number; media?: string[] }
 type Update = TgUpdate
 export type Inbound = InboundFile
 
@@ -82,11 +83,12 @@ export async function bot($: D, dir: string): Promise<{ token: string; me: strin
 }
 
 // One Bot API call: the `result` as Telegram sent it. A 429 waits what Telegram asks (up to 5 s); an HTML message Telegram
-// cannot parse goes once as plain text. A text with a table goes as a rich message, and once as lines when that is refused.
-async function call($: D, token: string, method: string, payload: Record<string, unknown>): Promise<unknown> {
+// cannot parse goes once as plain text. A text with a table or pictures (`media`: their file_ids) goes as a rich message, and once as lines
+// when that is refused.
+async function call($: D, token: string, method: string, payload: Record<string, unknown>, media: readonly string[] = []): Promise<unknown> {
   const { text: html, parse_mode: _mode, link_preview_options: _preview, ...others } = payload
-  if (typeof html === 'string' && payload['parse_mode'] === 'HTML' && html.includes('<table')) {
-    try { return await call($, token, method === 'sendMessage' ? 'sendRichMessage' : method, { ...others, ...tgText(html) }) } catch (e) {
+  if (typeof html === 'string' && payload['parse_mode'] === 'HTML' && needsRich(html)) {
+    try { return await call($, token, method === 'sendMessage' ? 'sendRichMessage' : method, { ...others, ...tgText(html, false, media) }) } catch (e) {
       if (!(isObj(e) && e['status'] === 400)) throw e
       return call($, token, method, { ...others, ...tgText(html, true) })
     }
@@ -408,7 +410,7 @@ function whyIn(L: string, why: string): string {
 }
 
 // The keyboard of an open ask as it stands: ticks of a multi-select, "Later" of one question of several.
-function keyboardOf(a: Ask, more: boolean, L: string) { return phoneKeyboard(a.options, more, L, { multi: a.multi, sel: a.sel, later: a.later }) }
+function keyboardOf(a: Ask, more: boolean, L: string) { return phoneKeyboard(a.options, more, L, { multi: a.multi, sel: a.sel, later: a.later, best: a.best }) }
 
 // The tap or reply answers the item through `inbox.mts answer`, as the inbox chat would; the message then collapses.
 // `label`: what the collapsed line shows when it is not the pick itself ("later" for the long "Later" answer).
@@ -470,7 +472,7 @@ async function explain($: D, dir: string, b: { token: string; me: string }, msg:
   if (!a) return
   const body = explainHtml(L, asked.html, has(text) ? redact(text, t(L, 'hidden')).slice(0, 1500) : undefined)
   await $.fs.write(`${dir}/makarasty/telegram/asks/${msg}.json`, JSON.stringify({ ...a, html: body, more: true }))
-  await call($, b.token, 'editMessageText', { chat_id: b.me, message_id: msg, text: body, parse_mode: 'HTML', reply_markup: keyboardOf(a, false, L) }).catch(() => undefined)
+  await call($, b.token, 'editMessageText', { chat_id: b.me, message_id: msg, text: body, parse_mode: 'HTML', reply_markup: keyboardOf(a, false, L) }, a.media).catch(() => undefined)
 }
 
 // An ask answered on the computer, gone, or past the inbox's 12 h: collapsed, so no tap lands on a closed item.

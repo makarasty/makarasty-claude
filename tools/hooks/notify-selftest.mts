@@ -589,6 +589,8 @@ http.createServer((q, r) => {
     let result = true;
     if (method === "getMe") result = { username: "claude_test_bot" };
     else if (/^send(Message|Photo|Video|Voice|Audio|Document|Animation)$/.test(method)) result = { message_id: ++id };
+    else if (method === "sendRichMessage" && b.includes("refused.png")) { r.statusCode = 400; return r.end(JSON.stringify({ ok: false, description: "Bad Request: PHOTO_INVALID_DIMENSIONS" })); }
+    else if (method === "sendRichMessage") result = { message_id: ++id, rich_message: { blocks: [1, 2].filter((n) => b.includes("p" + (n - 1) + "\\"")).map((n) => ({ type: "photo", photo: [{ file_id: "small" + n }, { file_id: "big" + n }] })) } };
     else if (method === "getUpdates") { try { result = JSON.parse(fs.readFileSync(pf + ".updates", "utf8")); fs.unlinkSync(pf + ".updates"); } catch { result = []; } }
     r.setHeader("content-type", "application/json"); r.end(JSON.stringify({ ok: true, result }));
   });
@@ -714,6 +716,26 @@ resetLog();
 const tableHtml = '<b>Q?</b>\n<table bordered striped><tr><th>Check</th><th>Result</th></tr><tr><td>tests</td><td>242</td></tr></table>\n<i>meta</i>';
 code('send --html with a table exits 0', 0, node([n, 'send', '--html'], { input: tableHtml, env: liveTg }).code);
 if (calls('sendRichMessage').length === 1 && calls('sendMessage').length === 0) ok('a table goes as one rich message'); else bad('a table goes as one rich message', JSON.stringify(tgLog().map((x) => x.method)));
+
+section('a question with pictures, against the same fake');
+resetLog();
+const [look1, look2, refused] = [`${tmp}/1-look.png`, `${tmp}/2-look.png`, `${tmp}/refused.png`];
+for (const p of [look1, look2, refused]) writeFileSync(p, 'not really media');
+const looksAsk = (one: string, two: string) => JSON.stringify({ item: 'c~looks', html: '<b>Какой вид?</b>\n\n<img src="tg://photo?id=p0">\n<b>1</b>\n\n<img src="tg://photo?id=p1">\n<b>2</b>\n', short: 'Какой вид?', options: ['1', '2'], best: 1, reply: true, keyboard: kbd, pictures: [{ path: one, title: '1' }, { path: two, title: '2' }] });
+code('ask with pictures exits 0', 0, node([n, 'ask'], { input: looksAsk(look1, look2), env: liveTg }).code);
+const looksSent = asText(calls('sendRichMessage')[0]?.body['form']);
+if (tgLog().length === 1 && looksSent.includes('attach://p0') && looksSent.includes('filename="1-look.png"') && looksSent.includes('name="reply_markup"')) ok('the pictures, the words and the buttons are one message'); else bad('the pictures, the words and the buttons are one message', JSON.stringify(tgLog().map((x) => x.method)) + looksSent.slice(0, 400));
+const looksRec = readdirSync(askDir).map((f) => jsonOf(read(`${askDir}/${f}`))).find((x) => x['item'] === 'c~looks') ?? {};
+if (JSON.stringify(looksRec['media']) === '["big1","big2"]' && looksRec['best'] === 1) ok('the ask keeps the id of each picture, for an edit'); else bad('the ask keeps the id of each picture', JSON.stringify(looksRec));
+resetLog();
+code('refused pictures: the ask still exits 0', 0, node([n, 'ask'], { input: looksAsk(look1, refused), env: liveTg }).code);
+const refusedWays = tgLog().map((x) => x.method).join(',');
+if (refusedWays === 'sendRichMessage,sendMessage,sendPhoto,sendPhoto' && asText(calls('sendPhoto')[0]?.body['form']).includes('reply_parameters') && !asText(calls('sendMessage')[0]?.body['text']).includes('<img')) ok('refused inside the message: the question goes at once, each picture in reply to it'); else bad('refused pictures', refusedWays);
+
+resetLog();
+node([n, 'ask'], { input: JSON.stringify({ item: 'c~sec', html: 'Смотри <a href="https://ex.com/a">страницу</a>, token=<code>9f8e7d6c5b4a3210</code>, password: <code>Hunter2secret99</code>', short: 'Q', options: [] }), env: liveTg });
+const secSent = asText(calls('sendMessage')[0]?.body['text']);
+if (secSent.startsWith('Смотри страницу, token=<code>') && !/9f8e7d6c|Hunter2|ex\.com/u.test(secSent)) ok('a secret set as code is blanked, a link keeps its words and whole HTML'); else bad('a secret set as code is blanked', secSent);
 
 section('file and typing, against the same fake');
 resetLog();

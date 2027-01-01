@@ -1,5 +1,15 @@
 # Changelog
 
+## makarasty-tools 1.20.224 — 2027-01-01
+
+- **A question comes to Telegram as one message** (owner: «я не сразу понимаю, что мне делать … картинок он присылает в разы больше»): the question,
+  each option with its own picture and description, a line that says what to do, the buttons. Until now up to four pictures came first, each its own
+  message with the same long caption, and the descriptions did not come at all.
+- **Only the pictures the question is about are sent.** Any question of a turn took its last four, a deletion or a deploy too: 7 of 31 [M151]. Each is tied to
+  its option by the number or letter in its file name ("0-now" is today's look); the same picture twice goes once.
+- **Options stand in the order of their numbers, the chat's pick has a ⭐,** only the question itself is bold, buttons are no longer squeezed four in a row.
+- An answered question folds into its one line together with its pictures. What a box says under each button (`line`) reaches the phone.
+
 ## makarasty-tools 1.20.223 — 2026-12-30
 
 - **An answer from the phone enters its chat at once.** A box's answer waited for a 15 s timer, 8 s on average; the chat now looks every second [M150].

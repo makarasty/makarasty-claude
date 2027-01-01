@@ -24,8 +24,9 @@
 //   node notify.mts file <path> [--as photo|video|voice|audio|animation|document] [--caption <text>] [--reply-to <id>]
 //   node notify.mts screenshot [--caption <text>]   the whole desktop as a photo (Windows)
 //   node notify.mts typing [action]        the "typing..." line for about 5 s (sendChatAction)
-//   node notify.mts ask                    stdin {item, html, short, options?, reply?, keyboard?} from the inbox (core.mts
-//                                          phoneAsk): sends it and keeps the ask in telegram/asks/<message id>.json.
+//   node notify.mts ask                    stdin {item, html, short, options?, reply?, keyboard?, pictures?} from the inbox (core.mts
+//                                          phoneAsks): sends it, pictures inside the message, and keeps the ask in
+//                                          telegram/asks/<message id>.json.
 //                                          The taps, replies and the person's own messages are read by the hook engine
 //                                          (tools/hooks/telegram.ts), not here: an idle poll there starts no process.
 //
@@ -104,7 +105,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { homedir, hostname } from 'node:os';
 import { randomBytes } from 'node:crypto';
 import { execFileSync, spawn } from 'node:child_process';
-import { flatTables, mdHtml, tgText } from '../skills/notify/render.mts';
+import { flatTables, mdHtml, tgText, withPictures } from '../skills/notify/render.mts';
 
 // A value the code knows is there (an index inside its loop bounds, a regex group that always takes part).
 function must<T>(value: T | null | undefined): T {
@@ -146,7 +147,7 @@ interface RawConfig {
 interface Failure { name: string; error: string }
 // unconfirmed: a send whose outcome is unknown (a 5xx, a timeout, a broken connection): it may have arrived, so nothing
 // sends it again. Neither sent nor failed.
-interface Result { sent: string[]; failed: Failure[]; message_id?: number; unconfirmed?: string[] }
+interface Result { sent: string[]; failed: Failure[]; message_id?: number; unconfirmed?: string[]; media?: string[]; refused?: boolean }
 interface Marker {
   armed: string;
   label: string;
@@ -272,8 +273,9 @@ const writeJSON = (file: string, o: unknown) => {
 
 // Error text can carry the request URL (fetch's "Failed to parse URL from <url>") and so a bot token. It is printed
 // where a chat reads it and stored in the marker, so it passes here.
-// `[^\s<]`, not `\S`: in an HTML message a match must stop at the next tag.
-const redact = (s: unknown) => String(s).replace(/https?:\/\/[^\s<]+/giu, '<url>').replace(/\b\d{5,}:[\w-]{20,}/gu, '<token>');
+// `[^\s<]`, not `\S`: in an HTML message a match must stop at the next tag. A link keeps its words: its address is blanked, and an
+// <a> with half an address is HTML Telegram refuses.
+const redact = (s: unknown) => String(s).replace(/<a href="[^"]*">([^<]*)<\/a>/gu, '$1').replace(/https?:\/\/[^\s<]+/giu, '<url>').replace(/\b\d{5,}:[\w-]{20,}/gu, '<token>');
 // The excerpt is free text: redact() plus the token shapes of ship's commit secret scan and `key: value` pairs.
 const SECRET_SHAPES = [
   /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/gu,
@@ -288,7 +290,7 @@ const SECRET_SHAPES = [
   /ntfy\.sh\/[\w-]{8,}/giu,
 ];
 const redactExcerpt = (s: string) => SECRET_SHAPES.reduce((t, re) => t.replace(re, '<redacted>'), redact(s))
-  .replace(/(api[_-]?key|secret|token|password)([ \t]*[:=][ \t]*)("[^"\n]+"|'[^'\n]+'|[^\s<]+)/giu,
+  .replace(/(api[_-]?key|secret|token|password)([ \t]*[:=][ \t]*(?:<code>)?)("[^"\n]+"|'[^'\n]+'|[^\s<]+)/giu,
     (all, k: string, sep: string, v: string) => (/^["']/u.test(v) || (v.length >= 8 && /\d/u.test(v)) ? `${k}${sep}<redacted>` : all));
 
 const str = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
@@ -353,7 +355,7 @@ const lost = (e: unknown, name: string): Result => {
 // A transient failure (network, 5xx, 429) is retried up to twice; any other 4xx is the config's fault. A send (once) is
 // retried only when it surely did not arrive (a 429, a connection never made): a second try after anything else would be a
 // second message (owner, 2026-11-18).
-async function post(url: string, body: string, headers: Record<string, string>, ms0 = 6000, once = false): Promise<Response> {
+async function post(url: string, body: string | FormData, headers: Record<string, string>, ms0 = 6000, once = false): Promise<Response> {
   for (let i = 0; ; i++) {
     const ms = Math.min(ms0, left());
     try {
@@ -380,40 +382,70 @@ async function telegram(token: string, method: string, body?: object, ms = 6000)
   return prop(o, 'result');
 }
 
+// The same request with files in it: every field that is no string goes as JSON, each file under the name `attach://<name>` gives it.
+async function telegramFiles(token: string, method: string, body: object, files: readonly string[]): Promise<unknown> {
+  const form = new FormData();
+  for (const [k, v] of Object.entries(body)) if (v !== undefined) form.set(k, typeof v === 'string' ? v : JSON.stringify(v));
+  files.forEach((f, i) => { form.set(`p${i}`, new Blob([readFileSync(f)]), basename(f)); });
+  const r = await post(`${API()}/bot${token}/${method}`, form, {}, 120000, true);
+  return prop(await r.json().catch((e: unknown) => { throw Object.assign(e instanceof Error ? e : new Error(failure(e)), { unconfirmed: true }); }), 'result');
+}
+// The file_id of each picture of a sent rich message, in order (the last size is the largest): an edit names them again, or they are gone.
+function fileIds(message: unknown): string[] {
+  const ids: string[] = [];
+  JSON.stringify(prop(message, 'rich_message') ?? null, (k, v: unknown) => {
+    if (k !== 'photo' || !Array.isArray(v)) return v;
+    const id = prop(v.at(-1), 'file_id'); if (typeof id === 'string') ids.push(id);
+    return undefined;
+  });
+  return ids;
+}
+
 // ✅ ⚠️ ❌: what kind of message it is, before a word of it is read on a lock screen.
 type Kind = 'done' | 'wait' | 'fail';
 const MARK: Record<Kind, string> = { done: '✅ ', wait: '⚠️ ', fail: '❌ ' };
 
 // One message to the bound chat, `html` already escaped. A finish is silent (owner, 2026-11-17: only what needs him
 // rings); a question, a needs-you and an error ring. The excerpt folds into an expandable quote. extra goes into
-// sendMessage as is (an ask's buttons, a reply).
-async function sendWith(cfg: Config, html: string, excerpt = '', kind?: Kind, extra: object = {}): Promise<Result> {
+// sendMessage as is (an ask's buttons, a reply). pictures: the files the <img> marks p0, p1, ... of the html stand for.
+async function sendWith(cfg: Config, html: string, excerpt = '', kind?: Kind, extra: object = {}, pictures: readonly { path: string; title: string }[] = []): Promise<Result> {
   const body = (kind ? MARK[kind] : '') + html + (excerpt && withExcerpt(cfg) ? `\n<blockquote expandable>${mdHtml(excerpt, 3000)}</blockquote>` : '');
   const fields = { ...(kind === 'done' ? { disable_notification: true } : {}), ...extra };
+  const named = withPictures(body, (n) => `[photo] ${basename(pictures[n]?.path ?? '')}`);
   const dry = process.env['NOTIFY_DRY_RUN'];
   if (dry != null && dry !== '') {
-    try { appendFileSync(dry, body.replace(/\n/gu, ' | ') + '\n'); logOut(0, body, 'text'); return { sent: ['dry-run'], failed: [], message_id: 0 }; }
+    try { appendFileSync(dry, named.replace(/\n/gu, ' | ') + '\n'); logOut(0, named, 'text'); return { sent: ['dry-run'], failed: [], message_id: 0 }; }
     catch (e) { return { sent: [], failed: [{ name: 'dry-run', error: failure(e) }] }; }
   }
   if (!connected(cfg)) return { sent: [], failed: [{ name: 'config', error: `${setupHint()} (${configFile})` }] };
   if (typeof fetch !== 'function') return { sent: [], failed: [{ name: 'node', error: 'node 18 or newer is needed' }] };
   try {
-    const tg = must(cfg.telegram), rich = tgText(body);
+    const tg = must(cfg.telegram), files = pictures.map((p) => p.path), rich = tgText(body, false, files.map((_f, i) => `attach://p${i}`));
+    let media: string[] = [], refused = false;
     const msg = { chat_id: tg.chat_id, ...tgText(body, true), ...fields };
     let m: number;
     try {
       if ('rich_message' in rich) {
-        // A table goes as a rich message; refused (never made, so nothing is sent twice), the same words go as lines.
-        try { m = messageId(await telegram(tg.token, 'sendRichMessage', { chat_id: tg.chat_id, ...rich, ...fields })); }
-        catch (e) { if (prop(e, 'status') !== 400) throw e; m = messageId(await telegram(tg.token, 'sendMessage', msg)); }
+        // A table or a picture goes as a rich message; refused (never made, so nothing is sent twice), the same words go as lines at
+        // once, and the caller sends the pictures after them: no picture may hold a question.
+        try {
+          const body2 = { chat_id: tg.chat_id, ...rich, ...fields };
+          const made = await (files.length > 0 ? telegramFiles(tg.token, 'sendRichMessage', body2, files) : telegram(tg.token, 'sendRichMessage', body2));
+          m = messageId(made); media = fileIds(made);
+        } catch (e) {
+          const status = prop(e, 'status');
+          if (typeof status !== 'number' || status >= 500 || [401, 403, 404, 429].includes(status)) throw e;
+          refused = files.length > 0;
+          m = messageId(await telegram(tg.token, 'sendMessage', msg));
+        }
       } else m = messageId(await telegram(tg.token, 'sendMessage', msg));
     } catch (e) {
       // HTML Telegram cannot parse (a cut in the wrong place, a stray tag): the same words once as plain text.
       if (!/parse entities/iu.test(failure(e))) throw e;
       m = messageId(await telegram(tg.token, 'sendMessage', { ...msg, parse_mode: undefined, text: flatTables(body).replace(/<[^>]+>/gu, '').replace(/&lt;/gu, '<').replace(/&gt;/gu, '>').replace(/&amp;/gu, '&') }));
     }
-    logOut(m, body, 'text');
-    return { sent: ['telegram'], failed: [], message_id: m };
+    logOut(m, named, 'text');
+    return { sent: ['telegram'], failed: [], message_id: m, ...(media.length > 0 ? { media } : {}), ...(refused ? { refused } : {}) };
   } catch (e) {
     return lost(e, 'telegram');
   }
@@ -683,13 +715,13 @@ async function hook() {
 }
 
 // ---- the inbox's questions on the phone ----
-// The message is made by the inbox (core.mts phoneAsk, phoneKeyboard); this sends it and keeps the ask on disk for the
+// The message is made by the inbox (core.mts phoneAsks, phoneKeyboard); this sends it and keeps the ask on disk for the
 // hook engine, which reads the taps (tools/hooks/telegram.ts). The engine cannot delete a file, so the asks it closed and
 // the inbound messages it answered are pruned here, two days on.
 
 async function ask() {
   let a: Record<string, unknown>;
-  const usage = 'notify: ask wants {item, html, short, options?, reply?, keyboard?} on stdin';
+  const usage = 'notify: ask wants {item, html, short, options?, reply?, keyboard?, pictures?} on stdin';
   try { const raw: unknown = JSON.parse(readFileSync(0, 'utf8')); a = isRecord(raw) ? raw : {}; } catch { console.error(usage); return 2; }
   const item = a['item'], askHtml = a['html'], askShort = a['short'];
   if (typeof item !== 'string' || !item || typeof askHtml !== 'string' || typeof askShort !== 'string') { console.error(usage); return 2; }
@@ -700,12 +732,15 @@ async function ask() {
   const html = clean(askHtml), short = clean(askShort);
   const board = a['keyboard'];
   const keyboard: unknown = isRecord(board) ? JSON.parse(JSON.stringify(board), (k: string, v: unknown): unknown => (k === 'text' && typeof v === 'string' ? clean(v) : v)) : undefined;
-  let r = await sendWith(config(), html, '', undefined, keyboard === undefined ? {} : { reply_markup: keyboard });
+  const pictures = (Array.isArray(a['pictures']) ? a['pictures'] : []).map((p: unknown) => ({ path: asText(prop(p, 'path')), title: clean(asText(prop(p, 'title'))) }));
+  let r = await sendWith(config(), html, '', undefined, keyboard === undefined ? {} : { reply_markup: keyboard }, pictures);
   // An unconfirmed ask is a failed one: with no message id there is no ask record, and a tap on a question with no record
   // is answered "closed". The inbox pushes it again; a repeated question beats one that cannot be answered.
   if (r.unconfirmed) r = { sent: [], failed: [{ name: 'telegram', error: `${r.unconfirmed.join('; ')} (no message id, so the ask is sent again)` }] };
   if (!r.sent.length) return report(r);
-  if ((r.message_id ?? 0) !== 0) writeJSON(join(tgDir, 'asks', `${r.message_id}.json`), { item, html, short, ...(typeof a['account'] === 'string' && a['account'] !== '' ? { account: clean(a['account']) } : {}), options: (Array.isArray(a['options']) ? a['options'] : []).map((o: unknown) => (typeof o === 'string' ? o : asText(o))), reply: a['reply'] === true, at: Date.now(), ...(typeof a['q'] === 'string' && Number(a['of']) > 1 ? { q: a['q'], of: Number(a['of']) } : {}), ...(a['multi'] === true ? { multi: true } : {}), ...(a['later'] === true ? { later: true } : {}) });
+  if ((r.message_id ?? 0) !== 0) writeJSON(join(tgDir, 'asks', `${r.message_id}.json`), { item, html, short, ...(typeof a['account'] === 'string' && a['account'] !== '' ? { account: clean(a['account']) } : {}), options: (Array.isArray(a['options']) ? a['options'] : []).map((o: unknown) => (typeof o === 'string' ? o : asText(o))), reply: a['reply'] === true, at: Date.now(), ...(typeof a['q'] === 'string' && Number(a['of']) > 1 ? { q: a['q'], of: Number(a['of']) } : {}), ...(a['multi'] === true ? { multi: true } : {}), ...(a['later'] === true ? { later: true } : {}), ...(typeof a['best'] === 'number' ? { best: a['best'] } : {}), ...(r.media === undefined ? {} : { media: r.media }) });
+  // Each on its own, in reply to the question, a minute at most: the inbox would take a longer run for a failed one and ask again.
+  if (r.refused === true) await Promise.race([sleep(60000), (async () => { for (const p of pictures) report(await sendFile(config(), p.path, null, p.title, r.message_id ?? 0), true); })()]);
   prunePhone();
   console.log(`notify: asked, message ${r.message_id}`);
   return 0;

@@ -59,45 +59,83 @@ export function rich(s: string, md = false): string {
     .replace(/\uE000(\d+)\uE001/gu, (_all: string, i: string) => held[Number(i)] ?? '')
 }
 
-// A context longer than this pushes the question off a phone's screen (about 12 lines).
+// A message longer than this pushes the question off a phone's screen (about 12 lines).
 const SCREEN = 400
+
+/** An option's words without the chat's "(Recommended)": the star says it. */
+export const bare = (label: string): string => label.replace(/\s*\((?:recommended|рекоменд\p{L}*|советую)\)/giu, '').trim()
+/** The question and what stands under it: its first line, or of one long line the part up to the first question mark. Only the
+ *  first is bold; until 2027-01-01 the whole text was, up to 600 characters of it. */
+export function headline(question: string): [string, string] {
+  const q = question.trim()
+  const line = q.indexOf('\n')
+  const mark = /[?？](?=\s)/u.exec(line < 0 ? q : q.slice(0, line))
+  const end = mark !== null && (line < 0 || line > 160) ? mark.index + 1 : line < 0 ? q.length : line
+  return [q.slice(0, end).trim(), q.slice(end).trim()]
+}
+/** One option in the text, or a picture that draws none: its name, its pictures (numbers of the message's own) and its
+ *  words. The name stands above: under a picture it read as the name of the next one. */
+export type PhoneOption = { label: string; about?: string | undefined; pictures?: number[] }
+
+const PIC = /<img src="tg:\/\/photo\?id=p(\d+)">/gu
+// Several pictures of one option stand side by side, so the next option is not pushed a screen away.
+const shots = (ids: readonly number[] = []): string => {
+  const imgs = ids.map((n) => `<img src="tg://photo?id=p${n}">`).join('')
+  return ids.length === 0 ? '' : ids.length === 1 ? `${imgs}\n` : `<tg-collage>${imgs}</tg-collage>\n`
+}
+/** Each picture of a message replaced: by its name in the log and a dry run, by nothing where a message cannot hold one. */
+export const withPictures = (html: string, as: (n: number) => string): string => html.replace(/<\/?tg-collage>/gu, '').replace(PIC, (_all: string, n: string) => as(Number(n)))
 
 /**
  * The phone message of an inbox item, the owner's pick B3 (2026-11-17): the question first and bold, so a lock screen shows
- * it; "project · kind · age" small under it, and a note under that when the phone cannot answer it whole.
+ * it; "project · kind · age" small under it. Since 2027-01-01 the options stand in it too, each with its own picture and
+ * the words the chat gave it, and the last line says what to do (owner: «я не сразу понимаю, что мне делать … картинок он
+ * присылает в разы больше … очень сложно выбрать»).
  */
-export function phoneHtml(m: { from?: string | undefined; question: string; context?: string | undefined; meta: string; note?: string | undefined }): string {
+export function phoneHtml(m: { from?: string | undefined; question: string; context?: string | undefined; meta: string; note?: string | undefined; todo?: string | undefined; choices?: readonly PhoneOption[] | undefined; loose?: readonly PhoneOption[] | undefined }): string {
   // Who asks, above the question (owner, 2026-12-01: a chat's "мои коммиты" and the assistant's "я" read as one speaker).
   // The context (a box's turn recap) under the question: 2026-12-09 the owner could not answer a box whose recap the
   // desktop showed and the phone did not, and ask-guard counts the recap's words as seen.
-  // Then the question once more, right above the buttons: since 1.20.207 the context is the chat's whole answer, and the first
-  // line is off the screen by the time the buttons show. Owner, 2026-12-28: «нужно нажать «да», «нет», но я вопроса не вижу».
-  const question = `<b>${rich(cut(m.question, 600).replace(/\*\*/gu, ''), true)}</b>\n`
-  const context = m.context === undefined || m.context === '' ? '' : `${mdToTg(m.context, 700, 3700 - 2 * Math.min(m.question.length, 600))}\n${m.context.length > SCREEN ? `\n${question}` : ''}`
-  return `${m.from === undefined || m.from === '' ? '' : `<i>${esc(m.from)}</i>\n`}${question}${context}<i>${esc(m.meta)}${m.note === undefined || m.note === '' ? '' : esc(`\n${m.note}`)}</i>`
+  const [head, rest] = headline(cut(m.question, 900).replace(/\*\*/gu, ''))
+  const option = (o: PhoneOption): string => `${o.label === '' ? '' : `<b>${esc(cut(bare(o.label), 120))}</b>${bare(o.label) === o.label.trim() ? '' : ' ⭐'}\n`}${shots(o.pictures)}${o.about === undefined || o.about === '' ? '' : `${rich(cut(o.about, 300))}\n`}`
+  const listed = [...(m.loose ?? []), ...(m.choices ?? [])].map(option).join('\n')
+  const size = m.question.length + listed.replace(/<[^>]+>/gu, '').length
+  const context = m.context === undefined || m.context === '' ? '' : `${mdToTg(m.context, 700, Math.max(300, 3100 - size))}\n`
+  // The question once more, right above the buttons, when what stands between is long: its first line is off the screen by the
+  // time the buttons show. Owner, 2026-12-28: «нужно нажать «да», «нет», но я вопроса не вижу».
+  const again = rest.length + (m.context ?? '').length + listed.replace(/<[^>]+>/gu, '').length > SCREEN || listed.includes('<img')
+  return [
+    m.from === undefined || m.from === '' ? '' : `<i>${esc(m.from)}</i>\n`,
+    `<b>${rich(head, true)}</b>\n`, rest === '' ? '' : `${rich(rest, true)}\n`, context, listed === '' ? '' : `\n${listed}\n`,
+    `<i>${esc(m.meta)}${m.note === undefined || m.note === '' ? '' : esc(`\n${m.note}`)}</i>`,
+    again ? `\n\n<b>${rich(cut(head, 200), true)}</b>` : '', m.todo === undefined || m.todo === '' ? '' : `\n${esc(m.todo)}`,
+  ].join('')
 }
 
 /**
- * The inline keyboard: options in one row when short (up to 3, 34 characters together), else one per row; "Details" last.
+ * The inline keyboard: options in one row when short (up to 3, 26 characters together: Telegram cuts a narrow button), else one
+ * per row; "Details" last, beside them only when they are very short.
  * `multi`: a multi-select question, one option per row, a tap ticks it (`sel` holds the ticked indexes) and "Done" sends
- * them. `later`: one question of several, "Later" answers it so the others need not wait for it.
+ * them. `later`: one question of several, "Later" answers it so the others need not wait for it. `best`: the option the chat
+ * recommends, with a star.
  */
-export function phoneKeyboard(options: readonly string[], more = true, lang = 'en', o: { multi?: boolean | undefined; sel?: readonly number[] | undefined; later?: boolean | undefined } = {}): { inline_keyboard: { text: string; callback_data: string }[][] } {
+export function phoneKeyboard(options: readonly string[], more = true, lang = 'en', o: { multi?: boolean | undefined; sel?: readonly number[] | undefined; later?: boolean | undefined; best?: number | undefined } = {}): { inline_keyboard: { text: string; callback_data: string }[][] } {
   const btn = (text: string, data: string): { text: string; callback_data: string } => ({ text: cut(text, 40), callback_data: data })
-  const row = o.multi !== true && options.length <= 3 && options.join('').length <= 34
-  const label = (x: string, i: number): string => (o.multi === true ? `${o.sel?.includes(i) === true ? '☑' : '☐'} ${x}` : x)
-  const rows = row ? (options.length > 0 ? [options.map((x, i) => btn(x, `a${i}`))] : []) : options.map((x, i) => [btn(label(x, i), `a${i}`)])
+  const wide = options.map(bare).join('').length
+  const row = o.multi !== true && options.length <= 3 && wide <= 26
+  const label = (x: string, i: number): string => `${o.multi === true ? `${o.sel?.includes(i) === true ? '☑' : '☐'} ` : ''}${o.best === i ? '⭐ ' : ''}${bare(x)}`
+  const rows = row ? (options.length > 0 ? [options.map((x, i) => btn(label(x, i), `a${i}`))] : []) : options.map((x, i) => [btn(label(x, i), `a${i}`)])
   const tail = [...(o.multi === true ? [btn(t(lang, 'done1'), 'd')] : []), ...(o.later === true ? [btn(t(lang, 'later'), 's')] : []), ...(more ? [btn(t(lang, 'more'), 'm')] : [])]
   const first = rows[0]
   const only = tail[0]
-  if (row && first !== undefined && only !== undefined && tail.length === 1 && more) first.push(only)
+  if (row && first !== undefined && only !== undefined && tail.length === 1 && more && first.length < 3 && wide <= 16) first.push(only)
   else if (tail.length > 0) rows.push(tail)
   return { inline_keyboard: rows }
 }
 
 /** What an answered message becomes: one grey line, no emoji, easy to scroll past and to read back later; it starts with
- *  the chat's account when known ("dev2 · question — answer"). */
-export const collapsed = (short: string, outcome: string, account?: string): string => `<i>${account === undefined || account === '' ? '' : `${esc(account)} · `}${rich(short)} — ${esc(cut(outcome, 200))}</i>`
+ *  the chat's account when known ("dev2 · question — answer"). Its pictures go with it. */
+export const collapsed = (short: string, outcome: string, account?: string): string => `<i>${account === undefined || account === '' ? '' : `${esc(account)} · `}${rich(short)} — ${esc(cut(bare(outcome), 200))}</i>`
 
 /** One small grey line: a note, an acknowledgement, a hint. */
 export const note = (text: string): string => `<i>${esc(text)}</i>`
@@ -122,7 +160,9 @@ export function statusHtml(lang: string | undefined, count: number, items: reado
 
 /** The explanation under a question: the model's text in a quote, and the hint; or the "no explanation" line. */
 export function explainHtml(lang: string | undefined, question: string, text: string | undefined): string {
-  return text === undefined ? `${question}\n\n${note(t(lang, 'explainNone'))}` : `${question}\n\n<blockquote>${mdHtml(text, 2000)}</blockquote>\n${note(t(lang, 'explainHint'))}`
+  // Telegram refuses an ordinary message over 4096 characters; the question above already takes its part.
+  const room = Math.max(300, Math.min(2000, 3900 - question.replace(/<[^>]+>/gu, '').length))
+  return text === undefined ? `${question}\n\n${note(t(lang, 'explainNone'))}` : `${question}\n\n<blockquote>${mdHtml(text, room)}</blockquote>\n${note(t(lang, 'explainHint'))}`
 }
 
 const ROW = /^\s*\|.*\|\s*$/u
@@ -165,16 +205,21 @@ export const flatTables = (html: string): string => html.replace(/<table[^>]*>(.
   }).join('\n')
 })
 
+/** Whether the HTML holds what only a rich message shows: a table or a picture. */
+export const needsRich = (html: string): boolean => html.includes('<table') || html.includes('<img ')
+
 /**
- * The text fields of sendMessage and editMessageText. HTML with a table goes as a rich message (Bot API 10.1, 2026-06-11:
- * sendRichMessage, or `rich_message` in editMessageText), the only kind that shows a real table; there a line break is <br>,
- * except in <pre>, and a block starts its own line. `flat`: the same words as an ordinary message.
+ * The text fields of sendMessage and editMessageText. HTML with a table or a picture goes as a rich message (Bot API 10.1,
+ * 2026-06-11: sendRichMessage, or `rich_message` in editMessageText), the only kind that shows a real table and the only one
+ * that holds several pictures and a keyboard; there a line break is <br>, except in <pre>, and a block starts its own line.
+ * `media`: what each picture is, in order: `attach://p0` at the send, its file_id at an edit. `flat`: the same words as an
+ * ordinary message.
  */
-export function tgText(html: string, flat = false): { text: string; parse_mode: 'HTML'; link_preview_options: { is_disabled: true } } | { rich_message: { html: string } } {
-  if (flat || !html.includes('<table')) return { text: flatTables(html), parse_mode: 'HTML', link_preview_options: { is_disabled: true } }
+export function tgText(html: string, flat = false, media: readonly string[] = []): { text: string; parse_mode: 'HTML'; link_preview_options: { is_disabled: true } } | { rich_message: { html: string; media?: { id: string; media: { type: 'photo'; media: string } }[] } } {
+  if (flat || !needsRich(html)) return { text: flatTables(withPictures(html, () => '')), parse_mode: 'HTML', link_preview_options: { is_disabled: true } }
   const lines = html.split(/(<pre>.*?<\/pre>)/su).map((part) => (part.startsWith('<pre>') ? part
-    : part.replace(/\n*(<table|<blockquote)/gu, '$1').replace(/(<\/table>|<\/blockquote>|<blockquote[^>]*>)\n+/gu, '$1').replace(/\n/gu, '<br>'))).join('')
-  return { rich_message: { html: lines } }
+    : part.replace(/\n*(<table|<blockquote|<img |<tg-collage)/gu, '$1').replace(/(<\/table>|<\/blockquote>|<blockquote[^>]*>|<img [^>]*>|<\/tg-collage>)\n+/gu, '$1').replace(/\n/gu, '<br>'))).join('')
+  return { rich_message: { html: lines, ...(media.length > 0 ? { media: media.map((m, i) => ({ id: `p${i}`, media: { type: 'photo' as const, media: m } })) } : {}) } }
 }
 
 // A fenced block is one paragraph whatever blank lines it holds; a rule (---) says nothing on a phone.
@@ -208,7 +253,7 @@ export function mdToTg(md: string, head = 700, max = 3700): string {
   const folded: string[] = []
   let n = 0
   for (const p of paragraphs(md)) { if (n + p.length <= head || shown.length === 0) shown.push(p); else folded.push(p); n += p.length }
-  const top = fit(shown, 2000)
+  const top = fit(shown, Math.min(2000, max))
   const first = top === '' ? esc(cut(md.trim(), 1500)) : top
   const rest = folded.length > 0 ? fit(folded, max - first.length) : ''
   return rest === '' ? first : `${first}\n<blockquote expandable>${rest}</blockquote>`

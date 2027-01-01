@@ -643,7 +643,7 @@ test('phone ask: a muted chat files nothing, and the skip is handed to the push 
 })
 
 const show = (files: string[], more: { caption?: string; agentId?: string } = {}) => ({ tool: 'SendUserFile' as const, files, status: 'normal' as const, tool_use_id: 'f1', ...more })
-test('phone ask: the pictures shown in the turn go with its question, the last four, absolute; the next turn starts with none', async ($, on) => {
+test('phone ask: the pictures shown in the turn go with its question, all of them (pictures.mts picks later), absolute; the next turn starts with none', async ($, on) => {
   const w = world(on, { on: false })
   w.disk.set('/cfg/makarasty/notify.json', TG)
   on('turn.start', (_$, e) => ({ turnId: e.turnId }))
@@ -653,10 +653,12 @@ test('phone ask: the pictures shown in the turn go with its question, the last f
   await $.tool.call(show(['C:/shots/sub.png'], { agentId: 'a1' })) // a subagent's is not shown to him by this chat
   await $.turn.complete(turnInput('Какой вариант взять?'))
   const cap = { caption: 'карточки' }
-  expect(must(w.items()[0]).pictures).toEqual([{ path: 'C:/shots/a.PNG', caption: undefined }, { path: 'C:\\work\\reports-app/shots/b.jpg', ...cap }, { path: '/tmp/c.webp', ...cap }, { path: 'C:\\work\\reports-app/d.jpeg', ...cap }])
+  expect(must(w.items()[0]).pictures).toEqual([{ path: 'C:\\shots\\old.png', caption: undefined }, { path: 'C:/shots/a.PNG', caption: undefined }, { path: 'C:\\work\\reports-app/shots/b.jpg', ...cap }, { path: '/tmp/c.webp', ...cap }, { path: 'C:\\work\\reports-app/d.jpeg', ...cap }])
   await $.turn.start({ text: 'дальше', turnId: 't2' })
-  await $.tool.call({ tool: 'mcp__ccd_turn__wrap_up', ask: 'Запушить ветку?', recap: 'Готово.', actions: [{ label: 'Да' }], tool_use_id: 'w6' })
-  expect(must(w.items().find((i) => i.id === 'chatA~w6')).pictures).toBeUndefined()
+  await $.tool.call({ tool: 'mcp__ccd_turn__wrap_up', ask: 'Запушить ветку?', recap: 'Готово.', actions: [{ label: 'Да', line: 'Claude отправит ветку.' }, { label: 'Нет' }], tool_use_id: 'w6' })
+  const box = must(w.items().find((i) => i.id === 'chatA~w6'))
+  expect(box.pictures).toBeUndefined()
+  expect(JSON.parse(must(w.disk.get('/cfg/makarasty/inbox/items/chatA~w6.json')))).toMatchObject({ actions: ['Да', 'Нет'], lines: { 'Да': 'Claude отправит ветку.' } }) // what the box says under a button
 })
 
 test('phone ask: a picture goes with a dialog too; one the tool refused does not', async ($, on) => {

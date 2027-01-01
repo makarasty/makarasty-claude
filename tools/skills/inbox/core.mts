@@ -20,8 +20,9 @@
 //   reports/announced/<id>, reports/seen/<id>   woken about it once; shown by `list` once
 // The switch is the file <claude config dir>/makarasty/inbox.on.
 
-import { phoneHtml } from '../notify/render.mts'
+import { bare, headline, phoneHtml, type PhoneOption } from '../notify/render.mts'
 import { t } from '../notify/strings.mts'
+import { choosePictures, optionMark, type Asked, type Chosen } from './pictures.mts'
 
 export type Option = { label: string; description?: string | undefined; preview?: string | undefined }
 export type Question = { question: string; header?: string | undefined; options?: Option[] | undefined; multiSelect?: boolean | undefined }
@@ -32,7 +33,9 @@ export type Item = {
   context?: string | undefined; explain?: string | undefined; host?: string | undefined; account?: string | undefined; found?: string | undefined
   // A phone-only ask (inbox off, or a chat it does not watch): Telegram only, never the inbox chat.
   phone?: boolean | undefined
-  // What the chat showed him in the turn of the question (SendUserFile): sent to the phone before it, numbered from 1.
+  // What a box says under each of its buttons (wrap_up `line`), by the button's label.
+  lines?: Record<string, string> | undefined
+  // What the chat showed him in the turn of the question (SendUserFile); pictures.mts picks the ones the question is about.
   pictures?: Picture[] | undefined
 }
 export type Picture = { path: string; caption?: string | undefined }
@@ -170,7 +173,7 @@ const where = (item: Item, account?: string): string => (account === undefined |
 const acct = (account?: string): { account?: string } => (account === undefined || account === '' ? {} : { account })
 const from = (item: Item, lang?: string): string => (chatName(item) === '' ? '' : t(lang, 'fromChat', { name: chatName(item) }))
 
-export type PhoneAsk = { item: string; html: string; message: { from: string; question: string; context?: string; meta: string; note: string }; short: string; options: string[]; reply: boolean; account?: string; q?: string; of?: number; later?: boolean; multi?: boolean }
+export type PhoneAsk = { item: string; html: string; message: { from: string; question: string; context?: string; meta: string; note: string; todo: string; choices?: PhoneOption[]; loose?: PhoneOption[] }; short: string; options: string[]; best?: number; pictures?: { path: string; title: string }[]; reply: boolean; account?: string; q?: string; of?: number; later?: boolean; multi?: boolean }
 
 // Words that ask for more than a yes: not after a comma, where "что", "как", "где" join clauses ("совпал ли с тем, что выше").
 const ASKS_WHAT = /(?<!,\s*)(?<!\p{L})(?:как(?:ой|ая|ое|ие|ого|ую|им|их|ом)|как(?!\s+есть)|что|чего|кто|кого|где|куда|откуда|когда|сколько|почему|зачем|чей|чья|чем|який|яка|яке|які|яку|як|що|хто|де|куди|коли|скільки|чому|what|which|who|where|when|why|how)(?!\p{L}|-(?:то|нибудь|либо|небудь))/iu
@@ -226,37 +229,78 @@ export function boxOptions(ask: string, actions: readonly string[]): string[] {
   return no !== undefined && /^(?:да|так|yes)$/iu.test(yes) ? [...actions, no] : [...actions]
 }
 
-/**
- * The phone message (notify.mts ask): which question, which options, whether a tap or a reply is a whole answer. Buttons
- * answer only where one tap is a whole answer: a one-question ask that is not multi-select, or a box's actions. A card is
- * started from the inbox chat (it needs a new session) and a multi-question ask needs every answer at once: those say so,
- * with only the details button. `message` is the channel-neutral text, `html` its Telegram rendering; `short` is the question
- * cut for the one grey line an answered message becomes. `lang` is the person's (strings.mts langOf), en when not given.
- */
-export function phoneAsk(item: Item, now = Date.now(), lang?: string, account?: string): PhoneAsk {
-  const qs = item.questions ?? []
-  const only = item.kind === 'ask' && qs.length === 1 ? qs[0] : undefined
-  const first = (item.kind === 'ask' ? qs[0]?.question : item.kind === 'choice' ? item.ask : t(lang, 'cardQuestion', { title: item.title ?? '' })) ?? ''
-  // A one-question multi-select ask is answered on the phone too: ticks, then Done (`multi`).
-  const options = only === undefined ? (item.kind === 'choice' ? boxOptions(first, item.actions ?? []) : []) : (only.options ?? []).map((o) => o.label)
-  const noteText = item.kind === 'ask' && qs.length > 1 ? t(lang, 'moreQuestions', { n: qs.length - 1 }) : item.kind === 'card' ? t(lang, 'cardNote') : options.length === 0 ? t(lang, 'replyNote') : ''
-  // «да/нет» only where the buttons are that: until 2026-12-28 every question with buttons said so, «Какой кружок?» too.
-  const yesNo = options.length === 2 && /^(?:да|так|yes)(?!\p{L})/iu.test(options[0] ?? '') && /^(?:нет|ні|no)(?!\p{L})/iu.test(options[1] ?? '')
-  const kind = t(lang, { ask: 'kindAsk', choice: yesNo ? 'kindChoice' : 'kindAsk', card: 'kindCard' }[item.kind])
-  const message = { from: from(item, lang), question: first, context: item.kind === 'choice' ? (item.recap ?? '') : '', meta: `${where(item, account)} · ${kind} · ${age(lang ?? 'en', now - item.at)}`, note: noteText }
-  return { item: item.id, html: phoneHtml(message), message, short: cut(first, 90), options, reply: only !== undefined || item.kind === 'choice', ...acct(account), ...(only?.multiSelect === true ? { multi: true } : {}) }
+type Ask1 = { question: string; options: Option[]; multi?: boolean | undefined; best?: string | undefined }
+const RECOMMENDED = /\((?:recommended|рекоменд\p{L}*|советую)\)/iu
+// "Вариант 2, Вариант 1, 3" stand in the order of their numbers, so a button is where the eye looks for it.
+function inOrder(options: readonly Option[]): Option[] {
+  const marks = options.map((o) => optionMark(o.label))
+  if (marks.some((m) => m === undefined) || new Set(marks).size !== marks.length) return [...options]
+  return [...options].sort((a, b) => (optionMark(a.label) ?? '').localeCompare(optionMark(b.label) ?? '', 'en', { numeric: true }))
+}
+const isYesNo = (o: readonly Option[]): boolean => o.length === 2 && /^(?:да|так|yes)(?!\p{L})/iu.test(o[0]?.label ?? '') && /^(?:нет|ні|no)(?!\p{L})/iu.test(o[1]?.label ?? '')
+
+// One question as one message: what it asks, each option with its own picture and words, and last, above the buttons, what to do.
+// The pictures are numbered p0, p1, ... in the order they stand in the text (notify.mts ask uploads them under those names).
+function oneAsk(q: Ask1, pics: readonly Chosen[], lang: string | undefined): { message: Pick<PhoneAsk['message'], 'question' | 'todo' | 'choices' | 'loose'>; options: string[]; best?: number; pictures?: { path: string; title: string }[] } {
+  const pictures: { path: string; title: string }[] = []
+  const put = (ps: readonly Chosen[], title: string): number[] => ps.map((p) => pictures.push({ path: p.path, title }) - 1)
+  const options = inOrder(q.options)
+  const loose: PhoneOption[] = []
+  // A picture of no option stands above them when it shows them all, and after them when they have pictures of their own.
+  const drawn = pics.some((x) => x.option !== undefined)
+  const last = drawn ? pics.filter((x) => x.option === undefined && x.now !== true && x.mark === undefined) : []
+  for (const p of pics.filter((x) => x.option === undefined && !last.includes(x))) {
+    const label = p.now === true ? t(lang, 'lookNow') : (p.mark ?? '')
+    const prev = loose.at(-1)
+    if (prev?.label === label) prev.pictures?.push(...put([p], label))
+    else loose.push({ label, pictures: put([p], label) })
+  }
+  // One picture of all the options says what it is in its caption; beside several marked ones the caption only repeats them.
+  const captions = new Set(pics.filter((x) => x.option === undefined).map((x) => x.caption ?? ''))
+  const [caption = ''] = captions
+  const only = loose.length === 1 ? loose[0] : undefined
+  if (only?.label === '' && captions.size === 1 && !drawn) only.about = caption
+  const choices = options.map((o): PhoneOption => ({ label: o.label, about: o.description, pictures: put(pics.filter((p) => q.options[p.option ?? -1] === o), bare(o.label)) }))
+  if (last.length > 0) choices.push({ label: t(lang, 'lookMore'), pictures: put(last, t(lang, 'lookMore')) })
+  // A button holds about 40 characters, so a longer label stands in the text whole.
+  const listed = choices.some((c) => (c.about ?? '') !== '' || (c.pictures ?? []).length > 0 || bare(c.label).length > 38)
+  const best = options.findIndex((o) => RECOMMENDED.test(o.label) || o.label === q.best)
+  const todo = t(lang, options.length === 0 ? 'todoWrite' : q.multi === true ? 'todoTick' : isYesNo(options) ? 'todoYesNo' : 'todoPick')
+  return { message: { question: q.question, todo, ...(listed ? { choices } : {}), ...(loose.length > 0 ? { loose } : {}) }, options: options.map((o) => o.label), ...(best >= 0 ? { best } : {}), ...(pictures.length > 0 ? { pictures } : {}) }
 }
 
-/** The phone messages for an item: one, or for a dialog of several questions one per question, each with its own
- *  buttons (owner, 2026-11-18: "where are the answer options?"); `q`/`of` let the poller gather the answers into one.
- *  Each of several has "Later" (`later`), so the answers given are not held back by one he cannot answer yet (owner,
- *  2026-11-27: two picked, the third asked him to look at something, and only "looked" was offered). */
+// The questions of an item as they are asked on the phone.
+function asksOf(item: Item): Ask1[] {
+  if (item.kind === 'ask') return (item.questions ?? []).map((q) => ({ question: q.question, options: q.options ?? [], multi: q.multiSelect }))
+  if (item.kind !== 'choice') return []
+  const actions = item.actions ?? []
+  const options = boxOptions(item.ask ?? '', actions).map((label) => ({ label, description: item.lines?.[label] }))
+  // A box names its pick by putting it first; sorted by number that would be lost.
+  return [{ question: item.ask ?? '', options, best: actions.length > 1 && optionMark(actions[0] ?? '') !== undefined ? actions[0] : undefined }]
+}
+
+/**
+ * The phone messages for an item (notify.mts ask): which question, which options, which pictures, whether a tap or a reply is a
+ * whole answer. One message, or for a dialog of several questions one per question, each with its own buttons (owner, 2026-11-18:
+ * "where are the answer options?"); `q`/`of` let the poller gather the answers into one. Each of several has "Later" (`later`), so
+ * the answers given are not held back by one he cannot answer yet (owner, 2026-11-27: two picked, the third asked him to look at
+ * something, and only "looked" was offered). A card is started from the inbox chat (it needs a new session) and says so.
+ * `message` is the channel-neutral text, `html` its Telegram rendering; `short` is the question cut for the one grey line an
+ * answered message becomes. `lang` is the person's (strings.mts langOf), en when not given.
+ */
 export function phoneAsks(item: Item, now = Date.now(), lang?: string, account?: string): PhoneAsk[] {
-  const qs = item.questions ?? []
-  if (item.kind !== 'ask' || qs.length < 2) return [phoneAsk(item, now, lang, account)]
-  return qs.map((q, i) => {
-    const message = { from: from(item, lang), question: q.question, meta: `${where(item, account)} · ${i + 1}/${qs.length} · ${age(lang ?? 'en', now - item.at)}`, note: '' }
-    return { item: item.id, html: phoneHtml(message), message, short: cut(q.question, 90), options: (q.options ?? []).map((o) => o.label), reply: true, ...acct(account), q: q.question, of: qs.length, later: true, ...(q.multiSelect === true ? { multi: true } : {}) }
+  const asks = asksOf(item)
+  const old = age(lang ?? 'en', now - item.at)
+  const made = (message: PhoneAsk['message'], reply: boolean): Pick<PhoneAsk, 'item' | 'html' | 'message' | 'short' | 'reply' | 'account'> => ({ item: item.id, html: phoneHtml(message), message, short: cut(headline(message.question)[0], 90), reply, ...acct(account) })
+  if (asks.length === 0) return [{ ...made({ from: from(item, lang), question: t(lang, 'cardQuestion', { title: item.title ?? '' }), meta: `${where(item, account)} · ${t(lang, 'kindCard')} · ${old}`, note: t(lang, 'cardNote'), todo: '' }, false), options: [] }]
+  const pics = choosePictures(item.pictures ?? [], asks.map((q): Asked => q))
+  return asks.map((q, i) => {
+    const { message: m, ...rest } = oneAsk(q, pics[i] ?? [], lang)
+    const several = asks.length > 1
+    // «да/нет» only where the buttons are that: until 2026-12-28 every question with buttons said so, «Какой кружок?» too.
+    const kind = several ? t(lang, 'kindOf', { i: i + 1, n: asks.length }) : t(lang, item.kind === 'choice' && isYesNo(q.options) ? 'kindChoice' : 'kindAsk')
+    const message = { from: from(item, lang), context: item.kind === 'choice' ? (item.recap ?? '') : '', meta: `${where(item, account)} · ${kind} · ${old}`, note: '', ...m }
+    return { ...made(message, true), ...rest, ...(several ? { q: q.question, of: asks.length, later: true } : {}), ...(q.multi === true ? { multi: true } : {}) }
   })
 }
 
@@ -472,6 +516,7 @@ export function toItem(x: unknown): Item | undefined {
     actions: Array.isArray(r['actions']) ? r['actions'].filter((a): a is string => typeof a === 'string') : undefined, recap: text(r['recap']), title: text(r['title']), brief: text(r['brief']),
     background: text(r['background']), taskId: text(r['taskId']), context: text(r['context']), explain: text(r['explain']), host: text(r['host']),
     account: text(r['account']), found: text(r['found']), phone: r['phone'] === true, pictures: picturesOf(r['pictures']),
+    lines: isRec(r['lines']) ? Object.fromEntries(Object.entries(r['lines']).filter((l): l is [string, string] => typeof l[1] === 'string')) : undefined,
   }
 }
 /** A typed copy of a report file, or undefined when it has no id or at. */

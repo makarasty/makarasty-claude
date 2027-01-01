@@ -13,7 +13,7 @@ guessing. Long is fine when it explains; a short text that needs your hidden con
   a link to each file and chat it rests on. Sections 2 and 4 apply there too.
 - **A small look is chat too**: a choice of 2-4 looks of one screen or element, or one before/after pair. Send the pictures
   with `SendUserFile` (`display: "render"`, one file per look, in order), then one AskUserQuestion whose options start with
-  the pictures' numbers («1. ...», «2. ...»). Unanswered, both reach his Telegram, the pictures numbered the same way. Never
+  the pictures' numbers («1. ...», «2. ...»). Unanswered, both reach his Telegram as one message, each picture at its option by the number that starts its file name (`1-cards.png`; the look of today `0-now.png`). Never
   real patient or client data on such a picture.
 - **A page** when the person asks for one (a report, «отчёт», a file, page, HTML or PDF), or when the answer cannot
   fit chat: many screens or many decisions, a clip or a chart, or many screens of text. A plan or an instruction for later is chat text

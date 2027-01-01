@@ -508,6 +508,20 @@ test('"Подробнее" under a question with a table: the edit is a rich mes
   }
 })
 
+test('"Подробнее" on a question with pictures keeps them: the edit names each again; an answer takes them away', async () => {
+  const w = world()
+  const html = `<b>${Q}</b>\n\n<img src="tg://photo?id=p0">\n<b>Postgres</b>\n\n<i>meta</i>`
+  w.item('chatB~t1', { explain: 'Уже объяснено.' }); w.ask(101, { html, media: ['FILE1'] })
+  w.feed([tap(7, 42, 101, 'm')])
+  await w.tick()
+  const edit = w.nth('editMessageText')
+  expect(edit['rich_message']).toMatchObject({ media: [{ id: 'p0', media: { type: 'photo', media: 'FILE1' } }] })
+  expect(str(field(edit['rich_message'], 'html'))).toContain('<img src="tg://photo?id=p0"><b>Postgres</b>')
+  w.feed([tap(8, 42, 101, 'a0')])
+  await w.tick()
+  expect(w.nth('editMessageText', -1)).toMatchObject({ text: `<i>${Q} — Postgres</i>`, parse_mode: 'HTML' })
+})
+
 test('"Подробнее" on an item that already has its explanation: no model call', async () => {
   const w = world()
   w.item('chatB~t1', { explain: 'Уже объяснено.' }); w.ask(101)
@@ -562,7 +576,7 @@ test('/status lists the open items, not the answered or the old ones, and says w
   await w.tick()
   const text = str(w.nth('sendMessage')['text'])
   expect(text).toContain('<b>Ждут ответа: 1</b>')
-  expect(text).toContain(`${Q} <i>reports-app · 5 мин</i>`)
+  expect(text).toContain(`${Q} <i>reports-app · 5 мин назад</i>`)
   expect(text).toContain('не запущен')
   expect(w.inbound()).toEqual([])
 })
@@ -572,7 +586,7 @@ test('the account is on the status line and on the collapsed line of a tap; an a
   w.item('chatB~t1', { at: w.NOW - 5 * 60000 }); w.ask(101, { account: 'dev2' })
   w.feed([say(7, '/status'), tap(8, 42, 101, 'a1')])
   await w.tick()
-  expect(str(w.nth('sendMessage')['text'])).toContain(`${Q} <i>reports-app · dev2 · 5 мин</i>`)
+  expect(str(w.nth('sendMessage')['text'])).toContain(`${Q} <i>reports-app · dev2 · 5 мин назад</i>`)
   expect(w.nth('editMessageText')['text']).toBe(`<i>dev2 · ${Q} — SQLite</i>`)
 })
 
@@ -687,7 +701,7 @@ test('no profile: /start and /status are English; Language: Russian gives the Ru
   const [help, status] = en.sent('sendMessage').map((c) => str(c.body['text']))
   expect(help).toContain('<b>What the bot does</b>')
   expect(status).toContain('<b>Waiting for an answer: 1</b>')
-  expect(status).toContain(`${Q} <i>reports-app · 5 min</i>`)
+  expect(status).toContain(`${Q} <i>reports-app · 5 min ago</i>`)
   expect(status).toContain('the inbox is not running')
   expect(help).not.toMatch(/\/ideas|\/status|idea/u)
   for (const text of [help, status]) expect(text).not.toMatch(/Что умеет|Ждут|Идей|мин|запущен/u) // the question itself (Q) is the chat's own Russian text

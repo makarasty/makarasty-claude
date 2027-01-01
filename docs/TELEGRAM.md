@@ -6,9 +6,9 @@ The person's own bot (`/makarasty-tools:notify setup`) carries, both ways:
   "❔ Подробнее"; a finish he armed (`notify --arm`), silent; needs-you and errors, with sound; the inbox's answers to
   his messages.
   In any other chat, the inbox on or off, after 5 minutes; since 2026-12-23 also a question on the last line of a reply
-  (76 in 7 days, none had reached the phone [M142]), with the end of that reply above it. Pictures the chat showed in the same turn
-  (`SendUserFile`, the last 4) come first, numbered as the options are; `MAKARASTY_PHONE_PICTURES=off` keeps them on the
-  machine. What was sent, skipped or failed, and why: `telegram/push.jsonl`;
+  (76 in 7 days, none had reached the phone [M142]), with the start of that reply above it. Pictures the chat showed in the same turn
+  (`SendUserFile`) stand inside the question, each under the name of its option ("One message" below);
+  `MAKARASTY_PHONE_PICTURES=off` keeps them on the machine. What was sent, skipped or failed, and why: `telegram/push.jsonl`;
 - **in**: a tap (answers the item), a reply to a question (a free answer, or a question about it when it ends in "?"),
   a plain message while questions are open (a small model says which ones it answers, edge case 38), and any other
   plain text, which the inbox model does: answers, starts a chat, sends a desktop screenshot, a file, a
@@ -20,14 +20,29 @@ Nothing else is sent: no per-edit or per-agent noise (owner, 2026-11-17). The ow
 the question bold, "project · kind · age" small under it; since 2026-12-01 a small «спрашивает чат «<sidebar title>»» line
 above it, so a chat's question is never read as the assistant's (C35); since 2026-12-28 the question again right above the buttons
 when the context is over 400 characters (C67). An answered message collapses to one grey line
-"question — answer", kept rather than deleted so history scrolls back easily.
+"question — answer", kept rather than deleted so history scrolls back easily; its pictures go with it.
+
+## One message
+
+Since 2027-01-01 (C73) a question is one message whatever it holds: the question in bold, its details, each option with its name, its
+picture and the words the chat gave it (`description` of a dialog's option, `line` of a box's button), the question again, one line
+that says what to do («👇 Нажми вариант…», or «✍️ Кнопок нет…»), the buttons. Options marked 1, 2, 3 or A, B stand in that order, the
+chat's pick has a ⭐ in place of "(Recommended)". With pictures it is a rich message (`sendRichMessage`): an album takes no buttons and
+a photo's caption ends at 1024 characters. Local files go as `attach://p0`, in the form itself; the Bot API page says nothing of that, the live
+bot took it and kept the pictures on an edit that names their `file_id` (`media` in the ask file) [M151]. Refused: the question goes alone at once,
+then each picture in reply to it. An upload that failed: the next try, five minutes on, sends the question without them.
+
+Which pictures: `tools/skills/inbox/pictures.mts`, no model. A group (pictures sent in a row with one caption) belongs to a question that
+names a file, has options with the marks or words of the file names (`1-cards.png`, `hub-v2.png`, `grand-A.png`, `fox.png` for "Fox"), or
+shares words with the caption; the marks are compared over the whole turn, so looks sent in two calls count together. When no group does, the last one goes if the question speaks of a picture or a look. `0-now`, `before`, `сейчас` in a name is the look as it is today.
+The rest stays on the computer, and `push.jsonl` says how many of how many went.
 
 ## Who does what
 
 | Part | Where | Cost when idle |
 |---|---|---|
 | Poll, taps, replies, /start, /status, collapse | `tools/hooks/telegram.ts`, inside the hook engine (`$.http.fetch`) on every chat's own 1 s timer, or in the watcher (below) | one long poll (20 s) at a time across all chats; one file read per chat per second |
-| Ask message (text, buttons) | `tools/skills/inbox/core.mts` `phoneAsk`, `phoneKeyboard`; sent by `notify.mts ask` | only when an item is due |
+| Ask message (text, buttons) | `tools/skills/inbox/core.mts` `phoneAsks`, `pictures.mts`, `render.mts` `phoneHtml`, `phoneKeyboard`; sent by `notify.mts ask` | only when an item is due |
 | Finish, needs-you, error | `notify.mts` hook mode (armed chats only) | none: no marker, no node |
 | His free message, of any kind | the poller saves it whole (`telegram/inbound/<update>.json`, field `raw`: text, photo, album part, voice, audio, video, video note, animation, sticker, document, location, venue, contact, poll, dice, forward, reply, quote, edit; a reaction of his too) before the offset moves, so no update is dropped. `inbox.mts telegram` (`tools/skills/inbox/tg-turn.mts`) then downloads the files (`getFile`, up to 20 MB; larger is said so) to `telegram/media/<message id>/`, turns a voice note or video note into text (ffmpeg, then the owner's local speech-recognition program (`bench` mode), `telegram/voice.json` or `TG_VOICE_EXE`/`TG_VOICE_MODEL`; missing: "not transcribed", the file is kept), waits ~1.5 s for the rest of an album, and runs one lean `claude -p` turn (below). Never a prompt into the inbox chat or any other (2026-11-18: five chats in two days) | only per message |
 | Memory and cost | `telegram/log.jsonl` holds both sides with Telegram's message ids (`notify.mts` appends what the bot sends). A turn's prompt carries only the new messages, the one replied to and what the session has not heard (about 6.5k characters at most); the rules sit in a fixed system prompt. One long-lived session per account (`telegram/state.json`), resumed every turn, idle for 3 days or past `INBOX_TG_CTX_MAX` (100000 tokens) it writes a short memory and a new session starts from it. Flags: `--setting-sources user --strict-mcp-config --disable-slash-commands --system-prompt … --tools Read,Glob,Grep,Bash,PowerShell,Write,WebFetch --permission-mode auto --output-format json`; User settings stay loaded on purpose: his permission deny rules and the plugin guard hooks apply in the turn, which has Bash and PowerShell (checked with a real run: a discard in a shared tree refused, a denied command refused; with no settings both ran). His CLAUDE.md files stay out (`CLAUDE_CODE_DISABLE_CLAUDE_MDS`, `CLAUDE_CODE_DISABLE_AUTO_MEMORY`), and `MAKARASTY_TG_TURN` stops the poller starting inside the turn. First call measured 14.6k tokens with the seven tools and user settings (19.6k with his CLAUDE.md, 10k with no settings; the plain `claude -p` was 54.8k) | per turn |

@@ -101,7 +101,7 @@ try {
   const nTwo = existsSync(sink) ? readFileSync(sink, 'utf8').trim().split('\n').length : 0
   put(item({ id: 'chatA~two', questions: [{ question: Q, options: [{ label: 'Postgres' }] }, { question: 'Какой порт?', options: [{ label: '5432' }] }] })); run(['push', 'chatA~two'])
   const two = readFileSync(sink, 'utf8').trim().split('\n').slice(nTwo)
-  check('a dialog of two questions goes to the phone as two messages, 1/2 and 2/2', two.length === 2 && nth(two, 0).includes(Q) && nth(two, 0).includes('· 1/2 ·') && nth(two, 1).includes('Какой порт?') && nth(two, 1).includes('· 2/2 ·'), two.join(' / '))
+  check('a dialog of two questions goes to the phone as two messages, 1 of 2 and 2 of 2', two.length === 2 && nth(two, 0).includes(Q) && nth(two, 0).includes('· question 1 of 2 ·') && nth(two, 1).includes('Какой порт?') && nth(two, 1).includes('· question 2 of 2 ·'), two.join(' / '))
   check('and the phone\'s gathered answers close it as one', run(['answer', 'chatA~two'], JSON.stringify({ [Q]: 'Postgres', 'Какой порт?': '5432' })).status === 0)
   // A push that fails leaves no marker, so the next tick retries it.
   put(item({ id: 'chatA~t4' }))
@@ -136,25 +136,30 @@ try {
   check('push log: answered in the chat before the delay, once; an item already pushed gets no such line', events('chatA~d1') === 'skipped:answered before the delay' && (run(['done', 'chatA~t4']), !events('chatA~t4').includes('answered')), events('chatA~d1'))
   run(['skipped', 'chatA', 'the chat is muted'])
   check('push log: a skip the hook names', events('chatA') === 'skipped:the chat is muted' && !readFileSync(plog, 'utf8').includes(Q), events('chatA'))
-  // Pictures the chat showed with its question go first, numbered; one that is gone never holds the question.
+  // Pictures the chat showed for its question stand inside it, one message; one that is gone never holds the question.
   const pic = (name: string): string => { const p = join(tmp, name); writeFileSync(p, 'x'); return p }
   const since = (n: number): string[] => readFileSync(sink, 'utf8').trim().split('\n').slice(n)
-  const shown = [{ path: pic('a.png'), caption: 'карточки' }, { path: join(tmp, 'gone.png') }, { path: pic('c.webp') }]
+  const looks = [{ question: 'Какой вид карточек взять?', options: [{ label: '2, широкие', description: 'Видно адрес.' }, { label: '1, узкие', description: 'Больше на экране.' }] }]
+  const shown = [{ path: pic('1-a.png'), caption: 'карточки' }, { path: join(tmp, 'gone.png'), caption: 'карточки' }, { path: pic('2-c.webp'), caption: 'карточки' }]
   let at0 = sentN()
-  put(item({ id: 'chatA~pic', pictures: shown }))
+  put(item({ id: 'chatA~pic', questions: looks, pictures: shown }))
   const pp = run(['push', 'chatA~pic'])
-  check('pictures go before the question, numbered as shown, with the caption', pp.status === 0 && since(at0).length === 3 && since(at0)[0] === '[photo] a.png | 1. карточки' && since(at0)[1] === '[photo] c.webp | 3' && nth(since(at0), 2).includes(Q), since(at0).join(' / '))
-  check('push log: the missing picture by its number, then the question with the count', logged('chatA~pic').length === 2 && logged('chatA~pic')[0]?.['picture'] === 2 && str(logged('chatA~pic')[0]?.['why']).includes('no such file') && logged('chatA~pic')[1]?.['pictures'] === 2, events('chatA~pic'))
+  check('the pictures stand in the question itself, each under the name of its option, in the order of the numbers', pp.status === 0 && since(at0).length === 1 && /<b>1, узкие<\/b> \| \[photo\] 1-a\.png \| Больше на экране\. .*<b>2, широкие<\/b> \| \[photo\] 2-c\.webp \| Видно адрес\./u.test(nth(since(at0), 0)), since(at0).join(' / '))
+  check('push log: the missing picture by its number, then the question with the count', logged('chatA~pic').length === 2 && logged('chatA~pic')[0]?.['picture'] === 2 && str(logged('chatA~pic')[0]?.['why']).includes('no such file') && logged('chatA~pic')[1]?.['pictures'] === 2 && logged('chatA~pic')[1]?.['of'] === 3, events('chatA~pic'))
   at0 = sentN()
-  put(item({ id: 'chatA~nopic', pictures: shown }))
+  put(item({ id: 'chatA~nopic', questions: looks, pictures: shown }))
   spawnSync(process.execPath, [cli, 'push', 'chatA~nopic'], { env: { ...env, MAKARASTY_PHONE_PICTURES: 'off' }, encoding: 'utf8' })
-  check('MAKARASTY_PHONE_PICTURES=off: the question alone', since(at0).length === 1 && nth(since(at0), 0).includes(Q), since(at0).join(' / '))
+  check('MAKARASTY_PHONE_PICTURES=off: the question without them', since(at0).length === 1 && nth(since(at0), 0).includes('Какой вид карточек') && !nth(since(at0), 0).includes('[photo]'), since(at0).join(' / '))
   at0 = sentN()
-  put(item({ id: 'chatA~again', pictures: shown }))
-  writeFileSync(join(root, 'pushed', 'chatA~again'), JSON.stringify({ fails: 1, at: Date.now() - 6 * 60e3, pictures: 2 }))
+  put(item({ id: 'chatA~other', pictures: shown }))
+  run(['push', 'chatA~other'])
+  check('pictures the question is not about stay on the computer, and the log says how many', since(at0).length === 1 && nth(since(at0), 0).includes(Q) && !nth(since(at0), 0).includes('[photo]') && logged('chatA~other').at(-1)?.['pictures'] === 0 && logged('chatA~other').at(-1)?.['of'] === 3, since(at0).join(' / '))
+  at0 = sentN()
+  put(item({ id: 'chatA~again', questions: looks, pictures: shown }))
+  writeFileSync(join(root, 'pushed', 'chatA~again'), JSON.stringify({ fails: 1, at: Date.now() - 6 * 60e3 }))
   run(['push', 'chatA~again'])
-  check('a retry after the question failed does not send the pictures twice', since(at0).length === 1 && nth(since(at0), 0).includes(Q), since(at0).join(' / '))
-  for (const id of ['t4', 'pic', 'nopic', 'again']) run(['done', `chatA~${id}`])
+  check('a retry after a failed upload sends the question without its pictures', since(at0).length === 1 && nth(since(at0), 0).includes('Какой вид карточек') && !nth(since(at0), 0).includes('[photo]'), since(at0).join(' / '))
+  for (const id of ['t4', 'pic', 'nopic', 'other', 'again']) run(['done', `chatA~${id}`])
   const nLog = sentN()
   // No notify channel (no dry-run sink, empty config dir): no attempt, no record, no "pushed", one "phone pushes off" line.
   const bare = { ...env, NOTIFY_DRY_RUN: '' }, runBare = (args: string[]) => spawnSync(process.execPath, [cli, ...args], { env: bare, encoding: 'utf8' })
